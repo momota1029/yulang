@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 mod chain;
+mod columns;
 pub(super) use chain::{Sent, sent};
 
 #[derive(Default)]
@@ -32,7 +33,7 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
     REPORT.with_borrow_mut(|report| {
         let r = report.as_mut()?;
         r.skipped |= table.is_none();
-        let before: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
+        let before: Vec<_> = g.before.rows(g.ports.len());
         let mut open = None;
         let mut ports = Vec::new();
         let mut targets = Vec::new();
@@ -40,7 +41,7 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
             let alternative = match g.assumed.alternatives.get(i).copied().flatten() {
                 None => "none".to_string(),
                 Some(b) => {
-                    if p.before.is_empty() {
+                    if g.before[i].is_empty() {
                         open = Some(i);
                     }
                     format!("some {}", lower(b))
@@ -104,7 +105,7 @@ pub(super) fn instance(
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
     supplied: Option<&Arguments>,
-    incoming: Option<&Table>,
+    incoming: Option<&Incoming>,
 ) -> Option<String> {
     let snapshot = cache.snapshot.as_deref()?;
     REPORT.with_borrow_mut(|report| {
@@ -119,7 +120,7 @@ fn observe(
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
     supplied: Option<&Arguments>,
-    incoming: Option<&Table>,
+    incoming: Option<&Incoming>,
 ) -> String {
     let mut facts: Vec<_> = supplied.into_iter().flat_map(|args| args.iter()).collect();
     let mut path = chain::Frame::new(supplied, &facts);
@@ -303,7 +304,7 @@ fn outgoing(rows: &[Vec<Id>]) -> Successors {
     }
     for (i, destinations) in rows.iter().enumerate() {
         for &j in destinations {
-            g.ports[j].before.push(i);
+            g.before.push(j, i);
         }
     }
     let after = transpose(&g);
@@ -399,7 +400,7 @@ fn compiled_delivery_keeps_exclusions_and_repeated_ports() {
     assert_eq!(later.get(0), Some(Base::Float));
     assert_eq!(later.get(1), None);
     assert_eq!(later.get(2), Some(Base::Float));
-    let all = received.transmit(Some(&later), &links);
+    let all = received.transmit(Some(&Incoming::Dense(later)), &links);
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].1.key(), Some(Base::Float));
     assert_eq!(all[1].1.key(), None);

@@ -20,6 +20,10 @@ impl Reading {
         self.greatest = self.greatest.join(hi);
     }
 
+    pub(super) fn merge(&mut self, other: Self) {
+        self.push(other.greatest, other.least);
+    }
+
     pub(super) fn exact(self) -> Option<Bound> {
         self.least
             .is_none_or(|lo| lo == self.greatest)

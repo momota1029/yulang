@@ -168,7 +168,7 @@ impl Source<'_, '_> {
                 _ => return None,
             };
             self.position = env.position;
-            let mut params = HashMap::new();
+            let mut params = LexicalPorts::new();
             for name in names.iter().filter(|t| bindings::local_name(t)) {
                 let alias = name.text().strip_prefix('&').map(|x| format!("${x}"));
                 let key = alias.as_deref().unwrap_or(name.text());
@@ -191,7 +191,7 @@ impl Source<'_, '_> {
                     }
                     x => self.g.constant(x).unwrap_or_else(|| self.g.port()),
                 };
-                params.insert(key.to_owned(), port);
+                params.insert(key, port);
             }
             let mut s = self.scoped(&params);
             let mut id = match value {

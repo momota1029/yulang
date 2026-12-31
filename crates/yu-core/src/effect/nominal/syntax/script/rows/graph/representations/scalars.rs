@@ -97,6 +97,7 @@ impl Bindings {
             inputs: inputs.into(),
             shared: None,
             cache: Arc::new(Cache {
+                columns: symbolic::Columns::fresh(),
                 after,
                 base,
                 has_wide,

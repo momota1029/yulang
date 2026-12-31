@@ -20,7 +20,7 @@ impl Graph {
         let mut returned = None;
         let mut emitted = Vec::new();
         while let Ty::Arrow(arg, row, tail) = ty {
-            let arrow = self.ports[port].arrow?;
+            let arrow = self.arrow_at(port)?;
             if row.arguments.len() > 1 {
                 return None;
             }
@@ -35,7 +35,7 @@ impl Graph {
                     || !latent.arguments.is_empty()
                     || !uses.is_empty()
                     || !matches!(domain.as_ref(), Ty::Output(v,b) if v.is_empty() && *b == Bound::UNIT)
-                    || self.ports[arrow.input].arrow?.latent != *id
+                    || self.arrow_at(arrow.input)?.latent != *id
                     || self.grants.get(id).cloned().unwrap_or_default() != *grant
                 {
                     return None;

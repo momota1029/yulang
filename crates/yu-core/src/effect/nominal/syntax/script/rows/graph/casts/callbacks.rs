@@ -12,7 +12,10 @@ impl Graph {
     pub(super) fn expose_callback_arguments(&mut self) {
         let mut arrows = Vec::new();
         self.pending.retain(|&(s, t)| {
-            if let (Some(given), Some(wanted)) = (self.ports[s].arrow, self.ports[t].arrow) {
+            if let (Some(given), Some(wanted)) = (
+                self.ports[s].arrow_in(s, &self.arrows, &self.wide_arrows),
+                self.ports[t].arrow_in(t, &self.arrows, &self.wide_arrows),
+            ) {
                 arrows.push((given, wanted));
                 return false;
             }
@@ -29,7 +32,7 @@ impl Graph {
         self.casts
             .as_ref()
             .and_then(|c| c.forwarded.get(&id).copied())
-            .or(self.ports[id].arrow)
+            .or_else(|| self.arrow_at(id))
     }
 
     pub(in super::super::super) fn forwarded_output(&mut self, id: Id, source: Id) {
@@ -45,7 +48,7 @@ impl Graph {
         let Some(given) = self.supplied_arrow(value) else {
             return;
         };
-        let input = self.ports[arrow.input].arrow;
+        let input = self.arrow_at(arrow.input);
         let casts = self.casts.as_mut().unwrap();
         // A supplied identity transmits its algorithm's argument to
         // its result. No new conversion site is introduced here.
@@ -57,7 +60,8 @@ impl Graph {
         // Each walk follows at most one successor per port.
         // Exhausting the graph size implies a cycle.
         for _ in 0..self.ports.len() {
-            let Some(next) = self.ports[result].arrow else {
+            let Some(next) = self.ports[result].arrow_in(result, &self.arrows, &self.wide_arrows)
+            else {
                 break;
             };
             result = next.output;
@@ -82,7 +86,7 @@ impl Graph {
         if self.has_casts()
             && let Some(site) = site
             && let Some(given) = self.supplied_arrow(value)
-            && let Some(wanted) = self.ports[target].arrow
+            && let Some(wanted) = self.arrow_at(target)
             && !self.field_reads.contains_key(&self.written(given.input))
             && let Some(input) = self.callback_domain(given.input, DEPTH)
         {

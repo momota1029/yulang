@@ -88,7 +88,8 @@ fn delta_and_cold_agree_on_cyclic_addition_choices_and_gates_shared_by_groups() 
         for choice in [false, true] {
             let mut g = graph(4);
             for i in 0..3 {
-                g.rows[i].extend((0..3).filter(|&j| bits & (1 << (i * 3 + j)) != 0));
+                g.rows
+                    .extend(i, (0..3).filter(|&j| bits & (1 << (i * 3 + j)) != 0));
                 if choice {
                     g.choices.insert(i);
                 }

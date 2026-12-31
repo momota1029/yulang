@@ -50,8 +50,8 @@ impl Plan {
     fn subscribe(&mut self, g: &Graph, i: Id, open: &HashSet<Id>) {
         let p = &g.ports[i];
         let numeric = Bound::scalar(Base::Float);
-        if p.dividing
-            || (open.contains(&i) && !p.annotated)
+        if p.dividing()
+            || (open.contains(&i) && !p.annotated())
             || !g.leaf(i)
             || g.product_bounds.contains_key(&i)
             || g.rigid_source(i)
@@ -61,7 +61,7 @@ impl Plan {
         }
         let mut missing = 0;
         let mut positive = p.lower != Bound::NEVER;
-        for &source in &p.before {
+        for &source in &g.before[i] {
             let gate = self.gates.entry(source).or_insert_with(|| {
                 self.work.push(source);
                 Gate::default()
@@ -111,7 +111,7 @@ impl Plan {
                     let left = self.remaining.get_mut(&out).unwrap();
                     *left -= 1;
                     if *left == 0 {
-                        g.ports[out].dividing = false;
+                        g.ports[out].set_dividing(false);
                         self.wake(out);
                     }
                 }
@@ -131,7 +131,7 @@ impl Plan {
 impl Graph {
     pub(super) fn numeric_division(&mut self, carrier: Id, out: Id) {
         let p = &mut self.ports[out];
-        p.before.push(carrier);
+        self.before.push(out, carrier);
         p.lower = p.lower.join(Bound::scalar(Base::Rat));
     }
 }

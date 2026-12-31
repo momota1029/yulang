@@ -34,7 +34,7 @@ pub(in super::super::super) fn begin(g: &Graph, f: &Definition, mut root: Id) ->
         // The reader independently records its final public header.
         r.slots.clear();
         for i in 0..f.params.len() {
-            let arrow = g.ports[root].arrow.unwrap();
+            let arrow = g.arrow_at(root).unwrap();
             assert!(r.slots.insert(arrow.input, i).is_none());
             root = arrow.output;
         }

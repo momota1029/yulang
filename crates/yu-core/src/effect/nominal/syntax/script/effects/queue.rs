@@ -95,13 +95,15 @@ impl Catalog {
         let (permission, ty) = self.handler_signature(&ann, types)?;
         if t.ty != ty
             || t.queue.is_some()
-            || t.operations
+            || t.arms
+                .operations
                 .iter()
                 .any(|(op, _, _)| !permission.allows(self.ops[*op].mark.parent))
         {
             return Err(error(&ann, Cause::InvalidHandler));
         }
         let mut captured = t
+            .arms
             .operations
             .iter()
             .filter(|(_, _, k)| k != "_")

@@ -23,7 +23,7 @@ impl WriteBounds {
     }
 
     pub(super) fn read(&mut self, g: &Graph, i: Id) -> Bound {
-        if g.ports[i].before.is_empty() {
+        if g.before[i].is_empty() {
             return g.ports[i].lower.join(Bound::NEVER);
         }
         // Keep short queries local. Only pay for the transpose if
@@ -74,9 +74,9 @@ mod tests {
         let read = g.literal(Bound::RANGE);
         let center = g.port();
         let other = g.literal(Bound::scalar(Base::Rat));
-        g.ports[center].before.extend([start, read, start]);
-        g.ports[read].before.push(center);
-        g.ports[other].before.push(start);
+        g.before.extend(center, [start, read, start]);
+        g.before.push(read, center);
+        g.before.push(other, start);
         let mut bounds = WriteBounds::new(&g);
         for _ in 0..3 {
             assert_eq!(bounds.read(&g, center), g.receiver_bound(center));

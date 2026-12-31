@@ -11,7 +11,7 @@ mod shots;
 impl Projection {
     pub(in super::super) fn report(&self, g: &Graph, root: Id, ty: &Ty) -> Option<Box<str>> {
         let (key, w) = self.witness.as_ref()?;
-        let a = g.ports[root].arrow?;
+        let a = g.arrow_at(root)?;
         let Ty::Arrow(_, row, _) = ty else {
             return None;
         };

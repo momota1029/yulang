@@ -111,7 +111,7 @@ impl Graph {
             let mut at = root;
             let mut args = Vec::new();
             for input in &header.inputs {
-                let arrow = self.ports[at].arrow?;
+                let arrow = self.arrow_at(at)?;
                 if let Some(term) = input
                     && !term.concrete()
                 {
@@ -166,10 +166,10 @@ impl Graph {
         {
             return None;
         }
-        if self.ports[id].top {
+        if self.ports[id].top() {
             return Some(Term::known(C::Top));
         }
-        if let Some(&item) = self.lists.get(&id) {
+        if let Some(item) = self.list_center(id) {
             return Some(Term::of(
                 C::List,
                 vec![self.read_type(view, item, fuel.descend()?)?],
@@ -205,9 +205,9 @@ impl Graph {
                 };
                 let value = if let Some(layout) = &head.layout {
                     if layout.stores_input(i) {
-                        self.ports[arg].arrow?.output
+                        self.arrow_at(arg)?.output
                     } else if layout.invariant_parameter(i) {
-                        *self.lists.get(&arg)?
+                        self.list_center(arg)?
                     } else {
                         arg
                     }
@@ -324,7 +324,7 @@ impl Graph {
         d: &Driver<'_>,
         h: &Header,
         f: &Definition,
-        names: &mut HashMap<String, Id>,
+        names: &mut LexicalPorts,
         now: Id,
     ) -> Option<(Id, Id)> {
         let result = h.result.as_ref()?;

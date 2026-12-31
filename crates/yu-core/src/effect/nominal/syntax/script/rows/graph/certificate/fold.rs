@@ -8,18 +8,18 @@ impl Graph {
         let ([(source, None, item)], [fold]) = (self.elements.as_slice(), elements) else {
             return None;
         };
-        let receiver = self.ports[root].arrow?;
-        let partial = self.ports[receiver.output].arrow?;
-        let final_call = self.ports[partial.output].arrow?;
-        let first = self.ports[final_call.input].arrow?;
-        let second = self.ports[first.output].arrow?;
+        let receiver = self.arrow_at(root)?;
+        let partial = self.arrow_at(receiver.output)?;
+        let final_call = self.arrow_at(partial.output)?;
+        let first = self.arrow_at(final_call.input)?;
+        let second = self.arrow_at(first.output)?;
         if *source != receiver.input
             || fold.inputs != [*source]
             || fold.item != *item
             || fold.upper.is_some()
             || self.members != [root]
             || !self.products.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || !self.variants.is_empty()
             || !self.computations.is_empty()
             || !self.operations.is_empty()
@@ -37,12 +37,7 @@ impl Graph {
         {
             return None;
         }
-        let values = self
-            .ports
-            .iter()
-            .enumerate()
-            .flat_map(|(to, p)| p.before.iter().map(move |&from| (from, to)))
-            .collect::<Vec<_>>();
+        let values = self.before.edges().collect::<Vec<_>>();
         let rows = self
             .rows
             .iter()

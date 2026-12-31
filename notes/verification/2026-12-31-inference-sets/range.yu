@@ -1,0 +1,4 @@
+my xs = (0..<131).map: \i -> (i,i+1)
+my ys = xs.map: \(x,y) -> (x,(0..<2))
+my (a,b) = ys[0]
+say: b

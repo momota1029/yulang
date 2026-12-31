@@ -362,8 +362,8 @@ impl Inputs<'_> {
         if captured {
             for (&id, path) in &self.leaves {
                 let p = &g.ports[id];
-                if !p.before.is_empty()
-                    && !p.annotated
+                if !g.before[id].is_empty()
+                    && !p.annotated()
                     && p.lower == Bound::NEVER
                     && path.captured()
                 {
@@ -380,7 +380,7 @@ impl Inputs<'_> {
         }
         // A selection can already have a structural demand. For
         // n.0.k the open input then lives at k, not at n.0.
-        if let Some(&element) = g.lists.get(&id) {
+        if let Some(element) = g.list_center(id) {
             self.add(
                 g,
                 element,
@@ -399,7 +399,7 @@ impl Inputs<'_> {
                     depth + 1,
                 );
             }
-        } else if let Some(arrow) = g.ports[id].arrow {
+        } else if let Some(arrow) = g.arrow_at(id) {
             if let Origin::Binding(name) = source {
                 self.add(g, arrow.output, Origin::Reply(name), false, depth + 1);
             }
@@ -421,7 +421,7 @@ impl Inputs<'_> {
                     self.add(g, field, origin, indexed, depth + 1);
                 }
             }
-            if selected && !g.ports[id].annotated && g.ports[root].lower == Bound::NEVER {
+            if selected && !g.ports[id].annotated() && g.ports[root].lower == Bound::NEVER {
                 self.projected.push(root);
             }
             self.leaves.entry(root).or_insert(source);
@@ -429,7 +429,7 @@ impl Inputs<'_> {
     }
 }
 
-fn unbind(env: &mut HashMap<String, Id>, pattern: &Node) {
+fn unbind(env: &mut LexicalPorts, pattern: &Node) {
     let Ok(names) = binders::names(pattern) else {
         env.clear();
         return;
@@ -454,7 +454,7 @@ pub(in super::super) struct Site {
     pub(in super::super) node: Node,
     pub(in super::super) input: Id,
     item: Option<Id>,
-    bindings: Option<Rc<HashMap<String, Id>>>,
+    bindings: Option<LexicalPorts>,
     target: Target,
 }
 
@@ -464,9 +464,9 @@ impl Site {
     fn step_item(&self, g: &Graph) -> Option<Id> {
         match self.target {
             Target::Reply | Target::Captured => Some(self.input),
-            Target::Cell => g.lists.get(&self.input).copied(),
+            Target::Cell => g.list_center(self.input),
             Target::Value | Target::CapturedStep if self.item.is_some() => {
-                g.lists.get(&self.input).copied()
+                g.list_center(self.input)
             }
             _ => None,
         }
@@ -487,7 +487,7 @@ impl Graph {
         node: &Node,
         input: Id,
         item: Option<Id>,
-        bindings: Option<Rc<HashMap<String, Id>>>,
+        bindings: Option<LexicalPorts>,
     ) {
         self.column_sites.push(Site {
             node: node.clone(),
@@ -507,56 +507,56 @@ impl Graph {
         node: &Node,
         function: Id,
         arity: usize,
-        env: &HashMap<String, Id>,
+        env: &LexicalPorts,
         names: impl Iterator<Item = &'a str>,
     ) {
-        let Some(arrow) = self.ports[function].arrow else {
+        let Some(arrow) = self.arrow_at(function) else {
             return;
         };
         let (input, item, target) = match arity {
             1 => (arrow.output, arrow.input, Target::Captured),
             2 => {
-                let Some(next) = self.ports[arrow.output].arrow else {
+                let Some(next) = self.arrow_at(arrow.output) else {
                     return;
                 };
                 (arrow.input, next.input, Target::CapturedStep)
             }
             _ => return,
         };
-        let bindings: HashMap<_, _> = names
+        let bindings: LexicalPorts = names
             .filter_map(|name| Some((name.to_owned(), *env.get(name)?)))
             .collect();
         self.column_sites.push(Site {
             node: node.clone(),
             input,
             item: Some(item),
-            bindings: (!bindings.is_empty()).then(|| Rc::new(bindings)),
+            bindings: (!bindings.is_empty()).then_some(bindings),
             target,
         });
     }
 
     // The last two arguments of a step are the accumulator and
     // the item. Earlier arguments can already be in the closure.
-    pub fn column_domains(&mut self, f: &Definition, mut stage: Id, params: &HashMap<String, Id>) {
+    pub fn column_domains(&mut self, f: &Definition, mut stage: Id, params: &LexicalPorts) {
         let [earlier @ .., Param::Pattern { node, .. }, item] = f.params.as_slice() else {
             return;
         };
-        if self.lists.is_empty()
+        if self.list_heads.is_empty()
             && self.product_bounds.is_empty()
             && self.covariant_joins.is_empty()
         {
             return;
         }
         for _ in 0..earlier.len() + usize::from(f.receiver.is_some()) {
-            let Some(a) = self.ports[stage].arrow else {
+            let Some(a) = self.arrow_at(stage) else {
                 return;
             };
             stage = a.output;
         }
-        let Some(a) = self.ports[stage].arrow else {
+        let Some(a) = self.arrow_at(stage) else {
             return;
         };
-        let Some(b) = self.ports[a.output].arrow else {
+        let Some(b) = self.arrow_at(a.output) else {
             return;
         };
         // On the last arrow, every preceding parameter is a capture
@@ -570,11 +570,11 @@ impl Graph {
                 node: node.clone(),
                 input: b.output,
                 item: Some(b.input),
-                bindings: (!env.is_empty()).then(|| Rc::new(env)),
+                bindings: (!env.is_empty()).then_some(env),
                 target: Target::Captured,
             });
         }
-        if self.lists.contains_key(&a.input) || self.products.contains_key(&a.input) {
+        if self.has_list(a.input) || self.has_product(a.input) {
             let mut env = params.clone();
             unbind(&mut env, node);
             if let Param::Pattern { node, .. } = item {
@@ -584,7 +584,7 @@ impl Graph {
                 node,
                 a.input,
                 Some(b.input),
-                (!env.is_empty()).then(|| Rc::new(env)),
+                (!env.is_empty()).then_some(env),
             );
         }
     }
@@ -595,7 +595,7 @@ impl Graph {
         supplied: usize,
         params: &[(Id, Id)],
         output: Id,
-        mut env: HashMap<String, Id>,
+        mut env: LexicalPorts,
     ) {
         // The call to a captured function need not pass it the fold
         // item. An unresolved unary parameter must stay open, even if
@@ -608,7 +608,7 @@ impl Graph {
                 lambda::Parameter::Pattern(pat) => unbind(&mut env, &pat),
             }
         }
-        let bindings = (!env.is_empty()).then(|| Rc::new(env));
+        let bindings = (!env.is_empty()).then_some(env);
         match params {
             [(item, _)] => self.column_sites.push(Site {
                 node: n.clone(),
@@ -654,13 +654,12 @@ impl Graph {
 
     // The only shape information shared across invocations is the
     // projection from a binding already in scope at allocation time.
-    pub fn column_cell(&mut self, head: &Node, input: Id, init: Id, env: &HashMap<String, Id>) {
+    pub fn column_cell(&mut self, head: &Node, input: Id, init: Id, env: &LexicalPorts) {
         self.reference_centers.push(Site {
             node: head.clone(),
             input,
             item: None,
-            bindings: (self.lists.contains_key(&init) && !env.is_empty())
-                .then(|| Rc::new(env.clone())),
+            bindings: (self.has_list(init) && !env.is_empty()).then(|| env.clone()),
             target: Target::Cell,
         });
     }
@@ -738,7 +737,7 @@ impl Graph {
             } = node;
             if target == Target::Value
                 && item.is_some()
-                && !self.lists.contains_key(&id)
+                && !self.has_list(id)
                 && (!self.product_bounds.is_empty() || !self.covariant_joins.is_empty())
                 && let Some(plan) = accumulators
                     .entry(id)
@@ -749,8 +748,8 @@ impl Graph {
                 continue;
             }
             if !matches!(target, Target::Reply | Target::Captured)
-                && !self.lists.contains_key(&id)
-                && !self.products.contains_key(&id)
+                && !self.has_list(id)
+                && !self.has_product(id)
             {
                 continue;
             }
@@ -765,10 +764,8 @@ impl Graph {
                     inputs.add(self, id, Origin::Item, !self.leaf(id), 0);
                 }
                 if let Some(bindings) = &bindings {
-                    let mut keys: Vec<_> = bindings.iter().collect();
-                    keys.sort_unstable_by_key(|(name, _)| *name);
-                    for (name, &id) in keys {
-                        inputs.add(self, id, Origin::Binding(name.clone()), false, 0);
+                    for (name, &id) in bindings.iter() {
+                        inputs.add(self, id, Origin::Binding(name.to_owned()), false, 0);
                     }
                 }
                 inputs
@@ -792,7 +789,7 @@ impl Graph {
                 if target == Target::Cell {
                     return None;
                 }
-                if self.ports[port].top {
+                if self.ports[port].top() {
                     return Some(mapper::Selection::Solved(AnyPosition::Item));
                 }
                 if !dynamic.contains(&port)
@@ -1112,7 +1109,7 @@ impl<'a, 'd> Layout<'a, 'd> {
     // use a leaf. A bare mutable [] must stay open for later demands.
     fn child(&mut self, g: &Graph, id: Id, depth: usize, sparse: bool) -> Option<ColumnPlan> {
         let plan = self.plan_at(g, id, depth, sparse)?;
-        if sparse && !g.ports[id].top && matches!(plan, ColumnPlan::Open) {
+        if sparse && !g.ports[id].top() && matches!(plan, ColumnPlan::Open) {
             Some(ColumnPlan::Fixed(RowShape::Leaf))
         } else {
             Some(plan)
@@ -1129,11 +1126,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         visit(
             g.value_root(id),
             |i| {
-                if item(i) {
-                    &[]
-                } else {
-                    g.ports[i].before.as_slice()
-                }
+                if item(i) { &[] } else { &g.before[i] }
             },
             |i| {
                 if item(i) {
@@ -1153,7 +1146,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         }
         self.budget -= 1;
         let empty_site = self.target == Target::Value && !self.item;
-        if let Some(&child) = g.lists.get(&id) {
+        if let Some(child) = g.list_center(id) {
             self.lists = true;
             let row = self.child(g, child, depth + 1, in_sparse)?;
             return Some(List(g.family(id), Rc::new(row)));
@@ -1280,7 +1273,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         if let Some(empty) = self.empty
             && lower == Bound::NEVER
             && upper.is_none()
-            && !g.ports[id].top
+            && !g.ports[id].top()
         {
             return empty.projection(self, g, id, depth);
         }
@@ -1311,12 +1304,12 @@ impl Graph {
         d: &Driver<'_>,
         out: Id,
         site: &Node,
-        leaves: HashMap<String, Id>,
+        leaves: LexicalPorts,
     ) -> Option<ColumnPlan> {
         let mut layout = Layout::applied(d, site);
         layout.inputs = leaves
-            .into_iter()
-            .map(|(k, i)| (i, Origin::Binding(k)))
+            .iter()
+            .map(|(k, &i)| (i, Origin::Binding(k.to_owned())))
             .collect();
         layout.plan(self, out, 0)
     }
@@ -1353,9 +1346,9 @@ impl Graph {
                     .map(|&i| {
                         let v = *xs.get(&Field::Index(i))?;
                         shape(if record.stores_input(i) {
-                            self.ports[v].arrow?.output
+                            self.arrow_at(v)?.output
                         } else if record.invariant_parameter(i) {
-                            *self.lists.get(&v)?
+                            self.list_center(v)?
                         } else {
                             v
                         })

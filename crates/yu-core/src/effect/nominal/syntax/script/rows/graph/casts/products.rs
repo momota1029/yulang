@@ -17,7 +17,7 @@ impl Graph {
         // declared shape, a container or a reference boundary.
         let mut before = PortMap::<ProductLinks>::default();
         for &(s, t) in &self.pending {
-            if self.leaf(t) && !self.ports[t].annotated && !self.ports[t].top {
+            if self.leaf(t) && !self.ports[t].annotated() && !self.ports[t].top() {
                 before.entry(t).or_default().push(s);
             }
         }
@@ -25,7 +25,7 @@ impl Graph {
         // its result port was materialized only at the later call.
         let mut relays = PortMap::<ProductLinks>::default();
         for (&id, given) in &self.casts.as_ref().unwrap().forwarded {
-            if let Some(wanted) = self.ports[id].arrow
+            if let Some(wanted) = self.arrow_at(id)
                 && given.input != wanted.input
             {
                 relays.entry(given.input).or_default().push(wanted.input);
@@ -98,7 +98,7 @@ impl Graph {
                 mixed = true;
                 p
             } else {
-                mixed |= xs.iter().any(|i| self.variants.contains_key(i))
+                mixed |= xs.iter().any(|i| self.has_variant(*i))
                     && xs.iter().any(|&i| self.ports[i].lower != Bound::NEVER);
                 Projection::Values(xs)
             };

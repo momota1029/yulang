@@ -160,7 +160,7 @@ impl Symbols {
         let mut provided = Vec::new();
         let mut alternatives = Vec::new();
         for (i, p) in g.ports.iter().enumerate() {
-            if let Some(a) = p.arrow {
+            if let Some(a) = p.arrow_in(i, &g.arrows, &g.wide_arrows) {
                 arrows.push((i, a.input, a.output, a.latent));
             }
             if let Some(fs) = g.products.get(&i) {
@@ -178,7 +178,7 @@ impl Symbols {
             if let Some(fs) = g.optional.get(&i) {
                 optional.push((i, self.keys(fs.iter())));
             }
-            if let Some(&j) = g.lists.get(&i) {
+            if let Some(j) = g.list_center(i) {
                 lists.push((i, j));
             }
             if let Some((head, j)) = g.variants.get(&i) {

@@ -1,4 +1,5 @@
-import Yulang.ValueBounds
+import Yulang.ValueGrouped
+import Yulang.ValueReverse
 import Yulang.SemilinearRowQuotient
 
 /-!
@@ -104,18 +105,28 @@ theorem solve_mapped_least (decode : Ty R → Ty S)
 
 /-! ## Finite signed rows -/
 
+/-- Share one reverse index between the grouped upper checks and the
+valuation returned to the caller. -/
 def solveSigned [DecidableEq Key] (problem : Problem m (Directed.Row n Key)) :
-    Option (Valuation m (Directed.Row n Key)) := solve StructuralDecisions.checkSigned problem
+    Option (Valuation m (Directed.Row n Key)) :=
+  let value := Reverse.prepare problem
+  Grouped.solveWith problem value
+
+theorem solveSigned_eq [DecidableEq Key] (problem : Problem m (Directed.Row n Key)) :
+    solveSigned problem = solve StructuralDecisions.checkSigned problem :=
+  Grouped.solveWith_eq problem _ (Reverse.prepare_eq problem)
 
 theorem solveSigned_some_iff [DecidableEq Key]
     (problem : Problem m (Directed.Row n Key)) (value : Valuation m (Directed.Row n Key)) :
     solveSigned problem = some value ↔
-      value = least problem ∧ Models SignedStructural.RowLe problem value :=
-  solve_some_iff StructuralDecisions.checkSigned StructuralDecisions.checkSigned_exact problem value
+      value = least problem ∧ Models SignedStructural.RowLe problem value := by
+  rw [solveSigned_eq]
+  exact solve_some_iff StructuralDecisions.checkSigned StructuralDecisions.checkSigned_exact problem value
 
 theorem solveSigned_none_iff [DecidableEq Key] (problem : Problem m (Directed.Row n Key)) :
-    solveSigned problem = none ↔ ¬ ∃ value, Models SignedStructural.RowLe problem value :=
-  solve_none_iff StructuralDecisions.checkSigned StructuralDecisions.checkSigned_exact problem
+    solveSigned problem = none ↔ ¬ ∃ value, Models SignedStructural.RowLe problem value := by
+  rw [solveSigned_eq]
+  exact solve_none_iff StructuralDecisions.checkSigned StructuralDecisions.checkSigned_exact problem
 
 /-! ## Infinite rows, given by finite semilinear presentations -/
 

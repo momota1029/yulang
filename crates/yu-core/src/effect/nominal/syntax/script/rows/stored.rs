@@ -456,13 +456,13 @@ impl Graph {
 
 impl Instance<'_> {
     pub(super) fn value(&mut self, g: &mut Graph, id: Id) -> Id {
-        *self.values.entry(id).or_insert_with(|| match self.stored {
+        self.values.intern(id, || match self.stored {
             Some(key) => g.shared_value((key, id)),
             None => g.port(),
         })
     }
     pub(super) fn tail(&mut self, g: &mut Graph, id: Id) -> Id {
-        *self.tails.entry(id).or_insert_with(|| match self.stored {
+        self.tails.intern(id, || match self.stored {
             Some(key) => g.shared_tail((key, id)),
             None => g.row(),
         })
@@ -495,7 +495,7 @@ impl Local {
         if !self.arguments.is_empty() {
             let pure = graph.row();
             for (value, row, site) in &self.arguments {
-                f = graph.apply_argument(f, *value, *row, pure, site.as_ref());
+                f = graph.apply_argument(f.into(), *value, *row, pure, site.as_ref());
             }
         }
         f

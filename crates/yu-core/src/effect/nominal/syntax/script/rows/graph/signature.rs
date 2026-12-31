@@ -114,7 +114,7 @@ impl Graph {
     pub(in super::super) fn declare_signature(
         &mut self,
         scheme: &Rc<poly::Scheme>,
-        params: &mut HashMap<String, Id>,
+        params: &mut LexicalPorts,
         now: Id,
         d: &Driver<'_>,
     ) -> Check<(Id, Id)> {
@@ -182,12 +182,7 @@ impl Graph {
 }
 
 impl Signature {
-    fn open(
-        &self,
-        g: &mut Graph,
-        mut body: Option<&mut HashMap<String, Id>>,
-        recursive: bool,
-    ) -> Id {
+    fn open(&self, g: &mut Graph, mut body: Option<&mut LexicalPorts>, recursive: bool) -> Id {
         let mut inputs = Vec::with_capacity(self.rows.len());
         for ((arg, action), variable) in self
             .scheme
@@ -232,7 +227,7 @@ impl Graph {
     // when another input or the result shares its value type.
     fn bind_action(&mut self, value: Id, action: Option<Id>) -> Id {
         let Some(action) = action else { return value };
-        let occurrence = if self.ports[value].annotated {
+        let occurrence = if self.ports[value].annotated() {
             value
         } else {
             let occurrence = self.port();

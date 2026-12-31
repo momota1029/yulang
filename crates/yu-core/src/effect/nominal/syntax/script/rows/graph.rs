@@ -6,17 +6,28 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+mod cones;
 pub(super) mod constructors;
+mod envelope;
+use cones::Cones;
+pub(super) use envelope::ShapeWork;
 mod default_members;
 #[cfg(test)]
 mod default_probe;
 mod default_reads;
 mod default_shapes;
+mod direct;
+pub(super) use direct::CallTarget;
+mod flags;
 mod incoming;
+mod inputs;
 mod origins;
 mod ports;
 mod positions;
+mod receiver_facts;
+pub(super) use receiver_facts::{Collection, ReceiverFacts};
 mod sites;
+mod slots;
 mod visits;
 mod weak_keys;
 use incoming::Incoming;
@@ -58,57 +69,36 @@ pub(super) struct Arrow {
     pub latent: Id,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Port {
     result: lists::ResultKind,
-    arrow: Option<Arrow>,
-    needs_arrow: bool,
-    // A suspended block takes its format directly at a standalone use.
-    // An arrow of the same shape alone is insufficient evidence.
-    block_document: bool,
-    annotated: bool,
-    // §4.1. A top lower bound includes functions and products. It
-    // cannot be represented by a union of all scalar atoms.
-    top: bool,
+    // Independent indices into the declaration and value arrays.
+    arrow: slots::Slot,
+    item: slots::Slot,
+    flags: flags::Flags,
     // This is the written, resolved result cap, not an inferred demand.
     written_scalar_result: Option<Bound>,
     // Provenance for lambda lifting only. These producers have no
     // variable operand that could connect two arithmetic dictionaries.
     // This is neither an annotation nor an upper bound.
     closed_number: Option<Base>,
-    // A Div output is a producer even before its dictionary is known.
-    dividing: bool,
-    list_pin: bool,
-    // A list pattern examines its subpatterns. A replacement supplies
-    // an element. Neither reads every field of the stored element.
-    explicit_item_reads_only: bool,
-    // Only the original list expression owns construction lower bounds.
-    // Reopened lists can have the same container kind.
-    literal_center: bool,
-    // Membership in covariant_joins for the many per-edge probes.
-    branch_join: bool,
-    // A deferred product is inside this common list or option head.
-    // Retain that head while comparing the nominal branch inputs.
-    joined_items: bool,
     // A list literal can share an invariant center with a fold seed.
     // Keep that origin even when the seed represents the whole class.
     item_origin: ItemOrigin,
-    // The top probe can allocate structural fields before the width
-    // pass. These carry payload edges only, just like Width::align.
-    top_skeleton: bool,
-    // True only for a constructor upper bound. An array producer
-    // alone cannot fix the interface of an enclosing literal's row.
-    array_required: bool,
+    sequence: arrays::Occurrence,
     lower: Bound,
     upper: Option<Bound>,
-    before: Predecessors,
 }
 
 impl Port {
+    fn arrow_in(&self, i: Id, declarations: &[(Id, Arrow)], wide: &slots::Wide) -> Option<Arrow> {
+        Some(declarations[wide.read(i, self.arrow)?].1)
+    }
+
     // Both dictionary selection and the scalar shape check must wait for
     // the same producers, even when a sibling has supplied a literal.
     fn waiting(&self, open: bool) -> bool {
-        (open || self.dividing) && !self.annotated
+        (open || self.dividing()) && !self.annotated()
     }
 }
 
@@ -200,21 +190,36 @@ pub(super) struct InfixCall {
 #[derive(Default)]
 pub(super) struct Buffers {
     ports: ports::Ports<Port>,
-    rows: ports::Ports<Predecessors>,
+    before: inputs::Inputs,
+    arrows: ports::Ports<(Id, Arrow)>,
+    stages: ports::Ports<(Id, Arrow)>,
+    rows: inputs::Rows,
     pending: VecDeque<(Id, Id)>,
 }
 
 impl Buffers {
     pub(super) fn use_for<T>(&mut self, mut g: Graph, check: impl FnOnce(&mut Graph) -> T) -> T {
-        debug_assert!(g.ports.is_empty() && g.rows.is_empty() && g.pending.is_empty());
+        debug_assert!(
+            g.ports.is_empty() && g.arrows.is_empty() && g.rows.is_empty() && g.pending.is_empty()
+        );
         g.ports = std::mem::take(&mut self.ports);
+        g.before = std::mem::take(&mut self.before);
+        g.arrows = std::mem::take(&mut self.arrows);
+        debug_assert!(!g.has_direct());
+        g.direct.stages = std::mem::take(&mut self.stages);
         g.rows = std::mem::take(&mut self.rows);
         g.pending = std::mem::take(&mut self.pending);
         let result = check(&mut g);
         g.ports.clear();
+        g.before.reset();
+        g.arrows.clear();
+        g.direct.stages.clear();
         g.rows.clear();
         g.pending.clear();
         self.ports = g.ports;
+        self.before = g.before;
+        self.arrows = g.arrows;
+        self.stages = g.direct.stages;
         self.rows = g.rows;
         self.pending = g.pending;
         result
@@ -280,6 +285,11 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
+    before: inputs::Inputs,
+    arrows: ports::Ports<(Id, Arrow)>,
+    direct: direct::Direct,
+    wide_arrows: slots::Wide,
+    wide_items: slots::Wide,
     has_top: bool,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
@@ -317,6 +327,9 @@ pub(super) struct Graph {
     pub(super) pure_rows: Vec<Id>,
     stored_rows: PortMap<StoredRow>,
     probing: bool,
+    // Discard after receiver or argument selection. Never project this
+    // graph as a scheme, or install it as the solution of a definition.
+    pub(super) decision_only: bool,
     comparisons: Vec<(Id, Id, Comparison)>,
     pub order_error: Option<Node>,
     #[cfg(test)]
@@ -325,7 +338,8 @@ pub(super) struct Graph {
     family_graph: Option<Box<str>>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
-    lists: PortMap<Id>,
+    // Original key to physical owner. The item lives only in ports.
+    list_heads: PortMap<Id>,
     containers: PortMap<Container>,
     // The local port, live sequence slot and source occurrence. Publish
     // bounds only after solving the complete statement.
@@ -426,7 +440,7 @@ pub(super) struct Graph {
     product_bounds: PortMap<Vec<Id>>,
     // Ordinary covariant arm-result joins, not pattern binding alternatives
     // or the shared invariant center of a collection.
-    covariant_joins: PortSet,
+    covariant_joins: PortMap<Id>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
     pub pending_infix: Vec<InfixCall>,
@@ -440,7 +454,7 @@ pub(super) struct Graph {
     required: PortMap<width::Required>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
-    rows: ports::Ports<Predecessors>,
+    rows: inputs::Rows,
     pub(super) repeated: HashSet<Id>,
     // Inputs of a choice row are mutually exclusive. Tests, guards,
     // and all following expressions use separate, additive edges.
@@ -459,9 +473,6 @@ pub(super) struct Graph {
     families: Option<Box<families::Routes>>,
     visible: Vec<Vec<Operation>>,
     handled: sites::SiteTable<PortMap<Vec<Key>>>,
-    // Subgraph of value forwarding. Calling the value releases its
-    // latent effects, while passing the value on preserves protection.
-    forwarded: PortMap<Predecessors>,
     closures: closures::Closures,
     pub(super) simple_value_bindings: Option<Vec<(rowan::TextRange, Id)>>,
     pub grants: HashMap<Id, Grant>,
@@ -509,7 +520,7 @@ impl Graph {
     // Keep that requirement even if the field is supplied. Neither
     // the fallback's result nor its effects flow to the caller here.
     pub(super) fn check_default(&mut self, link: &Choice<Ty>, from: Id) {
-        let (value, demand) = match (&link.to, self.ports[from].arrow) {
+        let (value, demand) = match (&link.to, self.arrow_at(from)) {
             (Ty::Arrow(_, _, out), Some(a)) if link.thunk => (a.output, out.as_ref()),
             _ => (from, &link.to),
         };
@@ -525,19 +536,18 @@ impl Graph {
     // With a field or scalar demand, both alternatives still have to
     // meet it. Only defer choices whose target is a free output leaf.
     pub(super) fn has_structured_bounds(&self) -> bool {
-        !self.products.is_empty() || !self.lists.is_empty() || !self.variants.is_empty()
+        !self.products.is_empty() || !self.list_heads.is_empty() || !self.variants.is_empty()
     }
 
     fn include_default(&mut self, open: &Graph, d: &Choice<Id>, reads: &[bool]) {
         let thunks = if d.thunk {
-            self.ports[d.from].arrow.zip(self.ports[d.to].arrow)
+            self.arrow_at(d.from).zip(self.arrow_at(d.to))
         } else {
             None
         };
         let (source, target) = thunks.map_or((d.from, d.to), |(a, b)| (a.output, b.output));
-        let structural = open.products.contains_key(&source)
-            || (d.missing.is_none()
-                && (open.lists.contains_key(&source) || open.variants.contains_key(&source)));
+        let structural = open.has_product(source)
+            || (d.missing.is_none() && (open.has_list(source) || open.has_variant(source)));
         // DefaultTuple.both. A positional projection is already a
         // demand for a product, even before we know its arity. The
         // probe must see the same alternatives as an ordinary join.
@@ -564,10 +574,19 @@ impl Graph {
     }
 
     pub(super) fn leaf(&self, id: Id) -> bool {
-        !self.products.contains_key(&id)
-            && !self.lists.contains_key(&id)
-            && !self.variants.contains_key(&id)
-            && self.ports[id].arrow.is_none()
+        let port = &self.ports[id];
+        let leaf = !(port.has_product()
+            || port.has_variant()
+            || port.item.is_some()
+            || port.arrow.is_some());
+        debug_assert_eq!(
+            leaf,
+            !self.products.contains_key(&id)
+                && !self.has_list(id)
+                && !self.variants.contains_key(&id)
+                && port.arrow.is_none()
+        );
+        leaf
     }
 
     // A helper can call this method through an instantiated dictionary.
@@ -575,7 +594,8 @@ impl Graph {
     pub(super) fn method_calls(&self) -> attached::Calls {
         if self.keyed_sites.is_empty()
             && self.methods.is_empty()
-            && !self.ports.iter().any(|p| p.arrow.is_some())
+            && self.arrows.is_empty()
+            && !self.has_direct()
         {
             attached::Calls::Leaf
         } else {
@@ -600,7 +620,7 @@ impl Graph {
             if pos && self.leaf(i) && !self.product_bounds.is_empty() {
                 visit(
                     self.value_root(i),
-                    |j| &self.ports[j].before,
+                    |j| &self.before[j],
                     |j| {
                         work.extend(
                             self.product_bounds
@@ -612,9 +632,9 @@ impl Graph {
                     },
                 );
             }
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 work.extend([(a.input, !pos), (a.output, pos)]);
-            } else if let Some(&child) = self.lists.get(&i) {
+            } else if let Some(child) = self.list_center(i) {
                 work.push((child, pos));
             } else if let Some((_, child)) = self.variants.get(&i) {
                 work.push((*child, pos));
@@ -692,7 +712,7 @@ impl Graph {
     pub fn join_values(&mut self, left: Id, right: Id) -> Id {
         let out = self.port();
         self.branches(out, [left, right]);
-        if self.ports[left].top || self.ports[right].top {
+        if self.ports[left].top() || self.ports[right].top() {
             self.annotate_top(out);
             return out;
         }
@@ -725,13 +745,16 @@ impl Graph {
     pub fn note_branch_join(&mut self, out: Id) {
         // Ports are append-only. A snapshot copies both the port
         // flags and the set, which still determines iteration order.
-        self.ports[out].branch_join = true;
-        self.covariant_joins.insert(out);
+        self.ports[out].set_branch_join(true);
+        self.insert_join(out);
     }
 
     fn branch_join(&self, id: Id) -> bool {
-        let joined = self.ports[id].branch_join;
-        debug_assert_eq!(joined, self.covariant_joins.contains(&id));
+        let joined = self.ports[id].branch_join();
+        debug_assert_eq!(
+            joined,
+            self.covariant_joins.contains_key(&self.logical_id(id))
+        );
         joined
     }
 
@@ -792,26 +815,32 @@ impl Graph {
     }
 
     pub fn record_kind(&self, id: Id) -> Option<bool> {
+        self.record_kind_with(id, || {
+            let mut concrete = false;
+            visit(
+                id,
+                |i| &self.before[i],
+                |i| concrete |= self.ports[i].lower != Bound::default(),
+            );
+            concrete
+        })
+    }
+
+    fn record_kind_with(&self, id: Id, concrete: impl FnOnce() -> bool) -> Option<bool> {
         if let Some(fields) = self.products.get(&id) {
             return Some(!product::tuple(fields));
         }
         let p = &self.ports[id];
-        if p.top
+        if p.top()
             || p.arrow.is_some()
             || p.upper.is_some()
             || p.lower != Bound::default()
-            || self.lists.contains_key(&id)
-            || self.variants.contains_key(&id)
+            || self.has_list(id)
+            || self.has_variant(id)
         {
             return Some(false);
         }
-        let mut concrete = false;
-        visit(
-            id,
-            |i| &self.ports[i].before,
-            |i| concrete |= self.ports[i].lower != Bound::default(),
-        );
-        concrete.then_some(false)
+        concrete().then_some(false)
     }
 
     // A closed scalar use contributes a constant to the shared
@@ -822,7 +851,7 @@ impl Graph {
     }
 
     pub fn unconstrained(&self, id: Id) -> bool {
-        !self.ports[id].top && self.free_leaf(id) && self.receiver_bound(id) == Bound::NEVER
+        !self.ports[id].top() && self.free_leaf(id) && self.receiver_bound(id) == Bound::NEVER
     }
 
     pub fn require(&mut self, i: Id, b: Bound) {
@@ -840,13 +869,22 @@ impl Graph {
         self.require(i, b);
         let port = &mut self.ports[i];
         port.lower = port.lower.join(b);
-        port.annotated = true;
+        port.set_annotated(true);
     }
 
     // Follow the same incoming edges for nominal selection and the
     // effect-method fallback. A union with a non-string alternative cannot select a string method.
     pub fn companion<'a>(&self, i: Id, all: &text::Lookup<'a>) -> Option<&'a text::Interface> {
-        if self.lists.contains_key(&i) {
+        self.companion_with(i, all, || self.receiver_bound(i))
+    }
+
+    fn companion_with<'a>(
+        &self,
+        i: Id,
+        all: &text::Lookup<'a>,
+        lower: impl FnOnce() -> Bound,
+    ) -> Option<&'a text::Interface> {
+        if self.has_list(i) {
             all.get(text::LIST)
         } else if let Some((head, _)) = self.variants.get(&i) {
             match head.owner {
@@ -858,7 +896,7 @@ impl Graph {
                 _ => None,
             }
         } else {
-            let bound = self.receiver_bound(i);
+            let bound = lower();
             if bound == Bound::scalar(Base::Str) {
                 all.get(text::STRINGS)
             } else if bound == Bound::scalar(Base::Float) {
@@ -877,7 +915,7 @@ impl Graph {
         let mut lower = Bound::default();
         visit(
             i,
-            |k| &self.ports[k].before,
+            |k| &self.before[k],
             |k| {
                 lower = lower.join(self.ports[k].lower);
                 observe(k);
@@ -886,23 +924,13 @@ impl Graph {
         lower
     }
 
-    pub fn effect_receiver(&self, i: Id) -> bool {
-        let lower = self.receiver_bound(i);
-        // §5.8a. The companion lookup already had priority on a
-        // known string. A method absent there can still handle its row.
-        self.ports[i].arrow.is_none()
-            && (lower == Bound::scalar(Base::Str) || !lower.scalars.contains(Base::Str))
-    }
-
     pub fn row(&mut self) -> Id {
-        let i = self.rows.len();
-        self.rows.push(Predecessors::new());
-        i
+        self.rows.new_row()
     }
 
     pub fn include(&mut self, from: Id, to: Id) {
         if from != to {
-            self.rows[to].push(from);
+            self.rows.include(from, to);
         }
     }
 
@@ -918,14 +946,13 @@ impl Graph {
     }
 
     pub fn forward(&mut self, from: Id, to: Id) {
-        self.include(from, to);
         if from != to {
-            self.forwarded.entry(to).or_default().push(from);
+            self.rows.forward(from, to);
         }
     }
 
     fn forwarding(&self, to: Id) -> Option<&[Id]> {
-        self.forwarded.get(&to).map(Predecessors::as_slice)
+        self.rows.forwarding(to)
     }
 
     // A conversion emits its target only if the source reaches this
@@ -985,28 +1012,49 @@ impl Graph {
 
     pub fn arrow(&mut self, input: Id, output: Id, latent: Id) -> Id {
         let i = self.port();
-        self.ports[i].arrow = Some(Arrow {
-            input,
-            output,
-            latent,
-        });
+        self.install_arrow(
+            i,
+            Arrow {
+                input,
+                output,
+                latent,
+            },
+        );
         i
     }
 
+    fn install_arrow(&mut self, i: Id, a: Arrow) {
+        assert!(self.ports[i].arrow.is_none());
+        self.ports[a.input].sequence.mark_domain();
+        self.ports[i].arrow = self.wide_arrows.store(i, self.arrows.len());
+        self.arrows.push((i, a));
+    }
+
+    fn arrow_at(&self, i: Id) -> Option<Arrow> {
+        self.ports[i].arrow_in(i, &self.arrows, &self.wide_arrows)
+    }
+
+    fn initial_arrows(&self) -> shape::Arrows<'_> {
+        shape::Arrows {
+            len: self.ports.len(),
+            entries: &self.arrows,
+        }
+    }
+
     pub(super) fn mark_block_document(&mut self, value: Id) {
-        self.ports[value].block_document = true;
+        self.ports[value].set_block_document(true);
     }
 
     pub(super) fn is_block_document(&self, value: Id) -> bool {
-        self.ports[value].block_document
+        self.ports[value].block_document()
     }
 
     pub(super) fn arrow_output(&self, i: Id) -> Option<Id> {
-        Some(self.ports[i].arrow?.output)
+        Some(self.arrow_at(i)?.output)
     }
 
     pub(super) fn arrow_input(&self, i: Id) -> Option<Id> {
-        Some(self.ports[i].arrow?.input)
+        Some(self.arrow_at(i)?.input)
     }
     pub(super) fn request_format(&mut self, receiver: Id, role: Formatting, explicit: bool) {
         self.displays.push((receiver, role));
@@ -1064,7 +1112,7 @@ impl Graph {
     // None permits non-scalar types (including the top type any).
     pub(super) fn written_scalar_result(&mut self, i: Id) -> Option<Bound> {
         let p = &mut self.ports[i];
-        if p.annotated {
+        if p.annotated() {
             // Range has its own producer/sequence model; this check is
             // restricted to the primitive scalar, unit and empty bounds.
             p.written_scalar_result = p.upper.filter(|bound| !bound.range);
@@ -1077,17 +1125,17 @@ impl Graph {
     }
 
     pub(super) fn is_top(&self, id: Id) -> bool {
-        self.ports[id].top
+        self.ports[id].top()
     }
 
     pub(super) fn annotate_top(&mut self, id: Id) {
         self.has_top = true;
-        self.ports[id].top = true;
-        self.ports[id].annotated = true;
+        self.ports[id].set_top(true);
+        self.ports[id].set_annotated(true);
     }
 
     pub fn callable(&mut self, i: Id) -> Arrow {
-        self.ports[i].needs_arrow = true;
+        self.ports[i].set_needs_arrow(true);
         self.materialize(i)
     }
 
@@ -1095,18 +1143,18 @@ impl Graph {
     // declaration. A one-way flow would allow a fresh, unrelated output.
     pub fn parameter_arrow(&mut self, i: Id, input: Option<Id>, output: Option<Id>) -> Arrow {
         debug_assert!(self.ports[i].arrow.is_none());
-        self.ports[i].needs_arrow = true;
+        self.ports[i].set_needs_arrow(true);
         let arrow = Arrow {
             input: input.unwrap_or_else(|| self.port()),
             output: output.unwrap_or_else(|| self.port()),
             latent: self.row(),
         };
-        self.ports[i].arrow = Some(arrow);
+        self.install_arrow(i, arrow);
         arrow
     }
 
     fn materialize(&mut self, i: Id) -> Arrow {
-        if let Some(a) = self.ports[i].arrow {
+        if let Some(a) = self.arrow_at(i) {
             return a;
         }
         let a = Arrow {
@@ -1114,14 +1162,14 @@ impl Graph {
             output: self.port(),
             latent: self.row(),
         };
-        self.ports[i].arrow = Some(a);
+        self.install_arrow(i, a);
         a
     }
 
     pub fn flow(&mut self, from: Id, to: Id) {
         // T ≤ any needs no shape equation. Evaluation and latent rows
         // still belong to the expression supplying the value.
-        if from != to && !self.ports[to].top {
+        if from != to && !self.ports[to].top() {
             self.pending.push_back((from, to));
         }
     }
@@ -1140,7 +1188,7 @@ impl Graph {
     // per signature, even after SCC condensation.
     pub fn argument(&mut self, row: Id, before: usize, pending: bool) -> Option<Id> {
         #[cfg(test)]
-        let incoming = self.rows[row].clone();
+        let incoming = Predecessors::from_slice(&self.rows[row]);
         let arg = if pending
             || !self.rows[row].is_empty()
             || self.operations[before..].iter().any(|(i, _)| *i == row)
@@ -1148,7 +1196,7 @@ impl Graph {
             Some(row)
         } else {
             if row + 1 == self.rows.len() {
-                self.rows.pop();
+                self.rows.pop_empty();
             }
             None
         };
@@ -1159,11 +1207,18 @@ impl Graph {
 
     // Record independently opened product demands at the actual
     // source stage, after any argument omission/packing is decided.
-    pub fn call_from_source(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id, site: &Node) -> Id {
-        if let Some(arrow) = self.ports[f].arrow {
+    pub fn call_from_source(
+        &mut self,
+        f: CallTarget,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: &Node,
+    ) -> Id {
+        if let Some(arrow) = f.arrow(self) {
             self.note_source_product_domain(arrow.input, site);
             if self.ports[arrow.input].arrow.is_some()
-                && let Some(supplied) = self.ports[x].arrow
+                && let Some(supplied) = self.arrow_at(x)
             {
                 // Contravariance already carries the supplied
                 // callback's domain to the expected callback input.
@@ -1183,8 +1238,8 @@ impl Graph {
         // A staged fold may have received its seed in an earlier
         // graph. Its shape can first appear on the callback domain,
         // once the application and its back edge have both been solved.
-        if let Some(cb) = self.ports[x].arrow
-            && let Some(next) = self.ports[cb.output].arrow
+        if let Some(cb) = self.arrow_at(x)
+            && let Some(next) = self.arrow_at(cb.output)
         {
             self.column_site(site, cb.input, Some(next.input), None);
         }
@@ -1201,12 +1256,12 @@ impl Graph {
     }
 
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
-        self.apply_argument(f, x, arg, now, None)
+        self.apply_argument(f.into(), x, arg, now, None)
     }
 
     pub(super) fn apply_argument(
         &mut self,
-        f: Id,
+        f: CallTarget,
         x: Id,
         arg: Option<Id>,
         now: Id,
@@ -1214,8 +1269,12 @@ impl Graph {
     ) -> Id {
         #[cfg(test)]
         let source = routes::observations::application::start(self, f, x, arg, now);
-        let a = self.callable(f);
-        let checked = self.expected_argument(f, x, a, site);
+        let a = f.callable(self);
+        let checked = match f {
+            CallTarget::Value(id) => self.expected_argument(id, x, a, site),
+            // A direct opening has no casts or method boundary to settle.
+            CallTarget::Direct(_) => Some(x),
+        };
         #[cfg(test)]
         let before = source.map(|s| s.call(self, a, checked.unwrap_or(x)));
         if let Some(checked) = checked {
@@ -1246,7 +1305,8 @@ impl Graph {
             before.finish(self, result);
         }
         if !self.locals.is_empty()
-            && let Some(mut template) = self.locals.remove(&f)
+            && let CallTarget::Value(id) = f
+            && let Some(mut template) = self.locals.remove(&id)
         {
             let local = Rc::make_mut(&mut template);
             // Reopening a partial application must keep the original
@@ -1283,7 +1343,7 @@ impl Graph {
     // The cut graph and its continuation share only the original shape
     // equations. include_default appends edges without changing the heads.
     // Decline when either prepass can add ports or rewrite that prefix.
-    pub(super) fn default_prefix(&self) -> Option<shape::Prefix> {
+    pub(super) fn default_prefix(&self) -> Option<ShapeWork> {
         if self.pending.is_empty()
             || !self.indexed_writes.is_empty()
             || self.has_top
@@ -1296,7 +1356,9 @@ impl Graph {
         {
             return None;
         }
-        self.initial_shapes().prefix(&self.pending)
+        self.initial_shapes()
+            .prefix(&self.pending)
+            .map(ShapeWork::Prefix)
     }
 
     // A list producer can establish its companion even when a later
@@ -1306,7 +1368,7 @@ impl Graph {
         // A method outside a structural join still needs the ordinary
         // complete probe, in particular at a module header cut.
         if self.products.is_empty()
-            || self.lists.is_empty()
+            || self.list_heads.is_empty()
             || (self.elements.is_empty() && self.indexed_writes.is_empty())
             || self.list_joins().next().is_none()
         {
@@ -1323,14 +1385,14 @@ impl Graph {
     }
 
     fn initial_shapes(&self) -> shape::Classes {
-        let shapes = shape::Classes::new(
-            self.ports.iter().map(|p| p.arrow),
+        let shapes = shape::Classes::seeded(
+            self.initial_arrows(),
             &self.products,
-            &self.lists,
+            self.list_pairs(),
             &self.variants,
         );
         if self.has_top {
-            shapes.with_top_fields(self.ports.iter().map(|p| p.top), self.option_owner)
+            shapes.with_top_fields(self.ports.iter().map(|p| p.top()), self.option_owner)
         } else {
             shapes
         }
@@ -1338,10 +1400,14 @@ impl Graph {
 
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
-    pub(super) fn solve_inner(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
-        if !self.indexed_writes.is_empty() && !self.resolve_writes()? {
-            return Some(false);
+    pub(super) fn solve_inner(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
+        if !self.indexed_writes.is_empty() {
+            return self.solve_writes(prefix);
         }
+        self.solve_after_writes(prefix)
+    }
+
+    fn solve_after_writes(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         let compatible = self.casts.is_none() || self.resolve_casts();
         let result = self.solve_constraints(prefix);
         // Keep shape diagnostics. Even when shape comparison itself is
@@ -1352,10 +1418,10 @@ impl Graph {
     // Select the writable Index contract from independent evidence.
     // In particular, the key or the receiver can be an alias whose
     // value edges have not yet been decomposed when the write is read.
-    fn resolve_writes(&mut self) -> Option<bool> {
+    fn resolve_writes(&mut self, model: Option<&mut ShapeWork>) -> Option<bool> {
         let mut writes = std::mem::take(&mut self.indexed_writes);
         let mut evidence = self.probe();
-        let mut prepared = evidence.prepare_shapes(None);
+        let mut prepared = evidence.prepare_shapes(model);
         if prepared.is_none() && !self.covariant_joins.is_empty() {
             let joins = writes
                 .iter()
@@ -1430,11 +1496,7 @@ impl Graph {
         drop(upper);
         // After removing forced text writes, a reduced probe must
         // establish each remaining receiver independently of the RHS.
-        if deferred
-            && writes
-                .iter()
-                .any(|(id, ..)| !evidence.lists.contains_key(id))
-        {
+        if deferred && writes.iter().any(|(id, ..)| !evidence.has_list(*id)) {
             return None;
         }
         if !writes.is_empty() && evidence.has_top && !evidence.propagate_top() {
@@ -1446,10 +1508,8 @@ impl Graph {
             PortSet::default()
         } else {
             self.product_write_demands(writes.iter().filter_map(|&(center, _, rhs, old, _)| {
-                (old.is_none()
-                    && evidence.free_leaf(center)
-                    && evidence.products.contains_key(&rhs))
-                .then_some(center)
+                (old.is_none() && evidence.free_leaf(center) && evidence.has_product(rhs))
+                    .then_some(center)
             }))
         };
         let choices = self.unresolved_item_choices(
@@ -1464,9 +1524,8 @@ impl Graph {
             // at a solved top slot contributes no new payload shape.
             if old.is_none()
                 && evidence
-                    .lists
-                    .get(&center)
-                    .is_some_and(|&item| evidence.ports[item].top)
+                    .list_center(center)
+                    .is_some_and(|item| evidence.ports[item].top())
             {
                 continue;
             }
@@ -1477,15 +1536,12 @@ impl Graph {
             if old.is_none()
                 && evidence.has_top
                 && evidence
-                    .lists
-                    .get(&center)
-                    .is_some_and(|&id| evidence.projects_top(id))
+                    .list_center(center)
+                    .is_some_and(|id| evidence.projects_top(id))
             {
                 self.note_branch_join(item);
             }
-            let list = self.indexed_sequence(item);
-            self.ports[list].explicit_item_reads_only = old.is_none();
-            self.flow(center, list);
+            self.write_receiver(center, item, old.is_none());
             // A resolved target can check each structural branch now.
             // Do not let an incompatible arm hide behind the other one.
             if old.is_none()
@@ -1502,12 +1558,11 @@ impl Graph {
             let checked = self.in_module(module, |g| g.expected(rhs, item));
             if old.is_none()
                 && evidence
-                    .lists
-                    .get(&center)
-                    .is_some_and(|id| choices.contains(id))
-                && (evidence.products.contains_key(&rhs)
-                    || evidence.lists.contains_key(&rhs)
-                    || evidence.variants.contains_key(&rhs))
+                    .list_center(center)
+                    .is_some_and(|id| choices.contains(&id))
+                && (evidence.has_product(rhs)
+                    || evidence.has_list(rhs)
+                    || evidence.has_variant(rhs))
             {
                 self.structure_bound(item, checked);
                 continue;
@@ -1515,22 +1570,22 @@ impl Graph {
             // A product written to an open receiver is a lower bound.
             // Equating its shape with an unknown input would drop its
             // field types and fix the layout before a caller supplies any.
-            let read_tuple = evidence.lists.get(&center).is_some_and(|id| {
-                evidence.products.get(id).is_some_and(|xs| {
+            let read_tuple = evidence.list_center(center).is_some_and(|id| {
+                evidence.products.get(&id).is_some_and(|xs| {
                     product::tuple(xs)
                         && xs.values().all(|&v| {
                             let p = &evidence.ports[v];
                             evidence.leaf(v)
-                                && !p.annotated
-                                && !p.top
+                                && !p.annotated()
+                                && !p.top()
                                 && p.upper.is_none()
                                 && p.lower == Bound::NEVER
                         })
-                }) && !evidence.provided.contains(id)
-                    && self.products.contains_key(&rhs)
+                }) && !evidence.provided.contains(&id)
+                    && self.has_product(rhs)
             });
             if old.is_none()
-                && evidence.products.contains_key(&rhs)
+                && evidence.has_product(rhs)
                 && (evidence.free_leaf(center) || read_tuple)
             {
                 self.write_product(
@@ -1539,10 +1594,7 @@ impl Graph {
                     checked,
                     read_tuple || product_reads.contains(&center),
                 );
-            } else if old.is_none()
-                && evidence.lists.contains_key(&rhs)
-                && evidence.free_leaf(center)
-            {
+            } else if old.is_none() && evidence.has_list(rhs) && evidence.free_leaf(center) {
                 // A sequence also supplies a structural lower bound. Its
                 // caller may store the whole value in an any element.
                 self.structure_bound(item, checked);
@@ -1553,7 +1605,7 @@ impl Graph {
         Some(true)
     }
 
-    fn solve_constraints(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+    fn solve_constraints(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         // A family may transfer a list from a producer to an as yet
         // unshaped receiver. Only in this case can new value edges
         // require another structural closure.
@@ -1579,7 +1631,7 @@ impl Graph {
             } else {
                 for (s, t) in links {
                     if s != t {
-                        self.ports[t].before.push(s);
+                        self.before.push(t, s);
                     }
                 }
             }
@@ -1587,7 +1639,7 @@ impl Graph {
         self.finish_values()
     }
 
-    fn prepare_shapes(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+    fn prepare_shapes(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         let prefix = if self.meet_option_inputs() {
             None
         } else {
@@ -1639,6 +1691,17 @@ impl Graph {
     }
 
     pub(super) fn finish_values(&mut self) -> Option<bool> {
+        self.finish_values_from(UpperDelta::default())
+    }
+
+    fn finish_values_from(&mut self, mut initial: UpperDelta) -> Option<bool> {
+        debug_assert!(
+            initial.0.is_none()
+                || (self.elements.is_empty()
+                    && self.operators.is_empty()
+                    && self.comparisons.is_empty()
+                    && self.role_slots.is_none())
+        );
         self.settle_projections();
         let mut init = self.initializer;
         let mut upper = loop {
@@ -1665,7 +1728,7 @@ impl Graph {
             // The operator solver can close a division behind a cycle
             // of invariant list aliases that the acyclic wave left open.
             let pending = self.operators.len();
-            let mut upper = UpperDelta::default();
+            let mut upper = std::mem::take(&mut initial);
             if !self.resolve_operators(&mut upper)? {
                 return Some(false);
             }
@@ -1690,7 +1753,7 @@ impl Graph {
                         .products
                         .get(&receiver)
                         .is_some_and(|fields| !product::tuple(fields))
-                    || self.variants.contains_key(&receiver) && !self.constructor_value(receiver))
+                    || self.has_variant(receiver) && !self.constructor_value(receiver))
             {
                 return Some(false);
             }
@@ -1723,16 +1786,13 @@ impl Graph {
         if self.has_structured_bounds() || !self.spreads.is_empty() {
             return false;
         }
-        let mut arrows = false;
-        for (i, p) in self.ports.iter().enumerate() {
-            if let Some(a) = p.arrow {
-                if a.input >= i || a.output >= i || p.upper.is_some() || p.lower != Bound::NEVER {
-                    return false;
-                }
-                arrows = true;
+        for &(i, a) in self.arrows.iter() {
+            let p = &self.ports[i];
+            if a.input >= i || a.output >= i || p.upper.is_some() || p.lower != Bound::NEVER {
+                return false;
             }
         }
-        !arrows
+        (self.arrows.is_empty() && !self.has_direct())
             || (self.containers.is_empty()
                 && self
                     .pending
@@ -1743,7 +1803,7 @@ impl Graph {
     fn align_products(
         &mut self,
         width: &mut width::Width,
-        prefix: Option<&mut shape::Prefix>,
+        prefix: Option<&mut ShapeWork>,
     ) -> Option<bool> {
         self.align_with_cut(width, prefix, None)
     }
@@ -1771,24 +1831,54 @@ impl Graph {
     fn align_with_cut(
         &mut self,
         width: &mut width::Width,
-        prefix: Option<&mut shape::Prefix>,
-        cut: Option<&mut default_shapes::Cut>,
+        prefix: Option<&mut ShapeWork>,
+        mut cut: Option<&mut default_shapes::Cut>,
     ) -> Option<bool> {
         // include_default can introduce new structural bounds between
         // the cut and the continuation. Sharing their sequence fields
         // may add ports beyond the cached shape table.
         let prefix = prefix.filter(|_| !self.deferred_sequences());
         if prefix.is_none() && self.only_scalar_edges() {
+            if !self.pending.is_empty() {
+                self.before.prepare(self.ports.len());
+            }
             let mut incoming = Incoming::new(self.ports.len());
             for (s, t) in self.pending.drain(..) {
                 if incoming.insert(s, t) {
-                    self.ports[t].before.push(s);
+                    self.before.push(t, s);
                 }
             }
             return Some(true);
         }
-        // First close the *shape* equations. Do not unfold a recursive
-        // arrow, and never equate its two endpoints' effect rows.
+        let mut fresh;
+        let plan = if let Some(work) = prefix {
+            work
+        } else {
+            fresh = ShapeWork::plan(self);
+            &mut fresh
+        };
+        match plan {
+            ShapeWork::Closed(model) => {
+                if let Some(info) = cut.as_deref_mut() {
+                    info.common_model = true;
+                }
+                let shapes = model.install(self);
+                self.expand_shapes(width, shapes, cut)
+            }
+            ShapeWork::Prefix(start) => self.align_separate(width, Some(start), cut),
+            ShapeWork::BeforeWrites(_) => unreachable!("index cut not discharged"),
+            ShapeWork::Separate => self.align_separate(width, None, cut),
+        }
+    }
+
+    // Keep alternative sources apart when a common constructor model
+    // cannot certify all the picks. Retain the ordered conflict walk.
+    fn align_separate(
+        &mut self,
+        width: &mut width::Width,
+        prefix: Option<&mut shape::Prefix>,
+        cut: Option<&mut default_shapes::Cut>,
+    ) -> Option<bool> {
         self.split_join_bounds();
         self.split_fixed_product_joins();
         if !self.prepare_dense() {
@@ -1827,12 +1917,24 @@ impl Graph {
                 &mut retry
             }
         };
+        // Disjoint inputs can have lost their outgoing edges in either
+        // closure above. Check before element resolution appends new ones.
+        let cut = cut.filter(|c| c.initial == self.pending.len());
         if self.resolve_elements(shapes).is_none() {
             if shapes.len() != self.ports.len() {
                 return None;
             }
             return self.shape_demands(shapes).conflict().then_some(false);
         }
+        self.expand_shapes(width, shapes, cut)
+    }
+
+    fn expand_shapes(
+        &mut self,
+        width: &mut width::Width,
+        shapes: &shape::Classes,
+        cut: Option<&mut default_shapes::Cut>,
+    ) -> Option<bool> {
         if let Some(cut) = cut {
             cut.observe(self, shapes);
         }
@@ -1855,6 +1957,9 @@ impl Graph {
             width.spreads(self, shapes, &mut expanded)?;
         }
         let mut incoming = Incoming::new(self.ports.len());
+        if !self.pending.is_empty() {
+            self.before.prepare(self.ports.len());
+        }
         let mut centers = lists::Centers::default();
         let mut sequence_edges = Vec::new();
         let mut enum_sources = PortMap::<smallvec::SmallVec<[Id; 2]>>::default();
@@ -1888,8 +1993,8 @@ impl Graph {
                             }
                         }
                     }
-                    let a = self.ports[s].arrow?;
-                    let b = self.ports[t].arrow?;
+                    let a = self.arrow_at(s)?;
+                    let b = self.arrow_at(t)?;
                     self.flow(b.input, a.input);
                     self.flow(a.output, b.output);
                     self.forward(a.latent, b.latent);
@@ -1902,8 +2007,8 @@ impl Graph {
                     // A closed nominal payload can flow unchanged. The target
                     // still has its own nominal site. Never copy an open
                     // payload or share its directional bounds.
-                    if self.closed_nominals.contains(&s) && !self.variants.contains_key(&t) {
-                        self.variants.insert(t, self.variants[&s].clone());
+                    if self.closed_nominals.contains(&s) && !self.has_variant(t) {
+                        self.insert_variant(t, self.variants[&s].clone());
                         self.closed_nominals.insert(t);
                     }
                     let mut payload = |i| {
@@ -1918,7 +2023,7 @@ impl Graph {
                         if head.owner == Nominal::Reference {
                             reference_payloads.insert(child);
                         }
-                        self.variants.insert(i, (head.clone(), child));
+                        self.insert_variant(i, (head.clone(), child));
                         Some(child)
                     };
                     let from = payload(s)?;
@@ -1932,7 +2037,7 @@ impl Graph {
                 Shape::Product(fields) => {
                     width.align(self, s, t, fields, &mut expanded)?;
                 }
-                Shape::Unknown => self.ports[t].before.push(s),
+                Shape::Unknown => self.before.push(t, s),
                 Shape::Conflict => return None,
             }
         }
@@ -1941,7 +2046,26 @@ impl Graph {
             return Some(false);
         }
         self.equality_sites(shapes);
-        if !self.resolve_families(sequence_edges) {
+        // Reject concrete shape conflicts in this fragment. An arbitrary
+        // unknown value still accepts any lower, including an arrow.
+        // Only existence matters here. Visit the materialized heads
+        // directly instead of probing three maps per bounded scalar.
+        // Keep the original edge order for the diagnostic walk.
+        let bounded = |p: &Port| p.lower != Bound::default() || p.upper.is_some();
+        let (scratch, witness) = if self.arrows.iter().any(|&(i, _)| bounded(&self.ports[i]))
+            || self
+                .products
+                .keys()
+                .chain(self.list_heads.values())
+                .chain(self.variants.keys())
+                .any(|&i| bounded(&self.ports[i]))
+        {
+            // The diagnostic below still needs the original order.
+            (Vec::new(), Some(incoming))
+        } else {
+            (incoming.into_scratch(), None)
+        };
+        if !self.resolve_families(sequence_edges, scratch) {
             return Some(false);
         }
         // An input is forced to be an enum only by a demand downstream.
@@ -1963,20 +2087,7 @@ impl Graph {
                 }
             }
         }
-        // Reject concrete shape conflicts in this fragment. An arbitrary
-        // unknown value still accepts any lower, including an arrow.
-        // Only existence matters here. Visit the materialized heads
-        // directly instead of probing three maps per bounded scalar.
-        // Keep the original edge order for the diagnostic walk.
-        let bounded = |p: &Port| p.lower != Bound::default() || p.upper.is_some();
-        if self.ports.iter().any(|p| p.arrow.is_some() && bounded(p))
-            || self
-                .products
-                .keys()
-                .chain(self.lists.keys())
-                .chain(self.variants.keys())
-                .any(|&i| bounded(&self.ports[i]))
-        {
+        if let Some(incoming) = witness {
             // A further curried stage cannot fit a written terminal
             // scalar. An explicit any has no scalar upper bound.
             return (self.binding_arrows.iter().any(|&(_, result)| {
@@ -1994,7 +2105,7 @@ impl Graph {
         if head.owner == Nominal::Reference {
             // Reopening a projected run field creates two ports. They
             // represent the same cell across reads and writes (§4.6).
-            let a = self.ports[item].arrow.expect("reference shape");
+            let a = self.arrow_at(item).expect("reference shape");
             self.flow(a.input, a.output);
             self.flow(a.output, a.input);
         }
@@ -2011,7 +2122,7 @@ impl Graph {
         {
             self.closed_nominals.insert(id);
         }
-        self.variants.insert(id, (head, item));
+        self.insert_variant(id, (head, item));
         self.enum_sites.insert(id, provided);
         id
     }
@@ -2048,7 +2159,7 @@ impl Graph {
         if matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)) {
             self.declared_variants.insert(id);
         }
-        self.variants.insert(id, (head, item));
+        self.insert_variant(id, (head, item));
         self.enum_sites.insert(id, false);
     }
 
@@ -2069,20 +2180,20 @@ impl Graph {
             .ports
             .iter()
             .enumerate()
-            .filter_map(|(id, p)| p.top.then_some(id))
+            .filter_map(|(id, p)| p.top().then_some(id))
             .collect();
         while let Some(id) = work.pop() {
             if !self.free_leaf(id) {
                 return false;
             }
             for &to in &next[id] {
-                if !self.ports[to].top {
-                    self.ports[to].top = true;
+                if !self.ports[to].top() {
+                    self.ports[to].set_top(true);
                     work.push(to);
                 }
             }
         }
-        let top = |id: Id| self.ports[id].top;
+        let top = |id: Id| self.ports[id].top();
         !self.operators.iter().any(|&(id, ..)| top(id))
             && !self.comparisons.iter().any(|&(a, b, _)| top(a) || top(b))
             && !self.displays.iter().any(|&(id, _)| top(id))
@@ -2108,8 +2219,8 @@ impl Graph {
         #[cfg(test)]
         let base = self.rows.len();
         for &port in &ports {
-            if let Some(thunk) = self.ports[port].arrow
-                && let Some(a) = self.ports[thunk.output].arrow
+            if let Some(thunk) = self.arrow_at(port)
+                && let Some(a) = self.arrow_at(thunk.output)
             {
                 let strict = self.row();
                 self.forward(strict, a.latent);
@@ -2130,7 +2241,7 @@ impl Graph {
         if !self.defaults.is_empty() {
             let mut internal = Vec::new();
             self.interface(self.defaults.iter().map(|d| d.to), |i, pos| {
-                if pos && let Some(a) = self.ports[i].arrow {
+                if pos && let Some(a) = self.arrow_at(i) {
                     internal.push(a.latent);
                 }
             });
@@ -2163,21 +2274,23 @@ impl Graph {
             return Some(false);
         }
         for (id, p) in self.ports.iter().enumerate() {
-            if (p.top && p.upper.is_some()) || !p.accepts_lower() {
+            if (p.top() && p.upper.is_some()) || !p.accepts_lower() {
                 self.failed_bound = self.bound_failure(id);
-                if p.list_pin {
+                if p.list_pin() {
                     self.product_error = Some(ProductError::Type);
                 }
                 return Some(false);
             }
         }
-        self.trace_demands();
-        for p in self.ports.iter_mut() {
-            if p.annotated {
+        if !self.decision_only {
+            self.trace_demands();
+        }
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.annotated() {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the
                 // signed row graph and the producers' checks intact.
-                p.before.clear();
+                self.before.truncate(i, 0);
             }
         }
         Some(true)
@@ -2350,6 +2463,7 @@ mod alignment_tests {
                 g.flow(next, first);
                 let other = g.row();
                 g.include(other, row);
+                g.include(row, other);
             }
             None
         });
@@ -2368,7 +2482,7 @@ mod alignment_tests {
             assert_eq!(g.pending.capacity(), queue);
             assert!(g.pending.is_empty());
             assert_eq!(g.ports[0].lower, Bound::default());
-            assert!(g.ports[0].before.is_empty() && g.rows[0].is_empty());
+            assert!(g.before[0].is_empty() && g.rows[0].is_empty());
         });
     }
 
@@ -2388,12 +2502,12 @@ mod alignment_tests {
 
         let mut prefix = g.default_prefix().unwrap();
         assert_eq!(g.prepare_shapes(Some(&mut prefix)), Some(true));
-        let actual = g.ports[g.products[&alias][&key]].arrow.unwrap();
+        let actual = g.arrow_at(g.products[&alias][&key]).unwrap();
         assert_ne!(actual.input, input);
-        assert_eq!(g.lists[&actual.input], item);
-        assert_eq!(g.ports[actual.output].before.as_slice(), [output]);
+        assert_eq!(g.list_center(actual.input).unwrap(), item);
+        assert_eq!(&g.before[actual.output], [output]);
         assert_ne!(actual.latent, latent);
-        assert_eq!(g.rows[actual.latent].as_slice(), [latent]);
+        assert_eq!(&g.rows[actual.latent], [latent]);
         assert!(g.rows[latent].is_empty());
     }
 
@@ -2597,7 +2711,7 @@ mod alignment_tests {
         assert_eq!(conflict.probe().solve(), Some(false));
         assert_eq!(conflict.solve(), Some(false));
         assert_eq!(graph.prepare_shapes(None), Some(true));
-        assert_eq!(graph.ports[t].before.as_slice(), [b, a]);
+        assert_eq!(&graph.before[t], [b, a]);
         assert!(graph.pending.is_empty());
     }
 
@@ -2620,8 +2734,8 @@ mod alignment_tests {
         let mut prefix = full.default_prefix().unwrap();
         assert_eq!(full.solve_inner(Some(&mut prefix)), Some(false));
         assert_eq!(g.solve(), Some(false));
-        assert_eq!(g.ports[result].before.as_slice(), [y, x]);
-        assert_eq!(g.ports[result].before, full.ports[result].before);
+        assert_eq!(&g.before[result], [y, x]);
+        assert_eq!(g.before[result], full.before[result]);
     }
 
     #[test]
@@ -2637,8 +2751,8 @@ mod alignment_tests {
         connected.flow(f, target);
         assert!(!connected.only_scalar_edges());
         assert_eq!(connected.prepare_shapes(None), Some(true));
-        assert_eq!(connected.ports[x].before.as_slice(), [a]);
-        assert_eq!(connected.ports[b].before.as_slice(), [y]);
+        assert_eq!(&connected.before[x], [a]);
+        assert_eq!(&connected.before[b], [y]);
 
         let mut cyclic = g.clone();
         cyclic.parameter_arrow(x, Some(f), Some(y));

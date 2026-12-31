@@ -14,7 +14,7 @@ impl Graph {
         outer.extend_from_slice(&self.pure_rows);
         let exposed = |roots: &[Id], sinks: &mut Vec<Id>| {
             self.interface(roots.iter().copied(), |i, _| {
-                if let Some(a) = self.ports[i].arrow {
+                if let Some(a) = self.arrow_at(i) {
                     sinks.push(a.latent);
                     if let Some(r) = self.computations.get(&a.input) {
                         sinks.extend_from_slice(self.paths(r));
@@ -87,7 +87,7 @@ impl Graph {
             return false;
         }
         for &(from, to) in &self.pending {
-            self.ports[to].before.push(from);
+            self.before.push(to, from);
         }
         !self.check_locals()
     }
@@ -100,7 +100,7 @@ impl Graph {
         let mut sinks = vec![false; self.ports.len()];
         let mut next = vec![Vec::new(); self.ports.len()];
         for (i, p) in self.ports.iter().enumerate() {
-            for &j in &p.before {
+            for &j in &self.before[i] {
                 next[j].push(i);
             }
             let structured = !self.leaf(i);
@@ -150,7 +150,7 @@ impl Graph {
         // Monomorphic during the recursion of the group (§4.7).
         let mut shared = vec![false; if signed { self.ports.len() } else { 0 }];
         self.mark_interface(self.members.iter().copied(), |id, pos| {
-            if let Some(a) = self.ports[id].arrow {
+            if let Some(a) = self.arrow_at(id) {
                 for site in self.family_sites(a, pos) {
                     for (end, positive) in [
                         (site.payload, site.action.is_none()),
@@ -207,7 +207,7 @@ impl Graph {
             self.interface([result], |i, pos| {
                 if pos {
                     returns.push(i);
-                    if let Some(a) = self.ports[i].arrow {
+                    if let Some(a) = self.arrow_at(i) {
                         self.captured_ports(a.latent, &mut work);
                     }
                 } else {
@@ -228,7 +228,7 @@ impl Graph {
                 }
                 if seen[i] != Some((id, false)) {
                     seen[i] = Some((id, false));
-                    work.extend_from_slice(&self.ports[i].before);
+                    work.extend_from_slice(&self.before[i]);
                 }
             }
             if arguments.iter().any(|&i| seen[i] == Some((id, false))) {
@@ -271,7 +271,7 @@ impl Graph {
             let mut work = vec![id];
             while let Some(i) = work.pop() {
                 if seen.insert(i) {
-                    work.extend_from_slice(&self.ports[i].before);
+                    work.extend_from_slice(&self.before[i]);
                 }
             }
             found.extend(
@@ -290,8 +290,8 @@ impl Graph {
     // Shape closure is finished, so these are edges between solved ports.
     fn equate(&mut self, a: Id, b: Id, next: &mut [Vec<Id>]) {
         for (from, to) in [(a, b), (b, a)] {
-            if !self.ports[to].before.contains(&from) {
-                self.ports[to].before.push(from);
+            if !self.before[to].contains(&from) {
+                self.before.push(to, from);
                 next[from].push(to);
             }
         }
@@ -328,11 +328,7 @@ impl Graph {
                         return true;
                     }
                     if seen.insert(i) {
-                        work.extend_from_slice(if forward {
-                            &next[i]
-                        } else {
-                            &self.ports[i].before
-                        });
+                        work.extend_from_slice(if forward { &next[i] } else { &self.before[i] });
                     }
                 }
                 false
@@ -358,7 +354,7 @@ impl Graph {
             if self.signed.contains(&id) {
                 return true;
             }
-            match self.ports[id].arrow {
+            match self.arrow_at(id) {
                 Some(a) if self.environment.contains(&a.input) => id = a.output,
                 _ => return false,
             }
@@ -375,8 +371,8 @@ impl Graph {
         mut returns: Vec<Id>,
     ) -> Box<str> {
         let mut edges = Vec::new();
-        for (i, p) in self.ports.iter().enumerate() {
-            edges.extend(p.before.iter().map(|&j| (j, i)));
+        for i in 0..self.ports.len() {
+            edges.extend(self.before[i].iter().map(|&j| (j, i)));
             if sources[i] {
                 arguments.push(i);
             }

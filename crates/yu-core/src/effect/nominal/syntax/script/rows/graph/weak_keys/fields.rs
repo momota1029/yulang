@@ -70,7 +70,7 @@ impl Bindings {
             }
         }
         seen.extend(open);
-        seen.retain(|&i| !g.ports[i].annotated);
+        seen.retain(|&i| !g.ports[i].annotated());
         #[cfg(test)]
         observations::inputs(self, g, open, &visits, &seen);
         seen

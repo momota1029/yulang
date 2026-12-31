@@ -40,11 +40,11 @@ impl Graph {
             if kind.numeric() {
                 break;
             }
-            value = outer.lists[&value];
+            value = outer.list_center(value).unwrap();
             input = self.capture_sequence(input, kind);
         }
         let p = &outer.ports[value];
-        if p.annotated || p.list_pin {
+        if p.annotated() || p.list_pin() {
             self.annotate(input, p.lower);
         } else if let Some(b) = p.closed_number {
             self.supply(input, Bound::scalar(b));
@@ -103,7 +103,7 @@ impl Graph {
                     || self.captured_structure_inputs.contains(&value),
             });
         }
-        if let Some(&item) = self.lists.get(&value) {
+        if let Some(item) = self.list_center(value) {
             let kind = self.family(value);
             if !kind.numeric() {
                 let path = self.owner_path(item, left, depth + 1)?;
@@ -163,7 +163,7 @@ impl Graph {
 
     pub(in super::super) fn end_lambda(&mut self, output: Id, node: &Node) {
         let scope = self.closures.scopes.pop().unwrap();
-        let latent = self.ports[output].arrow.unwrap().latent;
+        let latent = self.arrow_at(output).unwrap().latent;
         self.closures.bodies.insert(latent, (node.clone(), scope));
     }
 
@@ -204,18 +204,18 @@ impl Graph {
     // another row does not imply that it receives the closure.
     pub(in super::super) fn fresh_callbacks(
         &self,
-        params: &HashMap<String, Id>,
+        params: &LexicalPorts,
         body: &Node,
     ) -> Box<[FreshCallback]> {
         if self.closures.bodies.is_empty()
-            || self.forwarded.is_empty()
+            || !self.rows.has_transfers()
             || !params.values().any(|i| self.computations.contains_key(i))
         {
             return Box::default();
         }
         let inputs: HashMap<_, _> = params
             .iter()
-            .filter_map(|(name, &i)| Some((self.ports[i].arrow?.latent, name)))
+            .filter_map(|(name, &i)| Some((self.arrow_at(i)?.latent, name)))
             .collect();
         let mut found = Vec::new();
         for (&to, &name) in &inputs {
@@ -236,7 +236,7 @@ impl Graph {
                         && let Some(captures) = self.capture_plan(scope, params)
                     {
                         found.push(FreshCallback {
-                            name: name.clone(),
+                            name: name.to_owned(),
                             start: node.text_range().start().into(),
                             local_binding: None,
                             captures,
@@ -248,11 +248,7 @@ impl Graph {
         found.sort_unstable_by(|a, b| (&a.name, a.start).cmp(&(&b.name, b.start)));
         found.into()
     }
-    fn capture_plan(
-        &self,
-        scope: &Scope,
-        params: &HashMap<String, Id>,
-    ) -> Option<Vec<(String, Capture)>> {
+    fn capture_plan(&self, scope: &Scope, params: &LexicalPorts) -> Option<Vec<(String, Capture)>> {
         let mut budget = TREE_LIMIT;
         let mut fields = Vec::with_capacity(scope.captures.len());
         for (name, &id) in &scope.captures {
@@ -296,7 +292,7 @@ impl Graph {
             }
             return Some(Capture::Record(record));
         }
-        if self.lists.contains_key(&id) {
+        if self.has_list(id) {
             return Some(Capture::Value);
         }
         let bound = self.ports[id].lower;

@@ -86,7 +86,7 @@ impl Driver<'_> {
         variables: Vec<Id>,
     ) -> Check<Vec<usize>> {
         let now = g.row();
-        let params = HashMap::from([(body.left.clone(), record), (body.right.clone(), record)]);
+        let params = LexicalPorts::from([(&body.left, record), (&body.right, record)]);
         let mut schedule = Schedule::default();
         let locals = HashMap::new();
         let mut dots = Vec::new();

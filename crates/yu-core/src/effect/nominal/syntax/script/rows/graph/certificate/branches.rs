@@ -19,7 +19,7 @@ impl Graph {
         let Ty::Arrow(_, row, _) = out.as_ref() else {
             return None;
         };
-        let selected = self.ports[self.ports[root].arrow?.output].arrow?;
+        let selected = self.arrow_at(self.arrow_at(root)?.output)?;
         let input = self.computations.get(&selected.input)?;
         let paths = self.paths(input);
         if paths.len() < 2
@@ -57,7 +57,7 @@ impl Graph {
             reports.push(format!("⟨{path},{allowed:?},{removed:?}⟩"));
         }
         let result = selected.latent;
-        let selector = self.ports[root].arrow?.latent;
+        let selector = self.arrow_at(root)?.latent;
         let starts: Vec<_> = self
             .operations
             .iter()

@@ -41,7 +41,7 @@ pub(super) fn capture(
         let mut fixed = Vec::new();
         let mut edges = Vec::new();
         for (slot, p) in g.ports.iter().enumerate() {
-            edges.extend(p.before.iter().map(|&source| (slot, source)));
+            edges.extend(g.before[slot].iter().map(|&source| (slot, source)));
             if p.lower != Bound::NEVER {
                 fixed.push(slot);
             }

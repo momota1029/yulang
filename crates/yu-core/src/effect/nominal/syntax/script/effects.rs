@@ -68,6 +68,14 @@ pub(super) use catalog::{Catalog, Template};
 const PRODUCT_LIMIT: usize = 4096;
 const PRODUCT_DEPTH: usize = 128;
 
+// Static part of an inline catch in a fixed catalog. The current
+// visibility and the delimiter identity never belong to this table.
+pub(super) struct Catch {
+    body: Node,
+    arms: Rc<catalog::Arms>,
+    parents: Rc<Vec<u64>>,
+}
+
 #[derive(Default)]
 pub(super) struct Effects {
     pub(super) in_box: bool,
@@ -827,10 +835,38 @@ impl Driver<'_> {
     }
 
     pub(super) fn catch(&mut self, env: &Env, expr: &Node) -> Check<Data> {
-        let [target, block] = children(expr, [K::CatchScrutinee, K::CatchBlock])?;
-        let spec = Rc::new(self.effects.catalog.arms(&block, &Permission::Glob)?);
-        let body = one(&target, K::OperatorChain)?;
-        self.install(env, env.clone(), spec, expr, |d, e| d.expr(e, &body))
+        let (body, spec, parents) = if self.depth != 0
+            && let Some(plan) = self.branches.as_ref().and_then(|t| t.catches.get(expr))
+        {
+            #[cfg(test)]
+            control::branches::CATCH_HITS.update(|n| n + 1);
+            (
+                plan.body.clone(),
+                Rc::new(Template::inline(plan.arms.clone())),
+                plan.parents.clone(),
+            )
+        } else {
+            let [target, block] = children(expr, [K::CatchScrutinee, K::CatchBlock])?;
+            let spec = Rc::new(self.effects.catalog.arms(&block, &Permission::Glob)?);
+            let body = one(&target, K::OperatorChain)?;
+            let parents = self.handler_parents(&spec);
+            if self.depth != 0
+                && let Some(plans) = &mut self.branches
+            {
+                plans.catches.insert(
+                    expr.clone(),
+                    Catch {
+                        body: body.clone(),
+                        arms: spec.arms.clone(),
+                        parents: parents.clone(),
+                    },
+                );
+            }
+            (body, spec, parents)
+        };
+        self.install_with_parents(env, env.clone(), spec, parents, expr, |d, e| {
+            d.expr(e, &body)
+        })
     }
 }
 

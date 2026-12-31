@@ -29,11 +29,11 @@ pub(super) fn begin(g: &Graph, mut f: Id) -> Option<Before> {
     {
         for arg in args {
             queued.push((arg.value, arg.domain));
-            if g.ports[arg.domain].top {
+            if g.ports[arg.domain].top() {
                 tops.push(arg.domain);
             }
         }
-        let Some(next) = g.ports[f].arrow else { break };
+        let Some(next) = g.arrow_at(f) else { break };
         f = next.output;
     }
     (!queued.is_empty()).then_some(Before {

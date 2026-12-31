@@ -16,12 +16,8 @@ impl Graph {
             return;
         }
         let known: HashMap<_, _> = self
-            .ports
-            .iter()
-            .filter_map(|p| {
-                let a = p.arrow?;
-                Some((a.latent, (*self.computations.get(&a.input)?, a.output)))
-            })
+            .all_arrows()
+            .filter_map(|a| Some((a.latent, (*self.computations.get(&a.input)?, a.output))))
             .collect();
         let mut gates = Vec::new();
         let mut resolved = HashSet::new();
@@ -46,7 +42,7 @@ impl Graph {
                 if !self.leaf(output) {
                     self.interface([output], |i, pos| {
                         if pos
-                            && let Some(a) = self.ports[i].arrow
+                            && let Some(a) = self.arrow_at(i)
                             && a.latent != id
                         {
                             later.entry(a.latent).or_default().push((action, a.latent));
@@ -71,7 +67,7 @@ impl Graph {
                 if self.callback_rows.contains(&site) {
                     self.callback_rows.insert(row);
                 }
-                self.rows[row] = self.rows[site].clone();
+                self.rows.append_inputs(site, row);
                 self.include(row, dst);
                 gates.push(Gate {
                     row,
@@ -85,7 +81,7 @@ impl Graph {
         }
         let absent = self.closed_gates(&gates, None);
         for &row in &absent {
-            self.rows[row].clear();
+            self.rows.erase(row);
         }
         gates.retain(|g| !absent.contains(&g.row));
         if gates.is_empty() {
@@ -146,7 +142,7 @@ impl Graph {
             if self.callback_rows.contains(&row) {
                 self.callback_rows.insert(src);
             }
-            self.rows[src] = std::mem::take(&mut self.rows[row]);
+            self.rows.move_inputs(row, src);
             for plan in plans {
                 plan.install(self, src, row, |_, i| i);
             }

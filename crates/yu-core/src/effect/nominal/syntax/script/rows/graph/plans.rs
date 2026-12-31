@@ -46,14 +46,14 @@ impl Walk {
         // initialize one graph-sized array per name in a destructuring,
         // recursive group or module-wide weak solution.
         if self.seen.is_empty() || g.members.len() > 1 || !g.shared.is_empty() {
-            return visit(start, |i| &g.ports[i].before, add);
+            return visit(start, |i| &g.before[i], add);
         }
         self.reserve_marks(g.ports.len());
         self.work.push(start);
         while let Some(i) = self.work.pop() {
             if self.first(i) {
                 add(i);
-                self.work.extend_from_slice(&g.ports[i].before);
+                self.work.extend_from_slice(&g.before[i]);
             }
         }
     }

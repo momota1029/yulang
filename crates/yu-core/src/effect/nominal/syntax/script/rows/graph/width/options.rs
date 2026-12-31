@@ -53,14 +53,14 @@ impl Graph {
 
     fn free_option_argument(&self, id: Id) -> bool {
         let p = &self.ports[id];
-        self.free_leaf(id) && !p.top && !p.annotated && p.lower == Bound::NEVER
+        self.free_leaf(id) && !p.top() && !p.annotated() && p.lower == Bound::NEVER
     }
 
     // Only a known head disjoint from both constructors gives the
     // empty payload. An arbitrary leaf can itself be an option.
     fn excludes_option(&self, id: Id) -> bool {
-        self.products.contains_key(&id)
-            || self.lists.contains_key(&id)
+        self.has_product(id)
+            || self.has_list(id)
             || self
                 .variants
                 .get(&id)
@@ -68,12 +68,25 @@ impl Graph {
             || self.leaf(id) && self.ports[id].upper.is_some_and(|b| !b.range)
     }
 
+    pub(in super::super) fn may_meet_option_inputs(&self) -> bool {
+        self.option_owner.is_some()
+            && self.variants.len() >= 3
+            && self.list_heads.len() >= 2
+            && self.enum_sites.values().any(|&producer| producer)
+            // LeafExtension.nested. No change to the pending edges can
+            // create the two written layers that seed the backward pass.
+            && self.ordered_items().any(|item| {
+                self.ports[item].item_origin == ItemOrigin::Declaration
+                    && self.enum_sites.get(&item) == Some(&false)
+                    && self.option_payload(item).is_some_and(|child| {
+                        self.enum_sites.get(&child) == Some(&false)
+                            && self.option_payload(child).is_some()
+                    })
+            })
+    }
+
     pub(in super::super) fn meet_option_inputs(&mut self) -> bool {
-        if self.option_owner.is_none()
-            || self.variants.len() < 3
-            || self.lists.len() < 2
-            || !self.enum_sites.values().any(|&producer| producer)
-        {
+        if !self.may_meet_option_inputs() {
             return false;
         }
         // Reopening a written any can supply the annotated payload
@@ -81,7 +94,7 @@ impl Graph {
         let tops = self
             .pending
             .iter()
-            .filter_map(|&(s, t)| self.ports[s].top.then_some(t))
+            .filter_map(|&(s, t)| self.ports[s].top().then_some(t))
             .collect::<PortSet>();
         // A declared product may reopen as a type variable between
         // separate supplied and required views. Only a directed
@@ -89,15 +102,13 @@ impl Graph {
         let separated = self
             .pending
             .iter()
-            .filter_map(|&(s, t)| {
-                (self.products.contains_key(&t) && !self.provided.contains(&t)).then_some(s)
-            })
+            .filter_map(|&(s, t)| (self.has_product(t) && !self.provided.contains(&t)).then_some(s))
             .collect::<PortSet>();
         let mut seeds = Vec::new();
         let mut heads = PortMap::default();
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len() * 4);
+        let mut budget = self.structural_budget();
         let mut path = Vec::new();
-        for &item in self.lists.values() {
+        for item in self.ordered_items() {
             if self.ports[item].item_origin != ItemOrigin::Declaration {
                 continue;
             }
@@ -114,7 +125,7 @@ impl Graph {
                 path.push(end);
                 end = child;
             }
-            let top = self.leaf(end) && (self.ports[end].top || tops.contains(&end));
+            let top = self.leaf(end) && (self.ports[end].top() || tops.contains(&end));
             if path.len() < 2 || !top && !self.excludes_option(end) && !separated.contains(&end) {
                 continue;
             }

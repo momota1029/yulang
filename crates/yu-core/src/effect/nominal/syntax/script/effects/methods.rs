@@ -180,7 +180,8 @@ impl Catalog {
             let watched = Rc::make_mut(&mut m.watched[name as usize]);
             watched.push(parent);
             watched.extend(
-                spec.operations
+                spec.arms
+                    .operations
                     .iter()
                     .map(|(id, _, _)| self.ops[*id].mark.parent),
             );

@@ -7,6 +7,7 @@ use super::*;
 pub(super) enum Layout {
     Single(Base),
     Group,
+    Tuple,
     Fixed,
     LiteralRecord,
 }
@@ -17,18 +18,19 @@ impl Layout {
             return match local.names.values().next()? {
                 Data::Scalar(base, Expr::Read(_)) => Some(Self::Single(*base)),
                 Data::Record(..) => Some(Self::Group),
+                Data::Tuple(_) => Some(Self::Tuple),
                 _ => None,
             };
         }
-        if local
-            .names
-            .values()
-            .any(|v| matches!(v, Data::Scalar(_, Expr::Literal(_))))
-        {
-            Some(Self::Fixed)
-        } else {
-            Some(Self::Group)
+        let mut layout = Self::Group;
+        for arg in local.names.values() {
+            match arg {
+                Data::Tuple(_) => return Some(Self::Tuple),
+                Data::Scalar(_, Expr::Literal(_)) => layout = Self::Fixed,
+                _ => (),
+            }
         }
+        Some(layout)
     }
 }
 
@@ -39,6 +41,7 @@ pub(super) enum Inputs {
 
 pub(super) enum Argument {
     Scalar(Base),
+    Tuple(Tree<Base>),
     // Literals remain in the original expressions. Exact equality includes
     // the raw bits of floating-point values, including signed zero.
     Fixed(Base, Box<Value>),
@@ -58,8 +61,12 @@ impl Inputs {
             return Some(Self::Single(base));
         }
         let mut args = Vec::with_capacity(local.names.len());
+        let mut budget = tree::LIMIT;
         for (name, v) in local.names.iter() {
             let shape = match v {
+                Data::Tuple(_) => {
+                    Argument::Tuple(Tree::read(v, &mut budget, &|x| Some(scalar(x)?.0))?)
+                }
                 Data::Record(owner, fields) if !v.is_reference() && !fields.is_empty() => {
                     let mut layout = Vec::with_capacity(fields.len());
                     for (key, field) in fields.iter() {
@@ -81,7 +88,7 @@ impl Inputs {
 
     pub(super) fn sources(&self, local: &Env) -> Option<smallvec::SmallVec<[usize; 4]>> {
         let mut slots = smallvec::SmallVec::new();
-        let mut read = |v, expected| {
+        let mut read = |v: &Data, expected| {
             let (base, slot) = scalar(v)?;
             slots.push(slot);
             (base == expected).then_some(())
@@ -93,6 +100,7 @@ impl Inputs {
                     let v = local.names.get(name)?;
                     match (shape, v) {
                         (Argument::Scalar(base), _) => read(v, *base)?,
+                        (Argument::Tuple(tree), v) => tree.sources(v, &mut read)?,
                         (
                             Argument::Fixed(base, expected),
                             Data::Scalar(actual, Expr::Literal(value)),
@@ -129,6 +137,7 @@ impl Inputs {
                     let v = local.names.get_mut(name).unwrap();
                     match (shape, v) {
                         (Argument::Scalar(_), v) => bind(v),
+                        (Argument::Tuple(tree), v) => tree.bind(v, &mut bind),
                         (Argument::Fixed(..), _) => {}
                         (Argument::Record(_, layout), Data::Record(_, fields)) => {
                             let fields = Rc::make_mut(fields);

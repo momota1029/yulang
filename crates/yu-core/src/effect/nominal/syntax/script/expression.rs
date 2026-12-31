@@ -27,6 +27,8 @@ impl Chains {
     // scope or any other prefix removed by the caller must not be saved.
     pub(super) fn operand(&self, n: &Node, ns: &[Node]) {
         self.0.borrow_mut().entry(n.clone()).or_insert_with(|| {
+            #[cfg(test)]
+            demand::SAVED.update(|n| n + 1);
             Rc::new(Chain::Application {
                 nodes: ns.iter().cloned().collect(),
                 primitive: Default::default(),
@@ -107,6 +109,16 @@ pub(super) fn ascription(nodes: &[Node]) -> Check<Option<(&[Node], Node)>> {
 }
 
 impl Driver<'_> {
+    // OperandDemand.exact. Constraint collection needs the ordered
+    // operands now. Only CPS also reads the table of all source sites.
+    pub(super) fn retain_operands(&self) -> bool {
+        #[cfg(test)]
+        if demand::EAGER.get() {
+            return true;
+        }
+        self.cps.is_some()
+    }
+
     // §3c.4: the single bare name supplies unit to the verified
     // standard exit. This is not a name lookup rule for application heads.
     pub(super) fn bare_return(
@@ -341,8 +353,8 @@ impl Driver<'_> {
             return self.escaped_group(env, n, op, mark, rest);
         }
         let group = condition::parse_in(self.lib, self.link, &nodes, n)?;
-        if reusable {
-            if matches!(group, Group::Operand(_)) {
+        if matches!(group, Group::Operand(_)) {
+            if reusable {
                 let chain = Rc::new(Chain::Application {
                     nodes,
                     primitive: Default::default(),
@@ -353,6 +365,9 @@ impl Driver<'_> {
                 };
                 return self.apply(env, nodes, n);
             }
+            return self.apply(env, &nodes, n);
+        }
+        if reusable {
             // Bound the additional stack needed to save a left spine.
             if nodes.len() <= 64 {
                 self.chains.insert(n, Rc::new(Chain::Group(group.save())));
@@ -1880,3 +1895,6 @@ impl Driver<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod demand;

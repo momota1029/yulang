@@ -64,7 +64,7 @@ pub(super) fn begin(g: &Graph) -> Option<Sample> {
             demands.resize_with(g.ports.len(), Vec::new);
         }
         Sample {
-            graph: g.ports.iter().map(|p| p.before.to_vec()).collect(),
+            graph: (0..g.ports.len()).map(|i| g.before[i].to_vec()).collect(),
             demands,
             before: g.ports.iter().map(|p| p.upper).collect(),
             order: Vec::new(),
@@ -221,9 +221,9 @@ fn check_upper_passes() {
     let b = g.port();
     let c = g.port();
     g.port();
-    g.ports[a].before.push(b);
-    g.ports[b].before.extend([b, a, a]);
-    g.ports[c].before.push(b);
+    g.before.push(a, b);
+    g.before.extend(b, [b, a, a]);
+    g.before.push(c, b);
     g.require(c, Bound::scalar(Base::Float).join(Bound::RANGE));
     g.require(c, Bound::scalar(Base::Rat).join(Bound::UNIT));
     g.propagate_upper_bounds();

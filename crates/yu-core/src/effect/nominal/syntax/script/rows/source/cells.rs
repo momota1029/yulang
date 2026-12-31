@@ -85,7 +85,7 @@ impl Graph {
 impl Source<'_, '_> {
     pub(super) fn reference_binding(
         &mut self,
-        env: &mut HashMap<String, Id>,
+        env: &mut LexicalPorts,
         head: &Node,
         value: Id,
         now: &mut Id,
@@ -131,7 +131,7 @@ impl Source<'_, '_> {
                 .closed_record_references
                 .insert(reference, ty.clone());
         }
-        env.insert(t.text().to_owned(), reference);
+        env.insert(t.text(), reference);
         // The initializer has already run. The handler only encloses
         // the suffix, leaving any returned function's latent row alone.
         let body = self.g.row();
@@ -443,7 +443,7 @@ impl Source<'_, '_> {
                     self.g.expected(rhs, current)
                 };
             if op.is_none()
-                && (self.g.products.contains_key(&checked) || self.g.list_center(checked).is_some())
+                && (self.g.has_product(checked) || self.g.list_center(checked).is_some())
             {
                 // A replacement supplies a lower bound. Only a resolved
                 // storage demand can choose a structural layout for it.

@@ -5,13 +5,13 @@ use super::super::super::lists::ResultKind;
 use super::*;
 
 pub(in super::super::super) struct Source {
-    f: Id,
+    f: CallTarget,
     entry: String,
 }
 
 pub(in super::super::super) fn start(
     g: &Graph,
-    f: Id,
+    f: CallTarget,
     x: Id,
     arg: Option<Id>,
     now: Id,
@@ -20,10 +20,11 @@ pub(in super::super::super) fn start(
         report.as_ref().map(|_| Source {
             f,
             entry: format!(
-                "⟨{f}, {x}, {}, {now}, {}, {}, {}, {}⟩",
+                "⟨{}, {x}, {}, {now}, {}, {}, {}, {}⟩",
+                f.value().unwrap_or(g.ports.len()),
                 option(arg),
-                option(g.ports[f].arrow.map(arrow)),
-                g.ports.len(),
+                option(f.arrow(g).map(arrow)),
+                g.ports.len() + usize::from(f.value().is_none()),
                 g.rows.len(),
                 g.casts.is_some()
             ),
@@ -52,13 +53,13 @@ impl Source {
             actual: arrow(a),
             checked,
             ports: g.ports.len(),
-            lengths: g.rows.iter().map(Predecessors::len).collect(),
+            lengths: g.rows.iter().map(<[Id]>::len).collect(),
             pending: g.pending.len(),
             sites: g.calls.len(),
             action: g.computations.get(&a.input).copied(),
             kind: g.ports[a.output].result,
             early: g.early_results.len(),
-            lists: g.lists.len(),
+            lists: g.list_heads.len(),
         }
     }
 }
@@ -66,9 +67,9 @@ impl Source {
 impl Before {
     pub(in super::super::super) fn finish(self, g: &Graph, result: Id) {
         let Source { f, entry } = self.source;
-        let stored = arrow(g.ports[f].arrow.unwrap());
+        let stored = arrow(f.arrow(g).unwrap());
         assert_eq!(stored, self.actual);
-        let needs = g.ports[f].needs_arrow;
+        let needs = f.value().is_none_or(|i| g.ports[i].needs_arrow());
         let checked = self.checked;
         let ports = self.ports;
         let before = self.lengths.len();
@@ -93,9 +94,20 @@ impl Before {
         };
         let early = &g.early_results[self.early..];
         let lists: Vec<_> = (ports..g.ports.len())
-            .filter_map(|i| Some((i, *g.lists.get(&i)?, g.list_sites[&i])))
+            .filter_map(|i| Some((i, g.list_center(i)?, g.list_sites[&i])))
             .collect();
-        assert_eq!(self.lists + lists.len(), g.lists.len());
+        assert_eq!(self.lists + lists.len(), g.list_heads.len());
+        // DirectArrow.extend: introduce the missing outer variable at
+        // the old boundary. Only the fresh result suffix moves by one.
+        let gap = usize::from(f.value().is_none());
+        let moved = |i| if i >= ports { i + gap } else { i };
+        let early: Vec<_> = early.iter().map(|&(i, j)| (moved(i), moved(j))).collect();
+        let lists: Vec<_> = lists
+            .into_iter()
+            .map(|(i, j, b)| (moved(i), moved(j), b))
+            .collect();
+        let result = moved(result);
+        let ports = ports + gap;
         REPORT.with_borrow_mut(|report| {
             let lines = report.as_mut().unwrap();
             lines.cover("call", true);
@@ -104,7 +116,7 @@ impl Before {
             lines.insert(format!(
                 "Yulang.CallSite.check {entry} ⟨{needs}, {stored:?}, {checked}, {ports}, {before}, {}⟩ \
                  ⟨{after}, {flow:?}, {edges:?}, {sites:?}⟩ ⟨{kind}, {result}, {}, {early:?}, {lists:?}⟩ = true",
-                option(self.action), g.ports.len()
+                option(self.action), g.ports.len() + gap
             ));
         });
     }

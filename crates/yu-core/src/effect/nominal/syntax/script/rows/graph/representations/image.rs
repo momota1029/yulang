@@ -234,6 +234,7 @@ pub(super) mod callee {
     // the sole strong reference before exposing the weak one.
     fn expired() -> Weak<Cache> {
         Arc::downgrade(&Arc::new(Cache {
+            columns: Default::default(),
             after: Successors {
                 offsets: vec![0],
                 edges: vec![],

@@ -265,6 +265,19 @@ impl Graph {
         Some(self.variant(head, tuple, true))
     }
 
+    // Also used to rule out any shape-changing selection while
+    // checking a default and its continuation in one pass.
+    pub(super) fn can_select(&self, source: Id, selector: &Selector) -> bool {
+        selector.explicit
+            || (self.scalar_methods.enabled() && self.leaf(source))
+            || selector.unary().is_some()
+            || self.has_assumptions()
+            || self
+                .variants
+                .get(&source)
+                .is_some_and(|(h, _)| h.layout.is_some())
+    }
+
     // Each successful wave removes at least one demand. Open inputs,
     // including earlier associated variables, cannot select an impl.
     pub(super) fn discharge_projections(
@@ -286,20 +299,14 @@ impl Graph {
         let inputs = self.element_inputs();
         divisions.advance(self, &inputs);
         let mut weak = weak_keys::Plan::new(self, &inputs);
+        let reads = prerequisites::Reads::new(inputs);
         // During selection only row offers and diagnostics are recorded.
         // Receiver edges and bounds change after this wave, never within it.
         let mut done = attached::evidence::Completed::new();
         let mut picked = Vec::new();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
-                && (selector.explicit
-                    || (self.scalar_methods.enabled() && self.leaf(source))
-                    || selector.unary().is_some()
-                    || self.has_assumptions()
-                    || self
-                        .variants
-                        .get(&source)
-                        .is_some_and(|(h, _)| h.layout.is_some()))
+                && self.can_select(source, selector)
             {
                 use attached::evidence::{self, InputKey};
                 let mut receiver = None;
@@ -314,8 +321,8 @@ impl Graph {
                                 ReceiverKey::Nominal(id, self.variants[&source].0.name.clone());
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
-                        } else if let Some(&center) = self.lists.get(&source) {
-                            let element = self.list_element_key(center, &inputs)?;
+                        } else if let Some(center) = self.list_center(source) {
+                            let element = self.list_element_key(center, &reads)?;
                             if let attached::Upper::Scalar(b) = element {
                                 exact = Some(b);
                             }
@@ -348,7 +355,7 @@ impl Graph {
                         } else if self.leaf(source) {
                             let input = match weak.read(role.id, item) {
                                 Some(key) => InputKey::Fixed(key?),
-                                None => self.input_key(source, &inputs)?,
+                                None => self.input_key(source, &reads)?,
                             };
                             if let InputKey::Fixed(b) = input {
                                 let input = ReceiverKey::Scalar(b);
@@ -365,12 +372,12 @@ impl Graph {
                         let answer = evidence::resolve_in(
                             &prerequisites::Wave {
                                 graph: self,
-                                open: &inputs,
+                                reads: &reads,
                             },
                             source,
                             role.id,
                             InputKey::Unary,
-                            |port| self.input_key(port, &inputs),
+                            |port| self.input_key(port, &reads),
                             &mut done,
                         )?;
                         if self.probing {
@@ -394,7 +401,7 @@ impl Graph {
                     } else if let Some(key) = weak.read(role, item) {
                         key.map(InputKey::Fixed)
                     } else {
-                        self.input_key(selector.port, &inputs)
+                        self.input_key(selector.port, &reads)
                     };
                     input.and_then(|key| {
                         if let InputKey::Fixed(base) = key {
@@ -403,12 +410,12 @@ impl Graph {
                         let answer = evidence::resolve_in(
                             &prerequisites::Wave {
                                 graph: self,
-                                open: &inputs,
+                                reads: &reads,
                             },
                             source,
                             role,
                             key,
-                            |p| self.input_key(p, &inputs),
+                            |p| self.input_key(p, &reads),
                             &mut done,
                         )?;
                         if self.probing && !matches!(key, InputKey::Rigid(_)) {
@@ -436,7 +443,8 @@ impl Graph {
                     {
                         // A closed list instance is keyed on the element.
                         if selector.unary().is_some() {
-                            inputs.insert(self.lists.get(&source).copied().unwrap_or(source));
+                            let item = self.wide_items.read(source, self.ports[source].item);
+                            inputs.insert(item.unwrap_or(source));
                         } else {
                             inputs.insert(source);
                             inputs.insert(selector.port);
@@ -485,7 +493,7 @@ impl Graph {
             };
             for (arg, invariant) in consumed {
                 let arg = if invariant {
-                    *self.lists.get(&arg)?
+                    self.list_center(arg)?
                 } else {
                     arg
                 };
@@ -557,10 +565,8 @@ impl Graph {
         // Previously unshaped aliases of this output may themselves
         // become nominal receivers or functions. Reopen those edges.
         if structural {
-            for (to, port) in self.ports.iter_mut().enumerate() {
-                self.pending
-                    .extend(port.before.drain(..).map(|from| (from, to)));
-            }
+            self.pending.extend(self.before.edges());
+            self.before.reset();
         }
         Some(if changed {
             Discharge::Changed
@@ -666,7 +672,7 @@ impl Graph {
         for d in &self.defaults {
             slots[d.to] = d.to;
             if d.thunk
-                && let Some(a) = self.ports[d.to].arrow
+                && let Some(a) = self.arrow_at(d.to)
             {
                 slots[a.output] = a.output;
             }
@@ -688,7 +694,7 @@ impl Graph {
         (s != Id::MAX
             && s != t
             && self.free_leaf(t)
-            && self.ports[t].before.is_empty()
+            && self.before[t].is_empty()
             && self.enum_sites.get(&s) == Some(&true)
             && self.declared_owner(s).is_some()
             && !self.is_reference(s))

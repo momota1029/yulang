@@ -20,7 +20,7 @@ thread_local! {
     static ACTIVE: RefCell<Option<Sample>> = const { RefCell::new(None) };
 }
 
-pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) {
+pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: CallTarget) {
     ACTIVE.with_borrow_mut(|slot| {
         let Some(sample) = slot else { return };
         if !site.is_some_and(|s| s.text() == "apply_later") {
@@ -29,7 +29,7 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) 
         let mut current = root;
         let mut r = Residual::default();
         for label in sample.first..=2 {
-            let arrow = g.ports[current].arrow.expect("remaining parameter");
+            let arrow = current.arrow(g).expect("remaining parameter");
             let input = arrow.input;
             assert_eq!(g.enum_sites.get(&input), Some(&false));
             let payload = g.option_payload(input).expect("opt input");
@@ -45,9 +45,9 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) 
                 assert_eq!(p.lower, int);
                 r.hi.push(label);
             }
-            current = arrow.output;
+            current = arrow.output.into();
         }
-        assert!(g.ports[current].arrow.is_none());
+        assert!(current.arrow(g).is_none());
         sample.reports.push(r);
     });
 }

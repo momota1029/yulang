@@ -6,7 +6,7 @@ const NS: &str = "Yulang.UnifiedInference.SccProjection.DefaultTuple";
 
 pub(super) fn demanded(open: &Graph, roots: &[Id], target: Id, projected: bool) {
     attached::output_replay::observe(|log| {
-        let edges = open.ports.iter().map(|p| &p.before).collect::<Vec<_>>();
+        let edges = open.before.rows(open.ports.len());
         let call = format!("{NS}.check #{edges:?} {roots:?} {target}");
         log.cover("projected tuple default", projected);
         log.cover("independent tuple default", !projected);

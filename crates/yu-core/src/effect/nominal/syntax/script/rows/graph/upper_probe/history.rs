@@ -165,11 +165,11 @@ fn shapes(g: &Graph) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            if let Some(a) = p.arrow {
+            if let Some(a) = p.arrow_in(i, &g.arrows, &g.wide_arrows) {
                 format!(".arrow {} {}", a.input, a.output)
             } else if let Some((_, item)) = g.variants.get(&i) {
                 format!(".variant {item}")
-            } else if let Some(item) = g.lists.get(&i) {
+            } else if let Some(item) = g.list_center(i) {
                 format!(".list {item}")
             } else if let Some(fields) = g.products.get(&i) {
                 let positive = fields.values().copied().collect::<Vec<_>>();
@@ -281,7 +281,7 @@ impl Opening {
         let mut output = scheme.instantiate(g);
         let after = g.ports.len();
         let mut inputs = Vec::new();
-        while let Some(arrow) = g.ports[output].arrow {
+        while let Some(arrow) = g.arrow_at(output) {
             inputs.push((arrow.input, g.ports[arrow.input].upper));
             output = arrow.output;
             assert!(inputs.len() < after - before);
@@ -536,7 +536,7 @@ fn check_upper_history() {
     let mut g = Graph::default();
     let a = g.port();
     let b = g.port();
-    g.ports[b].before.push(a);
+    g.before.push(b, a);
     g.require(b, Bound::scalar(Base::Float));
     g.propagate_upper_bounds();
     let d = g.forced_value(a);

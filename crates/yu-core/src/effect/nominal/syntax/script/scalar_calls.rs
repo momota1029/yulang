@@ -1,4 +1,4 @@
-//! Reuse closed scalar code and literal records in this one script.
+//! Reuse closed scalar and tuple code and literal records in this script.
 //! Only local control edges are replayed. Eval still executes the
 //! body on every call without pushing a VM call or handler frame.
 use super::{
@@ -8,7 +8,9 @@ use super::{
 
 mod inline;
 mod inputs;
+mod tree;
 use inputs::{Inputs, Layout};
+use tree::Tree;
 
 #[derive(Default)]
 pub(super) struct Cache {
@@ -54,7 +56,7 @@ struct Output {
 
 enum Code {
     Shared(Box<[Step]>, Output),
-    Inline(inline::Template, Output),
+    Inline(inline::Template, Tree<Output>),
     Record(String, Rc<Fields>),
 }
 
@@ -82,8 +84,10 @@ impl Driver<'_> {
         {
             return ordinary;
         }
-        let layout = match f.inferred.get().and_then(|s| s.pure_result(f.params.len())) {
-            Some(rows::PureResult::Scalar) => {
+        let result = f.inferred.get().and_then(|s| s.pure_result(f.params.len()));
+        let tuple = matches!(result, Some(rows::PureResult::Tuple));
+        let layout = match result {
+            Some(rows::PureResult::Scalar | rows::PureResult::Tuple) => {
                 let Some(layout) = Layout::classify(local) else {
                     return ordinary;
                 };
@@ -97,6 +101,10 @@ impl Driver<'_> {
             }
             _ => return ordinary,
         };
+        let tuple = tuple || layout == Layout::Tuple;
+        if tuple && (local.result_choices.is_some() || local.marker.is_some()) {
+            return ordinary;
+        }
         if !f
             .params
             .iter()
@@ -130,9 +138,9 @@ impl Driver<'_> {
                 };
                 Some(inputs)
             }
-            None if matches!(layout, Layout::Fixed | Layout::LiteralRecord) => {
-                // When every call has a different literal, even a single
-                // speculative input copy and result transfer are wasted.
+            None if tuple || matches!(layout, Layout::Fixed | Layout::LiteralRecord) => {
+                // A tuple can need many input transfers. Only reserve them
+                // after the same layout (including literals) appears twice.
                 if let Some(inputs) = Inputs::new(local, layout) {
                     self.scalar_calls.bodies.insert(key, Entry::First(inputs));
                 }
@@ -192,7 +200,7 @@ impl Start {
             }
             Code::Record(name.clone(), fields.clone())
         } else {
-            self.scalar(d, value)?
+            self.private_code(d, value)?
         };
         Some(Body {
             depth: d.depth,
@@ -203,21 +211,19 @@ impl Start {
         })
     }
 
-    fn scalar(&self, d: &Driver<'_>, value: &Data) -> Option<Code> {
-        let (Data::Scalar(_, Expr::Read(slot)) | Data::Inferred(Expr::Read(slot), _)) = value
-        else {
-            return None;
-        };
+    fn private_code(&self, d: &Driver<'_>, value: &Data) -> Option<Code> {
         let end = d.steps.len();
         let mut next = self.first_body;
         // An inferred result needs its own constraints at every use. Keep
         // mutable state and back edges in fresh storage as well.
-        let mut fresh = matches!(value, Data::Inferred(..));
+        let mut fresh =
+            matches!(value, Data::Inferred(..) | Data::Tuple(_)) || self.layout == Layout::Tuple;
         // Reads are one-based, Eval slots zero-based.
         let steps = &d.steps[self.pc..];
-        if steps.is_empty() || *slot <= self.input {
+        if steps.is_empty() || (fresh && steps.len() > 32) {
             return None;
         }
+        let output = Tree::output(value, self.input, d.cells.len())?;
         let initializers = d.cells.tail(next)?;
         let mut cells = initializers.iter().zip(&d.publish[next..]);
         for (pc, step) in d.steps.iter().enumerate().skip(self.pc) {
@@ -262,7 +268,7 @@ impl Start {
                 _ => return None,
             }
         }
-        if next != d.cells.len() || *slot > next {
+        if next != d.cells.len() {
             return None;
         }
         // Keep the existing threshold for sharing scratch registers.
@@ -274,12 +280,13 @@ impl Start {
             .filter(|control| {
                 matches!(self.inputs, Inputs::Single(_)) || control.len() + transfers < steps.len()
             });
-        let output = Output {
-            slot: *slot,
-            tag: value.scalar_tag(),
-        };
         match shared {
-            Some(control) => Some(Code::Shared(control, output)),
+            Some(control) => {
+                let Tree::Leaf(scalar) = output else {
+                    return None;
+                };
+                Some(Code::Shared(control, scalar))
+            }
             // Bound the retained snapshot, including small scalar folds
             // that cannot use shared registers.
             None if steps.len() <= 4 || (fresh && steps.len() <= 32) => Some(Code::Inline(

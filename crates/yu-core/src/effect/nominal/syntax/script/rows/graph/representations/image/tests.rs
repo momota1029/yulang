@@ -10,6 +10,7 @@ const SITE: Site = Site(32, 4, K::FieldTail);
 fn binding() -> Bindings {
     Bindings {
         cache: Arc::new(Cache {
+            columns: Default::default(),
             after: Successors {
                 offsets: vec![0, 1, 1],
                 edges: vec![1],
@@ -145,7 +146,11 @@ pub tag x=x.f";
     assert!(restored.cache.tracks_roles());
     let shared = restored.shared.as_ref().unwrap();
     let base = &restored.cache.base;
-    let choices = shared.select(base, base, Some(&HashMap::from([(0, Base::Float)])));
+    let choices = shared.select(
+        base,
+        &Incoming::Dense(Table(base.0.clone())),
+        Some(&HashMap::from([(0, Base::Float)])),
+    );
     assert!(
         restored
             .cache

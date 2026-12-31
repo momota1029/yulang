@@ -15,10 +15,10 @@ pub(in super::super) fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
         input,
         output,
         latent,
-    }) = p.arrow
+    }) = p.arrow_in(i, &g.arrows, &g.wide_arrows)
     {
         format!(".arrow {input} {output} {latent}")
-    } else if let Some(&j) = g.lists.get(&i) {
+    } else if let Some(j) = g.list_center(i) {
         format!(".child {j}")
     } else if let Some((_, j)) = g.variants.get(&i) {
         format!(".child {j}")
@@ -37,7 +37,7 @@ pub(in super::super) fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
         .value_roots
         .get(i)
         .map_or("none".to_owned(), |x| format!("some {x}"));
-    format!("⟨{shape}, {:?}, {bounds:?}, {root}⟩", p.before)
+    format!("⟨{shape}, {:?}, {bounds:?}, {root}⟩", &g.before[i])
 }
 
 impl Read {
@@ -122,23 +122,28 @@ pub(super) fn cyclic() {
         .map(|_| g.literal(Bound::scalar(Base::Int)))
         .collect::<Vec<_>>();
     let [p, a, b, r, s, h, k, hidden, tmp, list] = ids.try_into().unwrap();
-    g.products
-        .insert(p, [(Field::Index(0), a), (Field::Index(1), b)].into());
+    g.insert_product(p, [(Field::Index(0), a), (Field::Index(1), b)].into());
     g.required.entry(p).or_default().insert(Field::Index(0));
-    g.lists.insert(list, r);
-    g.ports[r].before.extend([s, s]);
-    g.ports[s].before.extend([tmp, r]);
-    g.ports[tmp].arrow = Some(Arrow {
-        input: hidden,
-        output: s,
-        latent: 0,
-    });
+    g.insert_list(list, r);
+    g.before.extend(r, [s, s]);
+    g.before.extend(s, [tmp, r]);
+    g.install_arrow(
+        tmp,
+        Arrow {
+            input: hidden,
+            output: s,
+            latent: 0,
+        },
+    );
     g.product_bounds.insert(s, vec![p]);
-    g.ports[h].arrow = Some(Arrow {
-        input: p,
-        output: k,
-        latent: 0,
-    });
+    g.install_arrow(
+        h,
+        Arrow {
+            input: p,
+            output: k,
+            latent: 0,
+        },
+    );
     let requests = [
         (h, Formatting::Debug),
         (list, Formatting::Display),
@@ -173,18 +178,19 @@ fn check_weak_displays_mixed_polarities() {
             let mut roots = Vec::new();
             for i in 0..n {
                 match pick(6) {
-                    0 => {
-                        g.ports[i].arrow = Some(Arrow {
+                    0 => g.install_arrow(
+                        i,
+                        Arrow {
                             input: pick(n),
                             output: pick(n),
                             latent: 0,
-                        })
-                    }
+                        },
+                    ),
                     1 => {
-                        g.lists.insert(i, pick(n));
+                        g.insert_list(i, pick(n));
                     }
                     2 => {
-                        g.products.insert(
+                        g.insert_product(
                             i,
                             [(Field::Index(0), pick(n)), (Field::Index(1), pick(n))].into(),
                         );
@@ -196,7 +202,7 @@ fn check_weak_displays_mixed_polarities() {
                     _ => {}
                 }
                 for _ in 0..pick(4) {
-                    g.ports[i].before.push(pick(n));
+                    g.before.push(i, pick(n));
                 }
                 if pick(3) == 0 {
                     g.product_bounds.insert(i, vec![pick(n), pick(n)]);
@@ -267,14 +273,14 @@ fn shared_cones() {
         for i in 0..n {
             assert_eq!(g.literal(Bound::scalar(Base::Int)), i);
             if i > 0 {
-                g.ports[i].before.push(i - 1);
+                g.before.push(i, i - 1);
             }
             roots.push((i, Formatting::Display));
             roots.push((i, Formatting::Debug));
         }
         let extra = g.literal(Bound::scalar(Base::Int));
         let tuple = g.literal(Bound::scalar(Base::Int));
-        g.products.insert(tuple, [(Field::Index(0), extra)].into());
+        g.insert_product(tuple, [(Field::Index(0), extra)].into());
 
         for kind in ["empty", "shared", "single"] {
             match kind {

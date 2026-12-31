@@ -312,24 +312,37 @@ impl System {
         code: &mut [(Vec<super::Instruction>, usize)],
         links: &super::Links,
     ) -> Result<Vec<Profile>, Diagnostic> {
-        let mut edges: Vec<Vec<_>> = functions
-            .iter()
-            .map(|f| f.calls.iter().map(|c| c.target).collect())
-            .collect();
-        self.connect_links(functions, links, |i, j| {
-            edges[i].push(j);
-            edges[j].push(i);
-        })?;
-        let parts = graph::partition(&edges, std::iter::empty());
-        drop(edges);
+        // Include erased calls and span summaries. Even a directed module
+        // link schedules both ends together and must still be validated.
+        let (schedule, index) = if links.pairs().next().is_none()
+            && let Some(order) =
+                graph::Schedule::ordered(functions, |f| f.calls.iter().map(|c| c.target))
+        {
+            (order, None)
+        } else {
+            let mut edges: Vec<Vec<_>> = functions
+                .iter()
+                .map(|f| f.calls.iter().map(|c| c.target).collect())
+                .collect();
+            self.connect_links(functions, links, |i, j| {
+                edges[i].push(j);
+                edges[j].push(i);
+            })?;
+            let parts = graph::partition(&edges, std::iter::empty());
+            (
+                graph::Schedule::Groups(parts.members.into()),
+                Some(parts.index),
+            )
+        };
         let mut saved: Vec<Option<Profile>> = (0..functions.len()).map(|_| None).collect();
         let mut work = Vec::new();
         let mut ranks = Vec::new();
-        for (id, members) in parts.members.iter().enumerate() {
+        for (id, group) in schedule.iter().enumerate() {
+            let members = group.as_ref();
             // ClosedInitializers.masks. A fixed result may be imported by
             // a later span, but has no outgoing calls or module links.
             // Its dummy argument cannot influence the result.
-            if let [i] = members.as_slice()
+            if let [i] = members
                 && let Some(lower) = functions[*i].fixed
             {
                 debug_assert!(functions[*i].calls.is_empty() && roles.is_none());
@@ -342,7 +355,7 @@ impl System {
             }
             for &i in members {
                 for &Call { target, arg, out } in &functions[i].calls {
-                    if parts.index[target] == id {
+                    if index.as_ref().map_or(i == target, |ids| ids[target] == id) {
                         self.edge(arg, functions[target].range.start);
                         let result = functions[target].result;
                         for j in 0..result.shape.width() {
@@ -386,6 +399,13 @@ impl System {
                     &mut ranks,
                     &mut work,
                 );
+            }
+            if let [i] = members
+                && extra.is_empty()
+                && let Some(profile) = self.isolated(*i, &functions[*i])?
+            {
+                saved[*i] = Some(profile);
+                continue;
             }
             // Propagate complete masks. Preserve raw tags until code
             // selection, even if one tag subsumes another at publication.

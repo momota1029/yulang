@@ -32,16 +32,16 @@ pub(super) fn capture(g: &Graph, emitted: &Ports) {
             if p.item_origin == ItemOrigin::Construction {
                 r.constructed.push(i);
             }
-            if p.item_origin == ItemOrigin::Declaration || p.annotated {
+            if p.item_origin == ItemOrigin::Declaration || p.annotated() {
                 r.barriers.push(i);
             }
             if g.required.contains_key(&i) {
                 r.required.push(i);
             }
-            if let Some(a) = p.arrow {
+            if let Some(a) = p.arrow_in(i, &g.arrows, &g.wide_arrows) {
                 r.other.extend([(i, a.input), (i, a.output)]);
             }
-            if let Some(&item) = g.lists.get(&i) {
+            if let Some(item) = g.list_center(i) {
                 r.elements.push((i, item));
             }
             if let Some((head, item)) = g.variants.get(&i) {

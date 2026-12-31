@@ -7,8 +7,8 @@ use super::{
     *,
 };
 use crate::effect::call::Permission;
-use crate::recursive::graph::partition;
-use graph::{Graph, Id};
+use crate::recursive::graph::{Schedule as CallOrder, partition};
+use graph::{CallTarget, Graph, Id};
 
 pub(super) mod arithmetic;
 pub(super) use graph::representations::{Arguments as Received, Instance as Representations};
@@ -28,6 +28,8 @@ use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
 mod graph;
+mod lexical_ports;
+use lexical_ports::LexicalPorts;
 mod incremental;
 mod requirements;
 mod retry;
@@ -41,6 +43,8 @@ pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
+mod opening;
+mod output_inputs;
 #[cfg(not(target_family = "wasm"))]
 mod portable;
 mod product;
@@ -1058,6 +1062,7 @@ impl ReturnedSignature {
 
 pub(super) enum PureResult {
     Scalar,
+    Tuple,
     ClosedNominal,
 }
 
@@ -1192,6 +1197,7 @@ impl Scheme {
             Ty::Union(parts) if parts.iter().all(|part| scalar_union_member(part)) => {
                 Some(PureResult::Scalar)
             }
+            Ty::Product(fields, _) if product::tuple(fields) => Some(PureResult::Tuple),
             Ty::Packed(t) if t.head().layout.as_ref()?.arity == 0 => {
                 Some(PureResult::ClosedNominal)
             }
@@ -1304,18 +1310,37 @@ impl Scheme {
     }
 
     fn instantiate_at(&self, g: &mut Graph, site: Option<&Node>) -> Id {
-        let value = self.open(g, false, site);
+        self.instantiate_target(g, site, false)
+            .value()
+            .expect("value opening")
+    }
+
+    fn instantiate_target(&self, g: &mut Graph, site: Option<&Node>, direct: bool) -> CallTarget {
+        let value = self.open_target(g, false, site, direct);
         g.instantiated(value);
-        if self.captures.is_none()
+        if let CallTarget::Value(root) = value
+            && self.captures.is_none()
             && let Ty::List(i, item, None, _) = &self.ty
             && matches!(item.as_ref(),Ty::Output(vars,Bound::NEVER) if vars == &[*i])
         {
-            g.general_empty(value);
+            g.general_empty(root);
         }
         value
     }
 
     fn open(&self, g: &mut Graph, preserve_boundary: bool, site: Option<&Node>) -> Id {
+        self.open_target(g, preserve_boundary, site, false)
+            .value()
+            .expect("value opening")
+    }
+
+    fn open_target(
+        &self,
+        g: &mut Graph,
+        preserve_boundary: bool,
+        site: Option<&Node>,
+        direct: bool,
+    ) -> CallTarget {
         let mut instance = Instance {
             arithmetic: &self.arithmetic,
             stored: self.stored,
@@ -1440,59 +1465,82 @@ impl Scheme {
             let id = instance.open(g, &demand.receiver, true);
             g.request_format(id, demand.role, demand.explicit);
         }
-        let root = match self.template.as_deref() {
-            Some(t) => t.instantiate(g, &mut instance, &self.ty),
-            None => instance.open(g, &self.ty, true),
+        // DirectArrow.project_iff. The outer declaration has no other
+        // consumer. Argument, result and effect variables stay fresh.
+        let target = if direct
+            && self.template.is_none()
+            && self.captures.is_none()
+            && self.stored.is_none()
+            && self.saved.is_none()
+            && self.result_requirements.is_none()
+            && self.constructor_demands.is_none()
+            && self.higher.is_none()
+            && self.value_record_presence.is_none()
+            && exposure.is_none()
+            && let Ty::Arrow(dom, row, cod) = &self.ty
+            && !row.block_document
+        {
+            let stage = instance.open_stage(g, dom, row, cod, true);
+            g.direct_stage(stage)
+        } else {
+            CallTarget::Value(match self.template.as_deref() {
+                Some(t) => t.instantiate(g, &mut instance, &self.ty),
+                None => instance.open(g, &self.ty, true),
+            })
         };
         #[cfg(test)]
         {
-            graph::source_probe::partial::opened(g, site, root);
-            graph::source_probe::orders::opened(g, site, root);
+            graph::source_probe::partial::opened(g, site, target);
+            graph::source_probe::orders::opened(g, site, target);
         }
-        if let (Some(requests), Some(node)) = (&self.result_requirements, site) {
-            for r in requests.iter() {
-                r.open(node, root, g, &mut instance);
+        if let CallTarget::Value(root) = target {
+            if let (Some(requests), Some(node)) = (&self.result_requirements, site) {
+                for r in requests.iter() {
+                    r.open(node, root, g, &mut instance);
+                }
             }
-        }
-        if let (Some(demands), Some(node)) = (&self.constructor_demands, site) {
-            for demand in demands.iter() {
-                let arguments = demand
-                    .iter()
-                    .map(|(pattern, t)| (pattern.clone(), instance.open(g, t, true)))
-                    .collect();
-                g.remember_arguments(node, Some(arguments));
+            if let (Some(demands), Some(node)) = (&self.constructor_demands, site) {
+                for demand in demands.iter() {
+                    let arguments = demand
+                        .iter()
+                        .map(|(pattern, t)| (pattern.clone(), instance.open(g, t, true)))
+                        .collect();
+                    g.remember_arguments(node, Some(arguments));
+                }
             }
-        }
-        if let (Some(h), Some(node)) = (&self.higher, site) {
-            g.remember_application(root, node, h);
-        }
-        #[cfg(test)]
-        if projection.is_some() {
-            stored::replay::audit(|out| {
-                g.record_projection(self, site.unwrap(), first_slot, root, out)
-            });
+            if let (Some(h), Some(node)) = (&self.higher, site) {
+                g.remember_application(root, node, h);
+            }
+            #[cfg(test)]
+            if projection.is_some() {
+                stored::replay::audit(|out| {
+                    g.record_projection(self, site.unwrap(), first_slot, root, out)
+                });
+            }
         }
         if let (Some(bindings), Some(at)) = (&self.dispatch, site) {
-            g.bind_arguments(at, root, bindings, &instance.values);
+            g.bind_arguments(at, target, bindings, &instance.values);
         } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
-            g.rebind_arguments(at, root, links, &instance.values);
+            g.rebind_arguments(at, target, links, &instance.values);
         }
         if (self.dispatch.is_some() || self.forwarding.is_some() || self.saved.is_some())
             && !self.elements.is_empty()
         {
             g.open_role_slots(
-                root,
+                target,
                 first_slot,
                 self.elements.len(),
                 site,
                 projection.map(|(_, m)| m),
             );
         }
-        if matches!(exposure, Some(stored::Exposure::Deferred)) {
-            g.defer_projection(first_slot..first_slot + self.elements.len(), root);
-        }
-        if let Some(view) = &self.value_record_presence {
-            g.result_record_views.insert(root, view.clone());
+        if let CallTarget::Value(root) = target {
+            if matches!(exposure, Some(stored::Exposure::Deferred)) {
+                g.defer_projection(first_slot..first_slot + self.elements.len(), root);
+            }
+            if let Some(view) = &self.value_record_presence {
+                g.result_record_views.insert(root, view.clone());
+            }
         }
         for (key, site) in &self.demands {
             if let Some(&id) = instance.values.get(key) {
@@ -1504,19 +1552,20 @@ impl Scheme {
                 g.weak_names.insert(value);
             }
         }
-        root
+        target
     }
 }
 
 #[derive(Default)]
 struct Instance<'a> {
     arithmetic: &'a [Requirement],
+    derived: output_inputs::Derived<'a>,
     stored: Option<usize>,
-    values: HashMap<Id, Id>,
-    lists: HashMap<Id, Id>,
-    indexed: HashMap<Id, Id>,
-    tails: HashMap<Id, Id>,
-    records: HashMap<Id, Id>,
+    values: opening::Values,
+    lists: opening::Names<4>,
+    indexed: opening::Names<2>,
+    tails: opening::Names<2>,
+    records: opening::Names<2>,
     preserve_boundary: bool,
 }
 
@@ -1842,10 +1891,10 @@ impl Instance<'_> {
                         g.sequence(center, pos, *kind)
                     }
                     ListHead::Indexed { site, sources } => {
-                        let id = *self.indexed.entry(*site).or_insert_with(|| g.port());
+                        let id = self.indexed.intern(*site, || g.port());
                         g.bind_indexed(id, center, pos);
                         for &source in sources {
-                            let from = *self.indexed.entry(source).or_insert_with(|| g.port());
+                            let from = self.indexed.intern(source, || g.port());
                             g.flow(from, id);
                         }
                         id
@@ -1896,7 +1945,7 @@ impl Instance<'_> {
                     for src in &layout.sources {
                         let item = match src {
                             defaults::Origin::Parameter(i) => {
-                                let source = *self.records.entry(*i).or_insert_with(|| g.port());
+                                let source = self.records.intern(*i, || g.port());
                                 g.record_result_source(source)
                             }
                             defaults::Origin::Literal(t) => self.open(g, t, true),
@@ -1943,7 +1992,7 @@ impl Instance<'_> {
                 let actual = if product::tuple(fields) {
                     id
                 } else {
-                    let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
+                    let actual = self.records.intern(layout.id, || g.port());
                     if let Some(reads) = &layout.reads {
                         g.field_reads.insert(id, reads.clone());
                         g.queue_record_read(actual, id);
@@ -1997,23 +2046,12 @@ impl Instance<'_> {
                 if inputs.len() > 1 && *lower == Bound::NEVER {
                     g.note_branch_join(id);
                 }
-                for i in inputs {
-                    // The projection exposes both the derived carrier and
-                    // its lower bounds. The carrier already receives the
-                    // inputs when the requirement opens. Repeating those
-                    // edges here would force a product operand's shape on
-                    // the result before the dictionary can be selected.
-                    if inputs.len() > 1
-                        && self.arithmetic.iter().any(|d| {
-                            // Boundary::scalar sorts both projections.
-                            d.derived()
-                                && inputs.binary_search(&d.carrier).is_ok()
-                                && d.inputs.binary_search(i).is_ok()
-                        })
-                    {
-                        continue;
-                    }
-                    let from = self.value(g, *i);
+                // Keep the original arity for branch joins and forwarding.
+                // A derived result already receives its operands when the
+                // requirement opens. A second edge can force a product
+                // shape before dictionary selection.
+                self.for_output_input(inputs, |this, i| {
+                    let from = this.value(g, i);
                     if *lower == Bound::default() {
                         g.flow(from, id);
                         if inputs.len() == 1 {
@@ -2022,65 +2060,15 @@ impl Instance<'_> {
                     } else {
                         g.alternative(from, id);
                     }
-                }
+                });
                 id
             }
             Ty::Arrow(dom, row, cod) => {
-                let mut input = self.open(g, dom, !pos);
-                if row.named_input {
-                    let occurrence = g.port();
-                    g.bind_named_value(occurrence, input);
-                    g.declared_input(occurrence, input);
-                    input = occurrence;
-                }
-                let output = self.open(g, cod, pos);
-                if let Some(view) = &row.output_record_presence {
-                    // The codomain is already an opened occurrence.
-                    // Do not replace any producer edges with the view.
-                    g.result_record_views.insert(output, view.clone());
-                }
-                let latent = g.row();
-                if let Some(last) = row.last {
-                    g.last.insert(latent, last);
-                }
-                for (i, grant) in &row.arguments {
-                    let r = self.tail(g, *i);
-                    g.add_action(input, r);
-                    g.opened.insert(r, grant.clone());
-                }
-                let emissions = if let Some(plan) = &row.replay
-                    && let Some(source) = row.result.iter().find_map(|a| match a {
-                        Atom::Return(i, ..) => Some(*i),
-                        _ => None,
-                    }) {
-                    let action = self.tail(g, source);
-                    g.replay_after(action, latent, plan.clone())
-                } else {
-                    latent
-                };
-                self.open_row(
-                    g,
-                    &row.result,
-                    (latent, emissions),
-                    &row.suffixes,
-                    &row.repeated,
-                );
-                for site in &row.families {
-                    self.open_exchange(g, site, latent);
-                }
-                for packet in &row.packets {
-                    let id = self.tail(g, packet.id);
-                    self.open_row(
-                        g,
-                        &packet.atoms,
-                        (id, id),
-                        &packet.suffixes,
-                        &packet.repeated,
-                    );
-                    for site in &packet.sites {
-                        self.open_exchange(g, site, id);
-                    }
-                }
+                let graph::Arrow {
+                    input,
+                    output,
+                    latent,
+                } = self.open_stage(g, dom, row, cod, pos);
                 let id = g.arrow(input, output, latent);
                 if row.block_document {
                     g.mark_block_document(id);
@@ -2090,6 +2078,76 @@ impl Instance<'_> {
                 }
                 id
             }
+        }
+    }
+
+    fn open_stage(
+        &mut self,
+        g: &mut Graph,
+        dom: &Ty,
+        row: &ArrowRows,
+        cod: &Ty,
+        pos: bool,
+    ) -> graph::Arrow {
+        let mut input = self.open(g, dom, !pos);
+        if row.named_input {
+            let occurrence = g.port();
+            g.bind_named_value(occurrence, input);
+            g.declared_input(occurrence, input);
+            input = occurrence;
+        }
+        let output = self.open(g, cod, pos);
+        if let Some(view) = &row.output_record_presence {
+            // The codomain is already an opened occurrence.
+            // Do not replace any producer edges with the view.
+            g.result_record_views.insert(output, view.clone());
+        }
+        let latent = g.row();
+        if let Some(last) = row.last {
+            g.last.insert(latent, last);
+        }
+        for (i, grant) in &row.arguments {
+            let r = self.tail(g, *i);
+            g.add_action(input, r);
+            g.opened.insert(r, grant.clone());
+        }
+        let emissions = if let Some(plan) = &row.replay
+            && let Some(source) = row.result.iter().find_map(|a| match a {
+                Atom::Return(i, ..) => Some(*i),
+                _ => None,
+            }) {
+            let action = self.tail(g, source);
+            g.replay_after(action, latent, plan.clone())
+        } else {
+            latent
+        };
+        self.open_row(
+            g,
+            &row.result,
+            (latent, emissions),
+            &row.suffixes,
+            &row.repeated,
+        );
+        for site in &row.families {
+            self.open_exchange(g, site, latent);
+        }
+        for packet in &row.packets {
+            let id = self.tail(g, packet.id);
+            self.open_row(
+                g,
+                &packet.atoms,
+                (id, id),
+                &packet.suffixes,
+                &packet.repeated,
+            );
+            for site in &packet.sites {
+                self.open_exchange(g, site, id);
+            }
+        }
+        graph::Arrow {
+            input,
+            output,
+            latent,
         }
     }
 }
@@ -2180,15 +2238,9 @@ impl Driver<'_> {
         loop {
             schedule.changed = false;
             let saved = initial.take();
-            let fresh;
-            let order = match &saved {
-                Some(order) => order.as_slice(),
-                None => {
-                    fresh = partition(&schedule.edges, std::iter::empty()).members;
-                    &fresh
-                }
-            };
-            for component in order {
+            let order = CallOrder::new(&schedule.edges, saved.as_ref().map(|v| v.as_slice()));
+            for component in order.iter() {
+                let component = component.as_ref();
                 if schedule.scheme(&group[component[0]]).is_some() {
                     continue;
                 }
@@ -2347,8 +2399,21 @@ impl Schedule {
         f: &Rc<Definition>,
         at: Option<&Node>,
     ) -> Option<Id> {
+        self.reference_target(g, locals, owner, f, at, false)?
+            .value()
+    }
+
+    fn reference_target(
+        &mut self,
+        g: &mut Graph,
+        locals: &HashMap<*const Definition, Id>,
+        owner: usize,
+        f: &Rc<Definition>,
+        at: Option<&Node>,
+        direct: bool,
+    ) -> Option<CallTarget> {
         if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
-            return Some(g.reference(id));
+            return Some(g.reference(id).into());
         }
         if let Some(seen) = &mut self.observed
             && let Some(&to) = self.ids.get(&Rc::as_ptr(f))
@@ -2359,7 +2424,7 @@ impl Schedule {
             self.defer(owner, Rc::as_ptr(f));
             return None;
         };
-        Some(s.instantiate_at(g, at))
+        Some(s.instantiate_target(g, at, direct))
     }
 
     fn scheme<'a>(&'a self, f: &'a Definition) -> Option<&'a Arc<Scheme>> {

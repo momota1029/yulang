@@ -23,7 +23,7 @@ impl Graph {
         {
             return None;
         }
-        let result = self.ports[root].arrow?.latent;
+        let result = self.arrow_at(root)?.latent;
         let starts: Vec<_> = self
             .operations
             .iter()

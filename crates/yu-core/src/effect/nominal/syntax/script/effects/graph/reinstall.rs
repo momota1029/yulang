@@ -23,7 +23,7 @@ impl Reinstall {
         action: &mut [Occurrence],
         routes: &HashMap<usize, Routes>,
     ) -> Self {
-        let handled: HashSet<_> = spec.operations.iter().map(|(op, _, _)| *op).collect();
+        let handled: HashSet<_> = spec.arms.operations.iter().map(|(op, _, _)| *op).collect();
         let queue = spec.queue.as_ref().map(|q| q.operation);
         // A resume can only start at a visible request for one of
         // these operations. A total cut is a subset of the same sites.
@@ -147,8 +147,10 @@ mod tests {
             wrap: None,
             ty: None,
             result: None,
-            values: Vec::new(),
-            operations: vec![(7, arm, "k".into())],
+            arms: Rc::new(catalog::Arms {
+                values: Vec::new(),
+                operations: vec![(7, arm, "k".into())],
+            }),
         };
         let mut sends = [request(9, 3), request(7, 1), request(8, 1)];
         sends[1].hidden = Arc::from([0]);

@@ -22,7 +22,7 @@ impl Graph {
             let joined = old | sent;
             if joined != old {
                 table[i] = joined;
-                for &j in &self.ports[i].before {
+                for &j in &self.before[i] {
                     stack.push((j, joined));
                 }
             }

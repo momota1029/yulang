@@ -1000,6 +1000,20 @@ impl Env {
     }
 
     pub(super) fn selected_local(&self, d: &Driver<'_>, local: &Data, site: &Node) -> Data {
+        // OperandDemand.inert. Neither attach_results nor attach_selection
+        // can reach a callee through these values. In particular, do not
+        // deprive a protected callback or a restricted function of a choice.
+        if matches!(
+            local,
+            Data::Scalar(..)
+                | Data::Inferred(..)
+                | Data::Tuple(_)
+                | Data::Record(..)
+                | Data::Sequence(_)
+                | Data::List(_)
+        ) {
+            return local.clone();
+        }
         let mut value = local.clone();
         if let Some(choices) = d.result_choices(self, site) {
             value.attach_results(choices);

@@ -15,7 +15,7 @@ fn obstacles(g: &Graph) -> Vec<usize> {
         usize::from(g.initializer.is_some()),
         usize::from(!g.shared.is_empty()),
         g.weak_names.len(),
-        g.lists.len(),
+        g.list_heads.len(),
         g.variants.len(),
         g.defaults.len(),
         usize::from(g.template.is_some()),
@@ -54,16 +54,16 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
     let mut visible = BTreeSet::new();
     let mut es = Vec::new();
     for (i, p) in g.ports.iter().enumerate() {
-        if p.annotated
-            || p.dividing
+        if p.annotated()
+            || p.dividing()
             || p.upper.is_some()
             || p.lower != Bound::NEVER
             || p.arrow.is_some()
-            || g.products.contains_key(&i)
+            || g.has_product(i)
         {
             visible.insert(i);
         }
-        es.extend(p.before.iter().map(|&j| (j, i)));
+        es.extend(g.before[i].iter().map(|&j| (j, i)));
     }
     for (i, r) in g.rows.iter().enumerate() {
         es.extend(r.iter().map(|&j| (offset + j, offset + i)));
@@ -78,7 +78,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
             continue;
         }
         visible.insert(p);
-        if let Some(a) = g.ports[p].arrow {
+        if let Some(a) = g.arrow_at(p) {
             todo.extend([a.input, a.output]);
             visible.insert(offset + a.latent);
         }

@@ -8,7 +8,7 @@ mod replay;
 impl Graph {
     pub(in super::super::super) fn split_bindings(
         &self,
-        bindings: &HashMap<String, Id>,
+        bindings: &LexicalPorts,
     ) -> Option<HashMap<Id, stored::ProjectionScheme>> {
         if bindings.len() < 2
             || self.elements.len() < 2
@@ -17,7 +17,7 @@ impl Graph {
             || !self.operators.is_empty()
             || !self.displays.is_empty()
             || !self.variants.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || self.template.is_some()
             || self.families.is_some()
             || !self.defaults.is_empty()
@@ -36,9 +36,9 @@ impl Graph {
                 adjacent[b].push(a);
             }
         };
-        for (i, port) in self.ports.iter().enumerate() {
+        for i in 0..self.ports.len() {
             link(i, self.value_root(i));
-            for &j in &port.before {
+            for &j in &self.before[i] {
                 link(i, j);
             }
         }
@@ -76,7 +76,7 @@ impl Graph {
                 if self.leaf(p) {
                     todo.push(p);
                 }
-                if let Some(a) = self.ports[p].arrow {
+                if let Some(a) = self.arrow_at(p) {
                     todo.push(row(a.latent));
                 }
             });

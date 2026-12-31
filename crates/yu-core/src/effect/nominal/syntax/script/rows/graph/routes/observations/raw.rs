@@ -125,11 +125,7 @@ pub(super) fn next(g: &Graph) -> Vec<(Id, &[Id])> {
 }
 
 pub(super) fn forwarded(g: &Graph) -> Vec<(Id, &[Id])> {
-    let mut forwarded: Vec<_> = g
-        .forwarded
-        .iter()
-        .map(|(&i, xs)| (i, xs.as_slice()))
-        .collect();
+    let mut forwarded: Vec<_> = g.rows.transfers().collect();
     forwarded.sort_unstable();
     forwarded
 }

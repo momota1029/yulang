@@ -39,7 +39,8 @@ fn projections_match_independent_dense_counts_with_shared_sources_and_cycles() {
         let mut g = Graph::default();
         for i in 0..3 {
             g.row();
-            g.rows[i].extend((0..3).filter(|&j| bits & (1 << (i * 3 + j)) != 0));
+            g.rows
+                .extend(i, (0..3).filter(|&j| bits & (1 << (i * 3 + j)) != 0));
         }
         g.choices.insert(1);
         g.repeated.insert(2);

@@ -3,7 +3,7 @@
 //! and Yulang.RustSweep for the generated component decision.
 
 use super::{Id, Predecessors};
-use crate::recursive::graph::{partition, transpose};
+use crate::recursive::graph::{Schedule, transpose};
 
 mod decision;
 
@@ -11,7 +11,7 @@ mod decision;
 mod tests;
 
 pub(super) fn collapse(edges: &mut [Predecessors], seeded: &[bool]) -> Vec<Id> {
-    let groups = partition(edges, std::iter::empty()).members;
+    let groups = Schedule::new(edges, None);
     let mut roots: Vec<_> = (0..edges.len()).collect();
     let mut active = vec![false; edges.len()];
     let mut ordered = true;
@@ -19,7 +19,8 @@ pub(super) fn collapse(edges: &mut [Predecessors], seeded: &[bool]) -> Vec<Id> {
 
     // Every external predecessor is final. Internal edges still point
     // to inactive members, as do edges to components with no input.
-    for members in groups {
+    for group in groups.iter() {
+        let members = group.as_ref();
         let leader = members[0];
         let mut input = seeded[leader];
         let mut exits = std::mem::take(&mut edges[leader]);
@@ -39,7 +40,7 @@ pub(super) fn collapse(edges: &mut [Predecessors], seeded: &[bool]) -> Vec<Id> {
             }
         }
         let selected = decision::select(leader, input, &exits);
-        for i in members {
+        for &i in members {
             roots[i] = selected.root;
             active[i] = selected.live;
         }

@@ -159,7 +159,7 @@ pub(in super::super) fn record(
     g: &Graph,
     d: &Driver<'_>,
     f: &Definition,
-    params: &HashMap<String, Id>,
+    params: &LexicalPorts,
     root: Id,
     scheme: &Scheme,
 ) {
@@ -207,7 +207,7 @@ fn measure(
     g: &Graph,
     d: &Driver<'_>,
     f: &Definition,
-    params: &HashMap<String, Id>,
+    params: &LexicalPorts,
     root: Id,
 ) -> (String, Vec<usize>, Vec<Id>) {
     assert!(f.local_loop.is_none() && f.receiver.is_none() && f.clauses.is_empty());
@@ -223,7 +223,7 @@ fn measure(
     let mut header = Vec::new();
     let mut units = Vec::new();
     for param in &f.params {
-        let a = g.ports[v].arrow.unwrap();
+        let a = g.arrow_at(v).unwrap();
         let name = match param {
             Param::Unit => {
                 units.push(a.input);
@@ -238,7 +238,7 @@ fn measure(
                 let id = node.first_child().unwrap();
                 assert_eq!(id.kind(), K::IdentifierPattern);
                 let name = identifier(&id).unwrap();
-                assert_eq!(params[&name], a.input);
+                assert_eq!(params.get(&name), Some(&a.input));
                 Some(name)
             }
             _ => panic!("not a strict input"),
@@ -259,7 +259,7 @@ fn measure(
         .map(|(k, (x, y))| format!("({k:?},{},{})", lower(*x), lower(*y)))
         .collect::<Vec<_>>()
         .join(",");
-    let before: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
+    let before: Vec<_> = g.before.rows(g.ports.len());
     let bounds = g
         .ports
         .iter()
