@@ -14,6 +14,7 @@ use cranelift_codegen::ir::{
 use cranelift_frontend::FunctionBuilder;
 
 mod cache;
+mod inner;
 mod memory;
 pub(super) use cache::{Executable, Heat, THRESHOLD};
 
@@ -189,6 +190,7 @@ fn body(
         fail,
     } = iter;
     let mut stack = Vec::new();
+    let mut cycle = None;
     let mut args = Vec::<BlockArg>::new();
     let mut pc = 0;
     while pc < plan.nodes.len() {
@@ -199,6 +201,24 @@ fn body(
         values[id] = Some(match node.op {
             Op::Constant(_) | Op::Input(_) | Op::State(_) => continue,
             Op::Index => index,
+            Op::Header(width) => {
+                if cycle.is_some() {
+                    return None;
+                }
+                cycle = Some(inner::Cycle::begin(f, plan, id, width, values)?);
+                pc += width;
+                continue;
+            }
+            Op::Parameter(_) => return None,
+            Op::Repeat(test, again, back) => {
+                cycle.as_mut()?.branch(f, reg(test)?, again, back)?;
+                continue;
+            }
+            Op::Argument(x) => reg(x)?,
+            Op::Back(header) => {
+                cycle.take()?.finish(f, header, id, values, fail)?;
+                continue;
+            }
             Op::Read(c, x) => columns.get(c)?.read(f, fail, reg(x)?, node.kind)?,
             Op::Not(x) => f.ins().bxor_imm_u(reg(x)?, 1),
             Op::ToFloat(x) => {
@@ -313,5 +333,5 @@ fn body(
             Op::Phi(..) => return None,
         });
     }
-    stack.is_empty().then_some(())
+    (stack.is_empty() && cycle.is_none()).then_some(())
 }

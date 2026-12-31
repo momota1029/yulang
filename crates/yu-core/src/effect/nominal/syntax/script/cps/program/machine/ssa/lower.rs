@@ -4,6 +4,7 @@ use super::*;
 
 mod control;
 mod functions;
+mod inner;
 mod tail;
 use cache::{Guard, Location};
 use functions::Callee;

@@ -23,12 +23,11 @@ struct Arm {
 }
 
 impl<const T: bool> Builder<'_, '_, T> {
-    pub(super) fn resume(&mut self, k: &mut Continuation, key: usize, v: Id) -> Option<Term> {
-        if self.kind(v) != Kind::Int
-            || self
-                .handlers
-                .iter()
-                .any(|&i| self.p.handlers[i].arms.iter().any(|a| a.operation == key))
+    pub(super) fn handler(&mut self, key: usize) -> Option<HandlerState> {
+        if self
+            .handlers
+            .iter()
+            .any(|&i| self.p.handlers[i].arms.iter().any(|a| a.operation == key))
         {
             return None;
         }
@@ -49,6 +48,14 @@ impl<const T: bool> Builder<'_, '_, T> {
             self.body.handler = Some(h);
             h
         };
+        Some(handler)
+    }
+
+    pub(super) fn resume(&mut self, k: &mut Continuation, key: usize, v: Id) -> Option<Term> {
+        if self.kind(v) != Kind::Int {
+            return None;
+        }
+        let handler = self.handler(key)?;
         let mut arm = Arm {
             count: k.current(self, handler.count),
             installs: k.installs,
