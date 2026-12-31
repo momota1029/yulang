@@ -1,4 +1,4 @@
-import Yulang.DemandSpineMethod
+import Yulang.DemandInterface
 import Yulang.DemandScope
 
 /-!
@@ -20,7 +20,7 @@ local notation "C" => Comp M
 variable (s : Op → Signature (model d K) K) (mode : Policy) (limit : Limits)
   (e : Expr Op K (Fin d)) (c : Comp (model d K))
 
-def plan : Plan C := compileWith s mode (Spine.method s mode limit) e [] c
+def plan : Plan C := compileWith s mode (Interface.method s mode limit) e [] c
 
 theorem plan_iff (Γ : List (Binding M Op K (Fin d))) :
     Plan.Holds (BindingLookup M V s Γ) (plan s mode limit e c) ↔

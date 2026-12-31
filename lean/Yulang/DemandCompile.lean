@@ -41,7 +41,8 @@ def compileWith (s : Op → Signature M K) (policy : Policy) (method : Method s)
   | .lit b, _, c => .guard (checkComp (Comp.pure M ((M).base b)) c)
   | .lam e, ctx, c =>
     method.consult (.lam e) ctx (.require 0 c) fun _ =>
-      let body := fun a b => Plan.under a (compileWith s policy method e (some a :: ctx) b)
+      let body := fun a b => Plan.under a
+        (compileWith s policy (method.afterPrefix e) e (some a :: ctx) b)
       chooseArrow c.1 fun
         | some (a, b) => body a b
         | none => .need fun i => body (.bottom, []) (.top, i.2)
@@ -54,7 +55,8 @@ def compileWith (s : Op → Signature M K) (policy : Policy) (method : Method s)
       match f with
       | .lam e =>
         let uses := compileWith s policy method e (none :: ctx) c
-        method.consult x ctx uses fun _ => uses.factor.applyTo arg
+        method.consult x ctx uses fun _ =>
+          uses.factor.applyTo (compileWith s policy (method.afterPrefix x) x ctx)
       | _ => .need use
   | .letE v e, ctx, c =>
     let rhs := compileWith s policy method v ctx
@@ -63,7 +65,11 @@ def compileWith (s : Op → Signature M K) (policy : Policy) (method : Method s)
       let value := Comp.pure M a.1
       .joint (.guard (signedRowCheck a.2 c.2))
         (.joint (rhs a) (.under value (compileWith s policy method e (some value :: ctx) c)))
-    | none => .atBinding policy v c.2 rhs (compileWith s policy method e (none :: ctx) c).factor
+    | none =>
+      let prepared := method.prepare v ctx
+      let retry := compileWith s policy (method.afterPrefix v) v ctx
+      .atBinding policy v c.2 (Method.reuse prepared retry)
+        (compileWith s policy method e (none :: ctx) c).factor
   | .branch g y n, ctx, c =>
     .joint (compileWith s policy method g ctx (.base .bool, c.2))
       (.joint (compileWith s policy method y ctx c) (compileWith s policy method n ctx c))
@@ -119,11 +125,11 @@ theorem compileWith_exact (s : Op → Signature M K) (policy : Policy) (method :
     rcases opt with _ | ⟨a, b⟩
     · simp only [Plan.need_iff, Plan.under_iff]
       have ih (r : Directed.Row d K) :=
-        compileWith_exact s policy method e _ _ (h.known (.bottom, [])) (.top, r)
+        compileWith_exact s policy (method.afterPrefix e) e _ _ (h.known (.bottom, [])) (.top, r)
       exact ⟨fun ⟨i, ok⟩ => ⟨i.2, (ih _).mp ok⟩,
         fun ⟨r, ok⟩ => ⟨(.top, r), (ih r).mpr ok⟩⟩
     · rw [Plan.under_iff]
-      exact compileWith_exact s policy method e _ _ (h.known a) b
+      exact compileWith_exact s policy (method.afterPrefix e) e _ _ (h.known a) b
   | app f x =>
     have ix := compileWith_exact s policy method x ctx Γ h
     rw [compileWith.eq_def]
@@ -135,7 +141,8 @@ theorem compileWith_exact (s : Op → Signature M K) (policy : Policy) (method :
       · rename_i body _
         have inner := fun a => compileWith_exact s policy method body _ _ (h.any (.mono a)) c
         refine method.consult_iff h (Method.application inner) ?_
-        exact Plan.applyTo_iff (fun a => (Plan.factor_exact ..).trans (inner a)) ix
+        exact Plan.applyTo_iff (fun a => (Plan.factor_exact ..).trans (inner a))
+          (compileWith_exact s policy (method.afterPrefix x) x ctx Γ h)
       · rw [Plan.need_iff, app_iff]
         exact exists_congr fun a => (Plan.joint_iff ..).trans
           (and_congr (compileWith_exact s policy method _ ctx Γ h _) (ix a))
@@ -149,8 +156,9 @@ theorem compileWith_exact (s : Op → Signature M K) (policy : Policy) (method :
       rw [Plan.joint_iff, Plan.joint_iff, Plan.guard_iff, Plan.under_iff, iv, use]
       rw [compileWith_exact s policy method e _ _ (h.known _)]
       erw [signedRowCheck_exact, and_left_comm]
-    · exact Plan.atBinding_iff policy iv (fun b => (Plan.factor_exact ..).trans
-        (compileWith_exact s policy method e _ _ (h.any b) c))
+    · have retry := compileWith_exact s policy (method.afterPrefix v) v ctx Γ h
+      exact Plan.atBinding_iff policy (method.reuse_iff h retry) (fun b =>
+        (Plan.factor_exact ..).trans (compileWith_exact s policy method e _ _ (h.any b) c))
   | branch g y n =>
     rw [compileWith, Plan.joint_iff, Plan.joint_iff, branch_iff]
     exact and_congr (compileWith_exact s policy method g ctx Γ h _) (and_congr
