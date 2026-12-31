@@ -1,7 +1,11 @@
 //! Interpret the straight-line part of a strict reducer once. A lookup
 //! forks the symbolic register file at the two option tags. Both paths
-//! must write back to the same tree and key and immediately return.
+//! end in a checked write to the same tree and key or return the new
+//! accumulator fields of a read-only fold.
 use super::*;
+
+mod lookup;
+pub(super) use lookup::Lookup;
 
 const LIMIT: usize = 16;
 pub(super) type Bank = [i64; LIMIT];
@@ -241,7 +245,7 @@ impl<'a> State<'a> {
                         )?,
                     )
                 }
-                Call { .. } => return Some((code, instr)),
+                Call { .. } | Build(..) | Return(_) => return Some((code, instr)),
                 _ => return None,
             };
             if option.is_some_and(|(slot, _, _)| slot >= dst) {
@@ -254,6 +258,18 @@ impl<'a> State<'a> {
 }
 
 impl Input {
+    #[inline]
+    fn integer(self, bank: &Bank, item: &V, old: Option<&V>) -> Option<i64> {
+        let v = match self {
+            Self::Item => item,
+            Self::Old => old?,
+            Self::Number(x) => return Some(x),
+            Self::Result(i) => return Some(bank[i]),
+            Self::Field(_) => &self.read(bank, item, old)?,
+        };
+        if let V::Small(x) = v { Some(*x) } else { None }
+    }
+
     pub(super) fn read(self, bank: &Bank, item: &V, old: Option<&V>) -> Option<V> {
         match self {
             Self::Item => Some(item.clone()),
@@ -275,10 +291,8 @@ pub(super) fn evaluate(
     old: Option<&V>,
 ) -> Option<()> {
     for (i, &(op, a, b)) in code.iter().enumerate() {
-        let (V::Small(x), V::Small(y)) = (a.read(bank, item, old)?, b.read(bank, item, old)?)
-        else {
-            return None;
-        };
+        let x = a.integer(bank, item, old)?;
+        let y = b.integer(bank, item, old)?;
         bank[offset + i] = match op {
             Op::Binary(Arithmetic::Add) => x.checked_add(y)?,
             Op::Binary(Arithmetic::Sub) => x.checked_sub(y)?,

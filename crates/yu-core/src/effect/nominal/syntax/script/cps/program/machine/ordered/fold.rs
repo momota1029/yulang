@@ -27,6 +27,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return None;
         }
+        let reading = matches!(seed, V::Small(_) | V::Tuple(_, false));
+        if reading && f.numeric {
+            return None;
+        }
         let source = self.read(seq).ok()?;
         let range = if matches!(source, V::Range(_)) {
             let (batch::Source::Range(first), len) = batch::Source::from(&source)? else {
@@ -48,6 +52,41 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Some((first, _)) => first.checked_add(i as i64).map(V::Small),
             None => source.at(i).ok(),
         });
+        // Reserve the callback and the same depth as an individual
+        // checked map operation. The two walks are sequential.
+        let budget = || {
+            let (cost, _) = f.enter(
+                p,
+                id,
+                self.calls.last().map(|r| r.root),
+                CallMode::default(),
+            );
+            walk_budget(self.depth, self.used.checked_add(cost)?)
+        };
+        if reading {
+            let plan = lower::Lookup::lower(p, f.pc, up, seed)?;
+            let V::Struct(m, true) = (match plan.receiver {
+                Src::Global(i) => self.globals.get(i as usize)?.as_ref()?,
+                Src::Up(i) => up.get(i as usize)?,
+                _ => return None,
+            }) else {
+                return None;
+            };
+            let (less, root) = parts(m)?;
+            if root.mobile() {
+                return None;
+            }
+            let order = self.scalar_order(less)?;
+            let layout = Layout::new(p, plan.map)?;
+            let budget = budget()?;
+            return plan.run(items, |key| {
+                let mut remaining = budget;
+                match layout.seek(root, key, order, &mut remaining, |_, _| {})? {
+                    Target::Hit(branch) => Some(Some(branch.item.1)),
+                    Target::Empty(_) => Some(None),
+                }
+            });
+        }
         let Some(plan) = Plan::lower(p, f.pc, up) else {
             if matches!(seed, V::Variant(_, false) | V::Node(_) | V::WideNode(_)) {
                 return self.rebuild_fold(id, up, seed, items);
@@ -69,15 +108,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         let order = self.scalar_order(less)?;
         let layout = Layout::new(p, plan.map)?;
-        // Reserve the callback and the same depth as an individual
-        // checked map operation. The two walks are sequential.
-        let (cost, _) = f.enter(
-            p,
-            id,
-            self.calls.last().map(|r| r.root),
-            CallMode::default(),
-        );
-        let budget = walk_budget(self.depth, self.used.checked_add(cost)?)?;
+        let budget = budget()?;
         let mut result = root.clone();
         let mut slots = Bank::default();
         while items.len() != 0 {
