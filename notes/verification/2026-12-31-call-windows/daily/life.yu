@@ -1,0 +1,12 @@
+use std::time::*
+my start = (0..<4096).map \i -> if std::int::mod (std::int::div (i*7919+i*i) 7) 3 == 0: 1 else: 0
+my step (g: list int) = (0..<4096).map \i ->
+    my x = std::int::mod i 64
+    my y = std::int::div i 64
+    my c = (0..<9).fold 0 \s k ->
+        my xx = std::int::mod (x+(std::int::mod k 3)+63) 64
+        my yy = std::int::mod (y+(std::int::div k 3)+63) 64
+        s+g[yy*64+xx]
+    if c == 3 or (c == 4 and g[i] == 1): 1 else: 0
+my f n = ((0..<n).fold start \g _ -> step g).fold 0 \s v -> s+v
+say: f 5

@@ -1,0 +1,9 @@
+use std::time::*
+act bad:
+    our oops: int -> never
+my half x = if std::int::mod x 3 == 0: bad::oops x else: std::int::div x 2
+my safe(x: [bad] _) = catch x:
+    bad::oops v, _ -> 0-v
+    v -> v
+my f n = (0..<n).fold 0 \s i -> s+safe(half i)
+say: f 10000

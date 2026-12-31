@@ -1,0 +1,27 @@
+use std::time::*
+my w = 80
+my wall i = std::int::mod (i*7919) 10 < 3 and i > 0
+my f () =
+    my $dist = (0..<(w*w)).map \_ -> (0-1)
+    &dist[0] = 0
+    my $queue = [0]
+    my $head = 0
+    my $sum = 0
+    for _ in 0..<(w*w):
+        if $head == builtin::length $queue: last
+        my c = $queue[$head]
+        &head = $head+1
+        my d = $dist[c]
+        &sum = $sum+d
+        my x = std::int::mod c w
+        my y = std::int::div c w
+        for (dx,dy) in [(1,0),(0-1,0),(0,1),(0,0-1)]:
+            my a = x+dx
+            my b = y+dy
+            if a > 0-1 and a < w and b > 0-1 and b < w:
+                my t = b*w+a
+                if $dist[t] < 0 and not wall t:
+                    &dist[t] = d+1
+                    &queue += [t]
+    $sum
+say: f()

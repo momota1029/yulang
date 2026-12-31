@@ -1,0 +1,10 @@
+use std::time::*
+enum tree = leaf | node(tree, int, tree)
+my insert(t: tree, k: int): tree = case t:
+    tree::leaf -> tree::node(tree::leaf, k, tree::leaf)
+    tree::node(l, v, r) -> if k < v: tree::node(insert(l, k), v, r) else if v < k: tree::node(l, v, insert(r, k)) else: t
+my walk(t: tree, h: int): int = case t:
+    tree::leaf -> h
+    tree::node(l, v, r) -> walk(r, std::int::mod (walk(l, h)*31+v) 1000003)
+my f n = walk((0..<n).fold tree::leaf (\t i -> insert(t, std::int::mod (i*7919) 10007)), 7)
+say: f 2000

@@ -1,0 +1,12 @@
+use std::time::*
+my f cap =
+    my $best = (0..cap).map \_ -> 0
+    for i in 1..40:
+        my weight = 3+std::int::mod (i*17) 29
+        my value = 5+std::int::mod (i*31) 47
+        for j in 0..(cap-weight):
+            my c = cap-j
+            my v = $best[c-weight]+value
+            if v > $best[c]: &best[c] = v
+    $best[cap]
+say: f 1000

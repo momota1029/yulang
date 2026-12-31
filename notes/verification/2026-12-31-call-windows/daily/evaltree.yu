@@ -1,0 +1,11 @@
+use std::time::*
+enum expr = num int | var | add(expr, expr) | mul(expr, expr)
+my build d = if d == 0: expr::var else if std::int::mod d 2 == 0: expr::add(build(d-1), expr::num d) else: expr::mul(build(d-1), expr::add(expr::var, expr::num 1))
+my tree = build 12
+my eval e x = case e:
+    expr::num k -> k
+    expr::var -> x
+    expr::add(a, b) -> std::int::mod (eval a x + eval b x) 1000003
+    expr::mul(a, b) -> std::int::mod (eval a x * eval b x) 1000003
+my f n = (0..<n).fold 0 \s x -> std::int::mod (s+eval tree x) 1000003
+say: f 1000

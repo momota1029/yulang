@@ -1,0 +1,34 @@
+case	pct	samples	symbol
+bank	71.26	1463	machine::lanes::stateful::portable::run::<false, alloc::vec::Vec<[i64; 3]>>
+bank	8.04	165	<machine::Machine<false>>::run::<machine::execute<false>::{closure#0}>
+bank	2.34	48	<machine::Machine<false>>::call
+bank	1.17	24	<machine::Machine<false>>::enter
+bst	22.64	491	<machine::Machine<false>>::enter
+bst	8.07	175	__memcmp_avx2_movbe
+bst	7.24	157	machine::rebuild::choose
+bst	6.82	148	<machine::Machine<false>>::run::<machine::execute<false>::{closure#0}>
+bst	4.61	100	<machine::Machine<false>>::call
+bst	4.06	88	machine::rebuild::constructor
+bst	3.64	79	core::iter::adapters::try_process::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<Src>>, machine::rebuild::base::{closure#0}>, value::V, core::option::Option<!>, <core::option::Option<smallvec::SmallVec<[value::V; 3]>> as core::iter::traits::collect::FromIterator<core::option::Option<value::V>>>::from_iter<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<Src>>, machine::rebuild::base::{closure#0}>>::{closure#0}, smallvec::SmallVec<[value::V; 3]>>
+bst	3.14	68	<machine::rebuild::Change>::apply
+bst	3.09	67	machine::walk::discard
+bst	3.00	65	machine::rebuild::base
+bst	2.95	64	<Function>::enter
+bst	2.86	62	machine::walk::native::reader::project
+bst	2.31	50	_mi_page_malloc_zero
+bst	1.80	39	mi_free
+bst	1.57	34	<smallvec::SmallVec<[machine::rebuild::Parent; 16]>>::push
+bst	1.20	26	<value::V>::tagged
+bst	1.11	24	<core::option::Option<u32>>::filter::<<Function>::enter::{closure#0}>
+bst	1.06	23	<smallvec::SmallVec<[value::V; 8]> as core::iter::traits::collect::Extend<value::V>>::extend::<smallvec::SmallVec<[value::V; 3]>>
+bst	1.01	22	<Function>::enter
+bst	1.01	22	<value::V>::step
+bst	1.01	22	__memmove_avx_unaligned_erms
+evaltree	83.98	1111	<machine::direct::branch::traverse::fixed::Plan>::fold
+evaltree	3.70	49	<machine::Machine<false>>::recursive_items::<false>
+evaltree	1.06	14	<machine::Machine<false>>::run::<machine::execute<false>::{closure#0}>
+gen	44.70	809	<machine::lanes::Expr>::step
+gen	27.57	499	<machine::lanes::portable::Workspace>::blocks
+gen	12.27	222	__memmove_avx_unaligned_erms
+gen	6.80	123	machine::lanes::portable::binary::binary
+gen	1.82	33	machine::lanes::portable::compute

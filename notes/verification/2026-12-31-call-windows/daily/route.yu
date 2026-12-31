@@ -1,0 +1,8 @@
+use std::time::*
+use std::text::parse::*
+my route line = case line:
+    ~"get :key" -> key.len
+    ~"set :key {v = ..}" -> key.len*2+(v.len)
+    _ -> 0
+my lines = (0..<300).map \i -> if std::int::mod i 3 == 0: "get color" else if std::int::mod i 3 == 1: "set color deep-blue" else: "nothing here"
+say: lines.fold 0 \s l -> s+route l
