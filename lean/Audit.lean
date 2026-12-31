@@ -1477,6 +1477,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SymbolicOpening.symbolic
 #print axioms Yulang.UnifiedInference.SymbolicOpening.no_input
 #print axioms Yulang.UnifiedInference.SymbolicOpening.forward
+#print axioms Yulang.UnifiedInference.SymbolicOpening.target_bit
+#print axioms Yulang.UnifiedInference.SymbolicOpening.slot_eq
+#print axioms Yulang.UnifiedInference.SymbolicOpening.compiled
 #print axioms Yulang.UnifiedInference.DirectArrow.restrict_extend
 #print axioms Yulang.UnifiedInference.DirectArrow.extend_restrict
 #print axioms Yulang.UnifiedInference.DirectArrow.extend_iff

@@ -152,4 +152,50 @@ theorem forward (ok : Bounded g) (prior : Closed g body) {names : Nat → BitVec
       transmit links (answer g body xs) := by
   rw [symbolic ok prior fits]
 
+
+/-- Read an array of actual arguments, selecting only the named columns.
+    Every slot occurs at most once in this parcel. -/
+def slots (n : Nat) (xs : Parcel) : Parcel :=
+  (List.range n).map fun k => (k, read (DispatchChain.receive n xs []) k)
+
+theorem target_bit (xs : Parcel) (j k : Nat) :
+    (atTarget j xs).getLsbD k ↔ ∃ x ∈ xs, x.1 = j ∧ x.2.getLsbD k := by
+  induction xs with
+  | nil => simp [atTarget]
+  | cons x xs ih =>
+    obtain ⟨i,w⟩ := x
+    by_cases e : i = j <;> simp [atTarget, e, ih]
+
+theorem slot_eq (mask : BitVec n) (xs : Parcel) :
+    eval mask (slots n xs) = eval mask xs := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro k _
+  apply Bool.eq_iff_iff.mpr
+  rw [bit, bit]
+  constructor
+  · rintro ⟨x,hx,on,b⟩
+    obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hx
+    simp [DispatchChain.receive_at (List.mem_range.mp hj), atTarget] at b
+    obtain ⟨a,ha,e,d⟩ := (target_bit ..).mp b
+    exact ⟨a,ha,e.symm ▸ on,d⟩
+  · rintro ⟨x,hx,on,b⟩
+    have h : x.1 < n := by
+      apply Decidable.byContradiction
+      intro h
+      simp [BitVec.getLsbD_of_ge _ _ (Nat.le_of_not_gt h)] at on
+    refine ⟨(x.1, read (DispatchChain.receive n xs []) x.1),
+      List.mem_map.mpr ⟨x.1,List.mem_range.mpr h,rfl⟩,on,?_⟩
+    simp [DispatchChain.receive_at h, atTarget]
+    exact (target_bit ..).mpr ⟨x,hx,rfl,b⟩
+
+/-- The compact array implements the same answer for every read, including
+    when several direct and transferred inputs refer to the same slot. -/
+theorem compiled (ok : Bounded g) (prior : Closed g body) (xs : Parcel)
+    (names : Nat → BitVec n) (column : Nat → Nat)
+    (labels : ∀ x ∈ residual body xs, ∀ i,
+       (names i).getLsbD (column x.1) = decide (x.1 = i)) :
+    let live := (residual body xs).map fun x => (column x.1,x.2)
+    (fun i => body i ||| eval (close g names i) (slots n live)) = answer g body xs := by
+  simp only [slot_eq]
+  exact symbolic ok prior (assigned column _ labels)
 end Yulang.UnifiedInference.SymbolicOpening
