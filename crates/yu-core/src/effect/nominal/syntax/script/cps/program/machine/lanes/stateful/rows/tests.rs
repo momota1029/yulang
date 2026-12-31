@@ -127,3 +127,18 @@ fn narrow_reads_leave_the_next_slot_untouched() {
     vec![[23]].lookup(&mut bank, 2, 0, 0).unwrap();
     assert_eq!(&bank[2..4], &[23, 7]);
 }
+
+#[test]
+fn a_permuted_constructor_keeps_the_declared_slots_after_a_shared_read() {
+    check(
+        r#"my f n =
+    my $xs = original
+    for i in 0..<n:
+        my j = std::int::mod i 4
+        my p = $xs[j]
+        &xs[j] = item {n: p.k+i, k: p.n+1}
+    $xs
+say: (f 137, original)"#,
+        137,
+    )
+}

@@ -146,3 +146,6 @@ impl Body<'_> {
         Some(())
     }
 }
+
+#[cfg(test)]
+mod tests;
