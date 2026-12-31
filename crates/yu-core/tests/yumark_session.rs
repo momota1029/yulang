@@ -1154,15 +1154,51 @@ beamer(size=11,manuscript::get())
             \small:
                 East
 "#;
+    // size11.clo gives \small a 6pt list separation and a 12pt baseline.
+    check_column_opening(SOURCE, 12.);
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_block_at_column_start_keeps_its_medskip_and_top_reference() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my large = size 12
+my box = plain_block(ink(0,0,0))
+beamer(size=11,manuscript::get())
+
+...
+
+\frame[Columns]:
+    \columns(align = "ALIGN", text_only = true):
+        \column(0.48):
+            \box[West]:
+                Body
+
+        \column(0.48):
+            \large:
+                East
+"#;
+    // The default block begins with \par\vskip\medskipamount.
+    check_column_opening(SOURCE, 13.6);
+}
+
+// Both examples have 6pt of vertical glue. Only 't' also retains
+// the empty initial line at the surrounding font's baseline skip.
+fn check_column_opening(document: &'static str, pitch: f32) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let fonts = PathBuf::from(env::var_os("YUMARK_FONTS").unwrap());
             let mut session = Session::from_font_directory("main.yu", &fonts, "").unwrap();
-            // size11.clo gives \small a 6pt list separation and a
-            // 12pt baseline. Only [T] cancels the latter.
-            for (rev, align, expected) in [(1, "T", 6.), (2, "t", 18.)] {
-                let source = SOURCE.replace("ALIGN", align);
+            for (rev, align, expected) in [(1, "T", 6.), (2, "t", 6. + pitch)] {
+                let source = document.replace("ALIGN", align);
                 let inputs = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(source)))];
                 session.build(rev, inputs, false, None).unwrap();
                 let tex = session.latex(rev).unwrap();
