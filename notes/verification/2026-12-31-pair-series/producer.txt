@@ -1,0 +1,17 @@
+case field median min max
+linear base_us 38.394 37.631 43.25
+linear compact_us 27.191 26.941 31.663
+linear jit_us 21.884 20.287 23.999
+linear speedup 1.8022 1.7196 1.8925
+produce base_us 46.808 39.449 57.387
+produce compact_us 32.353 26.041 35.228
+produce jit_us 22.942 19.916 27.558
+produce speedup 2.0403 1.9808 2.0824
+scan base_us 72.967 66.453 73.557
+scan compact_us 72.333 62.111 72.399
+scan jit_us 64.304 63.569 64.686
+scan speedup 1.128 1.0454 1.1439
+repeat base_us 106.331 103.726 108.947
+repeat compact_us 108.393 108.185 110.034
+repeat jit_us 108.211 108.072 110.94
+repeat speedup 0.9598 0.9585 1.0068

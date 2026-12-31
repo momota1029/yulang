@@ -1,0 +1,6 @@
+second_run_instructions 10277611
+two_runs_inclusive_instructions calls callee
+1106540 6700 <value::V>::index
+1056996 17922 <machine::Machine<false>>::cell
+756842 108352 core::ptr::drop_glue::<value::V>
+255512 21298 <value::V as core::clone::Clone>::clone

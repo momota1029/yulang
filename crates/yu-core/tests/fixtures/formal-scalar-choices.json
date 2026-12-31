@@ -1,0 +1,102 @@
+[
+  [
+    "pub f((0 | 1):int)=7\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "pub f(0 | 1:int)=7\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "pub f((..0 | 2..):int)=7\nsay 3",
+    "..0 | 2..",
+    "RefutableParameter"
+  ],
+  [
+    "pub f((2.. | ..0):int)=7\nsay 3",
+    "2.. | ..0",
+    "RefutableParameter"
+  ],
+  [
+    "our f = \\((true | true):bool) -> 7\nsay 3",
+    "true | true",
+    "RefutableParameter"
+  ],
+  [
+    "our f = \\(true | true:bool) -> 7\nsay 3",
+    "true | true",
+    "RefutableParameter"
+  ],
+  [
+    "our f = \\((false | false):bool) -> 7\nsay 3",
+    "false | false",
+    "RefutableParameter"
+  ],
+  [
+    "our outer() = { my f = \\((0 | 1):int) -> 7; 2 }\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "pub f((((0 | 1)):int))=7\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "type num = int\npub f((0 | 1):num)=7\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "mod m:\n    pub f((0 | 1):int)=7\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "pub f((0 | 1 as x):int)=x\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "pub f(((0 | 1):int) as x)=x\nsay 3",
+    "0 | 1",
+    "RefutableParameter"
+  ],
+  [
+    "pub f((true | 0):int)=7\nsay 3",
+    "true | 0",
+    "InconsistentTypes"
+  ],
+  [
+    "pub f((true | false):int)=7\nsay 3",
+    "true | false",
+    "InconsistentTypes"
+  ],
+  [
+    "pub f((0 | 1):bool)=7\nsay 3",
+    "0 | 1",
+    "InconsistentTypes"
+  ],
+  [
+    "pub f((..0 | 1..):str)=7\nsay 3",
+    "..0 | 1..",
+    "InconsistentTypes"
+  ],
+  [
+    "pub f((..0 | 1..):rat)=7\nsay 3",
+    "..0 | 1..",
+    "InconsistentTypes"
+  ],
+  [
+    "pub f((..0 | 1..):float)=7\nsay 3",
+    "..0 | 1..",
+    "InconsistentTypes"
+  ],
+  [
+    "pub f((0 | 1 | _):bool)=7\nsay 3",
+    "0 | 1 | _",
+    "InconsistentTypes"
+  ]
+]

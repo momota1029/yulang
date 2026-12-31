@@ -60,7 +60,7 @@ def patterns(ch):
     ch('host: h').roots('"localhost:80"', before='my config = {}')
     ch('my read_port').run('80\n42\n', after='say: read_port {}\nsay: read_port {port:42,}')
     ch('my outer').roots('3')
-    ch('x if x >= 0').reject('NonExhaustiveCase', before=r'my infix (>=) like (>) = \x -> \y -> not (x < y)' + '\nmy n = 3')
+    ch('x if x >= 0').reject('NonExhaustiveCase', before='my n = 3')
     ch(':flag true').roots('1', before='my x = :flag true')
     ch(':ready ->').run('1\n2\n', after='say: f :ready\nsay: f :waiting')
     destruct = ch('my [first')

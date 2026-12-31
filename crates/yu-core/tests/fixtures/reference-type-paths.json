@@ -1,0 +1,71 @@
+[
+  {
+    "name": "missing",
+    "source": "our unused(x:std::text::str::ref _ str)=x\nsay 3",
+    "error": "Unknown(\"ref\")",
+    "span": "::ref"
+  },
+  {
+    "name": "public",
+    "source": "pub unused(x:std::text::str::ref _ str)=x\nsay 3",
+    "error": "Unknown(\"ref\")",
+    "span": "::ref"
+  },
+  {
+    "name": "nested",
+    "source": "pub unused(x:list (std::text::str::ref _ str))=x\nsay 3",
+    "error": "Unknown(\"ref\")",
+    "span": "::ref"
+  },
+  {
+    "name": "field",
+    "source": "struct box { value: std::text::str::ref _ str }\nsay 3",
+    "error": "Unknown(\"ref\")",
+    "span": "::ref"
+  },
+  {
+    "name": "prelude",
+    "source": "pub unused(x:std::prelude::ref _ str)=x\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "unused",
+        "ref 'e str -> ref 'e str"
+      ]
+    ]
+  },
+  {
+    "name": "var",
+    "source": "pub unused(x:std::control::var::ref _ str)=x\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "unused",
+        "ref 'e str -> ref 'e str"
+      ]
+    ]
+  },
+  {
+    "name": "short",
+    "source": "pub unused(x:ref _ str)=x\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "unused",
+        "ref 'e str -> ref 'e str"
+      ]
+    ]
+  },
+  {
+    "name": "shadow",
+    "source": "mod std:\n    pub mod text:\n        pub mod str:\n            pub struct ref 'a { value: 'a }\npub read(x:std::text::str::ref int)=x.value\nsay: read (std::text::str::ref {value: 7})",
+    "stdout": "7\n",
+    "types": [
+      [
+        "read",
+        "std::text::str::ref int -> int"
+      ]
+    ],
+    "ordinary_only": true
+  }
+]

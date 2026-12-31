@@ -377,3 +377,309 @@ fn compound_arrow_name_check_leaves_known_endpoints_and_rows_deferred() {
     assert_eq!(&child[issue.range], "b");
     assert_eq!(issue.source.as_ref().unwrap().file_name().unwrap(), "s.yu");
 }
+
+#[test]
+fn direct_value_arguments_resolve_written_names_at_the_annotation() {
+    let shape = "struct box 'a {v:'a}\n";
+    for body in [
+        "our f(x:box missing_type)=7",
+        "our f(x:box ((missing_type int)))=7",
+        "our f(x)=x as box missing_type",
+        "our f(x)=x as box (missing_type int)",
+        "our f(x)=x as box (absent::t)",
+        "our f((x:box (absent::t), y))=7",
+        r"our f = \(x:box (absent::t)) -> 7",
+        "our f(x)=x as box (std::control::var::missing_type)",
+        "our f(x:box (list missing_type))=7",
+        "our f(x)=x as box (list missing_type)",
+        "our f(x:box (array missing_type))=7",
+        "our f(x:box (box missing_type))=7",
+        "our f(x:box (int,missing_type))=7",
+        "our f(x:box {a?:int,a:missing_type})=7",
+        "our f(x)=x as box (list (absent::t))",
+        "our f(x)=x as box (list (std::control::var::missing_type))",
+        "our f((x:box (list missing_type),y))=7",
+        r"our f=\(x:box (list missing_type))->7",
+    ] {
+        let file = format!("{shape}{body}\nsay 3");
+        let (bad, site) = if body.contains("absent::t") {
+            ("absent", "absent::t")
+        } else if body.contains("::missing_type") {
+            ("missing_type", "::missing_type")
+        } else {
+            ("missing_type", "missing_type")
+        };
+        for (main, child) in [
+            (file.as_str(), None),
+            ("mod s;\nsay 3", Some(file.as_str())),
+        ] {
+            let issue = refused(main, child);
+            assert_eq!(issue.cause, Cause::Unknown(bad.into()), "{body}");
+            assert_eq!(file[issue.range.clone()].trim(), site, "{body}");
+            if child.is_some() {
+                assert_eq!(issue.source.unwrap().file_name().unwrap(), "s.yu");
+            }
+        }
+    }
+    for shadow in [
+        "struct list 'a {v:'a}\nour f(x:list (missing_type int))=7",
+        "struct array 'a {v:'a}\nour f(x:array (missing_type int))=7",
+        "struct list 'a {v:'a}\nour f(x)=x as list (missing_type int)",
+    ] {
+        for (main, child) in [(shadow, None), ("mod s;\nsay 3", Some(shadow))] {
+            let issue = refused(main, child);
+            assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+            assert_eq!(&shadow[issue.range], "missing_type");
+            if child.is_some() {
+                assert_eq!(issue.source.unwrap().file_name().unwrap(), "s.yu");
+            }
+        }
+    }
+    for main in [
+        "mod s;\nour f(x:s::box missing_type)=7\nsay 3",
+        "use mod s::{box as cell}\nour f(x:cell missing_type)=7\nsay 3",
+        "use mod s::{box as list}\nour f(x:list (missing_type int))=7\nsay 3",
+        "mod s;\nour f(x:s::box (list missing_type))=7\nsay 3",
+        "use mod s::{box as cell}\nour f(x:cell (list missing_type))=7\nsay 3",
+        "use mod s::{box as list}\nstruct box 'a {v:'a}\nour f(x:box (list missing_type))=7\nsay 3",
+    ] {
+        let issue = refused(main, Some("pub struct box 'a {v:'a}"));
+        assert_eq!(issue.cause, Cause::Unknown("missing_type".into()), "{main}");
+        assert_eq!(&main[issue.range], "missing_type");
+    }
+}
+
+#[test]
+fn nested_value_names_follow_resolved_and_visible_arguments() {
+    let shape = "struct box 'a {v:'a}\n";
+    for (before, body) in [
+        (
+            "struct list 'a {v:'a}\n",
+            "our f(x:box (list missing_type))=7",
+        ),
+        (
+            "struct array 'a {v:'a}\n",
+            "our f(x:box (array missing_type))=7",
+        ),
+    ] {
+        let file = format!("{before}{shape}{body}\nsay 3");
+        for (main, child) in [
+            (file.as_str(), None),
+            ("mod s;\nsay 3", Some(file.as_str())),
+        ] {
+            let issue = refused(main, child);
+            assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+            assert_eq!(&file[issue.range], "missing_type");
+        }
+    }
+    for (before, body) in [
+        ("", "our f(x:box (list (list int)))=7"),
+        ("", "our f(x:box (list 'a))=7"),
+        ("", "our f(x:box (list _))=7"),
+        ("", "our f(x:box (int,bool))=7"),
+        ("", "our f(x:box {a:int,a:missing_type})=7"),
+        ("", "our f(x)=x as box {a:int,a:missing_type}"),
+        ("", "our f(x:box (ref 'e int),y:()->['e] int)=7"),
+        (
+            "struct list 'e {f:()->['e] int}\n",
+            "our f(x:box (list 'e),y:()->['e] int)=7",
+        ),
+        (
+            "struct spare 'h 'a {v:'a}\n",
+            "our f(x:box (spare int int))=7",
+        ),
+        (
+            "struct wrap 'h 'a {v:'h 'a}\n",
+            "our f(x:box (wrap list int))=7",
+        ),
+        ("type seq 'a=list 'a\n", "our f(x:box (seq int))=7"),
+        (
+            "mod owner:\n    pub type item=int\n",
+            "our f(x:box (list (owner::item)))=7",
+        ),
+    ] {
+        let file = format!("{before}{shape}{body}");
+        prints(&format!("{file}\nsay 3"), None, "3\n");
+        prints("mod s;\nsay 3", Some(&file), "3\n");
+    }
+    // Spec 4.2 gives a parameter that no field uses the kind Type.
+    let file =
+        format!("struct spare 'h 'a {{v:'a}}\n{shape}our f(x:box (spare list int))=7\nsay 3");
+    for (main, child) in [
+        (file.as_str(), None),
+        ("mod s;\nsay 3", Some(file.as_str())),
+    ] {
+        let issue = refused(main, child);
+        assert_eq!(&file[issue.range], "list");
+        let Cause::InconsistentKinds {
+            expected, actual, ..
+        } = issue.cause
+        else {
+            panic!("{:?}", issue.cause);
+        };
+        assert_eq!((&*expected, &*actual), ("Type", "(Type -> Type)"));
+    }
+}
+
+#[test]
+fn a_wrong_number_of_type_arguments_is_explained() {
+    let box_type = "pub struct box 'a {v:'a}\n";
+    for (body, at, hint) in [
+        (
+            "our f(x: list)=7",
+            "list",
+            "`list` takes 1 type argument, but none are written here.",
+        ),
+        (
+            "our f(x: int int)=7",
+            "int int",
+            "`int` takes no type arguments, but 1 is written here.",
+        ),
+        (
+            "our f(x: box int int)=7",
+            "box int int",
+            "`box` takes 1 type argument, but 2 are written here.",
+        ),
+    ] {
+        let file = format!("{box_type}{body}\nsay 3");
+        for (main, child) in [
+            (file.as_str(), None),
+            ("mod s;\nsay 3", Some(file.as_str())),
+        ] {
+            let issue = refused(main, child);
+            assert_eq!(issue.cause, Cause::Arity);
+            assert_eq!(issue.unsupported_hint().as_deref(), Some(hint));
+            assert_eq!(&file[issue.range], at);
+        }
+    }
+    let issue = refused("mod s;\nour f(x: s::box)=7\nsay 3", Some(box_type));
+    assert_eq!(
+        issue.unsupported_hint().as_deref(),
+        Some("`s::box` takes 1 type argument, but none are written here.")
+    );
+}
+
+#[test]
+fn nominal_sequence_arguments_keep_the_alias_declaration_scope() {
+    let child = "pub struct box 'a {v:'a}\npub type items=array int\n";
+    for (import, annotation, constructor) in [
+        ("mod s;", "s::box (s::items)", "s::box"),
+        (
+            "use mod s::{box as cell, items as data}",
+            "cell data",
+            "cell",
+        ),
+    ] {
+        let source = format!(
+            "{import}\nmy a:array int=[7]\nour f(x:{annotation})=x.v\nsay:f({constructor} {{v:a}})"
+        );
+        prints(&source, Some(child), "[7]\n");
+        refused(&source.replace("a:array int", "a:list int"), Some(child));
+        prints(
+            &source.replace("a:array int", "a:list int"),
+            Some(&child.replace("items=array int", "items=list int")),
+            "[7]\n",
+        );
+    }
+}
+
+#[test]
+fn direct_value_arguments_share_callable_kind_witnesses() {
+    for (name, args, earlier, later) in [
+        ("box", "x:box 'e,y:()->['e] int", "Type", "Row"),
+        ("box", "y:()->['e] int,x:box ('e)", "Row", "Type"),
+        ("list", "x:list 'e,y:()->['e] int", "Type", "Row"),
+    ] {
+        let child = format!("struct {name} 'a {{v:'a}}\nour f({args})=7");
+        let sites: Vec<_> = child.match_indices("'e").map(|(i, _)| i..i + 2).collect();
+        for (main, linked) in [
+            (child.as_str(), None),
+            ("mod s;\nsay 3", Some(child.as_str())),
+        ] {
+            let issue = refused(main, linked);
+            assert_eq!(
+                issue.cause,
+                Cause::InconsistentKinds {
+                    expected: later.into(),
+                    actual: earlier.into(),
+                    first: sites[0].clone()
+                },
+                "{args}"
+            );
+            assert_eq!(issue.range, sites[1]);
+        }
+    }
+    prints(
+        "struct box 'a {v:'a}\nour f(x:box 'a,y:()->['e] int)=7\nsay 3",
+        None,
+        "3\n",
+    );
+    prints(
+        "struct box 'a {v:'a}\nour f(x:box int)=x.v\nsay: f (box {v:7})",
+        None,
+        "7\n",
+    );
+    // The unused first formal has no direct field witness.
+    prints(
+        "struct spare 'x 'a {v:'a}\nour f(x:spare int int)=7\nsay 3",
+        None,
+        "3\n",
+    );
+}
+
+#[test]
+fn unused_struct_kind_witness_follows_the_resolved_declaration() {
+    let phantom = "struct spare 'h 'b {v:'b}";
+    let with_row = "struct spare 'h 'b {v:'b,f:()->['h] int}";
+    for (local, imported, bad_name, good_name) in [
+        (phantom, with_row, "spare", "cell"),
+        (with_row, phantom, "cell", "spare"),
+    ] {
+        let child = format!("pub {imported}");
+        let source = |name| {
+            format!(
+                "use mod s::{{spare as cell}}\n{local}\nour hold(x:{name} 'e int,f:()->['e] int)=7\nsay 3"
+            )
+        };
+        let bad = source(bad_name);
+        let issue = refused(&bad, Some(&child));
+        let first = bad.find("'e").unwrap();
+        let second = bad.rfind("'e").unwrap();
+        assert_eq!(
+            issue.cause,
+            Cause::InconsistentKinds {
+                expected: "Row".into(),
+                actual: "Type".into(),
+                first: first..first + 2,
+            }
+        );
+        assert_eq!(issue.range, second..second + 2);
+        prints(&source(good_name), Some(&child), "3\n");
+    }
+}
+
+#[test]
+fn direct_value_arguments_result_and_qualified_aliases() {
+    let source = "struct box 'a {v:'a}\nour f(x:()->['e] int):box 'e=7";
+    let sites: Vec<_> = source.match_indices("'e").map(|(i, _)| i..i + 2).collect();
+    let issue = refused(source, None);
+    assert_eq!(
+        issue.cause,
+        Cause::InconsistentKinds {
+            expected: "Type".into(),
+            actual: "Row".into(),
+            first: sites[0].clone()
+        }
+    );
+    assert_eq!(issue.range, sites[1]);
+    for declaration in [
+        "our f(x:box (owner::item))=7",
+        "our f(x)=x as box (owner::item)",
+        r"our f = \(x:box (owner::item)) -> 7",
+    ] {
+        let source = format!(
+            "mod owner:\n    pub type item=int\nstruct box 'a {{v:'a}}\n{declaration}\nsay 3"
+        );
+        prints(&source, None, "3\n");
+    }
+}

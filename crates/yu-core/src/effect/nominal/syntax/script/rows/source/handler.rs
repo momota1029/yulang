@@ -1,6 +1,5 @@
 //! §5.2–5.5, Fresh.Effect.ScriptRows.Clauses. One subtraction on the action
 //! per catch. Guards, bodies and bare resumptions bypass this edge.
-use super::super::super::super::acts;
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
 mod companion_chain;
@@ -332,30 +331,6 @@ struct LiteralUnitCase {
     foreign_units: std::collections::HashSet<String>,
 }
 
-// Only recognise a payload whose final value is syntactically Unit.
-// In particular a later, unreachable Unit pattern cannot narrow a non-Unit input.
-fn unit_result(mut node: Node) -> bool {
-    loop {
-        match node.kind() {
-            K::ParenthesizedExpression if acts::empty_call(&node).is_ok() => return true,
-            K::OperatorChain | K::Statement => {}
-            K::ParenthesizedExpression if !syntax::comma(&node) => {}
-            K::BracedStatementBlockExpression if !syntax::record_literal(&node) => {
-                let Some(last) = node.children().filter(|s| s.kind() == K::Statement).last() else {
-                    return false;
-                };
-                node = last;
-                continue;
-            }
-            _ => return false,
-        }
-        let Ok(inner) = single(&node) else {
-            return false;
-        };
-        node = inner;
-    }
-}
-
 impl<'lib> Source<'_, 'lib> {
     // This probe is deliberately graph-free: a rejected shape must not leave
     // any constraints behind before ordinary case elaboration begins.
@@ -379,7 +354,7 @@ impl<'lib> Source<'_, 'lib> {
                             None
                         } else {
                             let arg = single(&tail).ok()?;
-                            if !unit_result(arg.clone()) {
+                            if !control::unit_result(arg.clone()) {
                                 return None;
                             }
                             Some(arg)
@@ -466,18 +441,61 @@ impl<'lib> Source<'_, 'lib> {
         if case.label.is_some() {
             return None;
         }
-        if let Some(plan) = control::tagged_case::Case::read(self.d, &case.subject, &case.block)
-            && (plan.requires_matrix() || !unit_result(plan.argument.clone()))
+        // Like source-tagged patterns, nominal payload choices must be
+        // validated before coverage can discard an unselected arm.
+        for pat in case
+            .block
+            .children()
+            .filter(|a| a.kind() == K::CaseArm)
+            .filter_map(|arm| arm.first_child())
         {
-            if let control::tagged_case::Route::Scalar {
-                coverage: Err(issue),
-                ..
-            } = plan.route
-            {
-                self.schedule.invalid = Some(self.d.locate(&case.block, issue));
-                return None;
+            if patterns::has_nominal_payload_choice(&pat) {
+                self.d
+                    .check_ordinary_choice(&pat)
+                    .map_err(|issue| self.schedule.invalid = Some(self.d.locate(&pat, issue)))
+                    .ok()?;
             }
-            let payload = self.expr(&plan.argument, now)?;
+        }
+        if let Some(plan) = control::tagged_case::Case::read(self.d, &case.subject, &case.block)
+            && (plan.requires_matrix() || !control::unit_result(plan.argument.clone()))
+        {
+            if plan.nested() {
+                // Check the original binding paths, not just the leaves
+                // that will be fed into the ordinary value-arm checker.
+                for arm in case.block.children().filter(|a| a.kind() == K::CaseArm) {
+                    let pat = arm.first_child()?;
+                    self.d
+                        .check_ordinary_choice(&pat)
+                        .map_err(|issue| self.schedule.invalid = Some(self.d.locate(&pat, issue)))
+                        .ok()?;
+                }
+            }
+            let (unit, implicit) = match plan.route {
+                control::tagged_case::Route::Scalar {
+                    coverage: Err(issue),
+                    ..
+                }
+                | control::tagged_case::Route::Unit {
+                    coverage: Err(issue),
+                    ..
+                }
+                | control::tagged_case::Route::Binding {
+                    coverage: Err(issue),
+                } => {
+                    self.schedule.invalid = Some(self.d.locate(&case.block, issue));
+                    return None;
+                }
+                control::tagged_case::Route::Unit { implicit, .. } => (true, implicit),
+                _ => (false, false),
+            };
+            let payload = if implicit {
+                self.g.literal(Bound::UNIT)
+            } else {
+                self.expr(&plan.argument, now)?
+            };
+            if unit {
+                self.g.require(payload, Bound::UNIT);
+            }
             let result = self.g.port();
             let arms = plan
                 .arms
@@ -495,7 +513,14 @@ impl<'lib> Source<'_, 'lib> {
                 now,
                 self.position,
                 Some(self.params),
-                Values::Case,
+                if unit {
+                    Values::Tag {
+                        fallback: false,
+                        present: true,
+                    }
+                } else {
+                    Values::Case
+                },
             )?;
             self.g.list_join_site(n, result, self.d.may_use_any);
             self.note_strict_exit(result, n, checked.exit);
@@ -1169,7 +1194,28 @@ impl<'lib> Source<'_, 'lib> {
                     Payload::Packet(op) => callbacks.open(self.d, self.g, op)?,
                     payload => self.payload_port(payload, true)?,
                 };
-                let total = self.payload_part(node, value, &mut frame)?;
+                // A monomorphic scalar payload has a declared source
+                // type independent of any actual send. Bind the annotated
+                // view while keeping the original packet and reply ports.
+                let annotated = if clause.family.is_none()
+                    && let Payload::Scalar(bound) = clause.payload
+                    && let Some(base) = bound.scalars.sole_atom()
+                    && bound == Bound::scalar(base)
+                {
+                    self.d
+                        .operation_scalar_annotation(node, base)
+                        .map_err(|err| self.schedule.invalid = Some(self.d.locate(node, err)))
+                        .ok()?
+                } else {
+                    None
+                };
+                let total = if let Some((name, base, ty)) = annotated {
+                    let declared = self.annotated_case_port(value, base, &ty);
+                    self.bind_payload(&mut frame, name, declared, node)?;
+                    true
+                } else {
+                    self.payload_part(node, value, &mut frame)?
+                };
                 if frame.impossible {
                     continue;
                 }
@@ -1477,7 +1523,7 @@ pub(super) fn solve_body(
                 }
                 return true;
             }
-            if let Some(name) = structural_field(d, dot)
+            if let Some(name) = structural_field(d, g, dot)
                 && !receivers::possible(d, &dot.node, name)
             {
                 demand_field(d, g, dot, name, schedule);
@@ -1567,6 +1613,7 @@ pub(super) fn solve_body(
             }
             Some(false) => {
                 g.product_error = solved.product_error;
+                g.reference_operator_error = solved.reference_operator_error;
                 g.failed_bound = solved.failed_bound;
                 g.undeclared = solved.undeclared;
                 g.selection_error = solved.selection_error;
@@ -1697,7 +1744,7 @@ pub(super) fn solve_body(
                     receivers::Choice::Keep => {
                         if dot.index.is_none()
                             && !g.field_writes.contains(&dot.result)
-                            && let Some(name) = structural_field(d, &dot)
+                            && let Some(name) = structural_field(d, g, &dot)
                         {
                             demand_field(d, g, &dot, name, schedule);
                             projected = true;
@@ -1925,7 +1972,7 @@ pub(super) fn solve_body(
                     && !d.effects.catalog.has_method(name)
                     && solved.empty_receiver(dot.action)
                     && let Some(owner) = g.closed_structure(dot.value).or_else(|| {
-                        written_display_receiver(g, &dot).filter(|owner| {
+                        written_structure_receiver(g, &dot).filter(|owner| {
                             name == "show"
                                 || (!d.effects.catalog.has_method("show")
                                     && d.shapes.get(*owner).is_some_and(|shape| {
@@ -2073,12 +2120,25 @@ pub(super) fn solve_body(
             }
             waiting |= !later.is_empty();
             pending.extend(later.into_iter().map(|(dot, _)| dot));
+            let calls = if arithmetic.is_empty() {
+                Default::default()
+            } else {
+                g.reference_operator_calls(&solved)
+            };
             for (dot, op) in arithmetic {
                 let method = g.callable(dot.result);
                 if g.select_operand(dot.result, dot.value, &solved) {
                     g.operand_sites.push(dot.node.clone());
                 }
-                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
+                let output = g.arithmetic_member(
+                    dot.value,
+                    method.input,
+                    op.infix(),
+                    dot.site.1,
+                    &dot.node,
+                    &solved,
+                    &calls,
+                )?;
                 g.flow(output, method.output);
                 g.include(dot.action, dot.now);
                 projected = true;
@@ -2097,6 +2157,7 @@ pub(super) fn solve_body(
         settled = false;
         if !projected && selected.is_empty() && !reads.is_empty() {
             for (source, row) in reads.drain(..) {
+                g.record_read_result(source, row, source);
                 g.flow(source, row);
             }
             projected = true;
@@ -2157,7 +2218,10 @@ pub(super) fn solve_body(
                         && let Some(base) = scalar(dot.value)
                     {
                         schedule.invalid.get_or_insert_with(|| {
-                            d.locate(&dot.node, missing_projection(&dot.node, name, Some(base)))
+                            d.locate(
+                                &dot.node,
+                                missing_projection(&dot.node, name, Some(base.name())),
+                            )
                         });
                         return None;
                     }
@@ -2239,7 +2303,7 @@ pub(super) fn solve_body(
 }
 
 // No possible competing method determines this projection already.
-fn structural_field<'a>(d: &Driver<'_>, dot: &'a Dot) -> Option<&'a String> {
+fn structural_field<'a>(d: &Driver<'_>, g: &Graph, dot: &'a Dot) -> Option<&'a String> {
     let Field::Name(name) = &dot.key else {
         return None;
     };
@@ -2249,13 +2313,81 @@ fn structural_field<'a>(d: &Driver<'_>, dot: &'a Dot) -> Option<&'a String> {
             .interfaces
             .as_ref()
             .is_some_and(|all| all.has_method(name))
-        && !d.attached.projected_fields.contains(name)
+        && (!d.attached.projected_fields.contains(name)
+            || missing_fixed_field(d, g, dot, name).is_some())
         && !d.local_library_field(name, &dot.node)
         && !d.effects.catalog.has_method(name))
     .then_some(name)
 }
 
+// An identically named field on another declaration is not a candidate for
+// this formal. A cast can still select that other receiver in the usual wave.
+fn missing_fixed_field<'a>(d: &Driver<'_>, g: &'a Graph, dot: &Dot, name: &str) -> Option<&'a str> {
+    let captured = g.captured_structure_inputs.contains(&dot.value);
+    if !captured {
+        g.written_structure_inputs.get(&dot.value)?;
+    }
+    let owner = g.declared_owner(dot.value)?;
+    let shape = d.shapes.get(owner)?;
+    if shape.types.contains_key(name) {
+        return None;
+    }
+    // §4.4: a selector inside a structural projection has the same
+    // receiver as the outer projection tail. The selector itself has
+    // no preceding receiver sibling. Only a decoded selector site (not
+    // a nested call argument) can use this provenance.
+    let projection = if dot.node.kind() == K::IdentifierExpression {
+        dot.node
+            .ancestors()
+            .find(syntax::structural_projection)
+            .filter(|tail| {
+                syntax::projection_entries(tail)
+                    .is_ok_and(|entries| entries.iter().any(|entry| entry.site == dot.node))
+            })
+    } else {
+        None
+    };
+    let tail = projection.as_ref().unwrap_or(&dot.node);
+    if captured {
+        // The original written layout reached this exact port by
+        // lexical capture, not by probing a competing receiver.
+        return (shape.named_struct && plain_structure_receiver(tail)).then_some(owner);
+    }
+    let declaration = plain_written_structure_receiver(g, dot, tail)?;
+    // Inline lambdas share this graph, adding fresh ports for their
+    // own parameters. Their captures retain the original formal port.
+    // A separate named declaration still needs a lifted-input witness.
+    let binding = dot.node.ancestors().find(|node| {
+        node.kind() == K::BindingStatement && super::super::super::super::modules::function(node)
+    })?;
+    if &binding != declaration {
+        return None;
+    }
+    Some(owner)
+}
+
 fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: &mut Schedule) {
+    // Method selection has ruled out a competing interpretation. Do not
+    // synthesize an open record field on a written formal or lifted input
+    // whose resolved declaration already fixes all its fields.
+    if let Some(owner) = missing_fixed_field(d, g, dot, name) {
+        schedule.invalid.get_or_insert_with(|| {
+            d.locate(&dot.node, missing_projection(&dot.node, name, Some(owner)))
+        });
+        return;
+    }
+    // §4.6. The canonical reference has only the run field. Its
+    // built-in methods are resolved before this ordinary field demand.
+    // A reference annotation installs its nominal identity on the
+    // original graph port, so it cannot supply an arbitrary open field.
+    // The caller has ruled out competing role, companion and effect
+    // methods (including cast candidates); do not diagnose those here.
+    if g.is_reference(dot.value) && !matches!(name, "run" | "get" | "update") {
+        schedule
+            .invalid
+            .get_or_insert_with(|| d.locate(&dot.node, missing_projection(&dot.node, name, None)));
+        return;
+    }
     // A scalar cannot provide a record field. Retain the missing
     // member and its source span before solving the projection.
     let bound = g.receiver_bound(dot.value);
@@ -2265,7 +2397,10 @@ fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: 
                 .scalars
                 .sole_atom()
                 .filter(|&b| bound == Bound::scalar(b));
-            d.locate(&dot.node, missing_projection(&dot.node, name, scalar))
+            d.locate(
+                &dot.node,
+                missing_projection(&dot.node, name, scalar.map(Base::name)),
+            )
         });
     }
     g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
@@ -2317,23 +2452,40 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
     (head.kind() == K::ParenthesizedPattern && syntax::comma(&head)).then_some((head, aliases))
 }
 
-// A plain formal at the head of its own expression body cannot be
-// a local alias or a similarly named value in a nested lexical frame.
-fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
-    let declaration = g.written_structure_inputs.get(&dot.value)?;
-    let mut receiver = dot.node.prev_sibling()?;
-    if receiver.prev_sibling().is_some() {
-        return None;
-    }
+// A plain name (possibly grouped) must still use the exact written input
+// port. Names with the same spelling or computed/cast receivers do not
+// establish that identity.
+fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot, tail: &Node) -> Option<&'a Node> {
+    let declaration = &g.written_structure_inputs.get(&dot.value)?.declaration;
+    plain_structure_receiver(tail).then_some(declaration)
+}
+
+fn plain_structure_receiver(tail: &Node) -> bool {
+    let mut receiver = match tail.prev_sibling() {
+        Some(receiver) if receiver.prev_sibling().is_none() => receiver,
+        _ => return false,
+    };
     loop {
         match receiver.kind() {
-            K::IdentifierExpression => break,
+            K::IdentifierExpression => return true,
             K::ParenthesizedExpression if !syntax::comma(&receiver) => {}
             K::OperatorChain => {}
-            _ => return None,
+            _ => return false,
         }
-        receiver = single(&receiver).ok()?;
+        let Ok(inner) = single(&receiver) else {
+            return false;
+        };
+        receiver = inner;
     }
+}
+
+// The Display default has a narrower contract: only the direct formal
+// at the head of its own expression body.
+fn written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
+    if !g.written_structure_inputs.get(&dot.value)?.direct_display {
+        return None;
+    }
+    let declaration = plain_written_structure_receiver(g, dot, &dot.node)?;
     let body = dot.node.parent()?.parent()?;
     if body.kind() != K::BindingBody || body.parent().as_ref() != Some(declaration) {
         return None;

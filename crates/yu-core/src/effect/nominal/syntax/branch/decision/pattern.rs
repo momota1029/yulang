@@ -17,6 +17,7 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
     alternatives_by(
         pat,
         false,
+        None,
         |name, _| name,
         |head, _, aliases| (head, aliases),
     )
@@ -28,6 +29,7 @@ pub fn alternatives_with_sites(pat: &Node) -> Result<SpannedAlternatives, Diagno
     alternatives_by(
         pat,
         false,
+        None,
         |name, site| (name, site),
         |head, _, aliases| (head, aliases),
     )
@@ -41,6 +43,7 @@ pub(crate) fn binding_alternatives(pat: &Node) -> Result<Vec<BindingAlternative>
     alternatives_by(
         pat,
         true,
+        None,
         |name, site| (name, site),
         |head, payload, aliases| (head, payload, aliases),
     )
@@ -49,6 +52,7 @@ pub(crate) fn binding_alternatives(pat: &Node) -> Result<Vec<BindingAlternative>
 fn alternatives_by<T: Clone, R>(
     pat: &Node,
     structural: bool,
+    annotation: Option<&Node>,
     alias: impl Fn(String, Node) -> T,
     build: impl Fn(Node, Option<Node>, Vec<T>) -> R,
 ) -> Result<Vec<R>, Diagnostic> {
@@ -67,6 +71,12 @@ fn alternatives_by<T: Clone, R>(
         };
         let right = nodes.next_if(|n| n.kind() == K::PatternAlternationTail);
         for tail in nodes {
+            // A whole formal's written domain is checked separately.
+            // Keep every other annotation (including a projected one)
+            // outside this scalar coverage reader.
+            if annotation == Some(&tail) {
+                continue;
+            }
             if tail.kind() != K::PatternAliasTail {
                 return Err(unsupported(&tail));
             }
@@ -151,11 +161,78 @@ pub(in super::super::super) fn case_annotation(
     )))
 }
 
+// A monomorphic operation arm deliberately uses only the whole
+// named scalar-binder fragment of the ordinary annotation decoder.
+// Other annotation forms belong to the existing pattern lowerer.
+pub(in super::super::super) fn operation_annotation(
+    types: &declarations::Scope,
+    pat: &Node,
+) -> Result<Option<(Pattern, Base, Node)>, Diagnostic> {
+    let pat = ungroup(pat);
+    let mut parts = pat.children();
+    let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierPattern) else {
+        return Ok(None);
+    };
+    let Some(ann) = parts
+        .next()
+        .filter(|n| n.kind() == K::PatternTypeAnnotation)
+    else {
+        return Ok(None);
+    };
+    if parts.next().is_some() {
+        return Ok(None);
+    }
+    let ty = one(&ann, K::TypeExpression)?;
+    let leaf = super::super::super::aliases::ungroup_source(ty);
+    if leaf.first_child().is_some() || !tokens(&leaf).map(|t| t.kind()).eq([K::Identifier]) {
+        return Ok(None);
+    }
+    let name = identifier(&leaf)?;
+    let target = types.aliases.canonical_at(&leaf, &name);
+    if (target == name && types.declared_type(&name)) || Base::from_name(target).is_none() {
+        return Ok(None);
+    }
+    let name = identifier(&head)?;
+    if matches!(name.as_str(), "_" | "true" | "false") || types.resolve(&head, None)?.is_some() {
+        return Ok(None);
+    }
+    // The whole binder and its target are in the supported domain.
+    // Use the same decoding and diagnostic as for an ordinary case.
+    case_annotation(types, &pat)
+}
+
 impl Pattern {
     pub fn read(types: &declarations::Scope, pat: &Node) -> Result<Self, Diagnostic> {
+        Self::read_alternatives(types, alternatives(pat)?)
+    }
+
+    /// Check the choices of a whole annotated scalar formal. The caller
+    /// supplies the resolved input domain; no annotation on a branch or
+    /// projected component is silently removed.
+    pub fn read_formal_domain(
+        types: &declarations::Scope,
+        pat: &Node,
+        annotation: &Node,
+    ) -> Result<Self, Diagnostic> {
+        Self::read_alternatives(
+            types,
+            alternatives_by(
+                pat,
+                false,
+                Some(annotation),
+                |name, _| name,
+                |head, _, aliases| (head, aliases),
+            )?,
+        )
+    }
+
+    fn read_alternatives(
+        types: &declarations::Scope,
+        alternatives: Vec<(Node, Vec<String>)>,
+    ) -> Result<Self, Diagnostic> {
         let mut choices = Vec::new();
         let mut binders = Vec::new();
-        for (head, mut names) in alternatives(pat)? {
+        for (head, mut names) in alternatives {
             let atom = Atom::read(types, &head)?;
             if let Atom::Bind(id) = &atom
                 && !id.is_empty()

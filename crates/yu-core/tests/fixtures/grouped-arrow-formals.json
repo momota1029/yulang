@@ -1,0 +1,158 @@
+[
+  {
+    "name": "named",
+    "source": "pub f(x:FORMAL)=x 3\nsay: f (\\n -> n+1)",
+    "arrow": "int -> int",
+    "stdout": "4\n",
+    "types": [
+      [
+        "f",
+        "(int -> ['e] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "call tail",
+    "source": "pub f(x:FORMAL)=x(3)\nsay: f (\\n -> n+1)",
+    "arrow": "int -> int",
+    "stdout": "4\n",
+    "types": [
+      [
+        "f",
+        "(int -> ['e] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "lambda",
+    "source": "pub f=\\(x:FORMAL)->x 3\nsay: f (\\n -> n+1)",
+    "arrow": "int -> int",
+    "stdout": "4\n",
+    "types": [
+      [
+        "f",
+        "(int -> ['e] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "local named",
+    "source": "pub f()={my g(x:FORMAL)=x 3;g (\\n -> n+1)}\nsay: f()",
+    "arrow": "int -> int",
+    "stdout": "4\n",
+    "types": [
+      [
+        "f",
+        "() -> int"
+      ]
+    ]
+  },
+  {
+    "name": "conversion",
+    "source": "pub f(x:FORMAL)=x 3\nsay: f (\\n -> n+1)",
+    "arrow": "float -> float",
+    "stdout": "4.0\n",
+    "types": [
+      [
+        "f",
+        "(float -> ['e] float) -> ['e] float"
+      ]
+    ]
+  },
+  {
+    "name": "empty grant",
+    "source": "pub f(x:FORMAL)=x 3\nsay: f (\\n -> n+1)",
+    "arrow": "int -> [] int",
+    "stdout": "4\n",
+    "types": [
+      [
+        "f",
+        "(int -> ['e] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "output order",
+    "source": "pub f(x:FORMAL)=x 3\nsay: f (\\n -> {say n;n+1})",
+    "arrow": "int -> [out] int",
+    "stdout": "3\n4\n",
+    "types": [
+      [
+        "f",
+        "(int -> ['e[out]] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "named grant",
+    "source": "act ask:\n    our get: () -> int\npub local(h:FORMAL)=catch h(): ask::get(), k -> 2\nmy read()=ask::get()\nsay: catch local read:\n    ask::get(), k -> 1",
+    "arrow": "() -> [ask] int",
+    "stdout": "2\n",
+    "types": [
+      [
+        "local",
+        "(() -> ['e[ask]] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "hidden grant",
+    "source": "act ask:\n    our get: () -> int\npub local(h:FORMAL)=catch h(): ask::get(), k -> 2\nmy read()=ask::get()\nsay: catch local read:\n    ask::get(), k -> 1",
+    "arrow": "() -> int",
+    "stdout": "1\n",
+    "types": [
+      [
+        "local",
+        "(() -> ['e] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "glob grant",
+    "source": "act ask:\n    our get: () -> int\npub local(h:FORMAL)=catch h(): ask::get(), k -> 2\nmy read()=ask::get()\nsay: catch local read:\n    ask::get(), k -> 1",
+    "arrow": "() -> [_] int",
+    "stdout": "2\n",
+    "types": [
+      [
+        "local",
+        "(() -> ['e[_]] int) -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "dormant bool",
+    "source": "pub f(x:FORMAL)=x true\nsay 3",
+    "arrow": "int -> int",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dormant unit",
+    "source": "pub f(x:FORMAL)=x()\nsay 3",
+    "arrow": "int -> int",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dormant float",
+    "source": "pub f(x:FORMAL)=x 1.5\nsay 3",
+    "arrow": "int -> int",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dormant lambda",
+    "source": "pub f=\\(x:FORMAL)->x true\nsay 3",
+    "arrow": "int -> int",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dormant local",
+    "source": "pub f()={my g(x:FORMAL)=x true;1}\nsay 3",
+    "arrow": "int -> int",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "wrong return",
+    "source": "pub f(x:FORMAL)=x 3\nsay: f (\\n -> true)",
+    "arrow": "int -> int",
+    "error": "InconsistentTypes"
+  }
+]

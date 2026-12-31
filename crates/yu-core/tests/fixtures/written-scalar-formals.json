@@ -58,5 +58,21 @@
   [
     "our f(\"\\u{1F600}\":str)=7\nsay 3",
     "\"\\u{1F600}\""
+  ],
+  [
+    "our f((0 as z):int)=7\nsay 3",
+    "0"
+  ],
+  [
+    "our f = \\((false as flag):bool) -> 7\nsay 3",
+    "false"
+  ],
+  [
+    "our f((1.. as z):int)=7\nsay 3",
+    "1.."
+  ],
+  [
+    "type text = str\nour f((\"x\" as word):text)=7\nsay 3",
+    "\"x\""
   ]
 ]

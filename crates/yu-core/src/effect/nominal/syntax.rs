@@ -85,6 +85,7 @@ pub struct Diagnostic {
     pub origins: Option<Box<TypeOrigins>>,
     // Preserve the parser's primary expectation without retaining the CST
     // or changing the Syntax cause used by the REPL for continuation.
+    // An Arity cause keeps the written type's argument counts here.
     syntax_detail: Option<Box<SyntaxDetail>>,
 }
 
@@ -93,6 +94,11 @@ enum SyntaxDetail {
     Expected(yu_syntax::ExpectedSyntax),
     Message(&'static str),
     ConflictingFixity(Box<str>),
+    TypeArguments {
+        head: Box<str>,
+        takes: usize,
+        written: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1056,6 +1056,61 @@ p 8",
 }
 
 #[test]
+fn directly_nested_tags_preserve_leaf_values_and_ordered_coverage() {
+    let fixture = include_str!("fixtures/nested-tag-case.yu");
+    assert_eq!(
+        run(fixture).1,
+        "31\n11\n31\n(1, 2)\n7\n()\n8\n41\n42\n7\n7\n[3, 4]\n5\n()\n9\n"
+    );
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(fixture.into())
+        .unwrap();
+    assert_eq!(types, [("choose".into(), Some("bool -> [out] int".into()))]);
+    for src in [
+        "our f(b:bool)=case (:outer (:inner b)): :outer (:inner true) -> 1\nsay: f true",
+        "say: case (:ok :ready):\n    :ok (:ready) if true -> 1",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
+    for src in [
+        "our f()=case (:outer (:inner 7)): :outer (:inner x) -> x, _ -> {my wrong:int=true;wrong}\nsay f()",
+        "our f()=case (:ok :ready): :ok (:ready) -> 7, _ -> {my wrong:int=true;wrong}\nsay f()",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+    let duplicate = "case (:outer (:inner 7)): :outer ((:inner x) as x) -> x, _ -> 0";
+    assert!(compile(duplicate).is_err());
+}
+
+#[test]
+fn directly_nested_tag_binders_retain_opaque_values_without_scalar_demands() {
+    let src = r#"our pass(x:any)=case (:outer (:inner x)): :outer (:inner v) -> v
+pass [1,2]
+pass ()
+pass [(1,true)]"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("pass".into(), Some("any -> any".into()))]);
+    assert_eq!(
+        code.run(&mut Vec::new(), 100).unwrap(),
+        ["[1, 2]", "()", "[(1, true)]"]
+    );
+    let bad = "our f()=case (:outer (:inner (just 7))): :outer (:inner v) -> v, _ -> {my wrong:int=true;wrong}\nf()";
+    assert_eq!(compile(bad).err().unwrap().cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn directly_tagged_scalar_literals_use_the_ordinary_domain() {
     let fixture = include_str!("fixtures/tagged-scalar-case.yu");
     assert_eq!(

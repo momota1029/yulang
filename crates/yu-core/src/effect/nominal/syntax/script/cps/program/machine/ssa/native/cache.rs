@@ -45,6 +45,12 @@ thread_local! {
 }
 
 impl Executable {
+    pub(in super::super) fn cold() -> bool {
+        RECENT
+            .try_with(|recent| recent.try_borrow().is_ok_and(|r| r.is_empty()))
+            .unwrap_or(false)
+    }
+
     pub(in super::super) fn lookup(
         plan: &Plan,
         inputs: usize,

@@ -71,7 +71,10 @@ pub(super) fn run(
     if let Some((rows, slots)) = pairs
         && let Some(block) = block::Block::bind(plan, prepared, slots)
     {
-        return block.run(rows, values, state, mapped);
+        return match rows {
+            value::PairRows::Dense(xs) => block.run(xs, values, state, mapped),
+            value::PairRows::Series(w) => block.consume(w.iter(), values, state, mapped),
+        };
     }
     let mut visits = 0;
     for iter in 0..len {
@@ -84,7 +87,7 @@ pub(super) fn run(
             let index = (start + iter as i64) * 2;
             values[lo] = index;
             values[hi] = index + 1;
-            [values[a], values[b]] = rows[iter];
+            [values[a], values[b]] = rows.get(iter)?;
             pc = 4;
         }
         while let Some(&(id, op)) = prepared.code.get(pc) {
@@ -176,7 +179,7 @@ fn pair_prefix<'a>(
     views: &[columns::View<'a>],
     start: i64,
     len: usize,
-) -> Option<(&'a [[i64; 2]], [usize; 4])> {
+) -> Option<(value::PairRows<'a>, [usize; 4])> {
     use Code::*;
     let &[
         (lo, Mul(i, two)),
@@ -198,14 +201,13 @@ fn pair_prefix<'a>(
     {
         return None;
     }
-    let columns::View::Words(words) = views[c as usize] else {
-        return None;
+    let rows = match views[c as usize] {
+        columns::View::Words(words) => value::PairRows::Dense(words.as_chunks::<2>().0),
+        columns::View::Pairs(rows) => rows,
+        _ => return None,
     };
     let start = usize::try_from(start).ok()?;
-    let rows = words
-        .as_chunks::<2>()
-        .0
-        .get(start..start.checked_add(len)?)?;
+    let rows = rows.slice(start..start.checked_add(len)?)?;
     Some((rows, [lo, hi, a, b].map(usize::from)))
 }
 

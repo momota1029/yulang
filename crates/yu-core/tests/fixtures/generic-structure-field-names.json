@@ -1,0 +1,75 @@
+[
+  {
+    "name": "declared formal",
+    "source": "struct box 'a { value: 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "field-local quantified variable",
+    "source": "struct box 'a { value: 'a, call: 'b -> 'b }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "standard constructors",
+    "source": "struct box 'a { value: list 'a, other: opt 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "higher-kinded formal",
+    "source": "struct box 'f 'a { value: 'f 'a, other: list 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "forward nominal declaration",
+    "source": "struct box 'a { value: leaf 'a }\nstruct leaf 'a { value:'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "recursive nominal declaration",
+    "source": "struct box 'a { value: list (box 'a) }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "lexical qualified name",
+    "source": "mod owner:\n    pub struct item 'a {value:'a}\nstruct box 'a { value: owner::item 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": [],
+    "cps_outside_subset": "Unsupported(ModDeclaration)"
+  },
+  {
+    "name": "applied alias",
+    "source": "type item 'a = list 'a\nstruct box 'a { value: item 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "unknown bare name",
+    "source": "struct box 'a { value: missing }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing"
+  },
+  {
+    "name": "unknown nested nominal argument",
+    "source": "struct box 'a { value: opt missing }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing"
+  },
+  {
+    "name": "unknown arrow output",
+    "source": "struct box 'a { value: 'a -> missing }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing"
+  },
+  {
+    "name": "unknown name alongside a higher-kinded formal",
+    "source": "struct box 'f 'a { value: 'f 'a, other: missing }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing"
+  }
+]

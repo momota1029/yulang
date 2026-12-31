@@ -1,0 +1,48 @@
+[
+  {
+    "name": "computed keyed receiver",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nimpl Read int int:\n    type item=int\n    our r.peek u = r+u\npub demo()=(7).peek(3)\nsay demo()",
+    "binding": "our r.peek u = r+u",
+    "invalid": "our RECEIVER.peek u = 42",
+    "before_call": "pub demo()",
+    "types": [
+      [
+        "demo",
+        "() -> int"
+      ]
+    ],
+    "stdout": "10\n"
+  },
+  {
+    "name": "keyed direct field receiver",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nstruct box {value:int} with:\n    impl Read int:\n        type item=int\n        our b.peek ((i)) = b.value\nmy b=box {value:7}\nsay: b.peek(3)",
+    "binding": "our b.peek ((i)) = b.value",
+    "invalid": "our RECEIVER.peek ((i)) = RECEIVER.value",
+    "before_call": "my b=box",
+    "types": [],
+    "stdout": "7\n"
+  },
+  {
+    "name": "keyed Boolean domain",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nimpl Read bool int:\n    type item=int\n    our r.peek u = if r: u else: 42\nsay: (false).peek(3)",
+    "binding": "our r.peek u = if r: u else: 42",
+    "invalid": "our RECEIVER.peek u = 42",
+    "before_call": "say: (false)",
+    "types": [],
+    "stdout": "42\n"
+  },
+  {
+    "name": "unary ordinary receiver control",
+    "source": "role Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our r.peek u = r+u\npub demo()=(7).peek(3)\nsay demo()",
+    "binding": "our r.peek u = r+u",
+    "invalid": "our RECEIVER.peek u = 42",
+    "before_call": "pub demo()",
+    "types": [
+      [
+        "demo",
+        "() -> int"
+      ]
+    ],
+    "stdout": "10\n"
+  }
+]

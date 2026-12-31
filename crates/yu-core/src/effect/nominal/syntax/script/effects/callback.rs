@@ -1598,6 +1598,15 @@ impl Driver<'_> {
         }
         let aliases = aliases.into_iter().map(|(name, _)| name).collect();
         if let Some(ty) = annotation {
+            // Resolve the original arrow node, including its permission,
+            // when only parentheses enclose the callback type.
+            let ty = product::transparent_type_group(&ty, false)
+                .filter(|inner| {
+                    inner
+                        .last_child()
+                        .is_some_and(|tail| tail.kind() == K::TypeArrowTail)
+                })
+                .unwrap_or(ty);
             let mode = if rows::annotation(&ty).is_some() {
                 ParameterMode::Computation(ty.parent().ok_or_else(|| unsupported(pat))?)
             } else if let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail) {

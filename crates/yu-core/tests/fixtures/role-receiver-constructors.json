@@ -1,0 +1,74 @@
+[
+  {
+    "name": "invisible nullary constructor",
+    "source": "enum color=red|blue\nrole Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our red.peek u = 42\nsay: (7).peek(3)",
+    "stdout": "42\n",
+    "types": []
+  },
+  {
+    "name": "visible unary constructor",
+    "source": "enum color:\n    red int\n    blue\nuse color::*\nrole Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our red.peek u = 42\nsay: (7).peek(3)",
+    "stdout": "42\n",
+    "types": []
+  },
+  {
+    "name": "ordinary lexical binding",
+    "source": "role Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our r.peek u = 42\nsay: (7).peek(3)",
+    "stdout": "42\n",
+    "types": []
+  },
+  {
+    "name": "ordinary keyed dictionary",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nimpl Read int int:\n    type item=int\n    our r.peek u = 42\nsay: (7).peek(3)",
+    "stdout": "42\n",
+    "types": []
+  },
+  {
+    "name": "ordinary keyed direct field",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nstruct box {value:int} with:\n    impl Read int:\n        type item=int\n        our b.peek ((i)) = b.value\nmy b=box {value:7}\nsay: b.peek(3)",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "prelude nullary receiver",
+    "source": "role Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our nil.peek u = 42\nsay: (7).peek(3)",
+    "error": "Unsupported(IdentifierPattern)",
+    "receiver": "nil"
+  },
+  {
+    "name": "unused unary dictionary",
+    "source": "role Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our nil.peek u = 42\nsay 1",
+    "error": "Unsupported(IdentifierPattern)",
+    "receiver": "nil"
+  },
+  {
+    "name": "keyed computed receiver",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nimpl Read int int:\n    type item=int\n    our nil.peek u = 42\nsay: (7).peek(3)",
+    "error": "Unsupported(IdentifierPattern)",
+    "receiver": "nil"
+  },
+  {
+    "name": "keyed direct field receiver",
+    "source": "role Read 'r 'k:\n    type item\n    our r.peek: 'k -> item\nstruct box {value:int} with:\n    impl Read int:\n        type item=int\n        our nil.peek ((i)) = nil.value\nmy b=box {value:7}\nsay: b.peek(3)",
+    "error": "Unsupported(IdentifierPattern)",
+    "receiver": "nil"
+  },
+  {
+    "name": "imported nullary receiver",
+    "source": "enum color=red|blue\nuse color::*\nrole Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our red.peek u = 42\nsay: (7).peek(3)",
+    "error": "Unsupported(IdentifierPattern)",
+    "receiver": "red"
+  },
+  {
+    "name": "ambiguous wildcard constructor receiver",
+    "source": "enum color:\n    nil int\n    blue\nuse color::*\nrole Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our nil.peek u = 42\nsay: (7).peek(3)",
+    "error": "Ambiguous(\"nil\")",
+    "receiver": "nil"
+  },
+  {
+    "name": "local value does not shadow constructor pattern",
+    "source": "my nil=7\nrole Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our nil.peek u = 42\nsay: (7).peek(3)",
+    "error": "Unsupported(IdentifierPattern)",
+    "receiver": "nil"
+  }
+]

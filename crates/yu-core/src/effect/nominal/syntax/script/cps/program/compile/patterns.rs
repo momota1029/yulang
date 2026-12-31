@@ -181,6 +181,16 @@ impl Compiler<'_> {
     }
 
     pub(super) fn destructure(&mut self, p: &Node, x: Src, d: usize) -> Check<()> {
+        if let Some(plan) = self.facts.scalar_bindings.get(p).cloned() {
+            // A checked scalar choice cannot miss. Each arm binds the
+            // identical subject, so there is no branch or second read.
+            let view = self.argument_shape(&plan.ty, 0)?;
+            let checked = self.cast(x, view);
+            for name in plan.names {
+                self.bind(&name, checked);
+            }
+            return Ok(());
+        }
         let mut failures = Miss {
             irrefutable: true,
             ..Miss::default()
@@ -205,23 +215,46 @@ impl Compiler<'_> {
         }
         match p.kind() {
             K::Pattern => {
-                if fail.irrefutable && p.first_child().is_some_and(|n| n.kind() == K::ListPattern) {
-                    let BindingShape {
+                if fail.irrefutable
+                    && let Some(head) = p.first_child()
+                {
+                    let whole = match head.kind() {
+                        K::ListPattern => Some(BindingShape::read(p)?),
+                        K::ParenthesizedPattern | K::RecordPattern
+                            if p.children()
+                                .skip(1)
+                                .any(|tail| tail.kind() == K::PatternAliasTail) =>
+                        {
+                            // A whole-pattern annotation constrains both the
+                            // product and its alias. Nested annotations apply
+                            // only inside the head. Leave alternatives to the
+                            // ordered case matcher.
+                            BindingShape::read(p).ok()
+                        }
+                        _ => None,
+                    };
+                    if let Some(BindingShape {
                         head,
                         annotation,
                         aliases,
-                    } = BindingShape::read(p)?;
-                    let checked = if let Some(ty) = annotation {
-                        let tag = self.argument_shape(&ty, 0)?;
-                        self.cast(x, tag)
-                    } else {
-                        x
-                    };
-                    self.list_pattern(&head, checked, fail, d)?;
-                    for (name, _) in aliases {
-                        self.bind(&name, checked);
+                    }) = whole
+                    {
+                        let checked = if let Some(ty) = annotation {
+                            let tag = self.argument_shape(&ty, 0)?;
+                            self.cast(x, tag)
+                        } else {
+                            x
+                        };
+                        if head.kind() == K::ListPattern {
+                            self.list_pattern(&head, checked, fail, d)?;
+                        } else {
+                            self.pattern(&head, checked, fail, d + 1)?;
+                        }
+                        for (name, _) in aliases {
+                            self.bind(&name, checked);
+                        }
+                        return Ok(());
                     }
-                    return Ok(());
                 }
                 if self.variant_pattern(p, x, fail, d)? {
                     return Ok(());

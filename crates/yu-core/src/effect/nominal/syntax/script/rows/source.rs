@@ -295,7 +295,8 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
         }
         if valid == Some(false) {
-            return Err(self.locate(&root, g.explain(self, mismatch(&root))));
+            let issue = g.explain(self, mismatch(&root));
+            return Err(self.locate(&root, g.narrow_reference_operator(&root, issue)));
         }
         if valid == Some(true) {
             g.close_uses();
@@ -955,6 +956,26 @@ fn bind_parameter(
             optional_record,
             ..
         } => {
+            if let Some(plan) = d.checked_scalar_bindings.get(node) {
+                if !shadow && plan.names.iter().any(|name| params.contains_key(name)) {
+                    return None;
+                }
+                let id = g.port();
+                if let Err(e) = annotate_parameter(d, g, id, &plan.ty, variables)? {
+                    return Some(Err(e));
+                }
+                params.extend(plan.names.iter().cloned().map(|name| (name, id)));
+                return Some(Ok(id));
+            }
+            match d.tuple_binding(node) {
+                Ok(Some(plan)) => {
+                    let id = g.port();
+                    products::bind_tuple_choices(g, params, plan, id);
+                    return Some(Ok(id));
+                }
+                Ok(None) => (),
+                Err(e) => return Some(Err(e)),
+            }
             let bindings::BindingShape {
                 head,
                 annotation: written,
@@ -1020,22 +1041,39 @@ fn bind_parameter(
                     if !shadow
                         && name != "_"
                         && let Some(owner) = g.declared_owner(id)
-                        && ty.first_child().is_none()
-                        && d.link.is_none_or(|link| link.flat)
-                        && let Some(token) = tokens(&ty).next()
-                        && token.kind() == K::Identifier
-                        && token.text() == owner
-                        && spellings(&ty.green()).count() == 1
                         && !d.bundled.has_structure(owner)
                         && d.shapes.get(owner).is_some_and(|shape| shape.named_struct)
                         && d.attached
                             .layouts
                             .get(owner)
                             .is_some_and(|layout| layout.arity == 0)
-                        && let Some(declaration) =
-                            node.ancestors().find(|n| n.kind() == K::BindingStatement)
                     {
-                        g.written_structure_inputs.insert(id, declaration);
+                        // The old flat spelling remains the witness for
+                        // Display. For field reads the lexical linker can
+                        // also certify a written, unapplied structure path
+                        // or an imported constructor name. Use its original
+                        // site and the owner just put on this exact port.
+                        let direct = ty.first_child().is_none()
+                            && d.link.is_none_or(|link| link.flat)
+                            && tokens(&ty).next().is_some_and(|token| {
+                                token.kind() == K::Identifier && token.text() == owner
+                            })
+                            && spellings(&ty.green()).count() == 1;
+                        let linked = super::super::super::aliases::atomic(&ty)
+                            && d.link.and_then(|link| link.structure_annotation(&ty))
+                                == Some(owner);
+                        if (direct || linked)
+                            && let Some(declaration) =
+                                node.ancestors().find(|n| n.kind() == K::BindingStatement)
+                        {
+                            g.written_structure_inputs.insert(
+                                id,
+                                graph::WrittenStructureInput {
+                                    declaration,
+                                    direct_display: direct,
+                                },
+                            );
+                        }
                     }
                     id
                 }
@@ -1363,25 +1401,46 @@ fn annotate_scoped(
         }
         g.bind_list(id, center, input);
         g.set_container(id, ty);
-    } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
+    } else if let Some(closed) = d.closed_structure_annotation(ty) {
         if !closed.layout.positional
-            && closed
-                .args
-                .iter()
-                .any(|(_, bound)| matches!(bound, attached::Upper::Scalar(_)))
+            && closed.args.iter().any(|a| {
+                matches!(
+                    a,
+                    attached::StructureArgument::Fixed(_, attached::Upper::Scalar(_))
+                )
+            })
         {
             g.closed_record_annotations.insert(id, ty.clone());
         }
         let tuple = g.port();
         let mut fields = Product::new();
-        for (i, (argument, bound)) in closed.args.into_iter().enumerate() {
-            let arg = match bound {
-                attached::Upper::Nominal(key) => products::nominal(d, g, key, false)?,
-                attached::Upper::Scalar(base) => {
+        for (i, argument) in closed.args.into_iter().enumerate() {
+            let arg = match argument {
+                attached::StructureArgument::Open(key) => {
+                    let port = if site.header() {
+                        g.header_variable(variables, key, input)?
+                    } else if key.is_none() {
+                        g.port()
+                    } else {
+                        // Ordinary ascriptions may contain holes, but must
+                        // not introduce named type binders.
+                        return None;
+                    };
+                    g.nominal_slot(&closed.layout, i, port, false)
+                }
+                attached::StructureArgument::Fixed(_, attached::Upper::Nominal(key)) => {
+                    products::nominal(d, g, key, false)?
+                }
+                attached::StructureArgument::Fixed(argument, attached::Upper::Scalar(base)) => {
                     let value = g.port();
                     let bound = Bound::scalar(base);
                     g.annotate(value, bound);
                     g.demand_site(d, value, bound, &argument, OriginKind::TypeAnnotation);
+                    value
+                }
+                attached::StructureArgument::Sequence(argument) => {
+                    let value = g.port();
+                    annotate_scoped(d, g, value, &argument, site.component(), variables)?;
                     value
                 }
             };
@@ -1508,6 +1567,14 @@ fn annotate_parameter(
     ty: &Node,
     variables: &mut HashMap<String, Id>,
 ) -> Option<Check<()>> {
+    // Parentheses around a callback's whole type do not turn the
+    // parameter into an ordinary stored value. Keep its own arrow and row.
+    let grouped = syntax::transparent_type_group(ty, false).filter(|inner| {
+        inner
+            .last_child()
+            .is_some_and(|tail| tail.kind() == K::TypeArrowTail)
+    });
+    let ty = grouped.as_ref().unwrap_or(ty);
     if let Some(tags) = super::super::symbols::annotation(ty) {
         symbols::annotate(d, g, id, &tags, variables, true)?;
         return Some(Ok(()));

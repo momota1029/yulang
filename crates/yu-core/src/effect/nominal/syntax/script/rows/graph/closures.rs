@@ -17,7 +17,8 @@ struct Scope {
 // Only declarations with their structural paths cross the lift.
 // No solver port, grant or lower bound belongs to both graphs.
 pub(in super::super) enum CaptureOwner {
-    Direct(Head),
+    Direct { head: Head, written_layout: bool },
+    Reference,
     Sequence(Container, Box<Self>),
     Fields(Product<Option<Self>>),
 }
@@ -90,8 +91,17 @@ impl Graph {
             return None;
         }
         *left -= 1;
+        // The reference constructor has no ordinary structure Layout.
+        // Its exact nominal identity nevertheless survives a lexical lift.
+        if self.is_reference(value) {
+            return Some(CaptureOwner::Reference);
+        }
         if let Some(head) = self.captured_structure(value) {
-            return Some(CaptureOwner::Direct(head.clone()));
+            return Some(CaptureOwner::Direct {
+                head: head.clone(),
+                written_layout: self.written_structure_inputs.contains_key(&value)
+                    || self.captured_structure_inputs.contains(&value),
+            });
         }
         if let Some(&item) = self.lists.get(&value) {
             let kind = self.family(value);

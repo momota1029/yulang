@@ -85,6 +85,143 @@ fn unmatched_openers_yield_to_say_and_the_following_binding() {
 }
 
 #[test]
+fn unfinished_unbraced_variants_return_the_next_declaration() {
+    // A tag, its final payload, and an incomplete bar continuation
+    // all leave the outer statement's boundary unconsumed.
+    for source in [
+        "my f(x: :a\nmy y=3\n",
+        "my f(x: :a int\nmy y=3\n",
+        "my f(x: :a | :b int = x\nmy y=3\n",
+        "my f(x: :a |\nmy y=3\n",
+        "my f(x: :a | :\nmy y=3\n",
+    ] {
+        let parsed = parse(source);
+        let root = root(&parsed);
+        let suffix = root.children().last().unwrap();
+        assert_eq!(suffix.kind(), SyntaxKind::BindingStatement, "{root:#?}");
+        assert_eq!(suffix.to_string(), "my y=3", "{root:#?}");
+        let diagnostics = parsed.syntax_diagnostics().unwrap();
+        assert!(!diagnostics.is_empty(), "{root:#?}");
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.primary().end <= source.find('\n').unwrap()),
+            "{diagnostics:#?}\n{root:#?}"
+        );
+    }
+
+    // The exact specification-block mutation that exposed this path.
+    let source = "pub pick (x: :{some int, ready}) = x\npub keep (x: :ready | :some int = x\nmy f(x: :{ready, some int}) = case x: :ready -> 0, :some n -> n\nmy g(x: :ready | :some int) = f x\nsay: g (:some 3)                       // 3\n";
+    let parsed = parse(source);
+    let root = root(&parsed);
+    assert!(!parsed.syntax_diagnostics().unwrap().is_empty());
+    assert!(
+        root.children()
+            .any(|n| n.to_string() == "my g(x: :ready | :some int) = f x"),
+        "{root:#?}"
+    );
+    assert!(
+        root.children()
+            .any(|n| n.to_string().starts_with("say: g (:some 3)")),
+        "{root:#?}"
+    );
+}
+
+#[test]
+fn unfinished_unbraced_variant_slots_report_missing_at_eof() {
+    for source in [
+        "my f(x: :a |",
+        "my f(x: :a | ",
+        "my f(x: :a | :",
+        "my f(x: :a | : ",
+        "pub pick (x: :{some int, ready}) = x\npub keep (x: :ready |",
+    ] {
+        let parsed = parse(source);
+        let root = root(&parsed);
+        let variant = root
+            .descendants()
+            .filter(|node| node.kind() == SyntaxKind::PolymorphicVariantType)
+            .last()
+            .unwrap();
+        assert_eq!(
+            variant
+                .children()
+                .filter(|node| node.kind() == SyntaxKind::Missing)
+                .count(),
+            1,
+            "{root:#?}"
+        );
+        assert!(
+            !parsed.syntax_diagnostics().unwrap().is_empty(),
+            "{root:#?}"
+        );
+    }
+}
+
+#[test]
+fn unfinished_where_goal_returns_the_ambient_statement_boundary() {
+    // Both the first and second type of a goal, and a later goal,
+    // can return an unread boundary after recovering their own close.
+    // The where-clause owner must not consume it as colon or comma.
+    for source in [
+        "role R 'f:\n    where S('i\nmy y=3\n",
+        "role R 'f:\n    where 'f: S(answer = 'i\nmy y=3\n",
+        "role R 'f:\n    where 'f: S('i), T('j\nmy y=3\n",
+        "impl R int where S('i\nmy y=3\n",
+        "impl R int where int: S('i\nmy y=3\n",
+        "our f(x:'i) =\n    where 'i: S('j\n    x\nmy y=3\n",
+    ] {
+        let parsed = parse(source);
+        let root = root(&parsed);
+        let suffix = root.children().last().unwrap();
+        assert_eq!(suffix.kind(), SyntaxKind::BindingStatement, "{root:#?}");
+        assert_eq!(suffix.to_string(), "my y=3", "{root:#?}");
+        assert!(
+            root.descendants()
+                .any(|n| n.kind() == SyntaxKind::WhereClause),
+            "{root:#?}"
+        );
+        let diagnostics = parsed.syntax_diagnostics().unwrap();
+        assert!(!diagnostics.is_empty(), "{root:#?}");
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.primary().end <= source.find("my y=3").unwrap()),
+            "{diagnostics:#?}\n{root:#?}"
+        );
+    }
+
+    let source = "role Types 'a:\n    type answer\nrole Read 'f 'x:\n    where 'f: Types(answer = 'i\n    our f.read_it: 'x -> 'i\nstruct k { n:int }\nimpl Read k bool:\n    our f.read_it x = f.n\nimpl Types k:\n    type answer = int\nour call f x = f.read_it x\nsay (call (k { n:7, }) true)\n";
+    let parsed = parse(source);
+    let root = root(&parsed);
+    assert!(!parsed.syntax_diagnostics().unwrap().is_empty());
+    assert!(
+        root.children()
+            .any(|n| n.to_string() == "struct k { n:int }"),
+        "{root:#?}"
+    );
+    assert!(
+        root.children()
+            .any(|n| n.to_string() == "our call f x = f.read_it x"),
+        "{root:#?}"
+    );
+    assert!(
+        root.children()
+            .any(|n| n.to_string() == "say (call (k { n:7, }) true)"),
+        "{root:#?}"
+    );
+
+    // Closing the nested type keeps the normal where goal layout clean.
+    let valid = source.replace("Types(answer = 'i\n", "Types(answer = 'i)\n");
+    let parsed = parse(&valid);
+    assert!(
+        parsed.syntax_diagnostics().unwrap().is_empty(),
+        "{:#?}",
+        SyntaxNode::new_root(parsed.green().clone())
+    );
+}
+
+#[test]
 fn mismatched_pairs_report_the_missing_opener_close_once() {
     for (open, close) in [
         ("(", "]"),

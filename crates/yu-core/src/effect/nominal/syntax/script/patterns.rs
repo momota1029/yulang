@@ -3,7 +3,8 @@
 use super::*;
 
 use super::super::branch::decision::pattern::{
-    Atom, Pattern, alternatives, binding_alternatives, case_annotation, ungroup,
+    Atom, Pattern, alternatives, binding_alternatives, case_annotation, operation_annotation,
+    ungroup,
 };
 use lists::pattern::{Coverage, Plan};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +12,13 @@ mod constructor;
 pub(super) use constructor::Constructor;
 mod coverage;
 pub(super) use coverage::{Candidates, Prepared, list_matrix};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ProjectedLeaf {
+    Ordinary,
+    Unit,
+    Binding,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
@@ -22,6 +30,160 @@ pub(super) enum Missing {
 }
 
 pub(super) type Optional = Vec<(u32, Missing)>;
+
+/// One flat positional alternative. Its scalar tests and aliases refer
+/// to the original subject, never to a re-evaluated initializer.
+pub(super) struct TupleBindingBranch {
+    pub fields: Vec<Pattern>,
+    pub aliases: Vec<String>,
+}
+
+pub(super) struct TupleBinding {
+    pub branches: Vec<TupleBindingBranch>,
+}
+
+impl Driver<'_> {
+    /// §3b.5–6. The resolved flat tuple fragment has one branch made
+    /// entirely of binders. Every branch must have the same lexical
+    /// interface, including a branch that can never execute.
+    ///
+    /// More general joint coverage (e.g. two refutable complementary
+    /// tuple rows), nested patterns, and written annotations are not
+    /// decided by this restricted reader.
+    pub(super) fn tuple_binding(&self, pat: &Node) -> Check<Option<TupleBinding>> {
+        let pat = ungroup(pat);
+        // Fast path for ordinary identifiers and tuple bindings: only
+        // inspect a chain of grouping/alias nodes around a disjunction.
+        let mut root = pat.clone();
+        loop {
+            let Some(head) = root
+                .first_child()
+                .filter(|n| n.kind() == K::ParenthesizedPattern)
+            else {
+                return Ok(None);
+            };
+            if root
+                .children()
+                .any(|n| n.kind() == K::PatternAlternationTail)
+            {
+                break;
+            }
+            if product::comma(&head) {
+                return Ok(None);
+            }
+            let Ok(inner) = one(&head, K::Pattern) else {
+                return Ok(None);
+            };
+            root = inner;
+        }
+        let Ok(choices) = alternatives(&pat) else {
+            return Ok(None);
+        };
+        if choices.len() < 2 {
+            return Ok(None);
+        }
+        let arity = choices[0].0.children().count();
+        if !choices
+            .iter()
+            .all(|(head, _)| head.kind() == K::ParenthesizedPattern && product::comma(head))
+        {
+            return Ok(None);
+        }
+        if let Some((head, _)) = choices
+            .iter()
+            .find(|(head, _)| head.children().count() != arity)
+        {
+            // The flat binding expects a single fixed tuple layout.
+            // Do not postpone the mismatched layout to a future call.
+            return Err(error(head, Cause::Arity));
+        }
+        let mut total = false;
+        let mut branches = Vec::with_capacity(choices.len());
+        let mut expected = None;
+        for (head, aliases) in choices {
+            let mut names = BTreeSet::new();
+            let mut fields = Vec::with_capacity(arity);
+            let mut branch_total = true;
+            for child in head.children() {
+                // Read the same test in the lexical declaration scope
+                // and in the environments used by ordinary matching.
+                // A visible constructor is not a binder.
+                let parts = match Pattern::read(self.types_at(&child), &child) {
+                    Ok(parts) => parts,
+                    Err(e)
+                        if matches!(e.cause, Cause::Duplicate(_) | Cause::AlternativeBindings) =>
+                    {
+                        return Err(e);
+                    }
+                    Err(_) => return Ok(None),
+                };
+                if parts.choices.len() != 1
+                    || Pattern::read(&self.types, &child).is_err()
+                    || Pattern::read(&self.lib.exports, &child).is_err()
+                {
+                    return Ok(None);
+                }
+                if let Atom::Bit(bit) = &parts.choices[0] {
+                    let word = if *bit { "true" } else { "false" };
+                    if self.types_at(&child).opens_constructor(word)
+                        || self.types.opens_constructor(word)
+                        || self.lib.exports.opens_constructor(word)
+                    {
+                        // A nominal Boolean-name constructor requires
+                        // the ordinary constructor matching path.
+                        return Ok(None);
+                    }
+                }
+                branch_total &= matches!(&parts.choices[0], Atom::Bind(_));
+                for name in &parts.binders {
+                    if !names.insert(name.clone()) {
+                        return Err(error(&child, Cause::Duplicate(name.clone())));
+                    }
+                }
+                fields.push(parts);
+            }
+            for name in &aliases {
+                if !names.insert(name.clone()) {
+                    return Err(error(&head, Cause::Duplicate(name.clone())));
+                }
+            }
+            if expected.as_ref().is_some_and(|expected| expected != &names) {
+                return Err(error(&head, Cause::AlternativeBindings));
+            }
+            expected = Some(names);
+            total |= branch_total;
+            branches.push(TupleBindingBranch { fields, aliases });
+        }
+        if total {
+            return Ok(Some(TupleBinding { branches }));
+        }
+        // A non-total column of tests supplies one value avoiding
+        // *all* its tests at once. If each row tests at least one
+        // such column, choosing those values simultaneously gives
+        // a counterexample to irrefutability. Complementary rows
+        // without this witness are not rejected as refutable here.
+        use super::super::branch::decision::pattern::cover;
+        let gaps: Vec<_> = (0..arity)
+            .map(|i| {
+                let tests = branches.iter().filter_map(|branch| {
+                    let field = &branch.fields[i];
+                    (!matches!(field.choices[0], Atom::Bind(_))).then_some((field, false))
+                });
+                matches!(cover(&pat, tests), Err(e) if e.cause == Cause::NonExhaustiveCase)
+            })
+            .collect();
+        if branches.iter().all(|branch| {
+            branch
+                .fields
+                .iter()
+                .zip(&gaps)
+                .any(|(field, gap)| *gap && !matches!(field.choices[0], Atom::Bind(_)))
+        }) {
+            return Err(error(&pat, Cause::RefutableParameter));
+        }
+        Ok(None)
+    }
+}
 
 pub(super) struct Match {
     pub test: Data,
@@ -161,7 +323,49 @@ pub(super) fn choice_pattern_of(site: &Node) -> Option<Node> {
     None
 }
 
-const CHOICE_CHECK_DEPTH: usize = 128;
+// A constructor's argument is a pattern edge too. Keep this selector
+// separate from the structural choice/annotation routes: applications
+// are only candidates here; the checker resolves the actual constructor.
+pub(super) fn nominal_payload_choice_of(site: &Node) -> Option<Node> {
+    let mut pattern = None;
+    let mut nominal = false;
+    for node in site.ancestors().skip(1).take(CHOICE_CHECK_DEPTH) {
+        match node.kind() {
+            K::Pattern => pattern = Some(node),
+            K::PatternAlternationTail
+            | K::ParenthesizedPattern
+            | K::RecordPattern
+            | K::RecordPatternField
+            | K::RecordPatternSpreadItem
+            | K::ListPattern
+            | K::ListPatternSpreadItem => (),
+            K::PatternMlApplicationTail | K::PatternCallTail => {
+                match node.parent()?.first_child()?.kind() {
+                    K::IdentifierPattern => nominal = true,
+                    K::SymbolPattern => (),
+                    _ => return None,
+                }
+            }
+            K::CaseArm => {
+                if !nominal || node.parent()?.parent()?.first_child()?.kind() == K::CaseLabel {
+                    return None;
+                }
+                return pattern.filter(|p| node.first_child().as_ref() == Some(p));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+pub(super) fn has_nominal_payload_choice(pat: &Node) -> bool {
+    pat.descendants().any(|n| {
+        matches!(n.kind(), K::PatternAlternationTail | K::PatternAliasTail)
+            && nominal_payload_choice_of(&n).as_ref() == Some(pat)
+    })
+}
+
+pub(super) const CHOICE_CHECK_DEPTH: usize = 128;
 
 struct RequiredRecordArm {
     head: Node,
@@ -526,6 +730,15 @@ impl Driver<'_> {
     // §3b.6. A guard and its body have one lexical interface, even
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
+        if pat
+            .parent()
+            .and_then(|arm| arm.parent())
+            .and_then(|block| block.parent())
+            .and_then(|case| case.first_child())
+            .is_some_and(|head| head.kind() != K::CaseLabel)
+        {
+            self.check_nominal_payload_names(pat)?;
+        }
         let names = if lists::pattern::root_list(pat).is_some() {
             let Ok(plans) = Plan::choices(self, pat) else {
                 return Ok(());
@@ -535,6 +748,63 @@ impl Driver<'_> {
             self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH, false)
         };
         names.and_then(|names| names.issue).map_or(Ok(()), Err)
+    }
+
+    // Payload names do not depend on which constructor actually matches
+    // the subject. Check them at the written constructor before graph
+    // specialization. Do not descend through expressions in defaults.
+    fn check_nominal_payload_names(&self, pat: &Node) -> Check<()> {
+        let mut todo = vec![(pat.clone(), CHOICE_CHECK_DEPTH)];
+        while let Some((site, depth)) = todo.pop() {
+            let Some(depth) = depth.checked_sub(1) else {
+                continue;
+            };
+            match site.kind() {
+                K::Pattern => {
+                    if site
+                        .first_child()
+                        .is_some_and(|h| h.kind() == K::IdentifierPattern)
+                        && site.children().any(|n| {
+                            matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail)
+                        })
+                        && let Ok(Some(c)) = self.nominal_payload_constructor(&site)
+                    {
+                        let mut names = ChoiceNames::default();
+                        for child in &c.payload {
+                            let part = if c.payload.len() == 1
+                                && let Some(name) = self.payload_binder(child)
+                            {
+                                let mut part = ChoiceNames::default();
+                                part.bind(name, child, true);
+                                Some(part)
+                            } else {
+                                self.ordinary_choice_names(child, depth, true)
+                            };
+                            // Do not guess binders for an unresolved child;
+                            // its own nested constructors are visited below.
+                            if let Some(part) = part {
+                                names.include(part, child);
+                            }
+                        }
+                        if let Some(issue) = names.issue {
+                            return Err(issue);
+                        }
+                    }
+                }
+                K::PatternAlternationTail
+                | K::ParenthesizedPattern
+                | K::RecordPattern
+                | K::RecordPatternField
+                | K::RecordPatternSpreadItem
+                | K::ListPattern
+                | K::ListPatternSpreadItem
+                | K::PatternMlApplicationTail
+                | K::PatternCallTail => (),
+                _ => continue,
+            }
+            todo.extend(site.children().map(|n| (n, depth)));
+        }
+        Ok(())
     }
 
     // Share projection order and the caller's remaining depth budget
@@ -569,8 +839,8 @@ impl Driver<'_> {
 
     // None leaves the entire pattern to its existing checker. In
     // particular this path does not guess bindings for constructors,
-    // parser captures or spread patterns. The expression supplying a record
-    // default is not part of the containing arm’s binder interface.
+    // parser captures or record spreads outside structural tag payloads.
+    // A record default expression does not bind names in the arm.
     fn ordinary_choice_names(&self, pat: &Node, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
@@ -662,6 +932,13 @@ impl Driver<'_> {
             }
             K::RecordPattern => {
                 for field in head.children() {
+                    if in_tag && field.kind() == K::RecordPatternSpreadItem {
+                        // The spread matches its child against the whole record.
+                        // Its bindings share the path of the named fields.
+                        let part = one(&field, K::Pattern).ok()?;
+                        names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
+                        continue;
+                    }
                     let field_parts = RecordField::read(&field).ok()?;
                     if let Some(part) = field_parts.pattern {
                         names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
@@ -695,6 +972,67 @@ impl Driver<'_> {
         let types = self.types_at(&head);
         let key = types.resolve(&head, None).ok()??;
         types.unary(key).then(|| identifier(&head).ok()).flatten()
+    }
+
+    // §3b.7, §5.2. A scalar operation's declared payload fixes the
+    // source of a whole annotated binder, even in an unused handler.
+    // The annotation is a view of that value, not a test that can miss.
+    pub(super) fn operation_scalar_annotation(
+        &self,
+        pat: &Node,
+        input: Base,
+    ) -> Check<Option<(String, Base, Node)>> {
+        let written = ungroup(pat);
+        if !written
+            .children()
+            .any(|node| node.kind() == K::PatternTypeAnnotation)
+        {
+            return Ok(None);
+        }
+        let Some((mut pattern, target, ty)) =
+            operation_annotation(self.types_at(&written), &written)?
+        else {
+            return Ok(None);
+        };
+        if !input.below(target) {
+            // A source-defined conversion remains outside this scalar
+            // view. Do not turn a potentially valid §6.5 boundary into
+            // a fixed-domain mismatch merely because it is not widening.
+            if self
+                .casts
+                .connects(self.casts.module(&ty), input.name(), target.name())
+            {
+                return Ok(None);
+            }
+            let mut issue = mismatch(&ty);
+            issue.shape = Some(Box::new(ShapeMismatch {
+                actual: input.name().into(),
+                required: target.name().into(),
+                related: None,
+            }));
+            return Err(issue);
+        }
+        Ok(Some((pattern.binders.remove(0), target, ty)))
+    }
+
+    pub(super) fn match_operation_scalar(
+        &mut self,
+        env: &Env,
+        subject: &Data,
+        pat: &Node,
+        input: Base,
+    ) -> Check<Match> {
+        let Some((name, base, ty)) = self.operation_scalar_annotation(pat, input)? else {
+            return self.match_pattern(env, subject, pat);
+        };
+        let value = self.case_binding(subject.clone(), base, &ty)?;
+        Ok(Match {
+            test: bit(true),
+            bindings: BTreeMap::from([(name, value)]),
+            total: true,
+            optional: vec![],
+            refuted: None,
+        })
     }
 
     // An ordinary case can put a scalar view on a unary type-parameter
@@ -845,7 +1183,15 @@ impl Driver<'_> {
         covered: bool,
         arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
     ) -> Check<Data> {
-        self.projected_rows(env, subject, block, covered, arms, None)
+        self.projected_rows(
+            env,
+            subject,
+            block,
+            covered,
+            arms,
+            None,
+            ProjectedLeaf::Ordinary,
+        )
     }
 
     pub(super) fn projected_rows(
@@ -856,16 +1202,18 @@ impl Driver<'_> {
         mut covered: bool,
         arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
         residual: Option<(String, Data)>,
+        leaf: ProjectedLeaf,
     ) -> Check<Data> {
+        let binding_leaf = leaf == ProjectedLeaf::Binding;
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
         let mut coverage = Coverage::default();
-        let view = if let Data::ListView(xs) = &subject {
+        let view = if !binding_leaf && let Data::ListView(xs) = &subject {
             Some(xs.as_ref())
         } else {
             None
         };
-        let is_list = lists::pattern::uses_list(block);
+        let is_list = !binding_leaf && lists::pattern::uses_list(block);
         let mut candidates = Candidates::caller_case(matches!(subject, Data::Tuple(_)));
         let boolean_fallback = matches!(subject, Data::Scalar(Base::Bool, _))
             && control::guarded_boolean_fallback(
@@ -904,7 +1252,38 @@ impl Driver<'_> {
                 _ => None,
             };
             let mut whole_list = false;
-            let found = if let Some((mut p, base, ty)) = annotation {
+            // Only a closed tag projection can expose the raw omitted
+            // payload from a symbol pattern. It is a Unit test, not a
+            // whole-subject wildcard or a different constructor.
+            let found = if binding_leaf {
+                let head = one(&ungroup(&pat), K::IdentifierPattern)?;
+                let Atom::Bind(name) = Atom::read(&self.lib.exports, &head)? else {
+                    return Err(mismatch(&pat));
+                };
+                let bindings = if name.is_empty() {
+                    BTreeMap::new()
+                } else {
+                    BTreeMap::from([(name, subject.clone())])
+                };
+                Match {
+                    test: bit(true),
+                    bindings,
+                    total: true,
+                    optional: vec![],
+                    refuted: None,
+                }
+            } else if leaf == ProjectedLeaf::Unit && pat.kind() == K::SymbolPattern {
+                if !matches!(&subject, Data::Tuple(items) if items.is_empty()) {
+                    return Err(mismatch(&pat));
+                }
+                Match {
+                    test: bit(true),
+                    bindings: BTreeMap::new(),
+                    total: true,
+                    optional: vec![],
+                    refuted: None,
+                }
+            } else if let Some((mut p, base, ty)) = annotation {
                 let value = self.case_binding(subject.clone(), base, &ty)?;
                 Match {
                     test: bit(true),
@@ -963,6 +1342,7 @@ impl Driver<'_> {
             // constructor with a successful unguarded pattern commits
             // here. Boxing a dead fallback would retain its closures.
             if covered
+                && !binding_leaf
                 && matches!(subject, Data::Symbol(..))
                 && guard.is_none()
                 && matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(true))))
@@ -981,7 +1361,8 @@ impl Driver<'_> {
             if arms.peek().is_none()
                 && total
                 && guard.is_none()
-                && (whole_list
+                && (binding_leaf
+                    || whole_list
                     || matches!(subject, Data::Scalar(..) | Data::Inferred(..))
                     || (matches!(subject, Data::Tuple(_))
                         || matches!(subject, Data::Record(None, _))
@@ -1561,4 +1942,79 @@ pub(super) fn nested_arms(driver: &Driver<'_>, arms: &Node) -> bool {
                     })
             })
         })
+}
+
+#[cfg(test)]
+mod operation_annotations {
+    use super::*;
+
+    // This checks the new entry's admission domain, rather than claiming
+    // that the old lowerer can execute every non-scalar type annotation.
+    #[test]
+    fn operation_annotation_does_not_claim_other_pattern_shapes_or_cast_routes() {
+        let prelude = Prelude::standard().unwrap();
+        let mut driver = prelude.driver().unwrap();
+        let arm = |root: &Node| {
+            root.descendants()
+                .find(|n| n.kind() == K::CaseArm)
+                .and_then(|n| n.first_child())
+                .unwrap()
+        };
+        for source in [
+            "case 1: n:any -> 1",
+            "case 1: n:(int,int) -> 1",
+            "case 1: n:(list int) -> 1",
+            "case 1: (n:(bool -> int)) -> 1",
+            "case 1: _:float -> 1",
+        ] {
+            let root = prelude.surface(source.into()).unwrap().root;
+            let pat = arm(&root);
+            assert!(
+                driver
+                    .operation_scalar_annotation(&pat, Base::Int)
+                    .unwrap()
+                    .is_none(),
+                "{source}"
+            );
+        }
+
+        let root = prelude
+            .surface("struct reading {raw:int}\ncase 1: n:reading -> 1".into())
+            .unwrap()
+            .root;
+        let declaration = root
+            .children()
+            .find(|n| n.kind() == K::StructDeclaration)
+            .unwrap();
+        driver.declare(&declaration).unwrap();
+        assert!(
+            driver
+                .operation_scalar_annotation(&arm(&root), Base::Int)
+                .unwrap()
+                .is_none()
+        );
+
+        let root = prelude
+            .surface("cast(x:int): bool = false\ncase 1: n:bool -> 1".into())
+            .unwrap()
+            .root;
+        let declaration = root
+            .children()
+            .find(|n| n.kind() == K::CastDeclaration)
+            .unwrap();
+        let pat = arm(&root);
+        let mismatch = driver
+            .operation_scalar_annotation(&pat, Base::Int)
+            .err()
+            .expect("no source-defined conversion is installed");
+        assert_eq!(mismatch.cause, Cause::InconsistentTypes);
+        driver.declare_casts(vec![(0, declaration)], None).unwrap();
+        assert!(
+            driver
+                .operation_scalar_annotation(&pat, Base::Int)
+                .unwrap()
+                .is_none(),
+            "a known source-defined conversion must remain on the existing path"
+        );
+    }
 }

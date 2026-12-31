@@ -1,0 +1,79 @@
+[
+  {
+    "label": "projection",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour proj(r:pair 'a int):'a=r.left\nsay: proj (pair {right:2,left:\"hi\"})",
+    "types": {
+      "proj": "pair('a, int) -> 'a"
+    },
+    "stdout": "hi\n"
+  },
+  {
+    "label": "result",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour pack(x:'a):pair 'a int=pair {right:2,left:x}\nmy p=pack \"hi\"\nsay p.left",
+    "types": {
+      "pack": "'a -> pair('a, int)"
+    },
+    "stdout": "hi\n"
+  },
+  {
+    "label": "fixed-widen",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour widen(r:pair 'a float):float=r.right\nsay: widen (pair {left:true,right:3})",
+    "stdout": "3.0\n"
+  },
+  {
+    "label": "nominal-shadow-ref",
+    "source": "struct ref 'a 'b {left:'a,right:'b}\nour proj(r:ref 'a int):'a=r.left\nsay: proj (ref {right:2,left:\"hi\"})",
+    "types": {
+      "proj": "ref('a, int) -> 'a"
+    },
+    "stdout": "hi\n"
+  },
+  {
+    "label": "linked-owner",
+    "source": "mod owner:\n    pub struct ref 'a 'b {left:'a,right:'b}\n    pub proj(r:ref 'a int):'a=r.left\nuse owner::ref as cell\nsay: owner::proj (cell {right:2,left:\"hi\"})",
+    "types": {
+      "owner::proj": "owner::ref('a, int) -> 'a"
+    },
+    "stdout": "hi\n"
+  },
+  {
+    "label": "rigid-literal",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour bad(r:pair 'a int):'a=3",
+    "reject": true
+  },
+  {
+    "label": "rigid-fixed-projection",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour bad(r:pair 'a int):'a=r.right",
+    "reject": true
+  },
+  {
+    "label": "rigid-closed-companion",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour bad(r:pair 'a int,y:pair int int):'a=3",
+    "reject": true
+  },
+  {
+    "label": "bad-fixed-column",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour proj(r:pair 'a int):'a=r.left\nsay: proj (pair {left:3,right:false})",
+    "reject": true
+  },
+  {
+    "label": "bad-owner",
+    "source": "struct pair 'a 'b {right:'b,left:'a}\nour proj(r:pair 'a int):'a=r.left\nstruct other 'a 'b {left:'a,right:'b}\nsay: proj (other {left:7,right:3})",
+    "reject": true
+  },
+  {
+    "label": "ordinary-free-binding",
+    "source": "struct pair 'a 'b {left:'a,right:'b}\nmy value:pair 'free int=pair {left:true,right:3}",
+    "reject": true
+  },
+  {
+    "label": "ordinary-free-ascription",
+    "source": "struct pair 'a 'b {left:'a,right:'b}\nmy value=pair {left:true,right:3}\nsay (value as pair 'free int).right",
+    "reject": true
+  },
+  {
+    "label": "ordinary-hole-binding",
+    "source": "struct pair 'a 'b {left:'a,right:'b}\nmy value:pair _ int=pair {left:true,right:3}\nsay value.right",
+    "stdout": "3\n"
+  }
+]

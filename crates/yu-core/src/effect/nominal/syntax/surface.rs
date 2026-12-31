@@ -195,9 +195,13 @@ fn project_tree<const COLLECT: bool>(
                                 || head.kind() == K::RangePattern.into()
                                 || head.kind() == K::StringLiteral.into()
                                 || head.kind() == K::ParenthesizedPattern.into()
+                                || head.kind() == K::RecordPattern.into()
+                                // An annotated name may resolve to a
+                                // nullary constructor. The surface scan
+                                // has no declaration scope, so leave that
+                                // distinction to the formal checker.
                                 || head.kind() == K::IdentifierPattern.into()
-                                    && super::spellings(head)
-                                        .any(|(_, word)| matches!(word, "true" | "false"))
+                                    && !super::spellings(head).eq([(K::Identifier, "_")])
                         })
                 {
                     sites.needs_pattern_checks = true;

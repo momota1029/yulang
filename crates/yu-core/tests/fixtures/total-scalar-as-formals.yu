@@ -1,0 +1,4 @@
+our twice((n as saved):int) = n + saved
+our pick(((x:bool) as flag)) = flag
+say: twice 21
+say: pick false

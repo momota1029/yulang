@@ -1,20 +1,31 @@
 //! §2.1, §3.4, §3b.1, §3b.5, §4.2, §4.6. A written argument type fixes the public domain,
 //! even when a function is unused or is later passed at a smaller domain.
-use super::super::branch::decision::pattern::{Atom, ungroup};
+use super::super::branch::decision::pattern::{Atom, Pattern, ungroup};
 use super::*;
+
+mod presence;
 
 // Grouping is transparent, but a tuple component, record field, or
 // alternative is not a whole parameter. An uninhabited sibling could
 // make even a literal in a product vacuously total.
-fn whole_formal(annotation: &Node) -> Option<Node> {
-    let mut pat = annotation.parent().filter(|n| n.kind() == K::Pattern)?;
+fn containing_formal(mut pat: Node) -> Option<(Node, bool)> {
+    let mut whole = true;
     loop {
         let parent = pat.parent()?;
         match parent.kind() {
-            K::ParenthesizedPattern if !product::comma(&parent) => {
+            K::ParenthesizedPattern => {
+                whole &= !product::comma(&parent);
                 pat = parent.parent().filter(|n| n.kind() == K::Pattern)?;
             }
-            K::LambdaExpression => return Some(pat),
+            K::RecordPatternField => {
+                whole = false;
+                pat = parent
+                    .parent()
+                    .filter(|n| n.kind() == K::RecordPattern)?
+                    .parent()
+                    .filter(|n| n.kind() == K::Pattern)?;
+            }
+            K::LambdaExpression => return Some((pat, whole)),
             K::PatternCallTail | K::PatternMlApplicationTail => {
                 let name = parent.parent().filter(|n| n.kind() == K::Pattern)?;
                 let header = name.parent().filter(|n| n.kind() == K::BindingHeader)?;
@@ -22,7 +33,7 @@ fn whole_formal(annotation: &Node) -> Option<Node> {
                     .parent()
                     .is_some_and(|n| n.kind() == K::BindingStatement)
                 {
-                    return Some(pat);
+                    return Some((pat, whole));
                 }
                 return None;
             }
@@ -31,7 +42,281 @@ fn whole_formal(annotation: &Node) -> Option<Node> {
     }
 }
 
+// A type annotation inside one alternative is not the domain of the
+// complete formal. Walk only the transparent grouping path above it;
+// aliases bind the whole subject and do not change this domain.
+fn annotates_whole_formal(mut pat: Node, formal: &Node) -> bool {
+    while &pat != formal {
+        let Some(group) = pat
+            .parent()
+            .filter(|n| n.kind() == K::ParenthesizedPattern && !product::comma(n))
+        else {
+            return false;
+        };
+        let Some(outer) = group.parent().filter(|n| n.kind() == K::Pattern) else {
+            return false;
+        };
+        if !outer
+            .children()
+            .skip(1)
+            .all(|tail| tail.kind() == K::PatternAliasTail)
+        {
+            return false;
+        }
+        pat = outer;
+    }
+    true
+}
+
+/// A closed scalar input with a total set of pure alternatives. Every
+/// binder in every branch denotes this same input, not a projection.
+#[derive(Clone)]
+pub(super) struct ScalarBinding {
+    pub ty: Node,
+    pub names: Vec<String>,
+}
+
+// Only an entire value binding is a strict scalar input here. Never
+// turn an annotated product field or a branch-local annotation into
+// the domain of the whole binding.
+fn containing_value_binding(mut pat: Node) -> Option<Node> {
+    loop {
+        let parent = pat.parent()?;
+        match parent.kind() {
+            K::ParenthesizedPattern if !product::comma(&parent) => {
+                let outer = parent.parent().filter(|n| n.kind() == K::Pattern)?;
+                // An alias outside an inner value annotation sees the
+                // original subject, before a possible user conversion.
+                // The scalar certificate binds only the checked input.
+                if outer
+                    .children()
+                    .skip(1)
+                    .any(|tail| tail.kind() == K::PatternAliasTail)
+                {
+                    return None;
+                }
+                pat = outer;
+            }
+            K::BindingHeader => {
+                let item = parent
+                    .parent()
+                    .filter(|n| n.kind() == K::BindingStatement)?;
+                return (!super::super::modules::function(&item)).then_some(pat);
+            }
+            _ => return None,
+        }
+    }
+}
+
 impl Driver<'_> {
+    // The domain is either a canonical scalar, or the sole empty
+    // product (None). An unresolved name, a compound type, and never
+    // do not provide the inhabited-domain witness needed here.
+    fn written_formal_domain(&self, ty: Node) -> Option<(Node, Option<Base>)> {
+        let ty = if super::super::aliases::atomic(&ty) {
+            ty
+        } else {
+            // Unit is the sole empty product, not a scalar register.
+            // Strip grouping only for this extension.
+            let ty = super::super::aliases::ungroup_source(ty);
+            if !self.types_at(&ty).aliases.unit(&ty) {
+                return None;
+            }
+            ty
+        };
+        let types = self.types_at(&ty);
+        if let Some(name) = plain_identifier(&ty) {
+            if types.declared_type(name)
+                || self.attached.layouts.contains_key(name)
+                || self
+                    .link
+                    .is_some_and(|l| l.structure_annotation(&ty).is_some())
+            {
+                return None;
+            }
+            let target = types.aliases.canonical_at(&ty, name);
+            if target == name && types.aliases.contains_at(&ty, name) {
+                return None;
+            }
+            let base = Base::from_name(target);
+            if base.is_none() && !(target == "unit" && types.aliases.unit(&ty)) {
+                return None;
+            }
+            Some((ty, base))
+        } else if types.aliases.unit(&ty) && super::super::aliases::written_name(&ty).is_none() {
+            // Only the literal empty tuple type has no type name.
+            // Leave qualified names to their own resolution.
+            Some((ty, None))
+        } else {
+            None
+        }
+    }
+
+    fn refutable_scalar_head(&self, head: &Node, ty: &Node) -> bool {
+        let types = self.types_at(ty);
+        // The tests below cover neither all values of a scalar
+        // nor the sole inhabitant of unit. The unit pattern itself
+        // is not among them.
+        match head.kind() {
+            K::IntegerPattern => true,
+            K::RangePattern => matches!(
+                Atom::read(types, head),
+                Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
+            ),
+            K::StringLiteral => super::super::plain_string(head).is_ok(),
+            K::IdentifierPattern => plain_identifier(head).is_some_and(|word| {
+                if matches!(word, "true" | "false") {
+                    !types.opens_constructor(word) && !self.lib.exports.opens_constructor(word)
+                } else {
+                    // §3b.2: a visible nullary constructor tests
+                    // a nominal value; a name with a payload can
+                    // still be bound when written without one.
+                    let scope = self.types_at(head);
+                    matches!(scope.resolve(head, None), Ok(Some(key)) if !scope.unary(key))
+                }
+            }),
+            _ => false,
+        }
+    }
+
+    // A product is inhabited only when every component is. Establish
+    // that evidence from an explicit positional type or from complete
+    // component annotations, without guessing an inferred sibling.
+    // Skip alternatives, records, nominal domains and overlapping
+    // annotations: their evidence belongs to ordinary pattern typing.
+    fn written_product_refutation(&self, formal: &Node) -> Option<Node> {
+        let shape = bindings::BindingShape::read_parameter(formal).ok()?;
+        if shape.head.kind() != K::ParenthesizedPattern || !product::comma(&shape.head) {
+            return None;
+        }
+        let mut pending = vec![(shape, None)];
+        let mut refutation = None;
+        while let Some((shape, inherited)) = pending.pop() {
+            if shape.annotation.is_some() && inherited.is_some() {
+                return None;
+            }
+            let ty = shape.annotation.or(inherited);
+            let head = shape.head;
+            if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
+                let fields: Vec<_> = head.children().collect();
+                if fields.is_empty() || fields.iter().any(|p| p.kind() != K::Pattern) {
+                    return None;
+                }
+                let types = match ty {
+                    Some(ty) => {
+                        let ty = super::super::aliases::ungroup_source(ty);
+                        if tokens(&ty).next().is_some() {
+                            return None;
+                        }
+                        let group = one(&ty, K::ParenthesizedTypeGroup).ok()?;
+                        if !product::comma(&group) {
+                            return None;
+                        }
+                        let types: Vec<_> = group.children().collect();
+                        if types.len() != fields.len()
+                            || types.iter().any(|t| t.kind() != K::TypeExpression)
+                        {
+                            return None;
+                        }
+                        types.into_iter().map(Some).collect()
+                    }
+                    None => vec![None; fields.len()],
+                };
+                // Reverse the stack so the reported leaf is the first
+                // refutable one in source order, after every sibling
+                // has supplied an inhabited-domain witness.
+                for (field, ty) in fields.into_iter().zip(types).rev() {
+                    pending.push((bindings::BindingShape::read_parameter(&field).ok()?, ty));
+                }
+            } else {
+                let (ty, _) = self.written_formal_domain(ty?)?;
+                if !matches!(
+                    head.kind(),
+                    K::IntegerPattern
+                        | K::RangePattern
+                        | K::StringLiteral
+                        | K::IdentifierPattern
+                        | K::ParenthesizedPattern
+                ) {
+                    return None;
+                }
+                if head.kind() == K::ParenthesizedPattern && head.first_child().is_some() {
+                    return None;
+                }
+                if refutation.is_none() && self.refutable_scalar_head(&head, &ty) {
+                    refutation = Some(head);
+                }
+            }
+        }
+        refutation
+    }
+
+    // §3b.4–§3b.7. Validate an annotated scalar disjunction before
+    // specializing a body. Fresh.IntegerCoverage.exact_coverage gives
+    // the integer sweep's completeness; Boolean coverage is both bits.
+    // This also provides the lowering certificate for Int and Bool.
+    // General disjunctions (including projections) remain separate.
+    fn scalar_choice_binding(
+        &self,
+        formal: &Node,
+        local: Node,
+        annotation: &Node,
+    ) -> Check<Option<ScalarBinding>> {
+        if !annotates_whole_formal(local, formal) {
+            return Ok(None);
+        }
+        let Ok(ty) = one(annotation, K::TypeExpression) else {
+            return Ok(None);
+        };
+        let Some((_, domain)) = self.written_formal_domain(ty.clone()) else {
+            return Ok(None);
+        };
+        let types = self.types_at(formal);
+        let choices = match Pattern::read_formal_domain(types, formal, annotation) {
+            Ok(choices) => choices,
+            // A product pattern, nominal constructor, or branch-local
+            // annotation has its own matching and inference obligations.
+            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return Ok(None),
+            Err(e) => return Err(self.locate(formal, e)),
+        };
+        if choices.choices.len() < 2 {
+            return Ok(None);
+        }
+        // Atom::read recognises the Boolean spelling first. It must
+        // not be mistaken for a builtin bit in a scope opening a
+        // constructor of the same name.
+        if choices.choices.iter().any(|atom| {
+            if let Atom::Bit(bit) = atom {
+                let name = if *bit { "true" } else { "false" };
+                types.opens_constructor(name) || self.lib.exports.opens_constructor(name)
+            } else {
+                false
+            }
+        }) {
+            return Ok(None);
+        }
+        let wrong_domain = choices.choices.iter().any(|atom| match atom {
+            Atom::Bind(_) => false,
+            Atom::Int { .. } => domain != Some(Base::Int),
+            Atom::Bit(_) => domain != Some(Base::Bool),
+        });
+        if wrong_domain {
+            return Err(self.locate(formal, error(formal, Cause::InconsistentTypes)));
+        }
+        if !choices.covers_alternatives(formal) {
+            return Err(self.locate(formal, error(formal, Cause::RefutableParameter)));
+        }
+        // On these inhabited domains all alternatives are pure scalar
+        // tests. Pattern::read_formal_domain checks equal binder sets;
+        // each such name reads the whole subject on every matching arm.
+        Ok(
+            matches!(domain, Some(Base::Int | Base::Bool)).then_some(ScalarBinding {
+                ty,
+                names: choices.binders,
+            }),
+        )
+    }
+
     // §3b.5. Only the whole head of a value binding is inspected
     // here. An application at the outer level defines a function,
     // even when its name is also an opened constructor.
@@ -74,7 +359,8 @@ impl Driver<'_> {
         Ok(())
     }
 
-    pub(super) fn check_binding_patterns(&self, item: &Node) -> Check<()> {
+    pub(super) fn check_binding_patterns(&mut self, item: &Node) -> Check<()> {
+        let mut checked_products = std::collections::HashSet::new();
         super::super::surface::visit_selected(
             item,
             |kind, _| {
@@ -87,56 +373,58 @@ impl Driver<'_> {
                 if annotation.kind() != K::PatternTypeAnnotation {
                     return self.check_destructuring(&annotation);
                 }
-                let Some(pat) = whole_formal(&annotation) else {
+                let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
                     return Ok(());
                 };
+                let Some((formal, whole)) = containing_formal(local.clone()) else {
+                    if let Some(pat) = containing_value_binding(local.clone())
+                        && bindings::BindingShape::read_parameter(&pat).is_err()
+                        && let Some(plan) = self.scalar_choice_binding(&pat, local, &annotation)?
+                    {
+                        self.checked_scalar_bindings.insert(pat, plan);
+                    }
+                    return Ok(());
+                };
+                if (!whole
+                    || formal
+                        .first_child()
+                        .is_some_and(|head| head.kind() == K::ParenthesizedPattern))
+                    && checked_products.insert(formal.clone())
+                    && let Some(head) = self.written_product_refutation(&formal)
+                {
+                    return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
+                }
+                let pat = if whole { &formal } else { &local };
                 let Ok(bindings::BindingShape {
                     head,
                     annotation: Some(ty),
-                    aliases,
-                }) = bindings::BindingShape::read_parameter(&pat)
+                    aliases: _,
+                }) = bindings::BindingShape::read_parameter(pat)
                 else {
+                    if whole
+                        && let Some(plan) =
+                            self.scalar_choice_binding(&formal, local, &annotation)?
+                        && let Some(pat) = bindings::parameter_pattern(formal)
+                    {
+                        self.checked_scalar_bindings.insert(pat, plan);
+                    }
                     return Ok(());
                 };
-                // Only a written, inhabited scalar domain. Simple aliases
-                // use the same lexical scalar resolution as annotations;
-                // an unresolved alias or a compound type is not classified
-                // by its spelling.
-                if !aliases.is_empty() || !super::super::aliases::atomic(&ty) {
+                self.check_record_formal_defaults(&head, &ty)?;
+                // Only written, inhabited scalar and unit domains.
+                // Simple aliases use the same lexical resolution as the
+                // annotations; an unresolved alias or a compound type
+                // is not classified by its spelling.
+                // §3b.1: an as-pattern binds the original subject, not a
+                // different set of matches. Aliases do not make a literal
+                // or finite range total. Keep the same whole-domain check.
+                if !whole {
                     return Ok(());
                 }
-                let Some(name) = plain_identifier(&ty) else {
+                let Some((ty, _)) = self.written_formal_domain(ty) else {
                     return Ok(());
                 };
-                let types = self.types_at(&ty);
-                if types.declared_type(name)
-                    || self.attached.layouts.contains_key(name)
-                    || self
-                        .link
-                        .is_some_and(|l| l.structure_annotation(&ty).is_some())
-                {
-                    return Ok(());
-                }
-                let target = types.aliases.canonical_at(&ty, name);
-                if target == name && types.aliases.contains_at(&ty, name) {
-                    return Ok(());
-                }
-                let refutable = match (target, head.kind()) {
-                    ("int", K::IntegerPattern) => true,
-                    // The int domain is unbounded. A validated range with
-                    // any finite endpoint necessarily misses an integer.
-                    ("int", K::RangePattern) => matches!(
-                        Atom::read(types, &head),
-                        Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
-                    ),
-                    ("str", K::StringLiteral) => super::super::plain_string(&head).is_ok(),
-                    ("bool", K::IdentifierPattern) => plain_identifier(&head).is_some_and(|word| {
-                        matches!(word, "true" | "false")
-                            && !types.opens_constructor(word)
-                            && !self.lib.exports.opens_constructor(word)
-                    }),
-                    _ => false,
-                };
+                let refutable = self.refutable_scalar_head(&head, &ty);
                 if refutable {
                     return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
                 }

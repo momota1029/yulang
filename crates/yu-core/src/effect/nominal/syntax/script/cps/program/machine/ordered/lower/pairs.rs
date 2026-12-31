@@ -53,9 +53,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let direct = || {
             if let batch::Source::Range(first) = xs
-                && let Some(rows) = affine::generate(first, len, &code, [a, b])
+                && let Some(fields) = affine::series(first, len, &code, [a, b])
             {
-                return Some(V::pairs(rows));
+                return Some(V::pair_series(fields, len));
             }
             let mut slots = Bank::default();
             let mut rows = Vec::new();

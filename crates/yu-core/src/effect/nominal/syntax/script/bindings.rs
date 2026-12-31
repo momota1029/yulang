@@ -1,4 +1,7 @@
-use super::super::{binders, children, modules::Link};
+use super::super::{
+    binders, children,
+    modules::{At, Link},
+};
 use super::*;
 use rowan::GreenNodeData;
 
@@ -385,7 +388,12 @@ pub(super) fn whole_list_binding(head: &Node) -> Check<Option<Node>> {
     if spread.first_child().is_none() {
         return Ok(None);
     }
-    let id = one(&one(&spread, K::Pattern)?, K::IdentifierPattern)?;
+    // Parentheses around the sole rest binder do not change the value
+    // or its irrefutability. Reuse the ordinary strict grouping reader:
+    // a tuple, annotation, as-pattern or alternative is not a group.
+    let pattern = one(&spread, K::Pattern)?;
+    let binder = parameter_pattern(pattern.clone()).ok_or_else(|| unsupported(&pattern))?;
+    let id = one(&binder, K::IdentifierPattern)?;
     match plain_identifier(&id) {
         Some("_") => Ok(None),
         Some("true" | "false") | None => Err(unsupported(&id)),
@@ -747,9 +755,10 @@ impl Driver<'_> {
         Ok(repr)
     }
 
-    // §§4.4, 4.6. Shape::read_as checks bare parameter fields. Resolve
-    // the remaining types after all headers are registered, including
-    // concrete names next to or inside applications of type parameters.
+    // §§4.4, 4.6. Written field types must resolve even if their
+    // constructor is unused. For a parameterized structure, keep the
+    // installed declaration kinds instead of reopening each field as
+    // an independent signature with fresh variables.
     pub(super) fn check_structure_field_names(
         &self,
         node: &Node,
@@ -757,12 +766,59 @@ impl Driver<'_> {
         position: Option<usize>,
     ) -> Check<()> {
         let shape = self.shapes.get(name).ok_or_else(|| unsupported(node))?;
+        let parameterized = shape.variables().next().is_some();
         let at = self.link.zip(position).map(|(link, i)| link.at(i));
         for (_, ty) in &shape.ordered {
             if let Some(ty) = ty {
                 self.check_type_paths(at, ty)
-                    .and_then(|()| self.check_ordinary_signature_name(ty))
                     .map_err(|e| self.locate(ty, e))?;
+                let checked = if parameterized {
+                    self.check_parameterized_field_names(ty)
+                } else {
+                    self.check_ordinary_signature_name(ty)
+                };
+                checked.map_err(|e| self.locate(ty, e))?;
+                self.check_structure_field_effects(at, ty)
+                    .map_err(|e| self.locate(ty, e))?;
+            }
+        }
+        Ok(())
+    }
+
+    // §§4.6, 5.5. A written callback row denotes named families at
+    // the field's declaration site even when the structure is unused.
+    // The declaration fixes the number of arguments independently of
+    // field-local and parent row variables and argument kind checking.
+    fn check_structure_field_effects(&self, at: Option<At<'_>>, ty: &Node) -> Check<()> {
+        use super::super::acts;
+        use effects::Catalog;
+
+        let catalog = &self.effects.catalog;
+        for arrow in ty.descendants().filter(|n| n.kind() == K::TypeArrowTail) {
+            let Some(row) = one(&arrow, K::TypeExpression)
+                .ok()
+                .as_ref()
+                .and_then(rows::annotation)
+            else {
+                continue;
+            };
+            for entry in row.children() {
+                if acts::variable(&entry).is_ok() {
+                    continue;
+                }
+                let Ok((name, count)) = Catalog::row_name(&entry) else {
+                    continue;
+                };
+                if name != "_" {
+                    catalog.check_field_family(&entry, name, count)?;
+                    // A family is looked up as an effect; the written
+                    // types applied to it belong to the type namespace.
+                    // Name checking must not instantiate a field-local
+                    // variable or treat a row literal as a value type.
+                    for arg in kinds::arguments(&entry) {
+                        self.check_family_argument_names(at, &arg)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -798,8 +854,17 @@ impl Driver<'_> {
                     K::BindingStatement => self.method(&item, name, position)?,
                     K::ImplDeclaration => {
                         let index = self.attached.fold_bodies.len();
-                        self.attached
-                            .attach(name, &shape, &item, &self.effects.catalog)?;
+                        self.attached.attach(
+                            name,
+                            &shape,
+                            &item,
+                            &self.effects.catalog,
+                            &|binder| {
+                                self.bundled
+                                    .types_at(binder, &self.types, &self.lib.exports)
+                                    .argument_name(binder)
+                            },
+                        )?;
                         self.install_fold(index, position)?;
                     }
                     _ => return Err(unsupported(&item)),
@@ -879,15 +944,16 @@ impl Driver<'_> {
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        if pat
-            .green()
-            .children()
-            .find_map(|c| c.into_node())
-            .is_some_and(|x| {
-                x.kind() == K::ParenthesizedPattern.into()
-                    || x.kind() == K::RecordPattern.into()
-                    || x.kind() == K::ListPattern.into()
-            })
+        if self.checked_scalar_bindings.contains_key(pat)
+            || pat
+                .green()
+                .children()
+                .find_map(|c| c.into_node())
+                .is_some_and(|x| {
+                    x.kind() == K::ParenthesizedPattern.into()
+                        || x.kind() == K::RecordPattern.into()
+                        || x.kind() == K::ListPattern.into()
+                })
         {
             binders::distinct(pat)?;
             // Evaluate the complete RHS in the old scope. Only defaults
@@ -1079,6 +1145,7 @@ impl Driver<'_> {
         }
         let mut reads = dependencies::Reads::default();
         let mut result = None;
+        let mut written_kinds = kinds::WrittenKinds::default();
         for part in parts {
             match part.kind() {
                 K::PatternCallTail | K::PatternMlApplicationTail => {
@@ -1113,6 +1180,7 @@ impl Driver<'_> {
                             self.check_signature_namespace(position, ty)?;
                             if module_binding && owner.is_none() {
                                 self.check_ordinary_signature_name(ty)?;
+                                written_kinds.observe(self, ty);
                             }
                         }
                         if module_binding
@@ -1121,6 +1189,7 @@ impl Driver<'_> {
                         {
                             for ty in self.positional_type_names(&parameter.node) {
                                 self.check_ordinary_signature_name(&ty)?;
+                                written_kinds.observe(self, &ty);
                             }
                         }
                         params.push(Param::from_open(open));
@@ -1176,8 +1245,16 @@ impl Driver<'_> {
             }
             let entry = self.library.compiled_symbol(&name, &body);
             reads.case_choices = Some(dependencies::CaseChoices::default());
+            if module_binding && owner.is_none() {
+                reads.inline_types = Some(Vec::new());
+            }
             reads.scan(self.link, &body, &name, &|key| bound.contains(key));
             self.check_closed_module_references(position, &reads.references)?;
+            if let Some(types) = reads.inline_types.take() {
+                for ty in types {
+                    self.check_inline_annotation_name(position, &ty)?;
+                }
+            }
             if let Some(choices) = reads.case_choices.take() {
                 for pattern in choices.patterns {
                     self.check_ordinary_choice(&pattern)?;
@@ -1188,7 +1265,9 @@ impl Driver<'_> {
                 && let Some(result) = &result
             {
                 self.check_ordinary_signature_name(result)?;
+                written_kinds.observe(self, result);
             }
+            written_kinds.check(self)?;
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.
             let clauses: Vec<_> = body
@@ -1291,19 +1370,28 @@ impl Driver<'_> {
                         if let Ok([_, annotation]) =
                             children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
                         {
-                            self.check_ordinary_signature_name(&one(
-                                &annotation,
-                                K::TypeExpression,
-                            )?)?;
+                            let ty = one(&annotation, K::TypeExpression)?;
+                            self.check_ordinary_signature_name(&ty)?;
+                            written_kinds.observe(self, &ty);
                         } else {
                             for ty in self.positional_type_names(&node) {
                                 self.check_ordinary_signature_name(&ty)?;
+                                written_kinds.observe(self, &ty);
                             }
                         }
                     }
                 }
+                written_kinds.check(self)?;
                 reads.case_choices = Some(dependencies::CaseChoices::default());
+                if owner.is_none() {
+                    reads.inline_types = Some(Vec::new());
+                }
                 reads.scan(self.link, &lambda, &name, &|_| false);
+                if let Some(types) = reads.inline_types.take() {
+                    for ty in types {
+                        self.check_inline_annotation_name(position, &ty)?;
+                    }
+                }
                 if let Some(choices) = reads.case_choices.take() {
                     for pattern in choices.patterns {
                         self.check_ordinary_choice(&pattern)?;

@@ -678,6 +678,219 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn nested_structural_tag_leaf_coverage_survives_edits() {
+        let source = include_str!("../../../crates/yu-core/tests/fixtures/nested-tag-case.yu");
+        let mut engine = Playground::new();
+        let good = engine.evaluate(source);
+        assert!(good.error.is_none(), "{}", good.encode());
+        assert_eq!(
+            good.stdout,
+            "31\n11\n31\n(1, 2)\n7\n()\n8\n41\n42\n7\n7\n[3, 4]\n5\n()\n9\n"
+        );
+        let expected = good.stdout.to_string();
+        let invalid = source.replace(
+            ":outer (:inner false) -> 2\n    _ -> {say 99; 3}",
+            ":outer (:inner false) if true -> 2",
+        );
+        assert_ne!(source, invalid);
+        let bad = engine.evaluate(&invalid);
+        assert!(
+            bad.error.is_some() && bad.stdout.is_empty(),
+            "{}",
+            bad.encode()
+        );
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, expected);
+    }
+
+    #[test]
+    fn unused_inline_ascription_names_are_checked_before_execution() {
+        let mut engine = Playground::new();
+        for body in [
+            "our p()={my unused=(1 as ((missing_type)));2}",
+            "our p()=(1 as missing_type int)",
+            "our p()=([] as list (missing_type int))",
+            "our p()=(1, 2) as (int, missing_type int)",
+            "our f(x:missing_type int)=7",
+            "our f(x):missing_type int=x",
+            "our f(x:list (missing_type int))=7",
+            "our p()=(1, 2) as (int, missing_type)",
+            "our p()=({x:1,y:2,} as {x:int,y:missing_type})",
+            "our p()=((1, 2), 3) as ((int, missing_type), int)",
+            "our p()=[] as list (int, missing_type)",
+            "our p()=({x:1,y:[2],} as {x:int,y:list missing_type})",
+            "our p()=({x:1,} as {x?:int,x:missing_type})",
+        ] {
+            let source = format!("// 型 🦋\n{body}\nsay 3");
+            let out = engine.evaluate(&source);
+            assert!(out.stdout.is_empty() && out.roots.is_empty(), "{source}");
+            let error = out.error.unwrap();
+            assert_eq!(
+                &source[error.start.unwrap()..error.end.unwrap()],
+                "missing_type"
+            );
+            assert_eq!(error.message, "Unknown(\"missing_type\")");
+        }
+        let good = engine.evaluate("our p()=(41 as int)+1\nsay: p()");
+        assert!(good.error.is_none(), "{}", good.encode());
+        assert_eq!(good.stdout, "42\n");
+    }
+
+    #[test]
+    fn unused_qualified_inline_heads_are_checked_before_execution() {
+        let mut engine = Playground::new();
+        for (body, name, spelling) in [
+            (
+                "our p(x)=x as std::text::regex::captures int",
+                "captures",
+                "::captures",
+            ),
+            (
+                "our p(x)=x as std::text::regex::absent int",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p(x:std::text::regex::captures int)=x",
+                "captures",
+                "::captures",
+            ),
+            (
+                "our p(x)=x as (int,std::text::regex::captures)",
+                "captures",
+                "::captures",
+            ),
+            (
+                "our p(x)=x as std::text::path::of_bytes int",
+                "of_bytes",
+                "::of_bytes",
+            ),
+            (
+                "our p(x)=x as std::text::path::absent int",
+                "absent",
+                "::absent",
+            ),
+            ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
+            ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
+            (
+                "our p(x)=x as {a?:int,a:absent::item}",
+                "absent",
+                "absent::item",
+            ),
+            (
+                "our p(x)=x as list (int,absent::item)",
+                "absent",
+                "absent::item",
+            ),
+            (
+                "our p(x)=x as (int,std::control::var::absent)",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p(x)=x as (int,std::data::list::absent)",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p()=(1 as absent::item int)",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p(x)=x as absent::ref _ int",
+                "absent",
+                "absent::ref _ int",
+            ),
+            (
+                "our p()=([] as list (absent::item int))",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p()=(1,2) as (int,absent::item int)",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p()=({x:1,} as {x:absent::item int})",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p()=({x:1,} as {x?:int,x:absent::item int})",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p(x)=x as std::control::var::absent int",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p(x)=x as std::data::list::absent int",
+                "absent",
+                "::absent",
+            ),
+        ] {
+            let source = format!("// 型 🦋\n{body}\nsay 3");
+            let out = engine.evaluate(&source);
+            assert!(out.stdout.is_empty() && out.roots.is_empty(), "{source}");
+            let error = out.error.unwrap();
+            assert_eq!(
+                source[error.start.unwrap()..error.end.unwrap()].trim(),
+                spelling
+            );
+            assert_eq!(error.message, format!("Unknown(\"{name}\")"));
+        }
+        for (body, finish, expected) in [
+            ("our p()=({x:1,} as {x:int,x:absent::item})", "say 3", "3\n"),
+            (
+                "mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "mod std:\n    pub mod control:\n        pub mod var:\n            pub type scalar=int\nour p(x)=x as (int,std::control::var::scalar)",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "our p()=({x:1,} as {x:int,x:absent::item int})",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "our p()=[] as std::data::list::list int",
+                "say: p()",
+                "[]\n",
+            ),
+            ("our p(x)=x as std::control::var::ref _ int", "say 3", "3\n"),
+            ("our p(x)=x as std::prelude::ref _ int", "say 3", "3\n"),
+            (
+                "mod std:\n    pub mod prelude:\n        pub struct ref 'a 'b {value:'b}\nour p(x)=x as std::prelude::ref int str",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "mod owner:\n    pub type seq 'a=list 'a\nour p()=[] as owner::seq int",
+                "say: p()",
+                "[]\n",
+            ),
+            (
+                "mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::box int",
+                "say 3",
+                "3\n",
+            ),
+        ] {
+            let result = engine.evaluate(&format!("{body}\n{finish}"));
+            assert!(result.error.is_none(), "{}", result.encode());
+            assert_eq!(result.stdout, expected, "{body}");
+        }
+    }
+
+    #[test]
     fn ordinary_list_alternative_bindings_are_only_read_after_a_match() {
         let mut engine = Playground::new();
         let source = include_str!(

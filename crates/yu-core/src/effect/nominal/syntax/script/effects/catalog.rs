@@ -1215,6 +1215,28 @@ impl Catalog {
         Ok((name, parts.count()))
     }
 
+    // §§4.6, 5.1. Validate the named entry of a written callback field
+    // before instantiating its variables. The bundled specialized family
+    // also permits an omitted argument list, as in permission().
+    pub(in super::super) fn check_field_family(
+        &self,
+        entry: &Node,
+        name: String,
+        count: usize,
+    ) -> Check<()> {
+        let (parent, arity) = self
+            .family(&name, entry)
+            .ok_or_else(|| self.unknown_family(name, entry))?;
+        if let Some(instance) = self.instances.get(&parent) {
+            if count != 0 && count != instance.len() {
+                return Err(mismatch(entry));
+            }
+        } else if count != arity {
+            return Err(unsupported(entry));
+        }
+        Ok(())
+    }
+
     // §7.3. A bare row parameter grants no named permissions. Its
     // occurrences travel through the callback's latent port (§5.5b).
     pub(in super::super) fn row_parameter(row: &Node) -> bool {

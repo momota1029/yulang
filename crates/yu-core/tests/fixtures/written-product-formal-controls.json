@@ -1,0 +1,26 @@
+[
+  [
+    "pub f((x,y):(int,int))=x+y\nsay f((3,4))",
+    "7\n"
+  ],
+  [
+    "pub f((x:int,y:int))=x+y\nsay f((3,4))",
+    "7\n"
+  ],
+  [
+    "pub f((0,x):(int,never))=7\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f((0:int,x:never))=7\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f((0:int,x))=x\nsay 2",
+    "2\n"
+  ],
+  [
+    "our first ((x,_) | (0,x)) = x + 0\nsay: first (5,6)",
+    "5\n"
+  ]
+]

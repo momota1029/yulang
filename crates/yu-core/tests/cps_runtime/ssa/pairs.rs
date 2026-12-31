@@ -254,3 +254,32 @@ mod rows;
 
 #[path = "branches.rs"]
 mod branches;
+
+#[test]
+fn sliced_signed_quotients_and_remainders_match_the_original_rows() {
+    let src = r"my trim rows = case rows:
+    [_, ..inside, _] -> inside
+    _ -> []
+my xs = (0..<257).map: \i -> (std::int::div (397-7*i) (-9),std::int::mod (397-7*i) (-9))
+my ys = trim (trim xs)
+my sum rows = rows.fold 0 \s (x,y) -> s+7*x+y
+say: (sum ys,sum xs,ys[0],ys[252])";
+    let r = trial(src, "(97177, 98733, (-42, 5), (153, -4))\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (253 + 257, 0));
+}
+
+#[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn a_compiled_consumer_can_rebind_to_a_compact_signed_series() {
+    let src = r"my sum rows = rows.fold 0 \s (x,y) -> s+7*x+y
+my xs = (0..<32768).map: \i -> (i,i+1)
+my ys = (0..<257).map: \i -> (std::int::div (397-7*i) (-9),std::int::mod (397-7*i) (-9))
+say: (sum xs, sum ys, ys[256])";
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (out, r) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(out, b"(4294868992, 98733, (155, 0))\n");
+    assert_eq!((r.ssa_native_steps, r.ssa_rollbacks), (2 * 32768 + 257, 0));
+}

@@ -47,6 +47,7 @@ impl Header {
         // Let the ordinary signature path share its endpoint binders.
         let mut selected = collection;
         let mut has_arrow_or_row = false;
+        let mut represented_sequence = false;
         let mut higher = false;
         let mut value = |ty: &Node| {
             if ty
@@ -57,6 +58,7 @@ impl Header {
                 return None;
             }
             let term = Term::read(d, ty).ok()?;
+            represented_sequence |= d.closed_sequence_structure(ty);
             if d.attached.kinds.constructor_header(d, ty) {
                 selected = true;
                 higher |= term.higher_order(d);
@@ -76,7 +78,7 @@ impl Header {
             });
         }
         let result = f.result.as_ref().and_then(value);
-        if !selected || (has_arrow_or_row && !higher) {
+        if !selected || ((has_arrow_or_row || represented_sequence) && !higher) {
             return None;
         }
         let show = args
