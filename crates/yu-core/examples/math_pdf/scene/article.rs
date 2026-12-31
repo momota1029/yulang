@@ -321,11 +321,15 @@ impl<'a> Article<'a> {
         }
     }
 
+    pub fn take_postskip(&mut self, p: &mut Paragraph) {
+        p.article_after = std::mem::take(&mut self.after);
+        p.article_separate_skips = std::mem::take(&mut self.separate_skips);
+    }
+
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
         let first_work = self.role == "references";
         self.role = std::mem::take(&mut self.next);
-        p.article_after = std::mem::take(&mut self.after);
-        p.article_separate_skips = std::mem::take(&mut self.separate_skips);
+        self.take_postskip(p);
         p.article_fonts(self.optical, self.role == "title");
         if let Some(label) = self.role.strip_prefix("work ") {
             p.article_skip = ArticleSkip::BibliographyItem;

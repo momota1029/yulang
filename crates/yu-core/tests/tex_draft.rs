@@ -25,6 +25,91 @@ fn prose_dashes_do_not_change_map_offsets_or_inline_math() {
 }
 
 #[test]
+fn inline_math_headings_keep_relative_depth_labels_and_exact_spans() {
+    let tex = r"\documentclass{amsart}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\V}{\mathbb{R}^2}
+\begin{document}
+\section{Introduction}
+\subsection{A--B on $\V$}
+\label{sec:plane}
+\subsubsection{区間 \(\R\) and $x^2$}
+See \ref{sec:plane}.
+\end{document}
+"
+    .replace('\n', "\r\n");
+    let sub = tex.find(r"\subsection").unwrap();
+    for (draft, first, next) in [
+        (
+            request(&tex, None).convert_document().unwrap(),
+            "subsection",
+            "subsubsection",
+        ),
+        (
+            request(&tex, Some(sub)).convert().unwrap(),
+            "section",
+            "subsection",
+        ),
+    ] {
+        let yu = draft["source"].as_str().unwrap();
+        assert!(
+            yu.contains(&format!(
+                r#"\{first}_title(numbered=true, ref="sec_plane")[A–B on $ \V; $]"#
+            )),
+            "{yu}"
+        );
+        assert!(
+            yu.contains(&format!(
+                r"\{next}_title(numbered=true)[区間 $ bb(R) $ and $ x^2 $]"
+            )),
+            "{yu}"
+        );
+        assert!(!yu.contains(r"\literal("));
+        let map = &draft["map"];
+        let formulas = map["math"]["formulas"].as_array().unwrap();
+        assert_eq!(formulas.len(), 3);
+        for (f, raw) in formulas.iter().zip([r"$\V$", r"\(\R\)", "$x^2$"]) {
+            let start = f["start"].as_u64().unwrap() as usize;
+            let end = f["end"].as_u64().unwrap() as usize;
+            assert_eq!(&tex[start..end], raw);
+            assert!(f.get("reason").is_none());
+        }
+        yu_core::yumark::tex_map::verify(map, &tex, yu).unwrap();
+        let output = render_latex(yu);
+        assert!(output.contains(&format!(r"\{first}{{A")), "{output}");
+        assert!(output.contains(&format!(r"\{next}{{区間")), "{output}");
+        assert!(output.contains(r"\mathbb{R}"), "{output}");
+        assert!(output.contains(r"\label{sec_plane}"), "{output}");
+        assert!(output.contains(r"\ref{sec_plane}"), "{output}");
+    }
+}
+
+#[test]
+fn unnumbered_headings_keep_their_structure_and_unknown_titles_fall_back_once() {
+    let tex = r"\section*{Preface}
+\subsection*{A map $f$}
+\section{A $z$ and $\unknown{z}$}
+\label{bad}
+";
+    let draft = request(tex, None).convert_document().unwrap();
+    let yu = draft["source"].as_str().unwrap();
+    assert!(yu.contains(r"\section_title[Preface]"), "{yu}");
+    assert!(yu.contains(r"\subsection_title[A map $ f $]"), "{yu}");
+    assert_eq!(yu.matches(r"\literal(").count(), 1, "{yu}");
+    assert!(yu.contains("#:sec_bad TeX"), "{yu}");
+    let map = &draft["map"];
+    let formulas = map["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 3);
+    for f in &formulas[1..] {
+        assert_eq!(f["reason"], "heading");
+    }
+    yu_core::yumark::tex_map::verify(map, tex, yu).unwrap();
+    let output = render_latex(yu);
+    assert!(output.contains(r"\section*{Preface}"), "{output}");
+    assert!(output.contains(r"\subsection*{A map "), "{output}");
+}
+
+#[test]
 fn ranges_round_trip_the_exact_section() {
     let tex = "% \\section{hidden}\r\n\\begin{document}\r\n\\section{導入}\r\n\\label{sec:test}\r\n\r\nab\r\n\\subsection{Details}\r\ncd\r\n\\section{Second}\r\nx\r\n\\end{document}\r\n";
     let list = request(tex, None).convert().unwrap();
@@ -83,23 +168,28 @@ a^2+b^2=c^2
     assert!(yu.contains(r"\ref:thm_result;"));
     assert!(yu.contains("\\proof:\n    Direct.\n\n"));
     assert!(yu.contains("$$:eq_identity"));
-    assert!(yu.contains(r#"\bib("article")"#));
+    assert!(yu.contains(r#"\bib_at("article", "p. 17")"#));
     assert!(!yu.contains("%{"));
     assert!(yu.contains("frac(1,2)=sqrt(x)"));
     assert!(!yu.contains(r"\embed"));
+    let result = render_latex(yu);
+    assert!(result.contains("Introduction"));
+    assert!(result.contains(r"\ref{thm_result}"), "{result}");
+    assert!(result.contains(r"\label{thm_result}"), "{result}");
+    assert!(result.contains(r"\cite[p. 17]{article}"), "{result}");
+    assert!(result.contains("Direct."), "{result}");
+}
+
+fn render_latex(yu: &str) -> String {
     let main = PathBuf::from("main.yu");
     let files = [(main.clone(), yu.into())].into();
-    let result = thread::Builder::new()
+    thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(move || latex(&main, &files))
         .unwrap()
         .join()
         .unwrap()
-        .unwrap_or_else(|e| panic!("{e}\n{yu}"));
-    assert!(result.contains("Introduction"));
-    assert!(result.contains(r"\ref{thm_result}"), "{result}");
-    assert!(result.contains(r"\label{thm_result}"), "{result}");
-    assert!(result.contains("Direct."), "{result}");
+        .unwrap_or_else(|e| panic!("{e}\n{yu}"))
 }
 
 #[test]
@@ -360,10 +450,18 @@ fn multiline_locators_and_connectives_remain_editable() {
     let d = request(tex, None).convert_document().unwrap();
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains("Statement $ p $- and $ q $-bounds"), "{yu}");
-    assert!(yu.contains("（Theorem\u{a0}3, p.\u{a0}$ x $）"), "{yu}");
+    assert!(
+        yu.contains("\\bib_note(\"book\")[Theorem\u{a0}3, p.\u{a0}$ x $]"),
+        "{yu}"
+    );
     assert!(yu.contains("with\u{a0}space"));
     assert!(!yu.contains(r"\literal("), "{yu}");
     yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+    let output = render_latex(yu);
+    assert!(
+        output.contains(r"\cite[Theorem~3, p.~$ x $]{book}"),
+        "{output}"
+    );
 }
 
 #[test]

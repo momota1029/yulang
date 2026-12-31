@@ -21,6 +21,7 @@ enum Code {
     Eq(u16, u16),
     Less(u16, u16),
     Greater(u16, u16),
+    ToFloat(u16),
     Real(Arithmetic, u16, u16),
     Divide(real::IntegerDivision, u16, u16),
     Read(u16, u16),
@@ -67,6 +68,7 @@ pub(super) fn run(
                 Less(x, y) => i64::from(get(x) < get(y)),
                 Greater(x, y) => i64::from(get(x) > get(y)),
                 Eq(x, y) => i64::from(get(x) == get(y)),
+                ToFloat(x) => V::Small(get(x)).exact_real()?.to_bits() as i64,
                 Real(op, x, y) => {
                     let a = Kind::Real.unpack(get(x));
                     let b = Kind::Real.unpack(get(y));
@@ -137,6 +139,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             }
             Op::End => continue,
             Op::Read(c, x) => Read(short(c)?, short(x)?),
+            Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
             Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
             Op::Else(end) => Jump(short(end + 1)?),

@@ -1,6 +1,7 @@
 //! Force compilation after one successful, cold traversal. Counter
 //! checks distinguish native execution from a correct portable retry.
 use super::*;
+mod projections;
 
 fn compiled(src: &str) -> WalkNative {
     let p = Prelude::standard()
@@ -168,4 +169,27 @@ say: walk lhs 0 add"#
         let fits = usize::from(n == 31);
         assert_eq!((builds, calls), (fits, fits), "left branches: {n}");
     }
+}
+
+#[test]
+fn float_cast_at_a_callback_preserves_replies_on_the_replayed_path() {
+    let r = compiled(&format!(
+        "{TREE}{REQUEST}{FLOAT_REPLY}say: run t\nsay: run t"
+    ));
+    assert_eq!((r.calls, r.misses, r.resumed), (2, 0, 6));
+    assert!(r.replayed > 0);
+}
+
+#[test]
+fn float_conversion_checks_both_signed_endpoints_and_retries_outside() {
+    let r = compiled(&format!(
+        r#"{TREE}my visit s (v: float) = s+v
+my run x = walk (tree::node(tip 3, x, tip 2)) 0.5 visit
+say: run 9007199254740992
+say: run (0-9007199254740992)
+say: run 9007199254740993
+say: run (0-9007199254740993)
+say: run 42"#
+    ));
+    assert_eq!((r.calls, r.misses), (3, 2));
 }

@@ -218,6 +218,10 @@ fn body(
             Op::Index => index,
             Op::Read(c, x) => columns.get(c)?.read(f, fail, reg(x)?, node.kind)?,
             Op::Not(x) => f.ins().bxor_imm_u(reg(x)?, 1),
+            Op::ToFloat(x) => {
+                let y = emit::exact_float(f, fail, reg(x)?);
+                f.ins().bitcast(I64, MemFlagsData::new(), y)
+            }
             Op::Divide(op, x, y) => emit::divide(f, fail, op, reg(x)?, reg(y)?),
             Op::Binary(op, x, y) => {
                 let (a, b) = (reg(x)?, reg(y)?);

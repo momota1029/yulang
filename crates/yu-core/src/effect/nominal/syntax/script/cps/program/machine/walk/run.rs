@@ -82,6 +82,7 @@ impl Template {
                     let n = primitive::length(x.text().ok()?);
                     (dst, Cell::Scalar(Word::Int(n.try_into().ok()?)))
                 }
+                Step::ToFloat(x, dst) => (dst, Cell::Scalar(read(x).number()?.cast(Base::Float)?)),
                 Step::RequireFloat(x) => {
                     if !matches!(read(x).number()?, Word::Float(_)) {
                         return None;

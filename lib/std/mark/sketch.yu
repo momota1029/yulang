@@ -3,7 +3,7 @@ use std::mark::typeset::*
 // Coordinates use the two axes of the sketch, in cm, with positive y up.
 // Line weights, arrow tips and label padding are TeX points. The backend
 // measures the text after edits and uses that measurement for connectors.
-act axes:
+my act axes:
     our read: () -> (float,float,float,float)
 my with_axes(a:[axes] _, scale) = catch a:
     axes::read(),k -> with_axes(k(scale),scale)

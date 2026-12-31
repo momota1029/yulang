@@ -58,7 +58,7 @@ QUALIFIED_BAD = [
     ("our p()=({x:1,} as {x?:int,x:absent::item int})\nsay 3", "absent", "absent::item int"),
     ("our p(x)=x as std::control::var::absent int\nsay 3", "absent", "::absent"),
     ("our p(x)=x as std::data::list::absent int\nsay 3", "absent", "::absent"),
-    ("mod owner:\n    struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3", "box", "::box"),
+    ("mod owner:\n    my struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3", "box", "::box"),
     ("mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::missing int\nsay 3", "missing", "::missing"),
     ("mod owner:\n    pub my box=3\nour p(x)=x as owner::box int\nsay 3", "box", "::box"),
 ]
@@ -78,6 +78,7 @@ GOOD = [
     ("mod std:\n    pub mod prelude:\n        pub struct ref 'a 'b {value:'b}\nour p(x)=x as std::prelude::ref int str\nsay 3", "3\n"),
     ("mod owner:\n    pub type seq 'a=list 'a\nour p()=[] as owner::seq int\nsay: p()", "[]\n"),
     ("mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3", "3\n"),
+    ("mod owner:\n    struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3", "3\n"),
     ("our f(x:vec float)=x\nsay 3", "3\n"),
     ("our f(x:mat float)=x\nsay 3", "3\n"),
     ("our p(x)=x as vec float\nsay 3", "3\n"),

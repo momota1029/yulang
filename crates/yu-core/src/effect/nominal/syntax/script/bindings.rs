@@ -1,4 +1,7 @@
-use super::super::{binders, children, modules::Link};
+use super::super::{
+    binders, children,
+    modules::{At, Link},
+};
 use super::*;
 use rowan::GreenNodeData;
 
@@ -775,7 +778,7 @@ impl Driver<'_> {
                     self.check_ordinary_signature_name(ty)
                 };
                 checked.map_err(|e| self.locate(ty, e))?;
-                self.check_structure_field_effects(ty)
+                self.check_structure_field_effects(at, ty)
                     .map_err(|e| self.locate(ty, e))?;
             }
         }
@@ -786,7 +789,7 @@ impl Driver<'_> {
     // the field's declaration site even when the structure is unused.
     // The declaration fixes the number of arguments independently of
     // field-local and parent row variables and argument kind checking.
-    fn check_structure_field_effects(&self, ty: &Node) -> Check<()> {
+    fn check_structure_field_effects(&self, at: Option<At<'_>>, ty: &Node) -> Check<()> {
         use super::super::acts;
         use effects::Catalog;
 
@@ -808,6 +811,13 @@ impl Driver<'_> {
                 };
                 if name != "_" {
                     catalog.check_field_family(&entry, name, count)?;
+                    // A family is looked up as an effect; the written
+                    // types applied to it belong to the type namespace.
+                    // Name checking must not instantiate a field-local
+                    // variable or treat a row literal as a value type.
+                    for arg in kinds::arguments(&entry) {
+                        self.check_family_argument_names(at, &arg)?;
+                    }
                 }
             }
         }

@@ -358,6 +358,9 @@ pub struct BlockStyle {
     pub(super) float_here: bool,
     centered: bool,
     tied: bool,
+    // First paragraph of the outermost samepage group. Adjacent
+    // groups must still admit a break at their shared boundary.
+    same_page: Option<usize>,
     body_change: Option<(u8, u32)>,
     end_size: Option<u8>,
     parskip: f32,
@@ -561,6 +564,10 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    fn same_page_as(&self, next: &Self) -> bool {
+        self.same_page.is_some() && self.same_page == next.same_page
+    }
+
     pub(super) fn large_section(&self) -> bool {
         self.role == Role::Section
     }
@@ -1069,8 +1076,10 @@ impl Layout {
                         }
                         b.float_here |= here;
                         b.centered |= centered;
+                        b.tied |= i > first;
+                    } else {
+                        b.same_page = Some(first);
                     }
-                    b.tied |= i > first;
                 }
                 return Ok(());
             }

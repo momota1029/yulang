@@ -10,6 +10,9 @@ pub(in super::super) use cache::WalkCache;
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[derive(Default)]
+pub(super) struct Projections(std::cell::RefCell<Vec<native::Trace>>);
 mod run;
 #[cfg(test)]
 mod tests;
@@ -25,12 +28,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         let done = {
             let mut counts = self.report.walk_native;
-            let attempt =
-                native::attempt(&plan, self.p, remaining, &inputs, &mut counts).or_else(|| {
-                    let done = plan.run(self.p, remaining, inputs)?;
-                    counts.interpreted = counts.interpreted.saturating_add(done.steps);
-                    Some(done)
-                });
+            let attempt = native::attempt(
+                &plan,
+                self.p,
+                remaining,
+                &inputs,
+                tree,
+                &self.projections,
+                &mut counts,
+            )
+            .or_else(|| {
+                let done = plan.run(self.p, remaining, inputs)?;
+                counts.interpreted = counts.interpreted.saturating_add(done.steps);
+                Some(done)
+            });
             self.report.walk_native = counts;
             attempt
         };
@@ -158,6 +169,7 @@ enum Step {
     Item(Name, usize, u16),
     Length(Name, u16),
     RequireFloat(Name),
+    ToFloat(Name, u16),
     Binary(Name, Arithmetic, Name, u16),
     Divide(Name, real::IntegerDivision, Name, u16),
     Not(Name, u16),

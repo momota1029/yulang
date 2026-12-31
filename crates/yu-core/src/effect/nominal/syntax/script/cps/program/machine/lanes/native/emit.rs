@@ -148,16 +148,7 @@ impl Phase {
                 }
                 Expr::Choose(c, x, y) => f.ins().select(val(c)?, val(x)?, val(y)?),
                 Expr::Not(x) => f.ins().bxor_imm_u(val(x)?, 1),
-                Expr::Float(x) => {
-                    // Only signed integers between -2^53 and 2^53 take
-                    // this path. The translated interval uses wrapping add.
-                    let shifted = f.ins().iadd_imm_s(val(x)?, 1 << 53);
-                    let too_big = f
-                        .ins()
-                        .icmp_imm_u(IntCC::UnsignedGreaterThan, shifted, 1 << 54);
-                    reject(f, fail, too_big);
-                    f.ins().fcvt_from_sint(F64, val(x)?)
-                }
+                Expr::Float(x) => exact_float(f, fail, val(x)?),
                 Expr::Check(x, expected) => {
                     let bad = f
                         .ins()
@@ -170,6 +161,20 @@ impl Phase {
         }
         Some(())
     }
+}
+
+// V::exact_real accepts every signed integer in [-2^53, 2^53].
+// Wrapping addition moves just that interval to [0, 2^54].
+pub(in super::super::super) fn outside_exact_real(f: &mut FunctionBuilder, x: Reg) -> Reg {
+    let shifted = f.ins().iadd_imm_s(x, 1 << 53);
+    f.ins()
+        .icmp_imm_u(IntCC::UnsignedGreaterThan, shifted, 1 << 54)
+}
+
+pub(in super::super::super) fn exact_float(f: &mut FunctionBuilder, fail: Block, x: Reg) -> Reg {
+    let bad = outside_exact_real(f, x);
+    reject(f, fail, bad);
+    f.ins().fcvt_from_sint(F64, x)
 }
 
 pub(in super::super::super) fn divide(

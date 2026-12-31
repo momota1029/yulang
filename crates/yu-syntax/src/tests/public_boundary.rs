@@ -383,7 +383,7 @@ fn discovers_infix_operator_header_fixture() {
     assert_eq!(operator.range(), &(0..19));
     assert_eq!(operator.name(), "<+>");
     assert_eq!(operator.fixity(), OperatorFixity::Infix);
-    assert_eq!(operator.visibility(), Visibility::Private);
+    assert_eq!(operator.visibility(), Visibility::Our);
     assert_eq!(
         operator
             .binding_power()
@@ -484,7 +484,7 @@ fn parses_infix_operator_header_fixture_losslessly() {
         ]
     );
     assert_eq!(operator.fixity(), OperatorFixity::Infix);
-    assert_eq!(operator.visibility(), Visibility::Private);
+    assert_eq!(operator.visibility(), Visibility::Our);
 
     let binding = node_of_kind(&root, SyntaxKind::BindingStatement);
     assert_eq!(binding.to_string(), "my value = 1");

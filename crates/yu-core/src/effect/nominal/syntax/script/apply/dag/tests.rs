@@ -5,6 +5,7 @@ thread_local! {
     pub(super) static EXECUTE: Cell<bool> = const { Cell::new(false) };
     pub(super) static SCALARS: Cell<usize> = const { Cell::new(0) };
     pub(super) static HITS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static PREPARATIONS: Cell<usize> = const { Cell::new(0) };
     pub(super) static EXPANSIONS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -24,7 +25,9 @@ fn each_pure_forwarding_body_is_expanded_once() {
         for n in [4, 7, 10] {
             HITS.set(0);
             EXPANSIONS.set(0);
+            PREPARATIONS.set(0);
             lib.check_at(doubling(n, typed).into(), None, true).unwrap();
+            assert_eq!(PREPARATIONS.get(), n + 1, "n={n}, typed={typed}");
             assert_eq!(HITS.get(), n, "n={n}, typed={typed}");
             assert_eq!(EXPANSIONS.get(), n + 1, "n={n}, typed={typed}");
         }
@@ -56,6 +59,7 @@ fn projections_use_the_current_arguments_and_layout() {
         "my flip p = (p.1,p.0)\nmy twice x = flip (flip x)\nsay: (twice (1,2),twice (3,4))",
         "my flip (p:(int,int)):(int,int) = (p.1,p.0)\nsay: (flip (1,2),flip (3,4))",
         "my keep x = x\nsay: (keep 1,keep \"a\",keep 4,keep \"b\")",
+        "my keep (x:((int))) = x\nsay: (keep 1,keep 2)",
         "my turn x y = (y,x,y)\nmy via x y = turn(y,x)\nsay: (via 1 2,via 3 4)",
         "my take x y = y\nmy last p = take p.0 p.1\nsay: (last (5,2),last (3,9))",
         "my forward (x:list int):list int = x\nsay: (forward [1],forward [2,3])",
@@ -64,6 +68,23 @@ fn projections_use_the_current_arguments_and_layout() {
     ] {
         assert!(compare(source) > 0, "{source}");
     }
+}
+
+#[test]
+fn an_unsupported_argument_does_not_disable_sharing_for_later_calls() {
+    let lib = Prelude::standard().unwrap();
+    PREPARATIONS.set(0);
+    EXPANSIONS.set(0);
+    lib.check_at("my keep x = x\nsay: (keep {n:1}).n".into(), None, false)
+        .unwrap();
+    assert_eq!(PREPARATIONS.get(), 1);
+    assert_eq!(EXPANSIONS.get(), 0);
+    let source = "my keep x = x\nsay: ((keep {n:1}).n,keep 1,keep 2)";
+    PREPARATIONS.set(0);
+    HITS.set(0);
+    lib.check_at(source.into(), None, false).unwrap();
+    assert_eq!(PREPARATIONS.get(), 1);
+    assert_eq!(HITS.get(), 1);
 }
 
 #[test]

@@ -159,6 +159,12 @@ pub struct WalkNative {
     pub resumed: usize,
     pub cuts: usize,
     pub misses: usize,
+    /// Actual decoder calls, including those in discarded attempts.
+    pub decoded: usize,
+    /// Projections read directly by a completed native traversal.
+    pub replayed: usize,
+    /// An exhausted or divergent projection sequence required a fresh read.
+    pub restarts: usize,
 }
 
 #[derive(Default, Debug)]

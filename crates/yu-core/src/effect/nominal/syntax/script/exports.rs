@@ -68,9 +68,7 @@ pub(super) fn public_name(
 
 pub(in super::super) fn public(item: &Node) -> bool {
     item.kind() == K::BindingStatement
-        && modules::binding_header(&item.green()).is_some_and(|header| {
-            matches!(spellings(header).next(), Some((K::PubKw | K::OurKw, _)))
-        })
+        && modules::binding_header(&item.green()).is_some_and(binders::published)
 }
 
 pub(super) fn snapshot(item: &Node, env: &Env, public: &mut Vec<(String, Data)>) {

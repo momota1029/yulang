@@ -259,12 +259,35 @@ impl<'link> Driver<'link> {
     // A struct in a flat file has no statement position and no lexical
     // modules. Its qualified types must still resolve their namespace.
     pub(super) fn check_type_paths(&self, at: Option<modules::At<'_>>, ty: &Node) -> Check<()> {
+        self.check_type_paths_outside(at, ty, false, |k| k == K::BracketRow)
+    }
+
+    // A family can take a literal row as an argument. Its effect
+    // names do not designate types, even if their syntax is qualified.
+    pub(super) fn check_family_argument_names(
+        &self,
+        at: Option<modules::At<'_>>,
+        ty: &Node,
+    ) -> Check<()> {
+        self.check_type_paths_outside(at, ty, true, |k| {
+            matches!(k, K::BracketRow | K::EffectRowType)
+        })?;
+        self.check_parameterized_field_names(ty)
+    }
+
+    fn check_type_paths_outside(
+        &self,
+        at: Option<modules::At<'_>>,
+        ty: &Node,
+        check_origin: bool,
+        skip_row: impl Fn(K) -> bool,
+    ) -> Check<()> {
         let mut walk = ty.preorder();
         while let Some(event) = walk.next() {
             let rowan::WalkEvent::Enter(ty) = event else {
                 continue;
             };
-            if ty.kind() == K::BracketRow {
+            if skip_row(ty.kind()) {
                 // Effect names have their own resolver, even when the
                 // grammar represents a row entry as a type expression.
                 walk.skip_subtree();
@@ -274,6 +297,9 @@ impl<'link> Driver<'link> {
                 continue;
             }
             self.check_signature_path_head(|name| at.is_some_and(|at| at.has_module(name)), &ty)?;
+            if check_origin && let Some(at) = at {
+                at.check_written_type_origin(&ty)?;
+            }
         }
         Ok(())
     }

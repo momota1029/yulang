@@ -317,6 +317,10 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
                     frame.put(dst, Term::Width)?;
                     continue;
                 }
+                Cast(dst, x, _) | Widen(dst, x, ..) if p.requires_float(op) => {
+                    let value = self.read(frame, x)?.value()?;
+                    Step::ToFloat(value, self.bind(frame, dst)?)
+                }
                 Widen(dst, x, witness, _) => {
                     if !matches!(witness, Src::Minimum(_))
                         && self.read(frame, witness)? != Term::Width

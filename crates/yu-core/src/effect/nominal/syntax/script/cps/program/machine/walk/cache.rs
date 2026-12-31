@@ -51,6 +51,8 @@ pub(super) enum Binding {
     Literal(Word),
     Root(Src),
     Data,
+    Product(usize),
+    Scalar,
     Width,
     Function(u32, usize, usize),
 }
@@ -118,6 +120,19 @@ impl Template {
                     if !matches!(pending.pop()?, V::Width(..)) {
                         return None;
                     }
+                }
+                Binding::Product(n) => {
+                    let V::Tuple(fields, false) = pending.pop()? else {
+                        return None;
+                    };
+                    if fields.len() != n {
+                        return None;
+                    }
+                    pending.extend(fields.iter().rev());
+                }
+                Binding::Scalar => {
+                    let x = Cell::input(pending.pop()?)?.number()?;
+                    input.fixed.push(Cell::Scalar(x));
                 }
                 Binding::Data => input.fixed.push(Cell::input(pending.pop()?)?),
                 Binding::Function(id, n, p) => {

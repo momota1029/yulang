@@ -213,7 +213,7 @@ m::next id 0"#;
 #[test]
 fn only_reachable_paths_are_public_and_globs_preserve_identity() {
     let src = "mod outer:
-    mod hidden:
+    my mod hidden:
         pub f a b = b
     our mod util:
         pub apply f x = f x

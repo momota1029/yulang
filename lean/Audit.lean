@@ -3192,6 +3192,18 @@ run_cmd do
 #print axioms Yulang.RecursiveFrames.Native.handler_order
 #print axioms Yulang.RecursiveFrames.Native.handler_capacity
 #print axioms Yulang.RecursiveFrames.Native.handler_complete
+#print axioms Yulang.RecursiveFrames.Native.Projections.reset
+#print axioms Yulang.RecursiveFrames.Native.Projections.rewind
+#print axioms Yulang.RecursiveFrames.Native.Projections.refresh
+#print axioms Yulang.RecursiveFrames.Native.Projections.read_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.block_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.execute_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.dispatch_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.same_path
+#print axioms Yulang.CheckedFloat.interval
+#print axioms Yulang.CheckedFloat.convert
+#print axioms Yulang.CheckedFloat.resume
+#print axioms Yulang.CheckedFloat.pair
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix
@@ -5043,6 +5055,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CompanionInference.member_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.place_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.sound
+#print axioms Yulang.CompanionChain.agree
+#print axioms Yulang.CompanionChain.checked_eq
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.inferred
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.body_instance
 #print axioms Yulang.UnifiedInference.OperationPackets.Fits.mono

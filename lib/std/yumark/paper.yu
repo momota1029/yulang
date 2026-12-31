@@ -1,5 +1,5 @@
-struct paper {tag:int}
-struct flow_box {paragraphs:list str}
+my struct paper {tag:int}
+my struct flow_box {paragraphs:list str}
 impl Format paper:
     type inline = str
     type block = flow_box

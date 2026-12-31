@@ -511,6 +511,48 @@ mod tests {
     }
 
     #[test]
+    fn samepage_ends_prose_before_restoring_interline_penalties() {
+        let body = concat!(
+            "paragraph 1 \n\n|\ntext 1 \n\n|Previous.\n",
+            "statement-end 1 layout\ngroup same\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Keep together.\n",
+            "statement-end 1 layout\nendgroup\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|After.\n",
+        );
+        let tex = export(&format!("{PAGE}{body}")).unwrap();
+        assert!(
+            tex.contains(concat!(
+                "Previous.\n\n\\begin{samepage}\n",
+                "  Keep together.\n\n\\end{samepage}\n\nAfter."
+            )),
+            "{tex}"
+        );
+    }
+
+    #[test]
+    fn samepage_keeps_displays_and_lists_inside_their_own_environment() {
+        let body = concat!(
+            "list-start 1 \n\n|0 -\ntext 1 \n\n|Before\n",
+            "statement-end 1 layout\ngroup same\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Consider\n",
+            "display 1 \n\n|<mi>x</mi>\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|as given.\n",
+            "list-start 1 \n\n|0 -\ntext 1 \n\n|Inside\n",
+            "statement-end 1 layout\nendgroup\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|After\n",
+        );
+        let tex = export(&format!("{PAGE}{body}")).unwrap();
+        let (before, rest) = tex.split_once(r"\begin{samepage}").expect(&tex);
+        let (inside, after) = rest.split_once(r"\end{samepage}").expect(&tex);
+        assert!(before.trim_end().ends_with(r"\end{itemize}"), "{tex}");
+        assert!(inside.contains("  Consider\n  \\begin{equation*}"), "{tex}");
+        assert!(inside.contains("\\end{equation*}\n  as given."), "{tex}");
+        assert!(inside.trim_end().ends_with(r"\end{itemize}"), "{tex}");
+        assert!(after.trim_start().starts_with("After"), "{tex}");
+        assert!(export(&format!("{PAGE}{}", body.replace("endgroup", "group same"))).is_err());
+    }
+
+    #[test]
     fn quoted_paragraphs_close_together_before_the_next_heading() {
         let body = concat!(
             "statement-end 1 layout\ngroup quote\n|\n",

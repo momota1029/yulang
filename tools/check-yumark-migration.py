@@ -1,12 +1,13 @@
 """Exercise the public TeX → Yumark → Tojihimo → Kyogo interfaces in a fresh directory."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
 
 TEX = r"""\newcommand{\target}{\R}
-\newcommand{\R}{\mathbb{R}}
+\newcommand{\R}{\mathbb{R}^n}
 \renewcommand{\L}{\mathcal{L}}
 \begin{document}
 \section{Other}
@@ -68,12 +69,14 @@ def check(root):
     sidecar = draft + ".map.json"
     (root / draft).write_bytes(yu.encode())
     (root / sidecar).write_bytes(json.dumps(mapping).encode())
-    run("yulang", "check-map", origin, draft)
+    cli = shutil.which("yuami") or "yulang"
+    run(cli, "check-map", origin, draft)
     run("tojihimo", "init", draft, "v1", "first.json")
     snapshot = json.loads((root / "first.json").read_bytes())["source_map"]["snapshot"]
     assert [unit["kind"] for unit in snapshot["units"]] == [
         "heading", "paragraph", "theorem", "proof", "paragraph",
     ]
+    assert "\\proof:\n    The claim follows." in yu
     assert snapshot["units"][-1]["annotations"]["tojihimo.yumark.display"] is True
     inputs = (origin, draft, sidecar, "--units")
     scan = json.loads(run("kyogo", "yumark-scan", *inputs, "first.json"))
@@ -81,12 +84,21 @@ def check(root):
     assert len(scan["candidates"]) == 5 and all(c["draft_units"] for c in scan["candidates"])
 
     assert not scan["recheck"]
-    assert [d["name"] for d in mapping["math"]["definitions"]] == ["L", "R", "target"]
+    # The writer spells a single letter at the use site. R has
+    # structure, so it still owns a definition and target depends on it.
+    assert [(d["name"], d["yu_name"]) for d in mapping["math"]["definitions"]] == [
+        ("R", "R"), ("target", "target"),
+    ]
+    assert "cal(L)" in yu and "bb(R)^n" in yu
+    first = mapping["math"]["formulas"][0]["uses"][0]
+    a, b = first["alphabet"]
+    assert tex.encode()[a:b].decode() == TEX.splitlines()[2]
+    assert yu.encode()[first["yu_start"]:first["yu_end"]].strip() == b"cal(L)"
     assert [f["item"] for f in mapping["math"]["formulas"]] == [1, 1, 2, 4]
 
     # Changing one declaration reaches both a direct use and its alias.
     # A separate edit to the equation should not be attributed to that change.
-    combined = yu.replace("ℝ", "ℚ").replace("x^2", "z^2")
+    combined = yu.replace("bb(R)", "bb(Q)").replace("x^2", "z^2")
     (root / draft).write_bytes(combined.encode())
     run("tojihimo", "update", draft, "mixed", "first.json", "mixed.json")
     report = json.loads(run("kyogo", "yumark-diff", *inputs, "mixed.json"))
@@ -101,13 +113,13 @@ def check(root):
     legacy = {k: v for k, v in mapping.items() if k != "math"}
     (root / sidecar).write_bytes(json.dumps(legacy).encode())
     (root / draft).write_bytes(yu.encode())
-    run("yulang", "check-map", origin, draft)
+    run(cli, "check-map", origin, draft)
     assert json.loads(run("kyogo", "yumark-scan", *inputs, "first.json"))["review"] == "pending"
     (root / sidecar).write_bytes(json.dumps(mapping).encode())
 
     edited = yu.replace("First paragraph.", "First 追記 paragraph.")
     (root / draft).write_bytes(edited.encode())
-    run("yulang", "check-map", origin, draft, reject=True)
+    run(cli, "check-map", origin, draft, reject=True)
     run("kyogo", "yumark-scan", *inputs, "first.json", reject=True)
     run("tojihimo", "update", draft, "v2", "first.json", "second.json")
     diff = json.loads(run("kyogo", "yumark-diff", *inputs, "second.json"))

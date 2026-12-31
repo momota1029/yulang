@@ -16,6 +16,7 @@ const MAX_TRACE: usize = 128;
 pub(in super::super) struct Calls {
     // Retain the definition, not just its address. Two modules can share
     // a green tree and a source offset, but have different callees.
+    parameters: FxHashMap<*const Definition, Parameters>,
     ready: FxHashMap<(*const Definition, Rc<Shape>), Rc<Summary>>,
     recording: Option<Vec<Child>>,
     check_only: bool,
@@ -246,10 +247,7 @@ impl Shape {
                     && d.annotation_scalar_element(ty).ok() == Some(*base)
             }
             Self::List(None) | Self::Empty => false,
-            Self::Read(base) | Self::Literal(base) => {
-                ty.first_child().is_none()
-                    && identifier_text(ty).ok().and_then(|s| Base::from_name(&s)) == Some(*base)
-            }
+            Self::Read(base) | Self::Literal(base) => bare_scalar(ty) == Some(*base),
             Self::Tuple(fields) => single(ty).is_ok_and(|group| {
                 group.kind() == K::ParenthesizedTypeGroup
                     && group.children().count() == fields.len()
@@ -271,14 +269,83 @@ fn same_leaf(x: &Data, y: &Data) -> bool {
     }
 }
 
+// Eligibility of a parameter pattern depends only on its declaration.
+// Keep this owner alive even if no call ever produces a summary.
+struct Parameters {
+    _owner: Rc<Definition>,
+    plan: Option<Rc<[Formal]>>,
+}
+
+struct Formal {
+    name: String,
+    annotation: Annotation,
+}
+
+enum Annotation {
+    None,
+    Scalar(Base),
+    Other(Node),
+}
+
+impl Parameters {
+    fn read(f: &Rc<Definition>) -> Self {
+        #[cfg(test)]
+        tests::PREPARATIONS.update(|k| k + 1);
+        Self {
+            _owner: f.clone(),
+            plan: f.params.iter().map(Formal::read).collect(),
+        }
+    }
+}
+
+impl Formal {
+    fn read(p: &Param) -> Option<Self> {
+        let Param::Pattern {
+            node,
+            effective,
+            optional_record: false,
+            computation: false,
+            ..
+        } = p
+        else {
+            return None;
+        };
+        let parameter = effective.open(node)?;
+        if parameter.head.kind() != K::IdentifierPattern || !parameter.aliases.is_empty() {
+            return None;
+        }
+        let name = identifier(&parameter.head).ok()?;
+        if matches!(name.as_str(), "true" | "false") {
+            return None;
+        }
+        // Only a bare scalar can be read independently of list resolution
+        // and the argument's shape. Keep all other sites for Shape::exact.
+        let annotation = match parameter.annotation {
+            None => Annotation::None,
+            Some(ty) => match bare_scalar(&ty) {
+                Some(base) => Annotation::Scalar(base),
+                None => Annotation::Other(ty),
+            },
+        };
+        Some(Self { name, annotation })
+    }
+}
+
+fn bare_scalar(ty: &Node) -> Option<Base> {
+    if ty.first_child().is_some() {
+        return None;
+    }
+    Base::from_name(&identifier_text(ty).ok()?)
+}
+
 struct Input {
-    names: Vec<String>,
+    parameters: Rc<[Formal]>,
     shape: Rc<Shape>,
     leaves: Vec<Data>,
 }
 
 impl Input {
-    fn bind(d: &Driver<'_>, f: &Definition, local: &Env) -> Option<Self> {
+    fn bind(d: &mut Driver<'_>, f: &Rc<Definition>, local: &Env) -> Option<Self> {
         if !f.module_binding
             || f.body.kind() != K::OperatorChain
             || f.recursive.get()
@@ -290,6 +357,8 @@ impl Input {
             || d.effects.in_box
             || local.names.len() != f.params.len()
             || f.params.is_empty()
+            // Shape::input spends at least one unit per parameter.
+            || f.params.len() > MAX_SHAPE
             || local.role_slots.is_some()
             || (local.numeric.is_some() && !d.calls.as_ref()?.check_only)
             || local.representations.is_some()
@@ -301,41 +370,32 @@ impl Input {
         {
             return None;
         }
+        let parameters = d
+            .calls
+            .as_mut()?
+            .parameters
+            .entry(Rc::as_ptr(f))
+            .or_insert_with(|| Parameters::read(f))
+            .plan
+            .clone()?;
         // Tuple data can itself be a DAG. Bound expansion of a shared
         // product before reading any of its leaves. Larger values retain
         // their original Rc representation on the ordinary path.
         let mut budget = MAX_SHAPE;
         let mut leaves = Vec::new();
-        let mut names = Vec::new();
-        let mut params = Vec::new();
-        for p in f.params.iter() {
-            let Param::Pattern {
-                node,
-                effective,
-                optional_record: false,
-                computation: false,
-                ..
-            } = p
-            else {
-                return None;
-            };
-            let parameter = effective.open(node)?;
-            if parameter.head.kind() != K::IdentifierPattern || !parameter.aliases.is_empty() {
-                return None;
+        let mut params = Vec::with_capacity(parameters.len());
+        for p in parameters.iter() {
+            let shape = Shape::input(d, local.get(&p.name)?, &mut leaves, &mut budget)?;
+            match (&p.annotation, &shape) {
+                (Annotation::None, _) => (),
+                (Annotation::Scalar(base), Shape::Read(b) | Shape::Literal(b)) if b == base => (),
+                (Annotation::Other(ty), _) if shape.exact(d, ty) => (),
+                _ => return None,
             }
-            let name = identifier(&parameter.head).ok()?;
-            if matches!(name.as_str(), "true" | "false") {
-                return None;
-            }
-            let shape = Shape::input(d, local.get(&name)?, &mut leaves, &mut budget)?;
-            if parameter.annotation.is_some_and(|ty| !shape.exact(d, &ty)) {
-                return None;
-            }
-            names.push(name);
             params.push(shape);
         }
         Some(Self {
-            names,
+            parameters,
             shape: Rc::new(Shape::Tuple(params)),
             leaves,
         })
@@ -354,7 +414,7 @@ impl Input {
         let mut budget = MAX_SHAPE;
         let observed = Shape::input(d, result, &mut leaves, &mut budget)?;
         let mut trace = project::Trace {
-            names: &self.names,
+            parameters: &self.parameters,
             shape: &self.shape,
             remaining: MAX_TRACE,
             calls: children.into_iter(),

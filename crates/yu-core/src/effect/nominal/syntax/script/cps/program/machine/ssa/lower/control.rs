@@ -73,6 +73,10 @@ impl<const T: bool> Builder<'_, '_, T> {
             pc += 1;
             let (dst, value) = match op {
                 Copy(dst, x) => (dst, self.read(k, x)?),
+                Cast(dst, x, _) | Widen(dst, x, ..) if self.p.requires_float(op) => {
+                    let input = self.read(k, x)?.id()?;
+                    (dst, Term::Value(self.as_float(input)?))
+                }
                 Index(dst, xs, i) => {
                     let col = self.read(k, xs)?;
                     let i = self.read(k, i)?.id()?;

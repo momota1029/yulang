@@ -1,6 +1,21 @@
 use super::formula;
 
 #[test]
+fn evaluation_bar_scales_only_its_group_and_keeps_the_scripts() {
+    let row = "<mrow><mrow><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow>\
+               <mo stretchy='true'>|</mo></mrow>";
+    let input = format!("<mi>x</mi><mo>+</mo><msubsup>{row}<mn>0</mn><mi>T</mi></msubsup>");
+    assert_eq!(
+        formula(&input).unwrap(),
+        r"x + \left.\frac{a}{b}\right|_{0}^{T}"
+    );
+    assert_eq!(
+        formula("<mi>x</mi><msub><mo>|</mo><mn>0</mn></msub>").unwrap(),
+        "x |_{0}"
+    );
+}
+
+#[test]
 fn emptyset_variants_and_inference_rules_keep_their_mathml_roles() {
     let alt = "<mo class='varnothing'>∅</mo>";
     assert_eq!(formula("<mo>∅</mo>").unwrap(), r"\emptyset");

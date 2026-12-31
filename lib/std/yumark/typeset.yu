@@ -5,7 +5,7 @@ pub struct family {regular:int, heavy:int, slanted:int, both:int}
 pub struct rgb {red:int, green:int, blue:int}
 pub struct para {align:str, indent:int, before:int}
 pub struct style {fonts:family, formula:int, size:int, heavy:bool, slanted:bool, ink:rgb, paragraph:para, english:bool}
-act typography:
+my act typography:
     our read: () -> ((int,int,int,int),int,int,bool,bool,(int,int,int),(str,int,int),bool)
 pub faces {heavy=(-1),slanted=(-1),both=(-1)} regular = family {regular,heavy,slanted,both}
 pub single n = faces {} n
@@ -71,7 +71,7 @@ my text_face(s: style) = {
 pub struct box {id:int, width:int, up:int, down:int, slot:int}
 // Only this bundled module can write to the compositor. Ordinary console
 // output and program arguments remain available to the manuscript.
-act print_job:
+my act print_job:
     our options: () -> list str
     our destination: () -> list str
     our start: str -> ()
@@ -86,7 +86,7 @@ pub output_path() = case print_job::destination():
 my number(s: str) =
     my (valid, n) = builtin::str_decimal s
     if valid: n else: builtin::abort "invalid metric"
-act drawing:
+my act drawing:
     our store: str -> int
     our cursor: () -> int
     our advance: int -> ()
@@ -150,8 +150,8 @@ my data = if web or builtin::length args < 2: [] else: case args:
             else: values
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
-struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float}
+my struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
+my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -408,7 +408,7 @@ my token(f: metrics, level, tag: str, s: str) =
 my minimum(a: int, b: int) = if a < b: a else: b
 // MATH correction heights are signed and measured up from each glyph's
 // own baseline. The shift used to center an integral changes that baseline.
-struct edge {record:int,size:int,origin:int,high:int,low:int}
+my struct edge {record:int,size:int,origin:int,high:int,low:int}
 // Signed anchors include negative positions on zero-advance marks.
 my decoration(f: metrics) = data[f.offset+data[f.offset+18]-2]
 my anchor(f: metrics, size, a: box) = {
@@ -812,7 +812,7 @@ my math_arrow(f: metrics, size, mark, top: box, bottom: box) = {
     if bottom.id < 0: upper else: annotated(upper, bottom, metric f size 31, false)
 }
 
-struct root_style {gap:int, share:int, right:int}
+my struct root_style {gap:int, share:int, right:int}
 my roots = root_style {gap:0, share:500, right:50}
 // TeX first tries the one-em symbol root. The next four radicals
 // belong to the extension family. Their height is the actual thickness
@@ -896,7 +896,7 @@ my stack_box(f: metrics, size, display, a: box, b: box) =
 
 // Style 0 is display, 1 is text, 2 and 3 are the two script sizes.
 // Denominators, radicands and subscripts carry cramped style.
-struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
+my struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
 my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←" or p.mark == "↦")
 my stacked(p: frame) = p.tag == "mover" and p.mark.len > 6 and (std::text::str::index_range_raw p.mark 0 1) == "@"
@@ -1879,7 +1879,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
 // scripts and accents. Track structural height through nested groups, as
 // in the LaTeX writer. An inner fraction must enlarge both pairs, but a
 // preceding fraction outside the pair must not affect it.
-struct surrounding {outer:frame,tall:bool}
+my struct surrounding {outer:frame,tall:bool}
 my tall_atom(p: frame) = case p.tag:
     "mo" -> p.mark == "fixed" or p.atom == "limits" or integral_count p.mark > 0
     "mover" -> has_note p or p.mark == "⏞" or p.mark == "‾"
@@ -1895,11 +1895,19 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
     my opening = p.atom == "open" or (p.atom == "plain-fence" and atom_class(p.mark) == "open") or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
-    else if fence and parent.atom == "table" and p.mark == "}" and parent.mark == "":
+    else if fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}")):
         my size = em_at f parent.level
         my axis = metric f size 0
-        my right = fence_box(f, size, "}", fence_need(f, axis, parent.a), axis, false)
-        push(f, start parent.tag parent.level parent.tight, beside parent.a 0 right, "inner")
+        my right = fence_box(f, size, p.mark, fence_need(f, axis, parent.a), axis, false)
+        my body = beside parent.a 0 right
+        // A null left delimiter adds TeX's 1.2 pt before the nucleus.
+        // Keep both scripts on the box that includes the stretched bar.
+        my full = if f.tex and p.atom == "evaluation":
+            my pad = physical f 1200
+            my id = drawing::store: "shift " + at body.id pad 0
+            box {id:id,width:body.width+pad,up:body.up,down:body.down,slot:(-1)}
+        else: body
+        push(f, start parent.tag parent.level parent.tight, full, "inner")
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
         my binomial = parent.mark == "binom" or parent.mark == "brack"
         my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
@@ -2411,7 +2419,9 @@ my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > 
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
 my open_child(f: metrics, p: frame, word: str, heavy, sans) =
-    if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
+    if word == "mo stretchy='true'>|" and p.tag == "mrow" and p.mark == "" and p.a.id > (-1):
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"evaluation",mark:"|",cols:0,rows:0}
+    else if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
     else if expects_accent p:
@@ -3061,7 +3071,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
 // One copy of the MathML interpreter for all sites in an article.
 // Each occurrence gets its own drawing ids, including identical formulas.
 // A replay has to preserve both the drawing stream and its final cursor.
-act math_job:
+my act math_job:
     our shape: (int,int,int,int,int,int,str,bool,int,bool,int,str,int) -> (int,int,int,int,int,str)
 // The formula key includes the number that will actually be printed.
 // Labels can move between revisions without changing the formula source.
@@ -3138,7 +3148,7 @@ my stack_boxes(gap, a: box, b: box) = {
     my id = pair(a.id, half(w-a.width), 0, b.id, half(w-b.width), y)
     box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
 }
-struct citation {family:str, name:str, level:int}
+my struct citation {family:str, name:str, level:int}
 pub cite_at family name level = citation {family:family,name:name,level:level}
 pub cite family name = cite_at family name 1
 pub struct span {font:style,kind:str,content:str,target:citation}
@@ -3230,7 +3240,7 @@ pub fragment(d: _ -> [typography] _) = d:paper {site:"",}
 
 // Scope changes are events in the final article, just like display rows.
 // This keeps outline references and reusable fragments from counting twice.
-act numbering:
+my act numbering:
     our step: str -> str
     our section_prefix: () -> str
     our nested: int -> str
@@ -3434,7 +3444,7 @@ my field(s: str) = {
 }
 // A presentation can inspect all of its frames (for example, to
 // count slides before the appendix) after the chosen style is in scope.
-struct prepared_document {body:paper -> [typography] rows}
+my struct prepared_document {body:paper -> [typography] rows}
 our compose_pages(body:paper -> [typography] rows) = prepared_document {body:body,}
 impl Render paper prepared_document:
     type effects = [typography]
@@ -3443,7 +3453,7 @@ impl Render paper prepared_document:
 // Keep a paragraph group suspended until the document's style is in scope.
 // Capture manuscript::get() before creating this typography-only closure.
 // Render the resulting value inside the scope with \p -> p.render document.
-struct localized {settings:str, body:paper -> [typography] rows}
+my struct localized {settings:str, body:paper -> [typography] rows}
 my language_field(s: str) =
     my (tab,_,_) = builtin::str_partition s "\t"
     if tab or s == "": builtin::abort "empty language or hyphenation exception, or embedded tab"
@@ -3539,7 +3549,7 @@ pub defer({sample = "8", html = sample}, build: () -> [layout] str) = {
 pub eqref name = cite "equation" name
 // Command arguments are suspended inline documents. This format
 // deliberately has no dictionary for math or other rich elements.
-struct lettering {site:str}
+my struct lettering {site:str}
 impl Format lettering:
     type inline = str
     type block = str
@@ -3943,7 +3953,7 @@ my reference_text {
 // The role selects the input type and performs any resource read. Keep
 // the formatting pass outside the method so user formatters can also run
 // before a list is combined with entries from another source.
-struct reference_list {items:list reference_entry,path:str}
+my struct reference_list {items:list reference_entry,path:str}
 role Bibliography 'a:
     type effects
     type collection
@@ -4059,7 +4069,7 @@ my extract(source: str, kind: str) = {
         my value = (((raw.split "&lt;").join "<").split "&amp;").join "&"
         (left + right,field value)
 }
-struct equation_row {plain:str,name:str,custom:str,parens:bool,automatic:bool,hidden:bool,aside:str}
+my struct equation_row {plain:str,name:str,custom:str,parens:bool,automatic:bool,hidden:bool,aside:str}
 my has_number(r: equation_row) = r.automatic or not (r.name == "" and r.custom == "")
 my equation_info(raw: str, fixed: bool) = {
     my (source,name) = take_label raw
@@ -4107,7 +4117,7 @@ my row_number(r: equation_row, parent, i) = {
 my write_para(p: para) = print_job::line: "block " + p.align + " " + xy p.indent p.before
 // Only the standard article classes supply a leading. Box dimensions
 // are in thousandths of the formula em, block spacing is in PDF points.
-struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int,lead:int,jot:int,slide_jot:int}
+my struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int,lead:int,jot:int,slide_jot:int}
 // Beamer inherits the article size files. The ordinary baseline and
 // \jot are independent of the formula's tallest glyphs. Lengths are
 // in thousandths of a TeX point until converted to the current math em.
@@ -4153,7 +4163,7 @@ my put_display(b: box) = {
 }
 // MathML for the display alignment generated by Yumark. Each cell is
 // measured once. Separate rows retain separate labels and page breaks.
-struct aligned {left:box,right:box,gap:int}
+my struct aligned {left:box,right:box,gap:int}
 // Keep all right cells on the same axis. An initial relation is
 // preceded by the same space as the relation in an unsplit row.
 my cell_gap(s: str) = {
@@ -4401,7 +4411,7 @@ my inner_alignment(lines: list equation_row) =
         my named = has_number line
         if not (line.aside == "") or (i+1 < builtin::length lines and named): &plain = false
     $plain
-struct display_info {table:bool,raw:str,content:str,multline:bool,split:bool,name:str,automatic:bool,branch:bool,parent:str,lines:list equation_row}
+my struct display_info {table:bool,raw:str,content:str,multline:bool,split:bool,name:str,automatic:bool,branch:bool,parent:str,lines:list equation_row}
 // Only a whole row of rules and spaces occupies the full line.
 // A rule inside a larger formula shares that formula's display skips.
 my rule_paragraph(source: str) =

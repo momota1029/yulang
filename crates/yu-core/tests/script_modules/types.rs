@@ -3,7 +3,7 @@
 use super::effects::{both, prints, refused};
 use yu_core::effect::nominal::syntax::{Cause, Prelude};
 
-const UNITS: &str = "type hidden = int
+const UNITS: &str = "my type hidden = int
 our type meters = hidden
 our type pair 'a = ('a, 'a)
 our type point = {x: int, y: int}

@@ -10,15 +10,25 @@ pub(super) fn exports(root: &Node) -> Result<(), Diagnostic> {
         let Some(header) = item.first_child() else {
             continue;
         };
-        if matches!(
-            spellings(&header.green()).next().map(|(kind, _)| kind),
-            Some(K::PubKw | K::OurKw)
-        ) && let Some(pat) = header.first_child()
+        if published(&header.green())
+            && let Some(pat) = header.first_child()
         {
             extend(&pat, &mut public)?;
         }
     }
     Ok(())
+}
+
+/// §2.2. Whether other modules see what a binding header declares. Only an
+/// operator can leave its keyword out, and it is then `our`.
+pub(super) fn published(header: &rowan::GreenNodeData) -> bool {
+    matches!(
+        spellings(header).next(),
+        Some((
+            K::PubKw | K::OurKw | K::LazyKw | K::InfixKw | K::NullfixKw,
+            _
+        ))
+    )
 }
 
 pub(super) fn distinct(pat: &Node) -> Result<(), Diagnostic> {

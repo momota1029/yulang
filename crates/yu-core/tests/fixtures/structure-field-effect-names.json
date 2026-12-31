@@ -183,5 +183,92 @@
     "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask _] int }\nsay 1",
     "stdout": "1\n",
     "types": []
+  },
+  {
+    "name": "unknown type supplied to family",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask missing] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "unknown type below family argument constructor",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list missing)] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "unknown type in product family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (int, missing)] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "missing reference export inside family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (std::text::str::ref _ str)] int }\nsay 1",
+    "error": "Unknown(\"ref\")",
+    "span": "::ref",
+    "cause": "ref"
+  },
+  {
+    "name": "prelude reference inside family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (std::prelude::ref _ str)] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "nested list type supplied to family",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list int)] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "mixed field scope with unknown family argument type",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'e 'a { value: () -> ['e, 'f, ask (list missing)] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "declared type in family argument",
+    "source": "struct item { n: int }\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list item)] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "row literal argument keeps effect names",
+    "source": "act query:\n    our get: () -> int\nact observe 'e:\n    our ask: (() -> ['e] int) -> int\nstruct box { value: () -> [observe '[query]] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "qualified type supplied to family",
+    "source": "mod m:\n    pub struct item {n:int}\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask m::item] int }\nsay 1",
+    "stdout": "1\n",
+    "types": [],
+    "cps_outside_subset": "Unsupported(ModDeclaration)"
+  },
+  {
+    "name": "qualified value is not a family argument type",
+    "source": "mod m:\n    pub my item=1\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask m::item] int }\nsay 1",
+    "error": "Unknown(\"item\")",
+    "span": "::item",
+    "cause": "item"
+  },
+  {
+    "name": "nested qualified value is not a family argument type",
+    "source": "mod m:\n    pub my item=1\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list m::item)] int }\nsay 1",
+    "error": "Unknown(\"item\")",
+    "span": "::item",
+    "cause": "item"
+  },
+  {
+    "name": "private qualified type is not exported",
+    "source": "mod m:\n    my struct item {n:int}\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask m::item] int }\nsay 1",
+    "error": "Unknown(\"item\")",
+    "span": "::item",
+    "cause": "item"
   }
 ]

@@ -41,6 +41,14 @@ pub(super) fn visibility(node: &Node) -> Option<bool> {
     green_visibility(&node.green())
 }
 
+/// §2.2. Whether a declaration leaves its band, or None if only its own
+/// module sees it. One without a keyword is `our`. A `use` takes its
+/// names by `visibility` instead, and so does a `cast` (§2.4, §6.5).
+pub(super) fn declared(node: &Node) -> Option<bool> {
+    let private = super::super::spellings(&node.green()).any(|(kind, _)| kind == K::MyKw);
+    (!private).then(|| visibility(node) == Some(true))
+}
+
 fn green_visibility(header: &rowan::GreenNodeData) -> Option<bool> {
     super::super::spellings(header).find_map(|(kind, _)| match kind {
         K::OurKw => Some(false),

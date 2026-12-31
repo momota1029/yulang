@@ -1151,8 +1151,9 @@ assert.deepEqual(lexicalImports.roots, ["(99, 99, 99, 99)"]);
 const bundledImport = "use std::data::list::first as get\nget [7]";
 assert.equal(run(localLibraryRoot.replace("pub first", "my first") + bundledImport).error.message,
     'Unknown("first")');
-assert.equal(run(localLibraryRoot.replace("pub mod list", "mod list") + bundledImport).error.message,
+assert.equal(run(localLibraryRoot.replace("pub mod list", "my mod list") + bundledImport).error.message,
     'Unknown("list")');
+assert.deepEqual(run(localLibraryRoot.replace("pub mod list", "mod list") + bundledImport).roots, ["99"]);
 assert.deepEqual(run("mod unrelated:\n    pub marker = 1\n" + bundledImport).roots, ["opt::just 7"]);
 assert.deepEqual(run(`mod std:
     pub mod control:

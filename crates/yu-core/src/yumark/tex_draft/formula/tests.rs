@@ -5,6 +5,21 @@ fn simple(tex: &str) -> Result<String, String> {
 }
 
 #[test]
+fn evaluation_bar_preserves_the_left_boundary_and_scripts() {
+    for close in ["|", r"\rvert", r"\vert"] {
+        let tex = format!(r"a+\left. \frac{{d}}{{dt}}f(t)\right {close}_{{t=0}}");
+        assert_eq!(simple(&tex).unwrap(), "a+lr(frac(d,d t)f(t) |)_(t=0)");
+    }
+    assert_eq!(
+        simple(r"\left.\left|x\right|+\left.y\right|_a\right|_b^c").unwrap(),
+        "lr(abs(x)+lr(y |)_a |)_b^c"
+    );
+    assert_eq!(simple("x|_0").unwrap(), "x|_0");
+    assert!(simple(r"\left.x\right)").is_err());
+    assert!(simple(r"\left.x|_0").is_err());
+}
+
+#[test]
 fn uncertain_equality_keeps_its_annotation() {
     assert_eq!(simple(r"\overset{?}{=}").unwrap(), r#"overset("?",=)"#);
 }

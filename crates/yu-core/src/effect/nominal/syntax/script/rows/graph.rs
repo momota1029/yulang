@@ -1001,6 +1001,10 @@ impl Graph {
         self.ports[value].block_document
     }
 
+    pub(super) fn arrow_output(&self, i: Id) -> Option<Id> {
+        Some(self.ports[i].arrow?.output)
+    }
+
     pub(super) fn arrow_input(&self, i: Id) -> Option<Id> {
         Some(self.ports[i].arrow?.input)
     }

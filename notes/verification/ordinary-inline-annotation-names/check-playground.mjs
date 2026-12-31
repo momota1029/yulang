@@ -84,6 +84,7 @@ for(const [body,original,replacement,spelling] of [
   ['mod owner:\n    pub type scalar=int\nour p(x)=x as {a?:int,a:owner::scalar}\nsay 3','owner::scalar','absent::scalar','absent::scalar'],
   ['mod owner:\n    pub type scalar=int\nour p(x)=x as list (int,owner::scalar)\nsay 3','owner::scalar','absent::scalar','absent::scalar'],
   ["mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3",'owner::box int','absent::box int','absent::box int'],
+  ["mod owner:\n    struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3",'owner::box int','absent::box int','absent::box int'],
   ['our p(x)=x as std::control::var::ref _ int\nsay 3','::ref _ int','::absent _ int','::absent'],
   ['our p()=[] as std::data::list::list int\nsay 3','::list int','::absent int','::absent'],
 ]){
@@ -188,3 +189,16 @@ for(const [source,stdout] of [
   const p=new Playground();try{const r=JSON.parse(p.run(source));assert.equal(r.error,null,source);assert.equal(r.stdout,stdout);}finally{p.free();}
 }
 console.log('PASS ordinary inline annotation names and arities, UTF-8 fresh/edit/restore');
+
+// A bare declaration is band-visible; an explicit my remains private.
+{
+  const body="mod owner:\n    struct box 'a {v:'a}\nour p(x)=x as owner::box int\nsay 3";
+  const p=new Playground(), original=JSON.parse(p.run(body));
+  assert.equal(original.error,null);assert.equal(original.stdout,'3\n');
+  const privateBody=body.replace('    struct','    my struct');
+  const hidden=JSON.parse(new Playground().run(privateBody));
+  assert.equal(hidden.error.message,'Unknown("box")');
+  assert.equal(Buffer.from(privateBody).subarray(hidden.error.start,hidden.error.end).toString().trim(),'::box');
+  assert.equal(hidden.stdout,'');assert.deepEqual(hidden.roots,[]);
+  assert.deepEqual(JSON.parse(new Playground().run(body)).types,original.types);
+}

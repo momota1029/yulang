@@ -17,7 +17,7 @@ fn complete_operator_header_projects_without_reading_its_body() {
             "infix (<+>) 50 51 = \"body\"",
             OperatorFixity::Infix,
             false,
-            Visibility::Private,
+            Visibility::Our,
             19,
         ),
         (
@@ -31,7 +31,7 @@ fn complete_operator_header_projects_without_reading_its_body() {
             "nullfix (?) = body",
             OperatorFixity::Nullfix,
             false,
-            Visibility::Private,
+            Visibility::Our,
             13,
         ),
     ] {

@@ -67,15 +67,12 @@ pub(super) fn binary(
     }
 }
 
-fn real(f: &mut FunctionBuilder, fail: Block, v: Pair) -> Reg {
+pub(super) fn real(f: &mut FunctionBuilder, fail: Block, v: Pair) -> Reg {
     // V::exact_real accepts the closed interval [-2^53, 2^53]. Translate
     // it with wrapping addition for one unsigned bounds check.
     let float = f.ins().icmp_imm_s(IntCC::Equal, v.tag, FLOAT);
     let not_int = f.ins().icmp_imm_s(IntCC::NotEqual, v.tag, INT);
-    let shifted = f.ins().iadd_imm_s(v.bits, 1 << 53);
-    let large = f
-        .ins()
-        .icmp_imm_u(IntCC::UnsignedGreaterThan, shifted, 1 << 54);
+    let large = emit::outside_exact_real(f, v.bits);
     let invalid = f.ins().bor(not_int, large);
     let bad = f.ins().band_not(invalid, float);
     emit::reject(f, fail, bad);

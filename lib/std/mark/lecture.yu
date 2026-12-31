@@ -5,10 +5,10 @@ use std::mark::js::{*, styled_block}
 
 // Lecture notes often use the same rule and ink at every new unit.
 // Width, height and optional side padding are measured in PDF points.
-struct line_style {width:float,height:float,pad:float,color:rgb}
+my struct line_style {width:float,height:float,pad:float,color:rgb}
 pub separator({pad=0.0,color=ink(22,54,82)},width:float,height:float) =
     line_style {width:width,height:height,pad:pad,color:color}
-struct handout {heading:rgb,link:rgb,compact:bool,numbered:bool,size:int,js:bool,rule:line_style}
+my struct handout {heading:rgb,link:rgb,compact:bool,numbered:bool,size:int,js:bool,rule:line_style}
 pub lecture_notes({heading=ink(22,54,82),link=ink(34,92,143),compact=false,numbered=true,size=16,js=true,rule=separator(0.0,0.0)}) =
     handout {heading:heading,link:link,compact:compact,numbered:numbered,size:size,js:js,rule:rule}
 my label(style:handout,kind:str,body:rows) =

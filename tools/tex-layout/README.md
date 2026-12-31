@@ -500,6 +500,17 @@ my lemma = newtheorem(alias="lemma", "Lemma", "theorem", "section")
 `alias` を省くと参照でも系列名を共有する。LaTeX 出力では
 `\newaliascnt` と `\aliascntresetthe` で別名を宣言する。
 
+AMS の証明や定理を閉じた直後に別行数式を置くと、TeX と同様に新しい段落が始まる。
+たとえば次の式は証明の外にあり、証明後の空きと段落先頭の空行を両方取る。
+式を証明に含めるときは式も本文と同じだけ字下げする。
+
+```text
+\proof:
+    Every real square is nonnegative.
+
+$$ y^2 >= 0 $$
+```
+
 ## 手書きの参考文献をそろえる
 
 `std::mark::print::*` を読み込んだ AMS 論文では、手書きの文献も本文より
@@ -603,13 +614,21 @@ bmat(x,arrow(v); 0,frac(a","b,c))
 
 欧文の人名に使う `M{\"u}ller`、`Erd\H{o}s`、`Garc\'{\i}a` は本文や見出しで Müller、Erdős、García に変換する。利用者が再定義した命令と数式の中には、この文字変換を適用しない。
 
-原稿内で参照先が一つに決まらない `\ref`、`\eqref`、`\pageref`、`\autoref` は、単純なキーなら元の命令名とキーを `\tex_unresolved("eqref","eq:bound")` のように保持する。組版結果は `??` または `(??)` となる。該当項目に `unresolved label` を記録し、キーの一覧は `map.unresolved_references` にまとめる。参照先を追加した場合は原稿を再変換するか、その箇所を新しい参照に差し替える。生成した識別子と衝突する未解決のキーには LaTeX 出力時に `yu:pending:` を付ける。
+原稿内で参照先が一つに決まらない `\ref`、`\eqref`、`\pageref`、`\autoref` は、単純なキーなら元の命令名とキーを `\missing("eqref","eq:bound")` のように保持する。組版結果は `??` または `(??)` となる。該当項目に `unresolved label` を記録し、キーの一覧は `map.unresolved_references` にまとめる。参照先を追加した場合は原稿を再変換するか、その箇所を新しい参照に差し替える。生成した識別子と衝突する未解決のキーには LaTeX 出力時に `yu:pending:` を付ける。
 
-Beamer の `[label=key]` またはフレームタイトルに隣接する `\label{key}` は、スライド冒頭の `\slide_label("texframe1")` に対応する。`\ref` はフレーム番号、`\pageref` はそのフレームの最初の PDF ページ番号になる。`\pause()` を増減するとページ番号とリンクの行き先が変わる。
+Beamer の `[label=key]` またはフレームタイトルに隣接する `\label{key}` は、スライド冒頭の `\slide_label("frm_key")` に対応する。`\ref` はフレーム番号、`\pageref` はそのフレームの最初の PDF ページ番号になる。`\pause()` を増減するとページ番号とリンクの行き先が変わる。
 
-フレーム内で変換できた `equation` には出現順に `texeq1` などの名前を付ける。式の先頭・末尾の `\label` と生成名の対応は各フレームの `equations` に残す。後続のフレームへの参照にも対応し、式番号のみ、括弧付き、ページ番号を区別する。重複キーや変換に失敗した式には参照を結び付けない。
+フレーム内で変換できた `equation` には、たとえば `\label{eq:item}` から `eq_item` のような名前を付ける。式の先頭・末尾の `\label` と生成名の対応は各フレームの `equations` に残す。後続のフレームへの参照にも対応し、式番号のみ、括弧付き、ページ番号を区別する。重複キーや変換に失敗した式には参照を結び付けない。
 
 ### 見出しと文字の大きさ
+
+`yumark_canvas --tex-document` は、通常の節を `#`、数式を含む節を
+`\section_title(numbered=true)[…]` として取り込む。たとえば
+`\subsection{The plane $X$}` に `\label{sec:plane}` を付けた小節は
+`\subsection_title(numbered=true, ref="sec_plane")[The plane $ X $]` になる。
+`--tex-draft` でこの小節だけを指定した場合は、それが先頭の節なので
+`\section_title` に変わる。対応表の式の位置は元のファイルの先頭から数える。
+変換できない命令が題に含まれる場合は、題をひとまとまりで原文のまま残す。
 
 `\section_title[補足]` は番号なしの見出しを作る。
 `\section_title(toc=true)[補足]` は同じ題を目次にも明示的に追加する。

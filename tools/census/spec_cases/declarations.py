@@ -55,6 +55,13 @@ def cases(book):
                         gap=Gap('declaration', 'Unsupported(PatternFieldTail)', '.tap'))
     ch('struct point:').run('25\n', after='my p = point {x:3,y:4}\nsay p.norm2',
                              gap=Gap('resolution', 'Unknown("with")', 'with'))
+    visibility = ch('// shapes.yu')
+    shapes, main = visibility.code.split('// main.yu\n')
+    files = {'shapes.yu': shapes.removeprefix('// shapes.yu\n').strip() + '\n'}
+    visible, _ = main.split('my c =', 1)
+    visibility.run('3\n', part=visible.rstrip(), files=files, after='say p.x')
+    visibility.reject('Unknown("cache")', part=main.rstrip(), files=files,
+                      at='::cache', occurrence=1)
     ch('mod geometry').roots('(0, 0)')
     helper = ch('mod helper;')
     for declaration in helper.code.splitlines():

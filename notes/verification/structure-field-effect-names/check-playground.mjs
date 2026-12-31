@@ -39,20 +39,26 @@ for (const {name, source, error, stdout, types, span} of cases) {
 
 // Failed edits to a field declaration must not execute any following
 // statements. A restored declaration resolves with its original named family.
-const source = prefix + cases.find(c => c.name === 'monomorphic named family').source;
-const offset = source.indexOf('ask', source.indexOf('struct'));
-const at = Buffer.byteLength(source.slice(0, offset));
-const p = new Playground();
-try {
-    const before = JSON.parse(p.run(source));
-    assert.equal(before.error, null);
-    const invalid = source.slice(0, offset) + 'missing' + source.slice(offset + 3);
-    reject(JSON.parse(p.run_edit(at, at + 3, 'missing')), invalid, 'edited field effect row');
-    const restored = JSON.parse(p.run_edit(at, at + 3, "ask"));
-    for (const key of ['error', 'stdout', 'types', 'roots']) {
-        assert.deepEqual(restored[key], before[key], key);
+for (const [name, needle, from] of [
+    ['monomorphic named family', 'ask', 'ask'],
+    ['nested list type supplied to family', 'list int', 'int'],
+]) {
+    const source = prefix + cases.find(c => c.name === name).source;
+    const offset = source.indexOf(needle, source.indexOf('struct')) + needle.lastIndexOf(from);
+    const at = Buffer.byteLength(source.slice(0, offset));
+    const p = new Playground();
+    try {
+        const before = JSON.parse(p.run(source));
+        assert.equal(before.error, null);
+        const invalid = source.slice(0, offset) + 'missing' + source.slice(offset + from.length);
+        reject(JSON.parse(p.run_edit(at, at + from.length, 'missing')), invalid, name);
+        // A rejected edit leaves the last successful source in place.
+        const restored = JSON.parse(p.run_edit(at, at + from.length, from));
+        for (const key of ['error', 'stdout', 'types', 'roots']) {
+            assert.deepEqual(restored[key], before[key], key);
+        }
+    } finally {
+        p.free();
     }
-} finally {
-    p.free();
 }
-console.log(`PASS ${cases.length} callback effect declarations and edit/restore`);
+console.log(`PASS ${cases.length} callback effect declarations and two edit/restore checks`);

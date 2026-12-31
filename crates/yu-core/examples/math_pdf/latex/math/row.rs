@@ -325,6 +325,10 @@ fn fixed(left: Element<'_>, right: Element<'_>) -> bool {
         .all(|n| n.attribute("stretchy") == Some("false"))
 }
 
+fn evaluation_bar(body: Element<'_>, right: Element<'_>) -> bool {
+    body.has_tag_name("mrow") && fence(right) == "|" && right.attribute("stretchy") == Some("true")
+}
+
 pub(super) fn plain_fences(base: Element<'_>) -> bool {
     if !base.has_tag_name("mrow") || base.attributes().len() != 0 {
         return false;
@@ -332,6 +336,7 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
     let items = children(base);
     match items.as_slice() {
         [child] => plain_fences(*child),
+        [body, right] if evaluation_bar(*body, *right) => true,
         [left, middle @ .., right] => {
             delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(middle))
         }
@@ -391,6 +396,11 @@ fn separate_bars(items: &[Element<'_>], bar: &str) -> Option<Vec<(usize, usize)>
 }
 
 fn fenced(items: &[Element<'_>]) -> Tex {
+    if let [body, right] = items
+        && evaluation_bar(*body, *right)
+    {
+        return Ok(format!(r"\left.{}\right|", render(*body)?));
+    }
     if let [table, right] = items
         && table.has_tag_name("mtable")
         && matches!(table.attribute("columnalign"), Some("right left" | "left"))

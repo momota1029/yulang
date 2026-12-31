@@ -1445,7 +1445,13 @@ impl Paper {
                     }
                     continue;
                 }
-                if matches!(part.name, "list-group" | "qed-row" | "new-par")
+                // Implicit lists close at paragraph boundaries. Do not let
+                // an itemize straddle either end of a samepage environment.
+                if matches!(
+                    part.name,
+                    "list-group" | "qed-row" | "new-par" | "group same"
+                ) || part.name == "endgroup"
+                    && matches!(groups.last(), Some(groups::Group::Same))
                     || part.name.starts_with("after-proof ")
                 {
                     close_lists(&mut lists, 0, body);
@@ -1489,6 +1495,8 @@ impl Paper {
                 }
                 if let Some(mode) = part.name.strip_prefix("group ") {
                     let group = groups::Group::open(&groups, mode, body, index)?;
+                    // The samepage opener already supplies the paragraph break.
+                    continue_prose = matches!(group, groups::Group::Same);
                     if matches!(group, groups::Group::Quote(_)) {
                         index.ams_quote = structure.ams.is_some();
                         // The environment starts the first paragraph. Keep
