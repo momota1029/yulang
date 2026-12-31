@@ -4,12 +4,6 @@ use super::*;
 
 mod trie;
 
-// Direct reads of these roots cost at most two edges per request.
-fn shallow(g: &Graph, root: Id) -> bool {
-    let inputs = &g.before[root];
-    inputs.len() <= 2 && inputs.iter().all(|&i| g.before[i].is_empty())
-}
-
 impl Boundary {
     pub(super) fn name_carriers(&mut self, g: &Graph) {
         let roots = || {

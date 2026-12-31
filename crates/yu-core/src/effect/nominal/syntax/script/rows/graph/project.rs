@@ -7,6 +7,7 @@ use super::*;
 mod binders;
 #[cfg(test)]
 mod origins;
+mod products;
 mod row_origins;
 mod scalars;
 use scalars::{Reader, Series};
@@ -15,6 +16,12 @@ mod spreads;
 mod structural;
 mod sweep;
 use sweep::collapse;
+
+// Direct reads of these roots cost at most two edges per request.
+fn shallow(g: &Graph, root: Id) -> bool {
+    let inputs = &g.before[root];
+    inputs.len() <= 2 && inputs.iter().all(|&i| g.before[i].is_empty())
+}
 
 // SequenceScheme.field_check_iff. Retain the suppliers of a row
 // crossing a sequence boundary. A shared field may itself be the
@@ -597,6 +604,7 @@ pub(super) struct Boundary {
     appended: PortSet,
     origins: HashMap<Id, Vec<Id>>,
     spread_scans: spreads::Scans,
+    product_reads: products::Reads,
     alternatives: HashMap<Id, Vec<Id>>,
     captures: Option<Box<PortSet>>,
     values: HashMap<Id, Vec<Id>>,
@@ -1163,19 +1171,8 @@ impl Boundary {
                     .push(g.named_values.get(&i).copied().unwrap_or(i));
             }
         } else if !g.product_bounds.is_empty() {
-            let mut products = Vec::new();
-            visit(
-                g.value_root(i),
-                |k| &g.before[k],
-                |k| {
-                    if let Some(ids) = g.product_bounds.get(&k) {
-                        products.extend_from_slice(ids);
-                    }
-                },
-            );
+            let products = self.product_reads.read(g, g.value_root(i));
             if !products.is_empty() {
-                products.sort_unstable();
-                products.dedup();
                 for &id in &products {
                     self.scan_with(series, id, true, left, depth + 1)?;
                 }
