@@ -248,6 +248,16 @@ fn unused_qualified_inline_heads_keep_the_namespace_check() {
             "::absent",
         ),
         ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
+        (
+            "our p()=({x:1,} as {x:int,x:absent::item})",
+            "absent",
+            "absent::item",
+        ),
+        (
+            "our p()=({x:1,} as {x:int,x:absent::item int})",
+            "absent",
+            "absent::item int",
+        ),
         ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
         (
             "our p(x)=x as {a?:int,a:absent::item}",
@@ -335,7 +345,6 @@ fn unused_qualified_inline_heads_keep_the_namespace_check() {
         }
     }
     for (body, root, expected) in [
-        ("our p()=({x:1,} as {x:int,x:absent::item})", "3", "3"),
         (
             "mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)",
             "3",
@@ -346,7 +355,6 @@ fn unused_qualified_inline_heads_keep_the_namespace_check() {
             "3",
             "3",
         ),
-        ("our p()=({x:1,} as {x:int,x:absent::item int})", "3", "3"),
         ("our p()=[] as std::data::list::list int", "p()", "[]"),
         ("our p(x)=x as std::control::var::ref _ int", "3", "3"),
         ("our p(x)=x as std::prelude::ref _ int", "3", "3"),

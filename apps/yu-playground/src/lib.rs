@@ -824,6 +824,16 @@ read (rtype {run: \f -> {f 7; ()}})"#;
                 "absent::item int",
             ),
             (
+                "our p()=({x:1,} as {x:int,x:absent::item})",
+                "absent",
+                "absent::item",
+            ),
+            (
+                "our p()=({x:1,} as {x:int,x:absent::item int})",
+                "absent",
+                "absent::item int",
+            ),
+            (
                 "our p(x)=x as std::control::var::absent int",
                 "absent",
                 "::absent",
@@ -845,7 +855,6 @@ read (rtype {run: \f -> {f 7; ()}})"#;
             assert_eq!(error.message, format!("Unknown(\"{name}\")"));
         }
         for (body, finish, expected) in [
-            ("our p()=({x:1,} as {x:int,x:absent::item})", "say 3", "3\n"),
             (
                 "mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)",
                 "say 3",
@@ -853,11 +862,6 @@ read (rtype {run: \f -> {f 7; ()}})"#;
             ),
             (
                 "mod std:\n    pub mod control:\n        pub mod var:\n            pub type scalar=int\nour p(x)=x as (int,std::control::var::scalar)",
-                "say 3",
-                "3\n",
-            ),
-            (
-                "our p()=({x:1,} as {x:int,x:absent::item int})",
                 "say 3",
                 "3\n",
             ),

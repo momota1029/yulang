@@ -1134,13 +1134,16 @@ impl Prelude {
                             &d.attached,
                         )?;
                     } else {
-                        d.effects.catalog.declare_script_act(
-                            &item,
-                            &d.types,
-                            self.exports.acts.len(),
-                            d.link.map(|_| statements.len()),
-                            d.link.and_then(|l| l.effect(statements.len())),
-                        )?;
+                        d.effects
+                            .catalog
+                            .declare_script_act(
+                                &item,
+                                &d.types,
+                                self.exports.acts.len(),
+                                d.link.map(|_| statements.len()),
+                                d.link.and_then(|l| l.effect(statements.len())),
+                            )
+                            .map_err(|e| d.locate(&item, e))?;
                     }
                     if d.link.is_some() {
                         statements.push(item);
@@ -1212,7 +1215,7 @@ impl Prelude {
             d.result_imports(&roles, &mut statements)?;
             super::modules::Statements::Ready(statements)
         };
-        let file_scope;
+        let mut file_scope;
         let scope = if let Some(link) = link {
             link
         } else {
@@ -1220,6 +1223,7 @@ impl Prelude {
                 Some(rev) => rev.file_scope(&statements),
                 None => super::modules::Link::file_scope(statements.all(), None, |_| None),
             }?;
+            file_scope.set_empty_file_root(&root);
             &file_scope
         };
         if let Some(Inspection::Editor(Some(index), _, _)) = &mut report {
@@ -1360,11 +1364,12 @@ impl Prelude {
         d.attached.validate_parents()?;
         for (node, name, position, repr) in &structures {
             if let Some(repr) = repr {
-                d.structure_members(node, repr, name, *position)?;
+                d.structure_members(node, repr, name, *position)
             } else {
-                let repr = d.structure_header(node, name)?;
-                d.structure_members(node, &repr, name, *position)?;
+                d.structure_header(node, name)
+                    .and_then(|repr| d.structure_members(node, &repr, name, *position))
             }
+            .map_err(|e| d.locate(node, e))?;
         }
         for (name, sum) in sums {
             d.declare_variants(&sum, name)?;
@@ -1434,19 +1439,22 @@ impl Prelude {
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
-        if sites.needs_pattern_checks
-            || link.as_ref().is_some_and(|l| l.needs_pattern_checks)
+        if sites.needs_site_checks
+            || link.as_ref().is_some_and(|l| l.needs_site_checks)
             || d.opens_constructors()
         {
             // The active declaration stream includes unused bodies. Even there,
-            // a binding must be total independently of specializing calls.
+            // a binding must be total independently of specializing calls, and
+            // a written type must name a declaration.
             // Without a module table the nominal declarations are not among
             // the items, and every declaration is in this file.
             if link.is_none() {
                 d.check_binding_patterns(&root)?;
+                d.check_written_type_names(&root)?;
             } else {
                 for item in scope.headers.iter().chain(statements.all()) {
                     d.check_binding_patterns(item)?;
+                    d.check_written_type_names(item)?;
                 }
             }
         }

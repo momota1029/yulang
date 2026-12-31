@@ -40,7 +40,10 @@ pub(super) struct Sites {
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
     pub programs: Vec<super::prelude::ScriptModule>,
-    pub needs_pattern_checks: bool,
+    // A pattern that may miss, a qualified type name, or any type name
+    // in a member of a declaration. All are checked where they are
+    // written, even if the body never runs.
+    pub needs_site_checks: bool,
     // Sorted starts in the projected file. None requests a full walk.
     pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
     pub case_blocks: bool,
@@ -175,7 +178,7 @@ fn project_tree<const COLLECT: bool>(
                 }
                 if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
                 {
-                    sites.needs_pattern_checks |= check_binding_head(node, offset)?;
+                    sites.needs_site_checks |= check_binding_head(node, offset)?;
                 }
                 if node.kind() == K::PolymorphicVariantType.into() {
                     check_tag_names(node, offset)?;
@@ -183,7 +186,7 @@ fn project_tree<const COLLECT: bool>(
                 if node.kind() == K::PatternTypeAnnotation.into() {
                     annotations.push(rowan::TextSize::from(offset as u32));
                 }
-                if !sites.needs_pattern_checks
+                if !sites.needs_site_checks
                     && node.kind() == K::PatternTypeAnnotation.into()
                     && frame.node.kind() == K::Pattern.into()
                     && frame
@@ -204,7 +207,7 @@ fn project_tree<const COLLECT: bool>(
                                     && !super::spellings(head).eq([(K::Identifier, "_")])
                         })
                 {
-                    sites.needs_pattern_checks = true;
+                    sites.needs_site_checks = true;
                 }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));
@@ -228,9 +231,12 @@ fn project_tree<const COLLECT: bool>(
                         Cause::RefutableParameter,
                     ));
                 }
-                if !sites.needs_pattern_checks && may_miss(node, &stack) && binding_pattern(&stack)
+                if !sites.needs_site_checks
+                    && (node.kind() == K::TypePathTail.into()
+                        || node.kind() == K::TypeExpression.into() && in_member(&stack)
+                        || may_miss(node, &stack) && binding_pattern(&stack))
                 {
-                    sites.needs_pattern_checks = true;
+                    sites.needs_site_checks = true;
                 }
                 stack.push(Frame::new(node, offset));
             }
@@ -516,6 +522,15 @@ fn binding_pattern(stack: &[Frame<'_>]) -> bool {
         }
     }
     false
+}
+
+fn in_member(stack: &[Frame<'_>]) -> bool {
+    stack.iter().any(|frame| {
+        let kind = frame.node.kind();
+        kind == K::DeclarationCompanion.into()
+            || kind == K::ActDeclaration.into()
+            || kind == K::CastDeclaration.into()
+    })
 }
 
 // A pattern of just this name can be a test instead of a binder.

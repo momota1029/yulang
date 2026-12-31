@@ -112,7 +112,7 @@ pub(in super::super) fn eligible(s: &Surface) -> bool {
         || !s.sites.local_libraries.is_empty()
         || !s.sites.programs.is_empty()
         || s.sites.control_names
-        || s.sites.needs_pattern_checks
+        || s.sites.needs_site_checks
         || s.sites.parser_actions
         || s.handlers
         || s.flow

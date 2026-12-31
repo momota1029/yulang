@@ -82,7 +82,7 @@ pub(super) struct Link {
     // The body of each module, in a file or in an indented block.
     module_bodies: HashMap<Node, usize>,
     pub control_names: bool,
-    pub needs_pattern_checks: bool,
+    pub needs_site_checks: bool,
     pattern_type_starts: rustc_hash::FxHashMap<Node, std::sync::Arc<[rowan::TextSize]>>,
     pub parser_actions: bool,
     pub args: bool,
@@ -1347,6 +1347,23 @@ impl Link {
         }
     }
 
+    // The modules that a site of the program can name. Bundled and
+    // synthesized nodes have no answer here.
+    pub fn authored_modules_at(&self, site: &Node) -> Option<impl Fn(&str) -> bool + '_> {
+        self.source_of(site)?;
+        let owner = self.declaring_source_scope(site)?;
+        Some(move |name: &str| self.lexical_module(owner, name).is_some())
+    }
+
+    // A file that only declares types has no statement from which its
+    // scope could take the root.
+    pub fn set_empty_file_root(&mut self, root: &Node) {
+        debug_assert!(self.flat);
+        if self.entry.is_none() {
+            self.entry = Some(root.clone());
+        }
+    }
+
     pub(super) fn shadows_bundled_std(&self, position: Option<usize>, site: &Node) -> bool {
         let owner = position
             .and_then(|i| self.owners.get(i).copied())
@@ -1699,7 +1716,7 @@ impl Loader<'_> {
         }
         // Inline modules are covered by their enclosing file's projection.
         self.link.control_names |= sites.control_names;
-        self.link.needs_pattern_checks |= sites.needs_pattern_checks;
+        self.link.needs_site_checks |= sites.needs_site_checks;
         if let Some(starts) = &sites.pattern_type_starts {
             self.link
                 .pattern_type_starts

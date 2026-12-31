@@ -151,7 +151,7 @@ impl Revision {
             features: [
                 sites.control_names,
                 sites.case_blocks,
-                sites.needs_pattern_checks,
+                sites.needs_site_checks,
                 sites.parser_actions,
                 *flow,
                 *args,

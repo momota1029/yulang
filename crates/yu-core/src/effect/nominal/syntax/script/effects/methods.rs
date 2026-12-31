@@ -227,7 +227,9 @@ impl Driver<'_> {
         self.effects.catalog.link_methods(&self.types)?;
         let mut group = Vec::new();
         for (parent, binding, position) in std::mem::take(&mut self.effects.catalog.functions) {
-            let (key, data) = self.binding(&mut Env::at(position), &binding, None)?;
+            let (key, data) = self
+                .binding(&mut Env::at(position), &binding, None)
+                .map_err(|e| self.locate(&binding, e))?;
             let Data::Function(def) = &data else {
                 return Err(unsupported(&binding));
             };
