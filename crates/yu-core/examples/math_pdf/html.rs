@@ -1049,6 +1049,9 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "munder accentunder='true'"
                 | "mo stretchy='true'"
                 | "mo stretchy='false'"
+                | "mo fence='false'"
+                | "mo fence='true' stretchy='true'"
+                | "mo separator='true' stretchy='true' lspace='0em' rspace='0em'"
                 | "mo class='brace' stretchy='true'"
                 | "mo class='wide' stretchy='true'"
                 | "mi mathvariant='script'"
@@ -1244,6 +1247,20 @@ fn binary_modulus_accepts_only_the_fixed_operator_spacing() {
     assert!(validate(operator).is_ok());
     assert!(validate(&operator.replacen("0.277778", "2", 1)).is_err());
     assert!(validate(&operator.replace("rspace", "style")).is_err());
+}
+
+#[test]
+fn ordinary_bars_and_middle_delimiters_keep_their_generated_attributes() {
+    let group = concat!(
+        "<mrow><mo fence='true' stretchy='true'>{</mo><mrow><mi>x</mi></mrow>",
+        "<mo separator='true' stretchy='true' lspace='0em' rspace='0em'>|</mo>",
+        "<mrow><mi>y</mi></mrow><mo fence='true' stretchy='true'>}</mo></mrow>"
+    );
+    assert!(validate(group).is_ok());
+    assert!(validate("<mo fence='false'>‖</mo>").is_ok());
+    assert!(validate(&group.replace("0em", "1em")).is_err());
+    assert!(validate(&group.replace("fence=", "title='x' fence=")).is_err());
+    assert!(validate(&group.replace("separator=", "style='x' separator=")).is_err());
 }
 
 #[test]
