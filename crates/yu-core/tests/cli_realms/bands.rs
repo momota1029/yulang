@@ -306,7 +306,7 @@ fn every_kind_of_public_declaration_leaves_its_band() {
 {keyword}enum side = left | right
 {keyword}type meters = int
 {keyword}act ask:
-    our get: () -> int
+    pub get: () -> int
 {keyword}error bad:
     x
 {keyword}mod inner:
@@ -345,5 +345,184 @@ fn every_kind_of_public_declaration_leaves_its_band() {
             p.write("rules.yu", &rules(keyword));
             p.fails(&["run", "main.yu"], missing);
         }
+    }
+}
+
+#[test]
+fn an_act_exports_its_public_members_but_not_its_band_members() {
+    let p = Project::new();
+    let effect = r#"pub act ask:
+    pub get: () -> int
+    our hidden: () -> int
+    our run(x: [_] _) = catch x:
+        ask::get(), k -> k 7
+    pub open_run(x: [_] _) = catch x:
+        ask::get(), k -> k 8
+    our helper(x,y) = x+y
+    pub open_helper(x,y) = x+y
+pub use ask as exposed
+pub handle() = catch ask::hidden():
+    ask::hidden(), k -> k 6
+"#;
+    p.write("ops.yu", effect);
+
+    for family in ["ask", "exposed"] {
+        let import = format!("use realm/ops::{family} as q\n");
+        for (body, expected) in [
+            (
+                "our f(): [q] int = q::get()\nsay: catch f():\n    q::get(), k -> k 3",
+                "3\n",
+            ),
+            ("say: (q::get()).open_run", "8\n"),
+            ("say: q::open_run: q::get()", "8\n"),
+            ("say: q::open_helper(2,3)", "5\n"),
+        ] {
+            p.write("paper.yu", &format!("{import}{body}\n"));
+            assert_eq!(p.ok(&["run", "paper.yu"]), expected, "{family}: {body}");
+        }
+        for (body, hint) in [
+            (
+                "say: catch q::hidden():\n    q::hidden(), k -> k 3",
+                "Unknown(\"hidden\")",
+            ),
+            (
+                "say: catch q::get():\n    q::get(), k -> k 3\n    q::hidden(), k -> k 4",
+                "Unknown(\"hidden\")",
+            ),
+            ("say: q::run: q::get()", "run"),
+            ("say: (q::get()).run", "run"),
+            ("say: q::helper(2,3)", "helper"),
+        ] {
+            p.write("paper.yu", &format!("{import}{body}\n"));
+            p.fails(&["check", "paper.yu"], hint);
+            p.fails(&["run", "paper.yu"], hint);
+        }
+    }
+    p.write("paper.yu", "use realm/ops::handle\nsay: handle()\n");
+    assert_eq!(p.ok(&["run", "paper.yu"]), "6\n");
+    // A child module of the same band still sees every 'our' member.
+    p.write("paper.yu", "mod ops;\nuse ops::ask as q\nsay: catch q::hidden():\n    q::hidden(), k -> k 4\nsay: (q::get()).run\nsay: q::helper(2,3)\n");
+    assert_eq!(p.ok(&["run", "paper.yu"]), "4\n7\n5\n");
+}
+
+#[test]
+fn a_public_reexport_does_not_widen_the_original_operations() {
+    let p = Project::new();
+    p.write(
+        "ops.yu",
+        "our act ask:\n    pub get: () -> int\n    our hidden: () -> int\npub use ask as exposed\n",
+    );
+    p.write("paper.yu", "use realm/ops::ask as q\nsay 1\n");
+    p.fails(&["check", "paper.yu"], "Unknown(\"ask\")");
+    p.write(
+        "paper.yu",
+        "use realm/ops::exposed as q\nsay: catch q::get():\n    q::get(), k -> k 3\n",
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "3\n");
+    p.write(
+        "paper.yu",
+        "use realm/ops::exposed as q\nsay: catch q::hidden():\n    q::hidden(), k -> k 3\n",
+    );
+    p.fails(&["check", "paper.yu"], "Unknown(\"hidden\")");
+}
+
+#[test]
+fn installed_versions_keep_distinct_act_identities_and_member_visibility() {
+    let p = Project::new();
+    let effect = "pub act ask:\n    pub get: () -> int\n    our hidden: () -> int\n";
+    p.install("theme", "1.9.0", effect);
+    p.install("theme", "1.10.0", effect);
+    let imports =
+        "use local/theme/colors::ask as q1 v1.9.0\nuse local/theme/colors::ask as q2 v1.10.0\n";
+    let handled = "our f() = catch q1::get() + q2::get():\n    q1::get(), k -> k 10\nsay: catch f():\n    q2::get(), k -> k 2\n";
+    p.write("paper.yu", &format!("{imports}{handled}"));
+    assert_eq!(p.ok(&["run", "paper.yu"]), "12\n");
+    for name in ["q1", "q2"] {
+        p.write(
+            "paper.yu",
+            &format!("{imports}say: catch {name}::hidden():\n    {name}::hidden(), k -> k 3\n"),
+        );
+        p.fails(&["check", "paper.yu"], "Unknown(\"hidden\")");
+    }
+}
+
+#[test]
+fn an_unimported_entry_act_is_not_a_global_name_in_a_band() {
+    let p = Project::new();
+    p.write("ops.yu", "pub f() = ask::get()\n");
+    p.write("paper.yu", "pub act ask:\n    pub get: () -> int\nuse realm/ops::f\nsay: catch f():\n    ask::get(), k -> k 3\n");
+    p.fails(&["check", "paper.yu"], "ask");
+}
+
+#[test]
+fn a_hidden_method_does_not_compete_with_a_public_method_or_field() {
+    let p = Project::new();
+    p.write(
+        "blocked.yu",
+        "pub act blocked:\n    pub get: () -> int\n    our run(x: [_] _) = catch x:\n        blocked::get(), k -> k 4\npub use blocked as exposed\n",
+    );
+    p.write(
+        "open.yu",
+        "pub act opened:\n    pub get: () -> int\n    pub run(x: [_] _) = catch x:\n        opened::get(), k -> k 5\npub use opened as exposed\n",
+    );
+    p.write(
+        "paper.yu",
+        "use realm/blocked::exposed as a\nuse realm/open::exposed as b\nsay: catch (a::get() + b::get()).run:\n    a::get(), k -> k 2\n",
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "7\n");
+    p.write(
+        "paper.yu",
+        "use realm/blocked::exposed as a\nmy item={run:7,}\nsay: item.run\n",
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "7\n");
+    p.write(
+        "paper.yu",
+        "use realm/blocked::exposed as a\nrole Runner 'a:\n    our a.run: int\nimpl int: Runner:\n    our x.run = x+1\nsay: (7).run\n",
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "8\n");
+}
+
+#[test]
+fn a_hidden_operation_still_counts_toward_parent_coverage() {
+    let p = Project::new();
+    p.write(
+        "ops.yu",
+        "pub act box:\n    pub get: () -> int\n    our peek: () -> int\npub settle(f: () -> [box] _) = catch f():\n    box::get(), k -> 3\n    box::peek(), k -> 4\n",
+    );
+    let source = r#"use realm/ops::box as q
+use realm/ops::settle
+my only(f: () -> [q] _) = catch f(): q::get(), k -> 1
+my read() = q::get()
+our hit() = only read
+our direct() = catch read(): q::get(), k -> 5
+our result() = settle hit
+say: result()
+"#;
+    p.write("main.yu", source);
+    assert_eq!(
+        p.ok(&["check", "--types-full", "main.yu"]),
+        "hit: () -> [box] int\ndirect: () -> int\nresult: () -> int\n"
+    );
+    assert_eq!(p.ok(&["run", "main.yu"]), "1\n");
+    for (bad, hint) in [
+        (
+            source.replace("our hit() = only read", "our hit(): [] int = only read"),
+            "InconsistentTypes",
+        ),
+        (
+            source.replace(
+                "my only(f: () -> [q] _) = catch f(): q::get(), k -> 1",
+                "my only(f: () -> [q] _) = catch f():\n    q::get(), k -> 1\n    q::peek(), k -> 2",
+            ),
+            "Unknown(\"peek\")",
+        ),
+        (
+            source.replace("say: result()", "say: q::peek()"),
+            "Unknown(\"peek\")",
+        ),
+    ] {
+        p.write("main.yu", &bad);
+        p.fails(&["check", "--types-full", "main.yu"], hint);
+        p.fails(&["run", "main.yu"], hint);
     }
 }

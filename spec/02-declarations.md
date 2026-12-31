@@ -156,6 +156,8 @@ my c = shapes::cache { size: 1, }    // エラー
 
   `use` で入れた名前の可視性は §2.4、`cast` は[章6.5](06-roles.md) に従う。
 - `with:` の method や `act` の operation は、囲んでいる companion module へ出る。ここでは `our` を使う。
+  公開した `act` でも、`our` の operation・method・関数は別の `band` から呼べず、handler の腕にも書けない。別の `band` に使わせるものには `pub` を付ける（確定、2026-12-31 のユーザー決定）。
+  隠れた operation も、親の effect を覆ったかどうか（[章5](05-effects.md)）には数える。
 - module の外へ出す top-level の helper は `pub` を使う。
 - **標準ライブラリは、全体で一つの `band` として扱う**（確定、2026-12-31 のユーザー決定）。
   利用者のプログラムで使われうる名前には `pub` を付ける。`our` は、計算の途中の状態を受け渡す関数など、標準ライブラリの内部でしか意味を持たない名前に限る。
