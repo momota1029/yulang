@@ -385,6 +385,23 @@ fn a_script_on_an_ordinary_bar_ends_that_norm_before_the_next_one() {
 }
 
 #[test]
+fn middle_bars_and_their_scripts_belong_to_one_scalable_pair() {
+    let a = "<mo fence='true' stretchy='true'>{</mo>";
+    let b = "<mo fence='true' stretchy='true'>}</mo>";
+    let bar = "<mo separator='true' stretchy='true' lspace='0em' rspace='0em'>|</mo>";
+    let row = |v| format!("<mrow><mi>{v}</mi></mrow>");
+    let body = format!("{}{bar}{}{bar}{}", row("x"), row("y"), row("z"));
+    let base = format!("<mrow>{a}{body}{b}</mrow>");
+    let source = format!("<msub>{base}<mi>i</mi></msub>");
+    assert_eq!(
+        formula(&source).unwrap(),
+        r"\left\{ x \middle| y \middle| z \right\}_{i}"
+    );
+    assert!(formula(&source.replace(bar, "")).is_err());
+    assert!(formula(&source.replace(&row("y"), "")).is_err());
+}
+
+#[test]
 fn explicit_scalable_norms_keep_their_class_and_script_nucleus() {
     for (body, tex) in [
         ("<mi>x</mi>", "x"),

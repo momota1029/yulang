@@ -379,6 +379,11 @@ when this option is enabled. For fixed-size parentheses, write
 `Big(bar)` corresponds to `\Big|`. Both bars come in four sizes,
 `big`, `Big`, `bigg` and `Bigg`.
 
+`lr(brace.l x middle(bar) P(x) brace.r)` corresponds to `\left\{x\middle|P(x)\right\}`.
+Inside a paired `lr` expression, `middle(bar)` scales with the outer delimiters.
+Use `thin` or another explicit space for padding. A pair can contain several
+separators, as in `lr((a middle(bar) b middle(bar) c))`.
+
 For norms, `|| x ||` corresponds to the ordinary symbols in `\|x\|`.
 Use `fixed(|| x ||)` for the opening and closing delimiters in `\lVert x\rVert`.
 Use `lr(|| x ||)` to scale both bars with the contents, as in `\left\|x\right\|`.

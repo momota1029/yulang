@@ -88,6 +88,12 @@ struct Formula<'s, 'f> {
     out: Translation,
 }
 
+#[derive(Default)]
+struct Separators {
+    comma: bool,
+    middle: bool,
+}
+
 #[derive(PartialEq)]
 enum End {
     Formula,
@@ -203,11 +209,12 @@ impl<'s> Formula<'s, '_> {
 
     // Report a separator at this level only. Commas in a script or
     // function argument do not escape when the caller unwraps a pair.
-    fn row(&mut self, end: End, depth: usize) -> Result<bool, String> {
+    fn row(&mut self, end: End, depth: usize) -> Result<Separators, String> {
         let start = self.out.text.len();
         let first_use = self.out.uses.len();
         let mut denominator = None;
         let mut comma = false;
+        let mut middle = None;
         loop {
             self.space();
             let done = match end {
@@ -225,6 +232,9 @@ impl<'s> Formula<'s, '_> {
                 End::Array(close) => self.consume(r"\\") || self.consume(close),
             };
             if done {
+                if middle == Some(self.out.text.len()) {
+                    return Err("empty term after middle delimiter".into());
+                }
                 if let Some(at) = denominator {
                     if self.out.text.len() == at {
                         return Err("empty denominator".into());
@@ -232,7 +242,7 @@ impl<'s> Formula<'s, '_> {
                     if end != End::Group {
                         self.emit(")");
                     }
-                    return Ok(false);
+                    return Ok(Separators::default());
                 }
                 return (self.out.text.len() > start
                     || matches!(
@@ -242,7 +252,10 @@ impl<'s> Formula<'s, '_> {
                             ..
                         }
                     ))
-                .then_some(comma)
+                .then_some(Separators {
+                    comma,
+                    middle: middle.is_some(),
+                })
                 .ok_or_else(|| UNSUPPORTED.into());
             }
             // TeX's infix fraction consumes the entire enclosing math list.
@@ -297,8 +310,11 @@ impl<'s> Formula<'s, '_> {
                 if !(self.consume("|") || self.take_command("vert")?) {
                     return Err("unsupported middle delimiter".into());
                 }
-                self.emit("mid");
-                self.out.normalized_size = true;
+                if self.out.text.len() == middle.unwrap_or(start) {
+                    return Err("empty term before middle delimiter".into());
+                }
+                self.emit(" middle(bar) ");
+                middle = Some(self.out.text.len());
                 continue;
             }
             if self.consume(",") {

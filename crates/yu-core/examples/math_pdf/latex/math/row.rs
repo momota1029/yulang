@@ -175,7 +175,7 @@ pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
         // A \left ... \right pair is Inner. At a function call this
         // inserts a thin space that was absent in f(x). Keep the original
         // scaling and the following scripts on the pair itself.
-        if argument && value.starts_with(r"\left(") {
+        if argument && value.starts_with(r"\left(") && !item.children().any(explicit_fence) {
             out.push_str(r"\mathopen{}");
         }
         out.push_str(&value);
@@ -335,6 +335,36 @@ fn scalable_norm(left: Element<'_>, right: Element<'_>) -> bool {
         .all(|&n| fence(n) == "‖" && n.attribute("stretchy") == Some("true"))
 }
 
+fn explicit_fence(n: Element<'_>) -> bool {
+    n.has_tag_name("mo")
+        && n.attribute("fence") == Some("true")
+        && n.attribute("stretchy") == Some("true")
+}
+
+pub(super) fn validate_divider(n: Element<'_>) -> Result<(), String> {
+    if let Some(row) = n.parent_element().filter(|row| row.has_tag_name("mrow"))
+        && let (Some(l), Some(r)) = (row.first_element_child(), row.last_element_child())
+        && explicit_fence(l)
+        && explicit_fence(r)
+        && delimiters(l, r).is_some()
+    {
+        if n == l || n == r {
+            if n.attributes().len() == 2 {
+                return Ok(());
+            }
+        } else if n.text() == Some("|")
+            && n.attributes().len() == 4
+            && n.attribute("separator") == Some("true")
+            && n.attribute("stretchy") == Some("true")
+            && n.attribute("lspace") == Some("0em")
+            && n.attribute("rspace") == Some("0em")
+        {
+            return Ok(());
+        }
+    }
+    Err("invalid MathML delimiter group".into())
+}
+
 pub(super) fn plain_fences(base: Element<'_>) -> bool {
     if !base.has_tag_name("mrow") || base.attributes().len() != 0 {
         return false;
@@ -348,7 +378,9 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
             // nucleus. Extra braces would change Inner to Ord.
             scalable_norm(*left, *right)
                 || delimiters(*left, *right).is_some()
-                    && (fixed(*left, *right) || !needs_height(middle))
+                    && (explicit_fence(*left) && explicit_fence(*right)
+                        || fixed(*left, *right)
+                        || !needs_height(middle))
         }
         _ => false,
     }
@@ -433,6 +465,32 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     let Some((l, r, env)) = delimiters(*left, *right) else {
         return sequence(items);
     };
+    if explicit_fence(*left) && explicit_fence(*right) {
+        // Only emit \middle inside its own \left...\right group.
+        // Nested rows own any further separators and their scripts.
+        let mut parts = Vec::new();
+        for (i, &item) in middle.iter().enumerate() {
+            if i % 2 == 0 && item.has_tag_name("mrow") {
+                parts.push(render(item)?);
+            } else if i % 2 != 1
+                || fence(item) != "|"
+                || item.attribute("separator") != Some("true")
+                || item.attribute("stretchy") != Some("true")
+            {
+                return Err("invalid middle delimiter".into());
+            }
+        }
+        if parts.len() < 2 || middle.len() % 2 == 0 {
+            return Err("missing middle operand".into());
+        }
+        let (l, r) = if l == r"\Vert" {
+            (r"\|", r"\|")
+        } else {
+            (l, r)
+        };
+        let body = parts.join(r" \middle| ");
+        return Ok(format!(r"\left{l} {body} \right{r}"));
+    }
     if scalable_norm(*left, *right) {
         return Ok(format!(r"\left\|{}\right\|", sequence(middle)?));
     }

@@ -36,6 +36,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "underline"
             | "abs"
             | "lr"
+            | "middle"
             | "fixed"
             | "big"
             | "Big"

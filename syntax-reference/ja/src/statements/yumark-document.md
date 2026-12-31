@@ -385,6 +385,10 @@ TeXには`\dots`と書き出すため、TeX側で次の記号を編集したと�
 `Big(mid)` は `\Bigm|` に対応し、関係記号として前後を空ける。
 `Big(bar)` は `\Big|` に対応する。どちらも `big`、`Big`、`bigg`、`Bigg` の4段階を選べる。
 
+`lr(brace.l x middle(bar) P(x) brace.r)` は `\left\{x\middle|P(x)\right\}` に対応する。
+`middle(bar)` は `lr` の左右の区切りと同じ基準で伸縮する。両側の空きは `thin` などで明示する。
+`lr((a middle(bar) b middle(bar) c))` のように複数の区切りを置ける。
+
 ノルムの `|| x ||` は TeX の `\|x\|`、`fixed(|| x ||)` は
 `\lVert x\rVert` に対応する。前者は通常の記号、後者は開き括弧と閉じ括弧の間隔で組む。
 `lr(|| x ||)` は `\left\|x\right\|` と同じく中身に合わせて伸縮する。

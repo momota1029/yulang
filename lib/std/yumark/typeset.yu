@@ -1371,6 +1371,33 @@ my enclose(f: metrics, size, l, a: box, r, binomial, level, plain) =
         box {id:group.id,width:group.width,up:group.up,down:group.down,slot:right.slot}
     else: group
 
+// A \middle delimiter does not contribute to the size request. Measure
+// all the intervening math lists first, then size each delimiter against
+// the same axis. The stack also holds any unfinished outer groups.
+my divided_pair(f: metrics, p: frame, right: str, depth: int, parts: list (int,box)) =
+    if not (matches p.mark right) or p.a.id < 0: builtin::abort "unmatched middle delimiter"
+    my size = em_at f p.level
+    my axis = metric f size 0
+    my $need = fence_need f axis p.a
+    my $count = 0
+    for (at,b) in parts:
+        if not (at == depth): last
+        &need = maximum $need (fence_need f axis b)
+        &count = $count+1
+    if $count == 0: builtin::abort "missing middle delimiter"
+    my bar = fence_box f size "|" $need axis false
+    my $rest = parts
+    my $body = p.a
+    for _ in 0..<($count):
+        case $rest:
+            [(_,b),..tail] ->
+                &body = beside(beside b 0 bar, 0, $body)
+                &rest = tail
+            _ -> builtin::abort "missing middle operand"
+    my l = fence_box f size p.mark $need axis false
+    my r = fence_box f size right $need axis false
+    (beside(beside l 0 $body, 0, r), $rest)
+
 // An array, unlike a matrix, includes the two outside half-gaps and
 // has text-style cells. Measure complete columns before drawing rules.
 my array_add(id: int, child: int, x: int, y: int) =
@@ -2668,6 +2695,12 @@ my open_child(f: metrics, p: frame, word: str, heavy, sans) =
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"evaluation",mark:"|",cols:0,rows:0}
     else if word == "mo stretchy='true'>‖" and p.tag == "mrow":
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"stretch-norm",mark:"‖",cols:0,rows:0}
+    else if word == "mo separator='true' stretchy='true' lspace='0em' rspace='0em'>|" and p.tag == "mrow":
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"middle",mark:"|",cols:0,rows:0}
+    else if word.starts_with "mo fence='true' stretchy='true'>" and p.tag == "mrow":
+        my (_,_,mark) = builtin::str_partition word ">"
+        my atom = if p.mark == "": "open" else: "middle-end"
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:atom,mark:mark,cols:0,rows:0}
     else if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
@@ -3193,6 +3226,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $sans_depth = 0
     my $top = start "mrow" level false
     my $parents: list surrounding = []
+    my $divided: list (int,box) = []
     my $rise = 0
     my $cells = []
     my adjust = wrap and f.tex and (f.alphabet == "" or is_ams f.alphabet)
@@ -3380,6 +3414,16 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         else:
             &skip = true
             parent
+        if p.atom == "middle":
+            if prev.mark == "" or prev.a.id < 0: builtin::abort "missing middle operand"
+            &divided = [(builtin::length $parents,prev.a)] + $divided
+            &top = frame {tag:"mrow",level:prev.level,tight:prev.tight,a:empty,b:empty,c:empty,atom:"",mark:prev.mark,cols:0,rows:0}
+            next
+        if p.atom == "middle-end":
+            my (body,rest) = divided_pair f prev p.mark (builtin::length $parents) $divided
+            &divided = rest
+            &top = push(f, start "mrow" prev.level prev.tight, body, "inner")
+            next
         // A formula argument adds a row. Recover the original class of
         // a single placeholder such as dot in || \arg; ||_(K,E) before
         // the bars and their script join the surrounding expression.
@@ -3471,7 +3515,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my area = p.rows * p.cols
             &cells = pop_cells $cells area
         &top = reduced
-    if $implicit or builtin::length $parents > 0: builtin::abort "unclosed MathML"
+    if $implicit or builtin::length $parents > 0 or builtin::length $divided > 0: builtin::abort "unclosed MathML"
     // The initial mrow has no closing tag in the input.
     my last = finish_row f $top
     my head = $whole

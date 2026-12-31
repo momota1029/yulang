@@ -524,15 +524,31 @@ impl Output {
         Ok(())
     }
 
-    fn fixed(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+    // Fixed pairs and lr groups with explicit separators need both
+    // endpoints. Leave other lr expressions to the ordinary row parser.
+    fn explicit_pair(&mut self, n: &Node, xs: &[Item], fixed: bool) -> Check<bool> {
         let group;
-        let (l, r, body) = match xs {
-            [N(g)] => {
-                let (l, r) = delimiters(g).ok_or_else(|| unsupported(g))?;
+        let grouped = match xs {
+            [N(g)] if delimiters(g).is_some() => {
                 group = items(g);
-                (l, r, group.as_slice())
+                Some((g, group.as_slice()))
             }
-            [a, body @ .., b] => {
+            _ => None,
+        };
+        if !fixed
+            && !grouped
+                .map_or(xs, |(_, part)| part)
+                .iter()
+                .any(|x| symbol(x) == "middle")
+        {
+            return Ok(false);
+        }
+        let (l, r, mut body) = match (grouped, xs) {
+            (Some((g, inner)), _) => {
+                let (l, r) = delimiters(g).ok_or_else(|| unsupported(g))?;
+                (l, r, inner)
+            }
+            (_, [a, body @ .., b]) => {
                 let (l, r) = match (symbol(a), symbol(b)) {
                     ("brace.l", "brace.r") => ("{", "}"),
                     ("angle.l" | "⟨", "angle.r" | "⟩") => ("⟨", "⟩"),
@@ -549,14 +565,38 @@ impl Output {
         if body.is_empty() {
             return Err(error(n, Cause::Arity));
         }
-        self.push("<mrow><mo stretchy='false'>");
+        let fence = if fixed {
+            "<mo stretchy='false'>"
+        } else {
+            "<mo fence='true' stretchy='true'>"
+        };
+        self.push("<mrow>");
+        self.push(fence);
         self.push(l);
         self.push("</mo>");
+        // Each fragment is its own math list, so e.g. the plus in
+        // \middle|+y is unary. All the bars share one stretching axis.
+        while let Some(at) = body.iter().position(|x| symbol(x) == "middle") {
+            let [_, N(arg), rest @ ..] = &body[at..] else {
+                return Err(unsupported(n));
+            };
+            if fixed
+                || at == 0
+                || rest.is_empty()
+                || !arguments(arg)
+                || !matches!(items(arg).as_slice(), [item] if symbol(item) == "bar")
+            {
+                return Err(unsupported(arg));
+            }
+            self.row(n, &body[..at])?;
+            self.push("<mo separator='true' stretchy='true' lspace='0em' rspace='0em'>|</mo>");
+            body = rest;
+        }
         self.row(n, body)?;
-        self.push("<mo stretchy='false'>");
+        self.push(fence);
         self.push(r);
         self.push("</mo></mrow>");
-        Ok(())
+        Ok(true)
     }
 
     fn row(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
@@ -952,6 +992,9 @@ impl Output {
                     "infer" => self.inference(g, &inner)?,
                     "array" => self.array(g, &inner)?,
                     "lr" => {
+                        if self.explicit_pair(g, &inner, false)? {
+                            return Ok(());
+                        }
                         // A paired norm is a single scalable group, even
                         // when its glyphs fit at the ordinary text size.
                         // Keep the closing bar inside the script nucleus.
@@ -979,7 +1022,9 @@ impl Output {
                             self.math_row(g, &inner, false, true)?;
                         }
                     }
-                    "fixed" => self.fixed(g, &inner)?,
+                    "fixed" => {
+                        self.explicit_pair(g, &inner, true)?;
+                    }
                     "big" | "Big" | "bigg" | "Bigg" => {
                         let [T(t)] = inner.as_slice() else {
                             return Err(error(g, Cause::Arity));

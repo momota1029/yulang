@@ -2869,6 +2869,54 @@ amsart(size=SIZE, microtype=true, manuscript::get())
     roundtrip_positions(root, yulang, tex, yu, 390)
 
 
+def check_middle_bars(root, yulang, size=11):
+    # Neither side of \middle has the automatic spacing of \mid.
+    # The tallest operand sets the required size even across two bars.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += r"""\begin{document}
+Compare $a\left\{x\middle|P(x)\right\}b$ and $x\mid P(x)$.
+\[a\left\{x\middle|P(x)\right\}_i b + x\Bigm|P(x)\]
+A tall operand can precede the first separator.
+\[\left(\frac{x}{y}\middle|+z\middle|t\right)\]
+The last operand can also be the tallest.
+\[\left\{B(x)\ \middle|\ \begin{array}{l}x>0\\ y>0\\ z>0\end{array}\right\}\]
+The two groups have independent heights.
+\[\left\langle x\middle|\left\{y\middle|\frac{1}{y}\right\}\right\rangle\]
+This identity completes the comparison.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Compare $ a lr(brace.l x middle(bar) P(x) brace.r)b $ and $ x mid P(x) $.
+
+$$ a lr(brace.l x middle(bar) P(x) brace.r)_i b+x Big(mid) P(x) $$
+
+A tall operand can precede the first separator.
+
+$$ lr((frac(x,y) middle(bar) +z middle(bar) t)) $$
+
+The last operand can also be the tallest.
+
+$$ lr(brace.l B(x)" " middle(bar) " " array("l"; x>0; y>0; z>0) brace.r) $$
+
+The two groups have independent heights.
+
+$$ lr(⟨x middle(bar) lr(brace.l y middle(bar) frac(1,y) brace.r)⟩) $$
+
+This identity completes the comparison.
+""".replace("SIZE", str(size))
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 160)
+    assert returned.count(r"\middle|") == 7
+    assert r"\mid " in returned and r"\Bigm|" in returned
+    assert r"\right\}_{i}" in returned
+
+
 def check_scalable_norms(root, yulang, size=11):
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
     tex += r"""\begin{document}
@@ -3940,7 +3988,7 @@ if __name__ == "__main__":
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_power_fences, check_tall_pairs,
-                     check_scalable_norms, check_long_arrow_limits,
+                     check_scalable_norms, check_middle_bars, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,

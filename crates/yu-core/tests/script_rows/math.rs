@@ -36,6 +36,38 @@ fn evaluation_bar_is_scoped_to_lr_and_never_reinterprets_a_pair() {
 }
 
 #[test]
+fn middle_bars_are_stretchy_separators_scoped_to_their_lr_pair() {
+    let ml = output(
+        r#"say ('$lr(brace.l x middle(bar) P(x) middle(bar) lr([y middle(bar) z]) brace.r)_i + a mid b + Big(mid)$).mathml"#,
+    );
+    let bar = "<mo separator='true' stretchy='true' lspace='0em' rspace='0em'>|</mo>";
+    assert_eq!(ml.matches(bar).count(), 3, "{ml}");
+    assert!(
+        ml.contains("<msub><mrow><mo fence='true' stretchy='true'>{</mo>"),
+        "{ml}"
+    );
+    assert!(
+        ml.contains("<mo fence='true' stretchy='true'>]</mo>"),
+        "{ml}"
+    );
+    assert!(ml.contains("<mo>∣</mo>"), "{ml}");
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "middle(bar)",
+        "x middle(bar) y",
+        "fixed((x middle(bar) y))",
+        "lr(x middle(bar) y)",
+        "lr((middle(bar) y))",
+        "lr((x middle(bar)))",
+        "lr(brace.l x middle(mid) y brace.r)",
+        "lr(brace.l x middle(bar,bar) y brace.r)",
+    ] {
+        let src = format!("say ('$ {body} $).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}
+
+#[test]
 fn fixed_and_scalable_norms_can_nest_inside_explicit_scripts() {
     let ml = output(r#"say ('$lr(|| fixed(|| A ||)_2 ||)_p + || B ||$).mathml"#);
     assert_eq!(ml.matches("<mo stretchy='true'>‖</mo>").count(), 2, "{ml}");

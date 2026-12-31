@@ -110,13 +110,16 @@ impl Formula<'_, '_> {
                 // The missing left delimiter still fixes the scope of
                 // the evaluation bar, including nested \left ... \right.
                 self.emit("lr(");
-                self.row(
+                let parts = self.row(
                     End::Fence {
                         close: "|",
                         prefix: Some("right"),
                     },
                     depth + 1,
                 )?;
+                if parts.middle {
+                    return Err("middle delimiter needs a visible pair".into());
+                }
                 self.emit(" |)");
                 return Ok(());
             }
@@ -195,7 +198,7 @@ impl Formula<'_, '_> {
         let start = self.out.text.len() - left.len();
         let body = self.out.text.len();
         let operators_before = self.tall_operators;
-        let comma = self.row(End::Fence { close, prefix }, depth + 1)?;
+        let parts = self.row(End::Fence { close, prefix }, depth + 1)?;
         // Ordinary TeX marks stay on the baseline even around a tall
         // fraction or an iterated power. Keep short calls as f(x), and
         // reserve explicit fixed pairs for content that would grow.
@@ -228,7 +231,7 @@ impl Formula<'_, '_> {
         if matches!(open, r"\|" | r"\Vert")
             && prefix.is_none()
             && (!fixed || scripted_parameter)
-            && !comma
+            && !parts.comma
             && !value.contains('|')
         {
             let bar = if self.out.text[..start].ends_with('|') {
@@ -260,6 +263,8 @@ impl Formula<'_, '_> {
         // that need a wrapper for commas or nested bars stay short too.
         if fixed || prefix.is_none() && left == "lr(|| " {
             self.fix_pair(start, first_use, left);
+        } else if parts.middle && !left.starts_with("lr(") {
+            self.wrap_pair(start, first_use, left, "lr");
         }
         Ok(())
     }
@@ -297,19 +302,19 @@ impl Formula<'_, '_> {
     // Shift only the nested macro sites. A direct alias has its own
     // site at the callee, before the opening parenthesis.
     pub(super) fn fix_pair(&mut self, start: usize, first_use: usize, left: &str) {
+        self.wrap_pair(start, first_use, left, "fixed");
+    }
+
+    fn wrap_pair(&mut self, start: usize, first_use: usize, left: &str, name: &str) {
         let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
         let (skip, prefix, suffix) = if left == "abs(" {
-            (4, "fixed(| ", " |)")
+            (4, format!("{name}(| "), " |)")
         } else if left.starts_with("lr(") {
-            (3, "fixed(", "")
+            (3, format!("{name}("), "")
         } else {
-            (0, "fixed(", ")")
+            (0, format!("{name}("), ")")
         };
-        let prefix = if gap {
-            format!(" {prefix}")
-        } else {
-            prefix.into()
-        };
+        let prefix = if gap { format!(" {prefix}") } else { prefix };
         self.out.text.replace_range(start..start + skip, &prefix);
         for usage in &mut self.out.uses[first_use..] {
             usage.yu_start += prefix.len() - skip;

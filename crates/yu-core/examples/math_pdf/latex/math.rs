@@ -89,6 +89,9 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     if tag == "mo" && (n.has_attribute("minsize") || n.has_attribute("maxsize")) {
         return fixed_delimiter(n).map(|_| ());
     }
+    if tag == "mo" && (n.has_attribute("separator") || n.attribute("fence") == Some("true")) {
+        return row::validate_divider(n);
+    }
     if tag == "mo" && n.attributes().len() == 2 {
         let spacing = match n.text() {
             Some("⟺" | "⟹" | "⟸") => Some("0.555556em"),

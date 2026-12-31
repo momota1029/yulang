@@ -905,10 +905,14 @@ fn aligned_equation_keeps_one_label_and_native_annotations() {
         "{yu}"
     );
     assert!(
-        yu.contains("xrightarrow(f)") && yu.contains("brace.l z mid z>0 brace.r"),
+        yu.contains("xrightarrow(f)") && yu.contains("brace.l z middle(bar) z>0 brace.r"),
         "{yu}"
     );
-    assert!(render_latex(yu).contains(r"\underbrace"));
+    let latex = render_latex(yu);
+    assert!(
+        latex.contains(r"\underbrace") && latex.contains(r"\middle|"),
+        "{latex}"
+    );
     for bad in [
         tex.replace("aligned}", "aligned}[l]"),
         tex.replace(r"\xrightarrow", r"\xrightarrow[k"),

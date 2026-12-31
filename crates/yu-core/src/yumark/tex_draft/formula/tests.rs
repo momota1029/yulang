@@ -447,6 +447,46 @@ fn operator_words_recover_math_spacing_and_limit_placement() {
 }
 
 #[test]
+fn middle_separators_stay_in_their_own_scalable_pair() {
+    for (tex, expected) in [
+        (
+            r"\left\{x\middle|P(x)\right\}",
+            "lr(brace.l x middle(bar) P(x) brace.r)",
+        ),
+        (
+            r"\left(a\middle \vert b\middle|c\right)_i",
+            "lr((a middle(bar) b middle(bar) c))_i",
+        ),
+        (r"\left|a\middle|b\right|", "lr(| a middle(bar) b |)"),
+        (r"(b+\left[x\middle|y\right])", "(b+lr([x middle(bar) y]))"),
+        (r"\left\{x\mid y\right\}", "lr(brace.l x mid y brace.r)"),
+    ] {
+        let out = translate(tex, false, &mut |_| Ok(None)).unwrap();
+        assert_eq!(out.text, expected, "{tex}");
+        assert!(!out.normalized_size, "{tex}");
+    }
+    let source = r"\left(\A\middle|\left|\A\middle|\A\right|\right)";
+    let out = translate(source, false, &mut |name| {
+        Ok((name == "A").then_some(Target::Value))
+    })
+    .unwrap();
+    assert_eq!(out.uses.len(), 3);
+    for site in out.uses {
+        assert_eq!(&source[site.start..site.end], r"\A");
+        assert_eq!(&out.text[site.yu_start..site.yu_end], "A");
+    }
+    for bad in [
+        r"a\middle|b",
+        r"\left\{x\middle.y\right\}",
+        r"\left(\middle|y\right)",
+        r"\left(x\middle|\right)",
+        r"\left(x\middle|\middle|y\right)",
+    ] {
+        assert!(simple(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn sized_middle_bars_keep_their_relation_class() {
     for size in ["big", "Big", "bigg", "Bigg"] {
         for tex in [
