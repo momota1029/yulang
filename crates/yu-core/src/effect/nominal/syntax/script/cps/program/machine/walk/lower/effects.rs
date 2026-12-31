@@ -27,7 +27,9 @@ impl<const T: bool> Builder<'_, '_, T> {
             self.plan.code.push(Step::Abort(payload));
             return Some(true);
         }
-        let (response, table, _) = self.vm.ssa_handler(key)?;
+        let (response, table, Some(_)) = self.vm.ssa_handler(key)? else {
+            return None;
+        };
         self.plan.handler = Some(Handler::Resume { key, table });
         let state = self.reserve(1)?;
         self.plan.code.push(Step::Request(payload, state));

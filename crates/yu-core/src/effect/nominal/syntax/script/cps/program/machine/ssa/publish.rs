@@ -66,7 +66,7 @@ impl<const T: bool> Machine<'_, T> {
                 };
                 if let Some(h) = body.handler {
                     let sent = usize::try_from(args.state[h.count]).ok()?;
-                    self.ssa_commit(h.key, sent, installs, args.state[h.value])?;
+                    self.ssa_commit(h.key, sent, installs, h.value.map(|i| args.state[i]))?;
                     self.report.ssa_requests += sent;
                 } else {
                     self.serial = self.serial.checked_add(installs)?;

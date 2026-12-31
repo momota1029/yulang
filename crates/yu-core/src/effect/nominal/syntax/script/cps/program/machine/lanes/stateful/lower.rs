@@ -68,7 +68,8 @@ struct Builder<'a> {
     first: u32,
     end: usize,
     fuel: usize,
-    request: bool,
+    request: Request,
+    control: &'a [Arm],
     slots: usize,
     plan: Plan,
 }
@@ -80,13 +81,17 @@ pub(super) fn build(
     end: usize,
     resolve: &dyn Fn(Place) -> Option<Repr>,
 ) -> Option<Runner> {
+    let Instr::Enter(table, _) = p.code[pc - 1] else {
+        return None;
+    };
     let mut b = Builder {
+        control: &p.handlers[table].arms,
         p,
         resolve,
         first: item,
         end,
         fuel: LIMIT,
-        request: false,
+        request: Request::None,
         slots: 2,
         plan: Plan {
             inner: None,
@@ -550,10 +555,16 @@ impl Builder<'_> {
                 Instr::Leave(Src::Unit) => {
                     return self.commit(path, None);
                 }
-                // A word payload might have a closed handler in SSA.
-                // Unit sends (including last) cannot supply a word.
-                Instr::Send(_, _, payload) => {
-                    self.request |= !matches!(payload, Src::Unit);
+                // An outer handler may supply a closed response even to ().
+                // The loop's own last, next and redo remain local exits.
+                Instr::Send(_, key, payload) => {
+                    if !self.control.iter().any(|a| a.operation == key) {
+                        if !matches!(payload, Src::Unit) {
+                            self.request = Request::Value;
+                        } else if matches!(self.request, Request::None) {
+                            self.request = Request::Unit(key);
+                        }
+                    }
                     break;
                 }
                 _ => break,

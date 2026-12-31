@@ -92,7 +92,7 @@ struct Plan {
 struct HandlerState {
     table: usize,
     key: usize,
-    value: usize,
+    value: Option<usize>,
     count: usize,
 }
 #[derive(Default)]
