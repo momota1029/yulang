@@ -184,7 +184,7 @@ fn column_argument(ty: &Node) -> Option<Node> {
     let name = bare_name(ty)?;
     if !matches!(
         spelled(ty, &name).as_ref(),
-        "list" | "array" | "opt" | "std::data::opt::opt"
+        "list" | "array" | "opt" | "std::data::opt::opt" | "std::prelude::opt"
     ) {
         return None;
     }

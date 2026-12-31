@@ -311,8 +311,8 @@ impl Driver<'_> {
             return self.expect_symbol(value, &tags, site);
         }
         let qualified_opt = self.qualified_opt_annotation(ty);
-        let (name, resolved, length) = if qualified_opt {
-            ("opt".to_owned(), self.lib.exports.owner("opt"), 3)
+        let (name, resolved, length) = if let Some((owner, length)) = qualified_opt {
+            ("opt".to_owned(), Some(owner), length)
         } else {
             let (resolved, length) = self.annotated_enum(ty).unzip();
             let name = identifier(ty)?;
@@ -321,7 +321,7 @@ impl Driver<'_> {
                 _ => (name, resolved, length.unwrap_or(0)),
             }
         };
-        let valid = if qualified_opt || resolved != self.types.owner(&name) {
+        let valid = if qualified_opt.is_some() || resolved != self.types.owner(&name) {
             self.all_tags(
                 &value,
                 |tag| matches!(tag, Tag::Enum(key) if Some(key.owner) == resolved),

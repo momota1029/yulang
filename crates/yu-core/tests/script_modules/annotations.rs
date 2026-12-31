@@ -761,6 +761,7 @@ fn a_named_type_is_accepted_in_every_written_place() {
         "owner::inner::item",
         "std::prelude::ref _ str",
         "std::control::var::ref _ str",
+        "std::prelude::opt int",
         "std::data::opt::opt int",
         "here",
         "list here",
