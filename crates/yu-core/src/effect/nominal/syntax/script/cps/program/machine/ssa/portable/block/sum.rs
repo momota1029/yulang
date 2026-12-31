@@ -29,7 +29,10 @@ impl Block {
         let (Body::Linear(steps), Sink::One(acc)) = (&self.body, &self.sink) else {
             return None;
         };
-        if steps.last()?.dst != *acc || !(1..=lanes::MAX_CELLS).contains(&len) {
+        if steps.last()?.dst != *acc
+            || !(1..=lanes::MAX_CELLS).contains(&len)
+            || steps.iter().any(|s| matches!(s.op, Binary::Divide(_)))
+        {
             return None;
         }
         let n = len as i64;
