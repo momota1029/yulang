@@ -1,5 +1,5 @@
 //! ScalarTrie.read_join and packedWork_le. Only the variable numbers
-//! after renaming are keys. One arena per immutable Boundary.
+//! after renaming are keys. One arena per set of stable buckets.
 use super::{Boundary, Id, PortMap, Terms};
 
 #[derive(Default)]

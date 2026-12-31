@@ -1,6 +1,5 @@
-//! Symbolic scalar projections within a single immutable boundary.
-//! CarrierShare.selected_eq fixes names first. ScalarShare.reuse_exact
-//! then shares the unions of the resulting variable buckets.
+//! Symbolic scalar projections with fixed edges and capture cuts.
+//! Negative scans can append names outside the visited region.
 use super::*;
 
 mod trie;
@@ -67,33 +66,71 @@ impl Boundary {
         self.values.entry(root).or_default().push(carrier);
     }
 
-    pub(super) fn reader<'a>(&'a self, g: &'a Graph) -> Reader<'a> {
+    pub(super) fn reader<'a, 'g>(&'a self, g: &'g Graph) -> Reader<'a, 'g> {
         Reader {
             env: self,
+            series: Series::new(g),
+        }
+    }
+}
+
+pub(super) struct Reader<'a, 'g> {
+    pub(super) env: &'a Boundary,
+    pub(super) series: Series<'g>,
+}
+
+// Only scalar state survives a structural scan. A new series is
+// required across renaming (folds::group) or a change of captures.
+pub(super) struct Series<'g> {
+    pub(super) g: &'g Graph,
+    walked: bool,
+    batch: Option<Box<Batch>>,
+}
+
+impl<'g> Series<'g> {
+    pub(super) fn new(g: &'g Graph) -> Self {
+        Self {
             g,
             walked: false,
             batch: None,
         }
     }
+
+    // ProjectionSupport.Valid.add_name. Even a previously unnamed
+    // predecessor can change a result stored at a different root.
+    pub(super) fn adding_name(&mut self, root: Id) {
+        if self.batch.as_ref().is_some_and(|b| b.cones.contains(root)) {
+            self.batch = None;
+            self.walked = false;
+        }
+    }
+
+    pub(super) fn read(&mut self, env: &Boundary, i: Id, pos: bool) -> Ty {
+        let g = self.g;
+        let mut reader = Reader {
+            env,
+            series: std::mem::replace(self, Self::new(g)),
+        };
+        let ty = reader.read(i, pos);
+        *self = reader.series;
+        ty
+    }
 }
 
-pub(super) struct Reader<'a> {
-    pub(super) env: &'a Boundary,
-    pub(super) g: &'a Graph,
-    walked: bool,
-    batch: Option<Box<Batch>>,
-}
-
-impl Reader<'_> {
+impl Reader<'_, '_> {
     pub(super) fn scalar(&mut self, i: Id) -> (Vec<Id>, Bound) {
-        let (env, g) = (self.env, self.g);
+        let (env, g) = (self.env, self.series.g);
         let root = g.value_root(i);
         // Most small signatures have no shared paths. Defer allocation
-        // until a second nontrivial request in this immutable batch.
-        if shallow(g, root) || !std::mem::replace(&mut self.walked, true) {
+        // until a second nontrivial request in this series.
+        if shallow(g, root) || !std::mem::replace(&mut self.series.walked, true) {
             return env.scalar(g, i);
         }
-        let got = self.batch.get_or_insert_default().project(env, g, root);
+        let got = self
+            .series
+            .batch
+            .get_or_insert_default()
+            .project(env, g, root);
         // Preserve the ordered traversal certificates and compare the
         // actual answer with the independent traversal on every test read.
         #[cfg(test)]

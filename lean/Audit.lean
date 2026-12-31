@@ -1436,6 +1436,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ElementsWave.wave_exact
 #print axioms Yulang.UnifiedInference.ElementsWave.residual
 #print axioms Yulang.UnifiedInference.ElementsWave.silent
+#print axioms Yulang.ProjectionSupport.Valid.add_name
+#print axioms Yulang.ProjectionSupport.reuse_exact
+#print axioms Yulang.ProjectionSupport.fresh_changes
 #print axioms Yulang.UnifiedInference.OperandDemand.preserved
 #print axioms Yulang.UnifiedInference.OperandDemand.steps
 #print axioms Yulang.UnifiedInference.OperandDemand.exact

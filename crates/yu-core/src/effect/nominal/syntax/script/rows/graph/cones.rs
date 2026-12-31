@@ -25,6 +25,10 @@ struct Frame<T> {
 }
 
 impl<T: Copy> Cones<T> {
+    pub(super) fn contains(&self, id: Id) -> bool {
+        self.states.contains_key(&id)
+    }
+
     fn enter(&mut self, i: Id, summary: T) {
         let slot = self.active.len();
         self.states.insert(i, State::Active(slot));

@@ -8,7 +8,7 @@ mod binders;
 #[cfg(test)]
 mod origins;
 mod scalars;
-use scalars::Reader;
+use scalars::{Reader, Series};
 mod spreads;
 #[cfg(test)]
 mod structural;
@@ -353,7 +353,7 @@ impl Graph {
             });
         }
         drop(order_reader);
-        let displays = env.displays(self, &mut left)?;
+        let displays = env.displays(&mut Series::new(self), &mut left)?;
         let mut pending = Vec::new();
         if let Some(calls) = self.result_calls.as_deref() {
             for call in calls.iter().filter(|r| r.choice.is_none()) {
@@ -629,7 +629,11 @@ impl Boundary {
 
     // A receiver may depend on an associated item or the result of
     // division. Project it after those variables have been introduced.
-    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<FormatRequirement>> {
+    fn displays(
+        &mut self,
+        series: &mut Series<'_>,
+        left: &mut usize,
+    ) -> Option<Vec<FormatRequirement>> {
         fn open(t: &Ty) -> bool {
             match t {
                 Ty::Top | Ty::Packed(_) => false,
@@ -644,10 +648,11 @@ impl Boundary {
         // all earlier demands at each use. Keep source order separately.
         let mut seen = HashMap::<(Formatting, Vec<Id>), Vec<(Bound, usize)>>::new();
         let mut demands = Vec::<FormatRequirement>::new();
+        let g = series.g;
         for &(id, role) in &g.displays {
             let explicit = role == Formatting::Display && g.explicit_display.contains(&id);
-            self.scan(g, id, true, left, 0)?;
-            let receiver = self.read(g, id, true);
+            self.scan_with(series, id, true, left, 0)?;
+            let receiver = series.read(self, id, true);
             if !open(&receiver) {
                 continue;
             }
@@ -811,6 +816,7 @@ impl Boundary {
                 .push(item);
         }
         let mut demands = Vec::with_capacity(len);
+        let mut series = Series::new(g);
         for &(source, ref key, item) in requests() {
             let (inputs, lower) = if key.is_some()
                 && g.variants
@@ -819,13 +825,13 @@ impl Boundary {
             {
                 // Group by the owner port. A parameter of the owner
                 // does not identify the entire receiver.
-                self.scan(g, source, true, left, 0)?;
+                self.scan_with(&mut series, source, true, left, 0)?;
                 (vec![source], Bound::NEVER)
             } else {
                 if !g.leaf(source) {
                     return None;
                 }
-                let Ty::Output(inputs, lower) = self.read(g, source, true) else {
+                let Ty::Output(inputs, lower) = series.read(self, source, true) else {
                     return None;
                 };
                 if (inputs.is_empty() && !g.fixed_receiver(lower, key.as_ref()))
@@ -841,7 +847,7 @@ impl Boundary {
                 }
                 let i = selector.port;
                 let (nominal, vars, lower) = if g.leaf(i) {
-                    let Ty::Output(vars, lower) = self.read(g, i, true) else {
+                    let Ty::Output(vars, lower) = series.read(self, i, true) else {
                         return None;
                     };
                     (None, vars, lower)
@@ -861,8 +867,8 @@ impl Boundary {
                         .consumed
                         .iter()
                         .map(|&(arg, invariant)| {
-                            self.scan(g, arg, true, left, 0)?;
-                            Some((Arc::new(self.read(g, arg, true)), invariant))
+                            self.scan_with(&mut series, arg, true, left, 0)?;
+                            Some((Arc::new(series.read(self, arg, true)), invariant))
                         })
                         .collect::<Option<_>>()?,
                     nominal,
@@ -884,7 +890,7 @@ impl Boundary {
                     g.ports[item].upper.map(ItemBound::Scalar)
                 } else if self.indexed.contains(&item) || g.products.contains_key(&item) {
                     Some(ItemBound::Views(smallvec::smallvec![Arc::new(
-                        self.read(g, item, false)
+                        series.read(self, item, false)
                     )]))
                 } else {
                     let (head, _) = g.variants.get(&item)?;
@@ -899,6 +905,7 @@ impl Boundary {
                 key,
             });
         }
+        drop(series);
         let mut grouped = super::folds::group(demands, &mut self.values, shared)?;
         // Read type arguments after grouping has identified common
         // associated outputs, including those of preceding demands.
@@ -941,6 +948,18 @@ impl Boundary {
     }
 
     fn scan(&mut self, g: &Graph, i: Id, pos: bool, left: &mut usize, depth: usize) -> Option<()> {
+        self.scan_with(&mut Series::new(g), i, pos, left, depth)
+    }
+
+    fn scan_with(
+        &mut self,
+        series: &mut Series<'_>,
+        i: Id,
+        pos: bool,
+        left: &mut usize,
+        depth: usize,
+    ) -> Option<()> {
+        let g = series.g;
         if pos && g.closed_nominals.contains(&i) {
             self.packed.insert(i, Packed::collect(g, i, left)?);
             return Some(());
@@ -971,7 +990,7 @@ impl Boundary {
                         if !g.leaf(id) && !g.lists.get(&id).is_some_and(|&c| g.leaf(c)) {
                             return None;
                         }
-                        self.scan(g, id, positive, left, depth + 1)?;
+                        self.scan_with(series, id, positive, left, depth + 1)?;
                     }
                 }
             }
@@ -985,8 +1004,8 @@ impl Boundary {
                     self.tails.entry(g.row_root(path)).or_default().push(path);
                 }
             }
-            self.scan(g, a.input, !pos, left, depth + 1)?;
-            self.scan(g, a.output, pos, left, depth + 1)?;
+            self.scan_with(series, a.input, !pos, left, depth + 1)?;
+            self.scan_with(series, a.output, pos, left, depth + 1)?;
         } else if let Some((head, item)) = g.variants.get(&i) {
             if !pos && !g.enum_sites.contains_key(&i) {
                 return None;
@@ -1005,7 +1024,7 @@ impl Boundary {
                     .or_default()
                     .push(a.latent);
             } else {
-                self.scan(g, *item, pos, left, depth + 1)?;
+                self.scan_with(series, *item, pos, left, depth + 1)?;
             }
         } else if let Some(&item) = g.lists.get(&i) {
             if g.indexed_inputs.contains_key(&i) {
@@ -1048,8 +1067,8 @@ impl Boundary {
                 if appended {
                     self.appended.insert(item);
                 }
-                self.scan(
-                    g,
+                self.scan_with(
+                    series,
                     item,
                     pos || fixed || supplied || appended,
                     left,
@@ -1112,18 +1131,18 @@ impl Boundary {
                 {
                     for &j in &origins {
                         if g.provided.contains(&j) || g.sealed_record_views.contains(&j) {
-                            self.scan(g, j, true, left, depth + 1)?;
+                            self.scan_with(series, j, true, left, depth + 1)?;
                         }
                     }
                     self.origins.insert(i, origins);
                 }
             }
             if pos && let Some(spread) = g.spreads.get(&i) {
-                self.scan_tail(g, spread.tail, left, depth + 1)?;
+                self.scan_tail(series, spread.tail, left, depth + 1)?;
             }
             for (key, &item) in fields {
                 if pos || g.exposes(i, key) {
-                    self.scan(g, item, pos, left, depth + 1)?;
+                    self.scan_with(series, item, pos, left, depth + 1)?;
                 }
             }
         } else if !pos {
@@ -1134,10 +1153,12 @@ impl Boundary {
                     .push((g.named_values.get(&i).copied().unwrap_or(i), site.clone()));
             }
             if !g.ports[i].annotated {
+                let root = g.value_root(i);
+                series.adding_name(root);
                 #[cfg(test)]
-                self.sources.entry(g.value_root(i)).or_default().push(i);
+                self.sources.entry(root).or_default().push(i);
                 self.values
-                    .entry(g.value_root(i))
+                    .entry(root)
                     .or_default()
                     .push(g.named_values.get(&i).copied().unwrap_or(i));
             }
@@ -1156,7 +1177,7 @@ impl Boundary {
                 products.sort_unstable();
                 products.dedup();
                 for &id in &products {
-                    self.scan(g, id, true, left, depth + 1)?;
+                    self.scan_with(series, id, true, left, depth + 1)?;
                 }
                 self.alternatives.insert(i, products);
             }
@@ -1342,15 +1363,15 @@ impl Boundary {
     }
 }
 
-impl Reader<'_> {
+impl Reader<'_, '_> {
     fn read(&mut self, i: Id, pos: bool) -> Ty {
         let env = self.env;
         #[cfg(test)]
-        env.reading.enter(self.g);
+        env.reading.enter(self.series.g);
         if pos && let Some(t) = env.packed.get(&i) {
             let ty = Ty::Packed(t.clone());
             #[cfg(test)]
-            env.reading.returned(env, self.g, i, pos, &ty);
+            env.reading.returned(env, self.series.g, i, pos, &ty);
             return ty;
         }
         self.read_open(i, pos)
@@ -1359,7 +1380,7 @@ impl Reader<'_> {
     // The members of a join, exposing the parameters of a constructor that
     // several of them share. A closed block has no slots to join.
     fn read_member(&mut self, ids: &[Id], i: Id) -> Ty {
-        let g = self.g;
+        let g = self.series.g;
         let head = |id: &Id| g.variants.get(id).map(|(head, _)| head);
         if head(&i).is_some_and(|x| {
             joins::by_slot(x)
@@ -1375,7 +1396,7 @@ impl Reader<'_> {
     }
 
     fn read_open(&mut self, i: Id, pos: bool) -> Ty {
-        let (env, g) = (self.env, self.g);
+        let (env, g) = (self.env, self.series.g);
         let p = &g.ports[i];
         let ty = if pos && p.top {
             Ty::Top

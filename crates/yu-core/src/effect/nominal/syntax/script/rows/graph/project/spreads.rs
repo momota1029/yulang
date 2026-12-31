@@ -29,14 +29,14 @@ impl Scans {
 impl Boundary {
     pub(super) fn scan_tail(
         &mut self,
-        g: &Graph,
+        series: &mut Series<'_>,
         tail: Id,
         left: &mut usize,
         depth: usize,
     ) -> Option<()> {
         #[cfg(test)]
         if self.spread_scans.bypass {
-            return self.scan(g, tail, true, left, depth);
+            return self.scan_with(series, tail, true, left, depth);
         }
         // Positive data visits only install deterministic entries by port
         // (origins, packed heads and alternatives). All are already present.
@@ -53,7 +53,7 @@ impl Boundary {
         }
         let arrows = self.spread_scans.arrows;
         let before = *left;
-        self.scan(g, tail, true, left, depth)?;
+        self.scan_with(series, tail, true, left, depth)?;
         if arrows == self.spread_scans.arrows {
             self.spread_scans.tails.insert(
                 tail,
@@ -125,14 +125,15 @@ mod tests {
         g.product_inputs.insert(tail, smallvec::smallvec![a, b]);
         let mut env = Boundary::default();
         let mut left = TREE_LIMIT;
-        env.scan_tail(&g, tail, &mut left, 3).unwrap();
+        let mut series = Series::new(&g);
+        env.scan_tail(&mut series, tail, &mut left, 3).unwrap();
         let cost = env.spread_scans.tails[&tail].cost;
         assert_eq!(cost, 5);
         for depth in [1, 3, 5, 126, 127, 128] {
             for fuel in [cost - 1, cost, cost + 1] {
                 let mut direct = Boundary::default();
                 let (mut left, mut other) = (fuel, fuel);
-                let result = env.scan_tail(&g, tail, &mut left, depth);
+                let result = env.scan_tail(&mut series, tail, &mut left, depth);
                 assert_eq!(result, direct.scan(&g, tail, true, &mut other, depth));
                 if result.is_some() {
                     assert_eq!(left, other);
@@ -157,8 +158,9 @@ mod tests {
         let tail = product(&mut g, inner);
         let mut env = Boundary::default();
         let mut left = TREE_LIMIT;
+        let mut series = Series::new(&g);
         for _ in 0..2 {
-            env.scan_tail(&g, tail, &mut left, 1).unwrap();
+            env.scan_tail(&mut series, tail, &mut left, 1).unwrap();
         }
         assert!(env.spread_scans.tails.is_empty());
         assert_eq!(env.values[&input], [input, input]);
