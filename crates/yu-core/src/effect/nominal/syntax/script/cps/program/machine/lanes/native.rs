@@ -11,51 +11,8 @@ pub(in super::super) mod emit;
 mod function;
 pub(in super::super) use function::Function;
 
-#[derive(Default)]
-pub(super) struct Cache(Vec<Entry>);
-
-struct Entry {
-    code: Kernel,
-    slices: [bool; 2],
-    pending: usize,
-    compiled: Option<Executable>,
-}
-
-impl Cache {
-    pub(super) fn get(&mut self, code: &Kernel, grid: &Grid) -> Option<&Executable> {
-        let slices = [
-            matches!(grid.rows, Axis::Values(_)),
-            matches!(grid.cols, Axis::Values(_)),
-        ];
-        let n = grid.height.checked_mul(grid.width)?;
-        // Bound both lookup and compilation work per execution.
-        let entry = if let Some(i) = self
-            .0
-            .iter()
-            .position(|e| e.slices == slices && e.code == *code)
-        {
-            &mut self.0[i]
-        } else {
-            if self.0.len() == 8 {
-                return None;
-            }
-            self.0.push(Entry {
-                code: code.clone(),
-                slices,
-                pending: 32_768,
-                compiled: None,
-            });
-            self.0.last_mut()?
-        };
-        if entry.pending != 0 {
-            entry.pending = entry.pending.saturating_sub(n);
-            if entry.pending == 0 {
-                entry.compiled = Executable::new(code, slices);
-            }
-        }
-        entry.compiled.as_ref()
-    }
-}
+mod cache;
+pub(super) use cache::Cache;
 
 // Each axis is a slice or an arithmetic range checked at the boundary.
 // Lengths, captures and the initial accumulator change on every call.
