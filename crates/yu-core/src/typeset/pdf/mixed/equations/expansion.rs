@@ -4,13 +4,14 @@ use super::super::{Page, runs::Content};
 use super::{Object, Paragraph};
 use std::{collections::BTreeMap, sync::Arc};
 
-/// A mark placed on the baseline of an inline object. Coordinates are in
-/// thousandths of the surrounding em. For roman ink, supply the character
-/// and its TFM advance. Other marks remain fixed.
+/// A mark in an inline object. Coordinates are in thousandths of the
+/// surrounding em, measured from its baseline. Only a Roman glyph on the
+/// main horizontal list supplies a character and a TFM advance.
 #[derive(Clone, Copy, PartialEq)]
 pub struct MathFragment {
     pub id: usize,
     pub x: u32,
+    pub y: i32,
     pub roman: Option<(char, u32)>,
 }
 
@@ -50,7 +51,11 @@ impl Paragraph {
             let mut edge = 0;
             for part in &pieces {
                 let advance = part.roman.map_or(0, |(_, w)| w);
-                if part.x < edge || part.x > obj.width || advance > obj.width - part.x {
+                if part.x < edge
+                    || part.x > obj.width
+                    || advance > obj.width - part.x
+                    || (part.y != 0 && part.roman.is_some())
+                {
                     width = 0;
                     break;
                 }
@@ -97,7 +102,7 @@ impl Formula {
                 page.expanded_object(part.id, left, y, size, ink, amount);
                 preceding += advance;
             } else {
-                page.object(part.id, left, y, size, ink);
+                page.object(part.id, left, y + part.y as f32 * size / 1000., size, ink);
             }
         }
     }

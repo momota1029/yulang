@@ -9,6 +9,7 @@ import argparse
 from collections import Counter
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -2794,6 +2795,40 @@ amsart(lmodern=true, microtype=true, manuscript::get())
     assert any(line["key"] == "family" for line in ref[0]["lines"]), ref
 
 
+def check_script_expansion(root, yulang, size=11, lmodern=False):
+    # The letter and digit are on the main list. The scripts are boxes.
+    # At 11 pt excluding both nuclei changes a break in the first paragraph.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, microtype=true, manuscript::get())
+
+...
+
+""".replace("SIZE", str(size))
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\\usepackage{lmodern}\n"
+        yu = yu.replace("amsart(", "amsart(lmodern=true, ")
+    tex += "\\usepackage{microtype}\n\\begin{document}\n"
+    content = (
+        "The leading coefficient $2^n$ and the sum $3_k+4^m$ appear in the first estimate. "
+        r"The same bound applies to $2^{-1/2}\Gamma^{\infty}$ and to $2^m\Gamma^n$. "
+        "We obtain the result from this identity by taking a limit.\n\n"
+        "For each $n$ write $A_n=2^n$ and $B_n=3^n$. If $n$ is positive, the difference "
+        "between these two expressions is given by $3^n-2^n$. We use the previous estimate "
+        "again to give a lower bound.\n\n"
+        "An index $2_i^k$ or $3^{a+b}$ may appear at the next endpoint. Compare the terms "
+        "$2^n$ and $3^n$ in the same expression. The calculation requires no further estimates."
+    )
+    tex += content + "\n\\end{document}\n"
+    content = content.replace(r"2^{-1/2}\Gamma^{\infty}", "2^(-1 slash 2) Gamma^infinity")
+    content = content.replace(r"\Gamma", " Gamma").replace("{a+b}", "(a+b)")
+    yu += re.sub(r"\$([^$]+)\$", r"$ \1 $", content) + "\n"
+    roundtrip_positions(root, yulang, tex, yu, 390)
+
+
 def check_scalable_norms(root, yulang, size=11):
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
     tex += r"""\begin{document}
@@ -3845,6 +3880,10 @@ if __name__ == "__main__":
                                        (10, "expansion", True, False)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check_tag_protrusion(Path(tmp), Path(path).resolve(), size, mode, right, lm)
+        for size in (10, 11, 12):
+            for lmodern in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check_script_expansion(Path(tmp), Path(path).resolve(), size, lmodern)
         for size in range(8, 13):
             for mode in ("microtype", "expansion", "protrusion"):
                 for lmodern in (False, True):
