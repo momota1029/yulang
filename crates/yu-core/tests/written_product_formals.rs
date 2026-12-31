@@ -1,6 +1,7 @@
 #![cfg(feature = "syntax")]
-//! A closed inhabited positional argument must be matched in full,
-//! even when the function is never invoked.
+//! A positional argument must be matched in full, even when the
+//! function is never invoked. Only a component written as never
+//! leaves the other tests without a value to miss.
 use std::{fs, process::Command};
 use yu_core::effect::nominal::syntax::{Cause, Prelude, script::cps::Error};
 
@@ -204,6 +205,92 @@ fn record_aliases_keep_the_pattern_scope() {
                 if run {
                     assert_eq!(out.stdout, b"2\n", "{source}");
                 }
+            }
+        }
+    }
+}
+
+// The preflight is not a replacement for lowering or type-alias checking.
+// Preserve these separately from the accepted tuple and record controls.
+#[test]
+fn inhabited_witness_leaves_existing_subset_limits_in_place() {
+    let cases: Vec<(String, String, String, Option<String>)> = serde_json::from_str(include_str!(
+        "fixtures/written-product-formal-deferred.json"
+    ))
+    .unwrap();
+    let lib = Prelude::standard().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deferred.yu");
+    for (source, span, cause, output) in cases {
+        let start = source.find(&span).unwrap();
+        let range = start..start + span.len();
+        let script = lib.compile_script(source.clone().into());
+        let inspection = lib.inspect_script(source.clone().into());
+        let cps = lib.compile_cps_program_at(source.clone().into(), None);
+        if let Some(expected) = &output {
+            let (inspected, _) = inspection.unwrap_or_else(|e| panic!("{source}: {e:?}"));
+            for executable in [
+                script.unwrap_or_else(|e| panic!("{source}: {e:?}")),
+                inspected,
+            ] {
+                let mut stdout = Vec::new();
+                executable.run(&mut stdout, 65536).unwrap();
+                assert_eq!(&stdout, expected.as_bytes(), "{source}");
+            }
+            let Err(Error::OutsideSubset(issue)) = cps else {
+                panic!("expected the experimental subset limit for {source}");
+            };
+            assert_eq!(format!("{:?}", issue.cause), cause, "{source}");
+            assert_eq!(issue.range, range, "{source}");
+        } else {
+            let Err(Error::Script(issue)) = cps else {
+                panic!("expected the ordinary source diagnostic for {source}");
+            };
+            for issue in [
+                script.err().expect(&source),
+                inspection.err().expect(&source),
+                issue,
+            ] {
+                assert_eq!(format!("{:?}", issue.cause), cause, "{source}");
+                assert_eq!(issue.range, range, "{source}");
+            }
+        }
+        fs::write(&path, &source).unwrap();
+        for mode in [
+            vec!["check", "--types-full"],
+            vec!["run"],
+            #[cfg(feature = "cps-experiment")]
+            vec!["run", "--experimental-cps"],
+        ] {
+            let run = mode[0] == "run";
+            let experimental = mode.contains(&"--experimental-cps");
+            let out = Command::new(env!("CARGO_BIN_EXE_yuami"))
+                .args(mode)
+                .arg(&path)
+                .output()
+                .unwrap();
+            if let Some(expected) = &output
+                && !experimental
+            {
+                assert!(out.status.success(), "{source}: {out:?}");
+                if run {
+                    assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+                }
+            } else {
+                assert!(
+                    !out.status.success() && out.stdout.is_empty(),
+                    "{source}: {out:?}"
+                );
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let message = if output.is_some() {
+                    format!("outside the experimental CPS subset ({cause})")
+                } else {
+                    cause.clone()
+                };
+                assert!(
+                    stderr.contains(&format!(":{start}..{}: {message}", range.end)),
+                    "{source}: {stderr}"
+                );
             }
         }
     }

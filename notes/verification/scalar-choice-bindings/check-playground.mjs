@@ -35,10 +35,11 @@ for (const {name, source, error} of invalid) {
   assert.deepEqual(result.roots, [], name);
 }
 
-// A bare declaration name is not a test. An alias outside a value
+// The name of a function is not a test, unlike the head of a value
+// binding. An alias outside a value
 // annotation retains the original nominal value, before conversion.
 for (const [source, expected] of [
-  ['my true=42\nmy false=3\nsay (true,false,if true: 1 else: 0)', '(true, false, 1)\n'],
+  ['my true x=42\nmy false x=3\nsay (true,false,if true: 1 else: 0)', '(true, false, 1)\n'],
   ['struct user_id { value: int }\ncast (x: user_id): int = x.value\nmy ((x:int) as y)=user_id {value:3}\nsay (x,y.value)', '(3, 3)\n'],
   ['struct user_id { value: int }\ncast (x: user_id): int = x.value\npub f(((x:int) as y))=(x,y)\nsay f(user_id {value:3})', '(3, 3)\n'],
   ['struct user_id { value: int }\ncast (x: user_id): int = x.value\npub f((((..0 | 1..) as x):int) as y)=(x,y)\nsay f(user_id {value:3})', '(3, 3)\n'],

@@ -297,7 +297,12 @@ fn complete(
             .fold_defaults()
             .filter(|n| d.fold_default(n).is_some()),
     );
-    names.extend(d.effects.catalog.method_names());
+    names.extend(
+        d.effects
+            .catalog
+            .method_names()
+            .filter(|name| d.effects.catalog.has_method_at(name, site)),
+    );
     if d.attached.fold_method("fold") {
         names.insert("fold");
     }

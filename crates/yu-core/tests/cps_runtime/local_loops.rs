@@ -2,8 +2,12 @@
 //! The small cases keep the normal VM exercised even after loop selection.
 use super::*;
 
+#[path = "local_loops/forward.rs"]
+mod forward;
 #[path = "local_loops/long.rs"]
 mod long;
+#[path = "local_loops/ordered.rs"]
+mod ordered;
 
 #[test]
 fn signed_division_preserves_truncation_and_widens_at_the_operation() {

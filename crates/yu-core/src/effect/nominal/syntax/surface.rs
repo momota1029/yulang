@@ -40,7 +40,10 @@ pub(super) struct Sites {
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
     pub programs: Vec<super::prelude::ScriptModule>,
-    pub needs_pattern_checks: bool,
+    // A pattern that may miss, a qualified type name, or any type name
+    // in a member of a declaration. All are checked where they are
+    // written, even if the body never runs.
+    pub needs_site_checks: bool,
     // Sorted starts in the projected file. None requests a full walk.
     pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
     pub case_blocks: bool,
@@ -175,7 +178,7 @@ fn project_tree<const COLLECT: bool>(
                 }
                 if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
                 {
-                    sites.needs_pattern_checks |= check_binding_head(node, offset)?;
+                    sites.needs_site_checks |= check_binding_head(node, offset)?;
                 }
                 if node.kind() == K::PolymorphicVariantType.into() {
                     check_tag_names(node, offset)?;
@@ -183,7 +186,7 @@ fn project_tree<const COLLECT: bool>(
                 if node.kind() == K::PatternTypeAnnotation.into() {
                     annotations.push(rowan::TextSize::from(offset as u32));
                 }
-                if !sites.needs_pattern_checks
+                if !sites.needs_site_checks
                     && node.kind() == K::PatternTypeAnnotation.into()
                     && frame.node.kind() == K::Pattern.into()
                     && frame
@@ -204,7 +207,7 @@ fn project_tree<const COLLECT: bool>(
                                     && !super::spellings(head).eq([(K::Identifier, "_")])
                         })
                 {
-                    sites.needs_pattern_checks = true;
+                    sites.needs_site_checks = true;
                 }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));
@@ -227,6 +230,13 @@ fn project_tree<const COLLECT: bool>(
                         offset..offset + usize::from(node.text_len()),
                         Cause::RefutableParameter,
                     ));
+                }
+                if !sites.needs_site_checks
+                    && (node.kind() == K::TypePathTail.into()
+                        || node.kind() == K::TypeExpression.into() && in_member(&stack)
+                        || may_miss(node, &stack) && binding_pattern(&stack))
+                {
+                    sites.needs_site_checks = true;
                 }
                 stack.push(Frame::new(node, offset));
             }
@@ -512,6 +522,47 @@ fn binding_pattern(stack: &[Frame<'_>]) -> bool {
         }
     }
     false
+}
+
+fn in_member(stack: &[Frame<'_>]) -> bool {
+    stack.iter().any(|frame| {
+        let kind = frame.node.kind();
+        kind == K::DeclarationCompanion.into()
+            || kind == K::ActDeclaration.into()
+            || kind == K::CastDeclaration.into()
+    })
+}
+
+// A pattern of just this name can be a test instead of a binder.
+fn tested_name(word: &str) -> bool {
+    matches!(word, "true" | "false" | "nil")
+}
+
+// The spellings of §3b that can leave a value out. A constructor opened by
+// the program has no spelling of its own; its scope asks for the check.
+fn may_miss(node: &GreenNodeData, stack: &[Frame<'_>]) -> bool {
+    let kind = node.kind();
+    if kind == K::IntegerPattern.into()
+        || kind == K::RangePattern.into()
+        || kind == K::ListPattern.into()
+        || kind == K::PatternPathTail.into()
+    {
+        return true;
+    }
+    if kind == K::StringLiteral.into() {
+        return stack
+            .last()
+            .is_some_and(|f| f.node.kind() == K::Pattern.into());
+    }
+    if kind == K::IdentifierPattern.into() {
+        return super::spellings(node).any(|(_, word)| tested_name(word));
+    }
+    // The outer application of a binding head defines a function.
+    (kind == K::PatternCallTail.into() || kind == K::PatternMlApplicationTail.into())
+        && stack
+            .len()
+            .checked_sub(2)
+            .is_none_or(|i| stack[i].node.kind() != K::BindingHeader.into())
 }
 
 // §3b.1 / Fresh.Binders.exact_scan: a product binding introduces a set of

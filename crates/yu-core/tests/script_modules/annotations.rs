@@ -707,3 +707,93 @@ fn direct_value_arguments_result_and_qualified_aliases() {
         prints(&source, None, "3\n");
     }
 }
+
+const PLACES: [&str; 14] = [
+    "our f(x: T) = 7",
+    "our f = \\(x: T) -> 7",
+    "our f() =\n    my g = \\(x: T) -> 7\n    1",
+    "our f() =\n    my g(x: T) = 7\n    1",
+    "our f(x: list (T)) = 7",
+    "our f(x: (T, int)) = 7",
+    "our f(x: {a: T, b: int}) = 7",
+    "our f(x: (T) -> int) = 7",
+    "our f(x: int -> T) = 7",
+    "struct h {r: T}",
+    "struct h {r: int} with:\n    our q.m(x: T) = 7",
+    "enum e = tag (T) | wait",
+    "enum e {tag {r: T}, wait}",
+    "act a:\n    our op: () -> int\n    our h(x: T, y: int) = 7",
+];
+
+// §2.1, §4.2. No use of the place is needed to resolve what it names.
+#[test]
+fn every_written_place_resolves_the_namespace_of_its_type() {
+    for (ty, missing) in [
+        ("absent::foo", "absent"),
+        ("absent::ref _ str", "absent"),
+        ("std::nowhere::foo", "std::nowhere"),
+        ("std::nowhere::deep::foo", "std::nowhere::deep"),
+        ("std::nothing", "std::nothing"),
+        ("std::data::list::nothing", "nothing"),
+        ("std::data::list::ref _ str", "ref"),
+        ("missing", "missing"),
+        ("list missing", "missing"),
+        ("int -> missing", "missing"),
+    ] {
+        for place in PLACES {
+            let source = place.replace('T', ty);
+            let flat = refused(&format!("{source}\nsay 3"), None);
+            assert_eq!(flat.cause, Cause::Unknown(missing.into()), "{source}");
+            let child = refused("mod s;\nsay 3", Some(&source));
+            assert_eq!(child.cause, Cause::Unknown(missing.into()), "{source}");
+            assert_eq!(child.source.unwrap().file_name().unwrap(), "s.yu");
+            assert_eq!(child.range, flat.range, "{source}");
+        }
+    }
+}
+
+#[test]
+fn a_named_type_is_accepted_in_every_written_place() {
+    let owner = "struct here {value: int}\nmod owner:\n    pub struct ref 'a {value: 'a}\n    pub struct item {value: int}\n    pub mod inner:\n        pub struct item {value: int}\n";
+    for ty in [
+        "owner::ref int",
+        "owner::item",
+        "owner::inner::item",
+        "std::prelude::ref _ str",
+        "std::control::var::ref _ str",
+        "std::data::opt::opt int",
+        "here",
+        "list here",
+        "int -> here",
+    ] {
+        for place in PLACES {
+            let source = format!("{owner}{}", place.replace('T', ty));
+            prints(&format!("{source}\nsay 3"), None, "3\n");
+            prints("mod s;\nsay 3", Some(&source), "3\n");
+        }
+    }
+    // A module of the program hides the library of the same name.
+    let own = "mod std:\n    pub mod nowhere:\n        pub struct foo {value: int}\n";
+    for place in PLACES {
+        let source = format!("{own}{}", place.replace('T', "std::nowhere::foo"));
+        prints("mod s;\nsay 3", Some(&source), "3\n");
+    }
+}
+
+#[test]
+fn a_missing_type_namespace_is_reported_before_cps_lowering() {
+    use yu_core::effect::nominal::syntax::script::cps::Error;
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "our f = \\(r: absent::ref _ str) -> 7\nsay 3",
+        "enum e {tag {r: std::nowhere::foo}, wait}\nsay 3",
+        "enum e {tag {r: std::nowhere::foo}, wait}",
+    ] {
+        let direct = lib.compile_script(source.into()).err().expect(source);
+        assert!(matches!(direct.cause, Cause::Unknown(_)), "{source}");
+        let Err(Error::Script(cps)) = lib.compile_cps_program_at(source.into(), None) else {
+            panic!("accepted: {source}");
+        };
+        assert_eq!((cps.cause, cps.range), (direct.cause, direct.range));
+    }
+}

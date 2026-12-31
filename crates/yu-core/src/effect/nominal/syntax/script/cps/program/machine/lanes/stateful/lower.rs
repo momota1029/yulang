@@ -11,7 +11,9 @@ const MAX_BRANCHES: usize = 12;
 #[derive(Clone, Copy)]
 enum Name {
     Number(Slot, Kind),
-    Array(Slot, Kind),
+    // Column, element kind and number of stores visible at the load.
+    // Copies keep the same prefix even across later stores.
+    Array(Slot, Kind, u8),
     Table,
     Row(rows::Fields),
     Unused,
@@ -36,11 +38,14 @@ struct Path {
     // may overwrite a pre-existing register or extend the live prefix.
     locals: SmallVec<[Name; 8]>,
     stores: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
-    indexed: Option<(Slot, Slot, Slot)>,
+    indexed: Stores,
     rows: rows::Writes,
     // Reads that dominate this path. Branches inherit the prefix,
     // never a sibling's reads. Slots are single-assignment until Commit.
     reads: [Option<(Slot, Slot, Slot)>; MAX_ARRAYS],
+    // Ordered.reuse. A repeated subscript like i+1 can then forward
+    // directly from a store, including through a saved array version.
+    integers: [Option<(Arithmetic, Slot, Slot, Slot)>; MAX_STORES],
     facts: [u64; 2],
     calls: usize,
 }
@@ -63,6 +68,7 @@ struct Builder<'a> {
     first: u32,
     end: usize,
     fuel: usize,
+    request: bool,
     slots: usize,
     plan: Plan,
 }
@@ -73,13 +79,14 @@ pub(super) fn build(
     item: u32,
     end: usize,
     resolve: &dyn Fn(Place) -> Option<Repr>,
-) -> Option<Plan> {
+) -> Option<Runner> {
     let mut b = Builder {
         p,
         resolve,
         first: item,
         end,
         fuel: LIMIT,
+        request: false,
         slots: 2,
         plan: Plan {
             inner: None,
@@ -94,9 +101,10 @@ pub(super) fn build(
     let path = Path {
         locals: smallvec::smallvec![Name::Number(ITEM, Kind::Int)],
         stores: SmallVec::new(),
-        indexed: None,
+        indexed: Stores::default(),
         rows: SmallVec::new(),
         reads: [None; MAX_ARRAYS],
+        integers: [None; MAX_STORES],
         facts: [0; 2],
         calls: 0,
     };
@@ -112,7 +120,7 @@ pub(super) fn build(
                 .inputs
                 .iter()
                 .any(|v| matches!(v.place, Place::Cell(_)))))
-    .then_some(plan)
+    .then(|| Runner::new(plan, b.request))
 }
 
 impl Builder<'_> {
@@ -129,7 +137,7 @@ impl Builder<'_> {
             return Some(Name::Number(input.slot, input.kind));
         }
         if let Some(i) = self.plan.vectors.iter().position(|v| v.place == place) {
-            return Some(Name::Array(i as Slot, self.plan.vectors[i].kind));
+            return Some(Name::Array(i as Slot, self.plan.vectors[i].kind, 0));
         }
         if self.plan.table.is_some_and(|t| t.place == place) {
             return Some(Name::Table);
@@ -153,7 +161,7 @@ impl Builder<'_> {
                     kind,
                     written: false,
                 });
-                Some(Name::Array(id, kind))
+                Some(Name::Array(id, kind, 0))
             }
             _ => None,
         }
@@ -218,19 +226,41 @@ impl Builder<'_> {
                     path.stores.push((dst, src));
                 }
             }
-            (Name::Array(id, k), [PathItem::Index(at)]) if t == k && path.indexed.is_none() => {
+            (Name::Array(id, k, _), [PathItem::Index(at)]) if t == k => {
                 let index = self.read(path, *at)?.at(Kind::Int)?;
-                self.plan.vectors[id as usize].written = true;
-                path.indexed = Some((id, index, src));
+                path.indexed.push((id, index, src))?;
             }
             _ => return None,
         }
         Some(())
     }
 
-    // No reads are lowered after an indexed store. A previous read
-    // from this column with this same index slot has therefore succeeded
-    // with the same word, even when its local name has gone out of scope.
+    // Ordered.read and Ordered.latest. The most recent exact match
+    // supplies a checked base at Commit. Later indices may still alias it.
+    fn updated(&mut self, path: &mut Path, id: Slot, index: Slot, visible: u8) -> Option<Slot> {
+        let stores = path.indexed;
+        let writes = stores.as_slice().get(..visible as usize)?;
+        let (mut prior, rest) = match writes
+            .iter()
+            .rposition(|&(col, at, _)| col == id && at == index)
+        {
+            Some(i) => (writes[i].2, &writes[i + 1..]),
+            None => (self.lookup(path, id, index, 1)?, writes),
+        };
+        for &(col, at, value) in rest {
+            if col == id {
+                let out = self.slot()?;
+                self.plan
+                    .code
+                    .push(Op::Forward(out, index, at, value, prior));
+                prior = out;
+            }
+        }
+        Some(prior)
+    }
+
+    // Lookup always reads the input version. Never cache a forwarded
+    // word here, even when the original local has gone out of scope.
     // A table and individual vectors never coexist. Consequently each
     // id has one fixed width, including on reuses of a dominating read.
     fn lookup(&mut self, path: &mut Path, id: Slot, index: Slot, width: usize) -> Option<Slot> {
@@ -252,16 +282,31 @@ impl Builder<'_> {
         Some(out)
     }
 
-    fn binary(&mut self, path: &Path, op: Arithmetic, x: Src, y: Src) -> Option<Name> {
+    fn binary(&mut self, path: &mut Path, op: Arithmetic, x: Src, y: Src) -> Option<Name> {
         let (a, t) = self.read(path, x)?.scalar()?;
         let b = self.read(path, y)?.at(t)?;
-        let dst = self.slot()?;
         use Arithmetic::*;
         use Predicate::*;
+        if t == Kind::Int && matches!(op, Add | Sub | Mul) {
+            if let Some(&(_, _, _, dst)) = path
+                .integers
+                .iter()
+                .flatten()
+                .find(|&&(prev, x, y, _)| (prev, x, y) == (op, a, b))
+            {
+                return Some(Name::Number(dst, t));
+            }
+            let dst = self.slot()?;
+            path.integers.rotate_right(1);
+            path.integers[0] = Some((op, a, b, dst));
+            self.plan.code.push(Op::Binary(dst, t, op, a, b));
+            return Some(Name::Number(dst, t));
+        }
+        let dst = self.slot()?;
         // Both reads have already succeeded in source order. Only the
         // slots change places for greater-than, including unordered reals.
         let (test, x, y) = match (t, op) {
-            (Kind::Int, Add | Sub | Mul) | (Kind::Real, Add | Sub | Mul | Div) => {
+            (Kind::Real, Add | Sub | Mul | Div) => {
                 self.plan.code.push(Op::Binary(dst, t, op, a, b));
                 return Some(Name::Number(dst, t));
             }
@@ -302,7 +347,19 @@ impl Builder<'_> {
             .map(|&(_, x)| x != 0)
     }
 
-    fn commit(&mut self, path: Path, indexed: Option<Indexed>) -> Option<()> {
+    fn commit(&mut self, path: Path, fill: Option<Fill>) -> Option<()> {
+        // A store on a path ending in Stop never needs a writable column.
+        let writes = path.indexed.as_slice();
+        let indexed = match (fill, writes) {
+            (Some(fill), []) => Some(Indexed::Range(fill)),
+            (Some(_), _) => return None,
+            (None, []) => None,
+            (None, &[(id, i, x)]) => Some(Indexed::One(id, i, x)),
+            (None, _) => Some(Indexed::Many(path.indexed)),
+        };
+        for &(id, _, _) in writes {
+            self.plan.vectors[id as usize].written = true;
+        }
         let exit = Exit {
             writes: path.stores,
             indexed,
@@ -336,6 +393,7 @@ impl Builder<'_> {
                                 .map_or(slot, |&(_, src)| src);
                             Name::Number(from, t)
                         }
+                        Name::Array(id, kind, _) => Name::Array(id, kind, path.indexed.len),
                         array => array,
                     };
                     (dst, value)
@@ -344,7 +402,7 @@ impl Builder<'_> {
                     self.store(&mut path, r, x, key)?;
                     continue;
                 }
-                Instr::Binary(dst, op, x, y) => (dst, self.binary(&path, op, x, y)?),
+                Instr::Binary(dst, op, x, y) => (dst, self.binary(&mut path, op, x, y)?),
                 Instr::Primitive(dst, Builtin::Native(op), args, _) => {
                     // The caller excluded closed scalar activations.
                     let Some(kind) = IntegerDivision::primitive(op) else {
@@ -360,13 +418,13 @@ impl Builder<'_> {
                     path.calls += 1;
                     (dst, Name::Number(out, Kind::Int))
                 }
-                Instr::Index(dst, x, i) if path.indexed.is_none() && path.rows.is_empty() => {
+                Instr::Index(dst, x, i) if path.rows.is_empty() => {
                     let receiver = self.read(&path, x)?;
                     let index = self.read(&path, i)?.at(Kind::Int)?;
                     match receiver {
-                        Name::Array(id, kind) => (
+                        Name::Array(id, kind, visible) => (
                             dst,
-                            Name::Number(self.lookup(&mut path, id, index, 1)?, kind),
+                            Name::Number(self.updated(&mut path, id, index, visible)?, kind),
                         ),
                         Name::Table => {
                             let width = self.p.layouts[self.plan.table?.layout].keys.len();
@@ -487,14 +545,17 @@ impl Builder<'_> {
                     let Some(fill) = self.fill(&path, pc - 1) else {
                         break;
                     };
-                    return self.commit(path, Some(Indexed::Range(fill)));
+                    return self.commit(path, Some(fill));
                 }
                 Instr::Leave(Src::Unit) => {
-                    let one = path.indexed.map(|(id, i, x)| Indexed::One(id, i, x));
-                    return self.commit(path, one);
+                    return self.commit(path, None);
                 }
-                // In particular, a Send goes back through Step, Enter
-                // and the original visibility and continuation protocol.
+                // A word payload might have a closed handler in SSA.
+                // Unit sends (including last) cannot supply a word.
+                Instr::Send(_, _, payload) => {
+                    self.request |= !matches!(payload, Src::Unit);
+                    break;
+                }
                 _ => break,
             };
             path.write(dst, self.first, name)?;

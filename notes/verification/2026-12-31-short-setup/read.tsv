@@ -1,0 +1,6 @@
+caller	callee	inclusive
+ssa::portable::run	ssa::Buffer::materialize	55569
+ssa::Buffer::materialize	V::copy_int_words	55432
+V::copy_int_words	memcpy	55128
+stateful::Column::bind	V::writable_words	9217
+V::writable_words	Fill::take_words	9096

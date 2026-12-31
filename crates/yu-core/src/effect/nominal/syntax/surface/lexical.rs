@@ -88,6 +88,13 @@ pub(super) fn classify<'a>(
         NodeOrToken::Token(t) if simple_token(t) => Part::Plain(t),
         NodeOrToken::Token(_) => Part::Other,
         NodeOrToken::Node(n) => match YulangLanguage::kind_from_raw(n.kind()) {
+            // The ordinary projection must see this pattern to request the
+            // §3b.5 check. Taking only its token would skip that request.
+            K::IdentifierPattern
+                if bare_name(n).is_some_and(|word| super::tested_name(word.text())) =>
+            {
+                Part::Other
+            }
             K::IdentifierPattern | K::IdentifierExpression => {
                 bare_name(n).map_or(Part::Other, Part::Name)
             }
@@ -105,7 +112,7 @@ pub(in super::super) fn eligible(s: &Surface) -> bool {
         || !s.sites.local_libraries.is_empty()
         || !s.sites.programs.is_empty()
         || s.sites.control_names
-        || s.sites.needs_pattern_checks
+        || s.sites.needs_site_checks
         || s.sites.parser_actions
         || s.handlers
         || s.flow

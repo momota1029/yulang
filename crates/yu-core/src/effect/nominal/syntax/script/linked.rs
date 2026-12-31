@@ -122,6 +122,22 @@ pub(super) fn standard_type_path(
         .is_none_or(|part| applied && part.kind() != K::TypePathTail.into())
 }
 
+// A type written in a function or method of a nominal declaration, an
+// effect or a cast.
+fn member_type(ty: &Node) -> bool {
+    let mut binding = false;
+    for node in ty.ancestors().skip(1) {
+        match node.kind() {
+            K::BindingStatement => binding = true,
+            K::RoleDeclaration | K::ImplDeclaration => return false,
+            K::DeclarationCompanion | K::ActDeclaration => return binding,
+            K::CastDeclaration => return true,
+            _ => (),
+        }
+    }
+    false
+}
+
 impl<'link> Driver<'link> {
     pub(super) fn closed_enum_annotation(&self, ty: &Node) -> Option<usize> {
         if ty.children().any(|tail| tail.kind() != K::TypePathTail) {
@@ -304,6 +320,47 @@ impl<'link> Driver<'link> {
         Ok(())
     }
 
+    // §2.1, §4.2. A written type names a declaration, whether or not the
+    // program ever uses the parameter, field or constructor that holds it.
+    // Resolve the namespace of a path from the module of the written site.
+    // The names of an effect row have their own resolver.
+    pub(super) fn check_written_type_names(&self, item: &Node) -> Check<()> {
+        let Some(link) = self.link else {
+            return Ok(());
+        };
+        super::super::surface::visit_selected(
+            item,
+            |kind, in_row| matches!(kind, K::TypePathTail | K::TypeExpression) && !in_row,
+            |tail, _| {
+                // An ordinary function checks its bare names with its own
+                // signature. No other pass reads those of a member.
+                if tail.kind() == K::TypeExpression {
+                    if !member_type(&tail) || link.source_of(&tail).is_none() {
+                        return Ok(());
+                    }
+                    return self
+                        .check_signature_head_name(&tail, true)
+                        .map_err(|e| self.locate(&tail, e));
+                }
+                let Some(ty) = tail.parent().filter(|n| n.kind() == K::TypeExpression) else {
+                    return Ok(());
+                };
+                if tail
+                    .prev_sibling()
+                    .is_some_and(|n| n.kind() == K::TypePathTail)
+                    || ty.parent().is_some_and(|n| n.kind() == K::EffectRowType)
+                {
+                    return Ok(());
+                }
+                let Some(has_module) = link.authored_modules_at(&ty) else {
+                    return Ok(());
+                };
+                self.check_signature_path_head(has_module, &ty)
+                    .map_err(|e| self.locate(&ty, e))
+            },
+        )
+    }
+
     // Reuse the existing namespace and complete-export checks at just
     // one written type head, without entering arbitrary arguments.
     fn check_signature_path_head(&self, has_module: impl Fn(&str) -> bool, ty: &Node) -> Check<()> {
@@ -335,6 +392,16 @@ impl<'link> Driver<'link> {
                 };
                 if exported == Some(false) {
                     return Err(error(leaf, Cause::Unknown(leaf_name)));
+                }
+                if self.lib.standard_entry {
+                    let path = if modules.is_empty() {
+                        format!("std::{leaf_name}")
+                    } else {
+                        owner
+                    };
+                    if !super::super::Prelude::names_library_module(&path) {
+                        return Err(error(ty, Cause::Unknown(path)));
+                    }
                 }
             }
         }

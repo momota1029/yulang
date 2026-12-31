@@ -1,63 +1,67 @@
-# Totality in written product function arguments
+# Which product patterns can bind an entire input?
 
-A function parameter must match every value admitted by its written type,
-including when the declaration is unused (§2.1, §3.4, §3b.3, §3b.5, §4.2).
+A function parameter must match every input admitted by its declared type,
+even when nobody calls the function (§3.4, §3b.5). For example:
 
 ```yuami
-pub f((0,x):(int,int)) = x
+pub f((0,x):(int,list never)) = 7
 say 2
 ```
 
-The argument `(1,2)` belongs to the declared domain but cannot match the
-pattern. Likewise, a record with `a:1` cannot match the argument
-`({a:0}: {a:int})`. The preflight reports `RefutableParameter` at the
-literal in either case, independently of invocation.
+The input `(1,[])` has that type but does not match. The checker reports
+`RefutableParameter` at `0`, not at the first call. The same rule rejects
+`({a:0}:{a:int,b?:never})`: the record `{a:1,}` is a counterexample.
+Make `b` required instead and the record has no values, so its field test
+has nothing to miss. Likewise `never` as a tuple component is different
+from `list never` as a component. The empty list inhabits the latter.
 
-Each component of a written product must supply evidence of inhabitance.
-The check descends through closed positional products using either their
-written types or complete component annotations. A required record field
-is checked against its declared type by its label, not by declaration
-order. The other fields, including names bound in shorthand and omitted
-required fields, must also have inhabited written types. In each case,
-resolved scalar or Unit leaves provide witnesses; the first refutable
-leaf is reported only once the complete product's inhabitance is known.
-For example, an unmatched required `never` field does not give a record
-an inhabited domain. Record aliases retain their defining source and
-lexical scopes for their field types; pattern names remain in the caller's scope.
-An opened constructor named `true` is not a builtin Boolean literal, even
-when the written field type came from an alias in another module. Aliases
-and transparent grouping do not change totality.
-The structural alias resolver rejects cycles and limits expanded record
-size. The preflight also bounds its combined written-domain traversal,
-deferring when it cannot establish the witness within that budget.
+The ordinary binding check descends into tuples, records and constructor
+payloads; a literal can miss even without an annotation, as in
+`pub f((0:int,x))=x`. A pattern alternative keeps its own coverage check.
+When the ordinary check defers because a written type contains `never`
+or a structural alias, a product can still carry a counterexample. A scalar
+test in one field must miss a value of that field's type; the other required
+components must all admit values. For closed records, look up fields by
+label, including fields the pattern omits. Read a record alias's field types
+at its declaration, but interpret literals and opened constructor names in
+the pattern's scope. In particular, a constructor named `true` is not the
+builtin Boolean literal.
 
-The preflight defers inferred or unresolved components, `never`, nominal
-domains, optional/open records, repeated field declarations, defaults,
-spreads, overlapping annotations and product alternatives to their existing
-pattern typing. It does not change the optional/default rules, ordinary
-case matching, and the totality of valid product binders.
+The additional check does not infer missing domains, inspect patterns on
+optional fields, decide list-pattern coverage, or decide coverage of an
+alternative. A spread, a repeated field, overlapping annotations, an
+unresolved type, or reaching the bounded traversal limit leaves the original
+check in charge. A known list or omitted optional field can witness another
+component's failure; neither is itself a failing pattern.
 
-In the resolved §6 kernel,
-`Yulang.ScopedCasePatterns.TotalTyping.pair` composes total positional
-components and `TotalTyping.field` requires a required field in the input
-type and a total child pattern at that field's type.
-`TotalTyping.matches` (in `lean/Yulang/ScopedCaseTotal.lean`) proves that
-such a resolved, typed pattern matches every value of its input type.
-The check enforces the same necessary totality condition at the written
-source boundary, without adding a kernel rule or claiming that general
-Rust source resolution corresponds to that kernel.
+In the resolved kernel, `Yulang.ScopedCasePatterns.TotalTyping.pair` and
+`TotalTyping.field` combine total component patterns.
+[`TotalTyping.matches`](../../../lean/Yulang/ScopedCaseTotal.lean) proves that
+a resolved, total pattern matches every value of its input type. This does
+not prove that Rust source resolution corresponds to the kernel.
 
-The lexical fixture covers both imported and qualified record aliases,
-with the declaration and pattern scopes interchanged. Normal CLI and
-Playground execute the accepted controls; the experimental CPS frontend
-also checks their source but its inline-module runtime can report
-`OutsideSubset(Unsupported(ModDeclaration))`. Such a result is not a
-successful CPS execution.
-
-Run from the repository root:
+To check diagnostics, output and source spans in native and WebAssembly modes:
 
 ```sh
 cargo test -p yu-core --features syntax,cps-experiment --test written_product_formals
 (cd web/playground && npm run build:wasm)
 node notes/verification/written-product-formals/check-playground.mjs "$PWD"
 ```
+
+The lexical fixtures compare imported and qualified record aliases with the
+constructor opened on either side. A source-accepted inline module may still
+be outside the experimental CPS runtime subset; that is not a successful
+CPS execution.
+
+The witness examples `(1,[])` and `{a:1,}` describe the specified types,
+not successful invocations on the currently supported lowering paths.
+The rejection probes include both unused functions and calls with those
+values. The accepted controls exercise the dormant annotated binders;
+they do not claim that such invocations already work. The deferred
+fixture separates the experimental CPS limit for `[]:list never` from
+its ordinary frontend result. The separate observation fixture includes
+two aliases with fields of type `never`, one required and one optional.
+Compare those observations against the unchanged frontend rather than
+assuming the alias declarations support either field shape. In particular,
+an earlier diagnostic at the declaration does not demonstrate that a
+later pattern was accepted or rejected by the inhabitance check.

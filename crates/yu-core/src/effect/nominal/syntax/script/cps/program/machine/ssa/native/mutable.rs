@@ -22,6 +22,7 @@ pub(super) fn invoke(
     }
     let mut table = SmallVec::<[Descriptor; 2]>::new();
     for buffer in &mut *buffers {
+        buffer.materialize()?;
         let len = buffer.words.len();
         let limit = buffer.limit;
         buffer

@@ -4,6 +4,7 @@ use super::super::native::{Function, address, emit};
 use super::*;
 
 mod fill;
+mod recent;
 pub(super) mod table;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg,
@@ -15,8 +16,9 @@ use cranelift_frontend::FunctionBuilder;
 #[derive(Default)]
 pub(super) struct Site {
     seen: usize,
-    attempted: bool,
-    compiled: Option<Executable>,
+    probed: bool,
+    local: std::cell::OnceCell<Option<Executable>>,
+    shared: Option<Rc<recent::Entry>>,
 }
 
 impl Site {
@@ -27,39 +29,33 @@ impl Site {
         memory: &mut Memory<'_>,
         report: &mut Report,
     ) -> usize {
-        // An open interval often ends at the first item. Charge only
-        // completed work on such sites and never retry a failed build.
-        const THRESHOLD: usize = 32_768;
-        if !self.attempted && (self.seen >= THRESHOLD || (window.finite && window.len >= THRESHOLD))
-        {
-            self.attempted = true;
-            self.compiled = Executable::new::<TRACE>(plan);
-        }
         let mut start = 0;
-        if let Some(code) = &self.compiled {
-            // FirstColumn.tail: only a committed write may turn a
-            // deferred range into a slice. Never replay this item,
-            // even if the chosen arm did not write.
+        if let Some(code) = self.prepare::<TRACE>(plan, window) {
+            // FirstColumn.tail: a writable range needs a committed write.
+            // A uniform column can also stop on the first item without
+            // allocating. Never replay a completed item.
             if window.len > 1
-                && memory
-                    .iter()
-                    .any(|c| matches!(c, memory::Column::Range { owner: Some(_), .. }))
+                && memory.iter().any(|c| {
+                    matches!(
+                        c,
+                        memory::Column::Range { owner: Some(_), .. }
+                            | memory::Column::Uniform { .. }
+                    )
+                })
             {
-                if portable::run::<TRACE>(plan, window, memory, 0..1) == 0 {
+                if portable::run::<TRACE>(plan, window, memory.as_mut_slice(), 0..1) == 0 {
                     return 0;
                 }
                 start = 1;
             }
-            let prior = if TRACE { plan.inner_steps(window) } else { 0 };
+            let prior = plan.inner_steps(window);
             if let Some(n) = code.run(window, memory, start) {
-                if TRACE {
-                    report.local_native_steps += n + plan.inner_steps(window) - prior;
-                }
+                report.local_native_steps += n + plan.inner_steps(window) - prior;
                 return start + n;
             }
         }
-        let n = portable::run::<TRACE>(plan, window, memory, start..window.len);
-        self.seen = self.seen.saturating_add(n);
+        let n = portable::run::<TRACE>(plan, window, memory.as_mut_slice(), start..window.len);
+        self.record::<TRACE>(plan, n);
         n
     }
 }
@@ -126,6 +122,7 @@ impl Executable {
         let mut count = window.len.checked_sub(start)?;
         let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
         for (column, &mode) in memory.iter_mut().zip(&self.access) {
+            column.expand_uniform()?;
             let (data, len, first) = match (mode, column) {
                 (Access::Read | Access::ReadInt, memory::Column::Read(xs)) => {
                     (xs.as_ptr().cast_mut(), xs.len(), 0)
@@ -424,6 +421,10 @@ impl Body<'_> {
                         slots[dst as usize] = Some(self.load(f, id, index)?);
                     }
                 }
+                Op::Forward(dst, i, at, new, old) => {
+                    let hit = f.ins().icmp(IntCC::Equal, reg(i)?, reg(at)?);
+                    slots[dst as usize] = Some(f.ins().select(hit, reg(new)?, reg(old)?));
+                }
                 Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {
                     if let Op::Commit(i) = op {
@@ -496,8 +497,71 @@ impl Body<'_> {
             // the publication of the next iteration's scalar values.
             f.ins()
                 .store(MemFlagsData::new(), slots[x as usize]?, at, 0);
+        } else if let Some(Indexed::Many(stores)) = exit.indexed {
+            // A later guard may return to the iteration header. Emit
+            // every guard before the first store, even on repeated indices.
+            let mut pending = SmallVec::<[(_, _); MAX_STORES]>::new();
+            for &(id, i, x) in stores.as_slice() {
+                let index = slots[i as usize]?;
+                let column = self.checked(f, id, index)?;
+                if column.mode != Access::Write {
+                    return None;
+                }
+                pending.push((address(f, column.data, index), slots[x as usize]?));
+            }
+            for (at, value) in pending {
+                f.ins().store(MemFlagsData::new(), value, at, 0);
+            }
         }
         f.ins().jump(self.head, &args);
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_fourth_destination_keeps_the_completed_prefix_only() {
+        let vector = |i| Vector {
+            place: Place::Cell(Src::Local(i)),
+            kind: Kind::Int,
+            written: true,
+        };
+        let mut writes = Stores::default();
+        for id in 0..4 {
+            writes.push((id, ITEM, 2)).unwrap();
+        }
+        let plan = Plan {
+            inner: None,
+            table: None,
+            inputs: vec![],
+            vectors: (0..4).map(vector).collect(),
+            literals: vec![(2, 77)],
+            code: vec![Op::Commit(0)],
+            exits: vec![Exit {
+                writes: SmallVec::new(),
+                indexed: Some(Indexed::Many(writes)),
+                rows: Box::new([]),
+                calls: 0,
+            }],
+        };
+        let code = Executable::new::<false>(&plan).unwrap();
+        let mut window = Window {
+            first: 0,
+            len: 2,
+            finite: true,
+            slots: [0; BANK_WORDS],
+        };
+        let mut words = [[1, 2]; 4];
+        let mut columns: Memory<'_> = words
+            .iter_mut()
+            .enumerate()
+            .map(|(i, xs)| memory::Column::Write(&mut xs[..if i == 3 { 1 } else { 2 }]))
+            .collect();
+        assert_eq!(code.run(&mut window, &mut columns, 0), Some(1));
+        drop(columns);
+        assert_eq!(words, [[77, 2]; 4]);
     }
 }

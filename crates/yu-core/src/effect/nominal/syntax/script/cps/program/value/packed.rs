@@ -13,6 +13,7 @@ pub(in super::super) struct Packed {
 #[derive(Clone)]
 enum Storage {
     Vector(Vec<i64>),
+    Fill(Box<fill::Fill>),
     Pairs(Vec<[i64; 2]>),
     Series(Rc<series::Series>),
     Products(Rc<ProductColumn>),
@@ -20,6 +21,7 @@ enum Storage {
     Row(Rc<Vec<i64>>, usize, usize),
 }
 
+mod fill;
 mod layout;
 mod series;
 use layout::ProductColumn;
@@ -40,7 +42,11 @@ impl Sequence {
         let words = match storage {
             Storage::Vector(words) => words,
             Storage::Rows(words, _) => words.as_ref(),
-            Storage::Row(..) | Storage::Pairs(_) | Storage::Series(_) | Storage::Products(_) => {
+            Storage::Fill(_)
+            | Storage::Row(..)
+            | Storage::Pairs(_)
+            | Storage::Series(_)
+            | Storage::Products(_) => {
                 return None;
             }
         };
@@ -52,6 +58,22 @@ impl Sequence {
 }
 
 impl V {
+    // Direct access without materializing a fill. Require a whole dense
+    // integer vector. A prefix, a tail or a matrix row is not eligible.
+    pub(in super::super) fn direct_int_words(&self) -> Option<&[i64]> {
+        let Self::List(0, sequence) = self else {
+            return None;
+        };
+        let Sequence::Packed(Packed {
+            base: Base::Int,
+            storage: Storage::Vector(words),
+        }) = &**sequence
+        else {
+            return None;
+        };
+        Some(words)
+    }
+
     // Rc::make_mut detaches existing readers, including weak references
     // used to certify an immutable column. A matrix row has its own owner
     // and is materialized by the ordinary list update instead.
@@ -59,15 +81,17 @@ impl V {
         let Self::List(skip, sequence) = self else {
             return None;
         };
-        if !matches!(&**sequence, Sequence::Packed(Packed { base, storage: Storage::Vector(_) }) if *base == expected)
+        if !matches!(&**sequence, Sequence::Packed(Packed { base, storage: Storage::Vector(_) | Storage::Fill(_) }) if *base == expected)
         {
             return None;
         }
-        let Sequence::Packed(Packed {
-            storage: Storage::Vector(xs),
-            ..
-        }) = Rc::make_mut(sequence)
-        else {
+        let Sequence::Packed(data) = Rc::make_mut(sequence) else {
+            unreachable!()
+        };
+        if let Storage::Fill(f) = &mut data.storage {
+            data.storage = Storage::Vector(f.take_words()?);
+        }
+        let Storage::Vector(xs) = &mut data.storage else {
             unreachable!()
         };
         xs.get_mut(*skip as usize..)
@@ -141,6 +165,7 @@ impl Packed {
     pub(in super::super) fn vector(&self) -> Option<(Base, &[i64])> {
         let xs = match &self.storage {
             Storage::Vector(xs) => xs.as_slice(),
+            Storage::Fill(f) => f.words()?,
             Storage::Row(xs, start, end) => &xs[*start..*end],
             Storage::Rows(..) | Storage::Pairs(_) | Storage::Series(_) | Storage::Products(_) => {
                 return None;
@@ -175,6 +200,7 @@ impl Packed {
     pub(super) fn len(&self) -> usize {
         match &self.storage {
             Storage::Vector(data) => data.len(),
+            Storage::Fill(f) => f.len,
             Storage::Pairs(rows) => rows.len(),
             Storage::Series(rows) => rows.len(),
             Storage::Products(data) => data.words.len() / data.layout.width,
@@ -184,6 +210,9 @@ impl Packed {
     }
 
     pub(super) fn get(&self, i: usize) -> Run<V> {
+        if let Storage::Fill(f) = &self.storage {
+            return f.get(i).map(V::Small).ok_or(Invalid);
+        }
         if let Storage::Products(data) = &self.storage {
             let width = data.layout.width;
             let row = data.words.chunks_exact(width).nth(i).ok_or(Invalid)?;

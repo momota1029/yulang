@@ -1,0 +1,7 @@
+case engine median_us min_us max_us
+read yuami 5.576 5.5285 12.588
+read node 10.485 10.0177 16.8972
+read python 21.7812 21.0207 39.3438
+snapshot yuami 6.8035 5.569 7.8483
+snapshot node 10.923 10.2257 13.5757
+snapshot python 35.4918 33.5427 42.6968

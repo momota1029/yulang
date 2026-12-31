@@ -14,6 +14,7 @@ pub(super) struct Site {
     pub first: usize,
     pub end: usize,
     action: Action,
+    silent_exit: bool,
 }
 
 pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
@@ -65,7 +66,12 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
     b.locals.clear();
     b.locals.resize(first, Name::Empty);
     b.locals.push(Name::Value(index));
-    b.check = Some(Site { first, end, action });
+    b.check = Some(Site {
+        first,
+        end,
+        action,
+        silent_exit: false,
+    });
     b.traversal = Some(traversal::Context {
         globals,
         outer,
@@ -77,6 +83,11 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         prefix_base: None,
     });
     let code = b.lower(pc)?;
+    // With a store, send or stop on every lowered path, searching for
+    // the first marked item can never skip even one iteration.
+    if action == Action::First && !b.check?.silent_exit {
+        return None;
+    }
     if code.tuple || code.outputs.len() != 1 {
         return None;
     }
@@ -105,7 +116,9 @@ impl Builder<'_> {
         let slot = match (site.action, op) {
             (Action::First, _) => {
                 let bit = self.slot()?;
-                self.ops.push(Op::Bit(bit, !matches!(op, Instr::Leave(_))));
+                let silent = matches!(op, Instr::Leave(_));
+                self.check.as_mut()?.silent_exit |= silent;
+                self.ops.push(Op::Bit(bit, !silent));
                 bit
             }
             (_, Instr::Leave(Src::Unit)) => 0,

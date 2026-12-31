@@ -46,6 +46,21 @@ for (const [text, literal] of fixture('written-product-formal-lexical')) {
     assert.equal(result.stdout, '2\n', source);
   }
 }
+// Check the ordinary Playground result independently of CPS limitations.
+for (const [text, span, cause, output] of fixture('written-product-formal-deferred')) {
+  const source = prefix + text;
+  const result = fresh(source);
+  if (output !== null) {
+    assert.equal(result.error, null, source);
+    assert.equal(result.stdout, output, source);
+  } else {
+    const start = Buffer.byteLength(source.slice(0, source.indexOf(span)));
+    assert.equal(result.error?.message, cause, source);
+    assert.equal(result.error.start, start, source);
+    assert.equal(result.error.end, start + Buffer.byteLength(span), source);
+    assert.equal(result.stdout, '', source);
+  }
+}
 for (const [text, binder, invalidBinder] of [
   ['pub f((x,y):(int,int))=y\nsay 2', 'x,y', '0,y'],
   ['pub f ({a:x}: {a:int})=x\nsay 2', 'x}', '0}'],
@@ -69,4 +84,4 @@ for (const [text, binder, invalidBinder] of [
     p.free();
   }
 }
-console.log(`PASS ${negatives.length} negative and ${controls.length} control Playground cases, plus lexical alias and edit/restore checks`);
+console.log(`PASS ${negatives.length} negative and ${controls.length} control Playground cases, plus lexical alias, existing subset limits, and edit/restore checks`);

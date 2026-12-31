@@ -122,14 +122,10 @@ pub(super) fn run(
                 }
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
                 Read(c, x) => views.get(c as usize)?.get(get(x))?,
-                Peek(c, x) => {
-                    let array = &memory[c as usize];
-                    *array.words.get(usize::try_from(get(x)).ok()?)?
-                }
-                Size(c) => memory[c as usize].words.len() as i64,
+                Peek(c, x) => memory[c as usize].read(usize::try_from(get(x)).ok()?)?,
+                Size(c) => memory[c as usize].len() as i64,
                 Write(c, i, x) => {
-                    let array = &mut memory[c as usize];
-                    *array.words.get_mut(usize::try_from(get(i)).ok()?)? = get(x);
+                    memory[c as usize].write(usize::try_from(get(i)).ok()?, get(x))?;
                     continue;
                 }
                 Push(c, x) => {

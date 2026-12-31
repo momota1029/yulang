@@ -118,7 +118,7 @@ pub(super) struct Library {
     pub root: rowan::GreenNode,
     pub programs: Vec<ScriptModule>,
     pub control_names: bool,
-    pub needs_pattern_checks: bool,
+    pub needs_site_checks: bool,
     pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
     pub parser_actions: bool,
     pub args: bool,
@@ -361,7 +361,7 @@ impl ScriptModule {
             root: surface.root.green().into_owned(),
             programs: surface.sites.programs,
             control_names: surface.sites.control_names,
-            needs_pattern_checks: surface.sites.needs_pattern_checks,
+            needs_site_checks: surface.sites.needs_site_checks,
             pattern_type_starts: surface.sites.pattern_type_starts,
             parser_actions: surface.sites.parser_actions,
             args: surface.args,
@@ -546,6 +546,12 @@ impl Prelude {
         {
             return None;
         }
+        self.source_exports(key, module)
+    }
+
+    // Index declarations, not method names or names inherited from another
+    // module. Callers decide whether the source describes the entire namespace.
+    fn source_exports(&self, key: &'static str, module: Module) -> Option<Arc<DirectExports>> {
         let cached = self.modules.direct_exports.lock().ok()?.get(key).cloned();
         if let Some(exports) = cached {
             return exports;
@@ -596,11 +602,70 @@ impl Prelude {
         if self.standard_entry && path == "std::text::str" && name == "ref" {
             return Some(false);
         }
+        if self.standard_entry
+            && let Some((key, module @ (Module::Int | Module::Result))) = Module::values(path)
+            && key == path
+        {
+            // These leaf files define ordinary functions directly. Result
+            // also shares constructors with the prelude. Do not infer absence
+            // from this partial inventory, or use it for expression lookup.
+            let exports = self.source_exports(key, module)?;
+            return if exports.types.contains(name) {
+                Some(true)
+            } else if exports.names.contains(name) {
+                Some(false)
+            } else {
+                None
+            };
+        }
         Some(self.direct_exports(path)?.types.contains(name))
     }
 
     pub(super) fn direct_module_export(&self, path: &str, name: &str) -> Option<bool> {
         Some(self.direct_exports(path)?.names.contains(name))
+    }
+
+    /// Whether a path of the bundled library starts at one of its
+    /// modules. The rest can name a companion inside that module.
+    pub(super) fn names_library_module(path: &str) -> bool {
+        // These modules only supply declarations to the prelude or are
+        // loaded for one purpose, so no table of values, programs or
+        // headers lists them.
+        const DECLARATIONS: [&str; 19] = [
+            "std::prelude",
+            "std::control::var",
+            "std::control::flow",
+            "std::core::cmp",
+            "std::core::fmt",
+            "std::data::fold",
+            "std::list",
+            "std::num",
+            "std::testing",
+            "std::math",
+            "std::io::args",
+            "std::io::float_rows",
+            "std::io::hdf5",
+            "std::io::read_stream",
+            "std::yumark",
+            "std::yumark::chapters",
+            "std::yumark::layout",
+            "std::yumark::references",
+            "std::yumark::resource",
+        ];
+        let mut path = path;
+        loop {
+            if Module::VALUE_PATHS.contains(&path)
+                || ScriptModule::resolve(path).is_some()
+                || Headers::resolve(path).is_some()
+                || DECLARATIONS.contains(&path)
+            {
+                return true;
+            }
+            let Some((outer, _)) = path.rsplit_once("::") else {
+                return false;
+            };
+            path = outer;
+        }
     }
 
     // §2.4. Opening the same exports twice keeps their original keys.
@@ -896,6 +961,69 @@ impl Escapes {
         Diagnostic {
             operation: name.map(|(name, _)| name.as_str().into()),
             ..super::error(site, super::Cause::Unhandled(mark.clone()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod library_paths {
+    use super::Prelude;
+    use std::path::Path;
+
+    fn visit(folder: &Path, path: &str, seen: &mut usize) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap().path();
+            let name = entry.file_stem().unwrap().to_str().unwrap();
+            let path = format!("{path}::{name}");
+            if entry.is_dir() {
+                visit(&entry, &path, seen);
+            } else if entry.extension().is_some_and(|e| e == "yu") {
+                assert!(Prelude::names_library_module(&path), "{path}");
+                *seen += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn partial_type_exports_do_not_close_the_module() {
+        let lib = Prelude::standard().unwrap();
+        for (path, value) in [
+            ("std::int", "div"),
+            ("std::int", "eq"),
+            ("std::data::result", "map"),
+            ("std::data::result", "and_then"),
+        ] {
+            assert_eq!(lib.direct_module_type_export(path, value), Some(false));
+            assert_eq!(lib.direct_module_export(path, value), None);
+            assert_eq!(lib.direct_module_type_export(path, "unlisted"), None);
+        }
+        assert_eq!(
+            lib.direct_module_type_export("std::data::result", "result"),
+            Some(true)
+        );
+        assert_eq!(
+            lib.direct_module_type_export("std::data::result", "ok"),
+            None
+        );
+        let custom = Prelude::load("".into()).unwrap();
+        assert_eq!(custom.direct_module_type_export("std::int", "div"), None);
+    }
+
+    // The lists of the compiler must follow the files of the library.
+    #[test]
+    fn every_library_file_names_a_module() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std");
+        let mut seen = 0;
+        visit(&root, "std", &mut seen);
+        assert!(seen > 20);
+        for path in [
+            "std",
+            "std::nowhere",
+            "std::data",
+            "std::data::nowhere",
+            "std::io::nowhere",
+        ] {
+            assert!(!Prelude::names_library_module(path), "{path}");
         }
     }
 }

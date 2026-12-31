@@ -16,10 +16,6 @@
     "2\n"
   ],
   [
-    "pub f((0:int,x))=x\nsay 2",
-    "2\n"
-  ],
-  [
     "our first ((x,_) | (0,x)) = x + 0\nsay: first (5,6)",
     "5\n"
   ],
@@ -53,6 +49,18 @@
   ],
   [
     "enum choice = true | false\nuse choice::*\ntype fields={a:bool}\npub f ({a:true}:fields)=7\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f((x,y):(int,list never))=x\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f ({a:x}:{a:int,b?:never})=x\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f((x,[]):(int,list never))=7\nsay 2",
     "2\n"
   ]
 ]

@@ -243,7 +243,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                         continue;
                     }
                     let split = self.split(test)?;
-                    let mut other = k.alternative();
+                    let mut other = self.alternative(k);
                     let yes = self.segment(k, pc, to, d + 1)?;
                     let alternate = self.otherwise(split)?;
                     let stop = match yes {
@@ -257,6 +257,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                         // Join the returned fields and the versions of
                         // state live on the selected edge.
                         self.merge_state(k, &other, test)?;
+                        self.recycle(other);
                         return Some(Exit::Returned(self.merge_value(test, a, b)?));
                     }
                     if yes != no {
@@ -327,11 +328,16 @@ impl<const T: bool> Builder<'_, '_, T> {
         if other.installs != k.installs {
             return None;
         }
+        // A join still accounts for every root discovered in either arm.
+        k.versions
+            .extend_from_slice(&self.roots[k.versions.len()..]);
         for slot in 0..self.roots.len() {
             let yes = k.current(self, slot);
             let no = other.current(self, slot);
-            let arg = self.parameter(test, yes, no)?;
-            k.bind(self, slot, arg)?;
+            if yes != no {
+                let arg = self.parameter(test, yes, no)?;
+                k.bind(self, slot, arg)?;
+            }
         }
         Some(())
     }
@@ -346,18 +352,23 @@ impl<const T: bool> Builder<'_, '_, T> {
                 *x = self.merge_value(test, *x, y).unwrap_or(Term::Dead);
             }
         }
+        self.recycle(other);
         Some(())
     }
-}
 
-impl Continuation {
-    // Both static paths need the same bindings. At run time exactly
-    // one of them supplies arguments to the join.
-    pub(super) fn alternative(&self) -> Self {
-        Self {
-            slots: self.slots.clone(),
-            versions: self.versions.clone(),
-            installs: self.installs,
-        }
+    // Only compiler scratch is recycled. Both branches keep independent
+    // snapshots until their scalar and aggregate joins have finished.
+    pub(super) fn alternative(&mut self, k: &Continuation) -> Continuation {
+        let mut other = self.spare.pop().unwrap_or_default();
+        other.slots.clone_from(&k.slots);
+        other.versions.clone_from(&k.versions);
+        other.installs = k.installs;
+        other
+    }
+
+    pub(super) fn recycle(&mut self, mut frame: Continuation) {
+        frame.slots.clear();
+        frame.versions.clear();
+        self.spare.push(frame);
     }
 }

@@ -1,5 +1,6 @@
 //! Bind distinct locations, never cached addresses. A range stays lazy
-//! until its first successful store; snapshots continue to see the input.
+//! until its first successful store. Uniform integer columns keep their
+//! bounded changes until a consumer actually needs a contiguous slice.
 use super::*;
 
 pub(super) type Memory<'a> = SmallVec<[Column<'a>; MAX_ARRAYS]>;
@@ -7,6 +8,10 @@ pub(super) type Memory<'a> = SmallVec<[Column<'a>; MAX_ARRAYS]>;
 pub(super) enum Column<'a> {
     Read(&'a [i64]),
     Write(&'a mut [i64]),
+    Uniform {
+        owner: Option<&'a mut V>,
+        written: bool,
+    },
     Range {
         range: state::IntegerRange,
         owner: Option<&'a mut V>,
@@ -14,6 +19,10 @@ pub(super) enum Column<'a> {
 }
 
 pub(super) fn kind(v: &V) -> Option<Kind> {
+    // Probing a possible plan must not force a dense copy.
+    if v.is_int_fill() {
+        return Some(Kind::Int);
+    }
     match Source::from(v)?.0 {
         Source::Bits(_) => Some(Kind::Bit),
         Source::Words(_) => Some(Kind::Int),
@@ -67,6 +76,12 @@ impl<'a> Column<'a> {
         if input.written && !matches!(input.place, Place::Cell(_)) {
             return None;
         }
+        if v.is_int_fill() {
+            return (input.kind == Kind::Int).then_some(Self::Uniform {
+                owner: Some(v),
+                written: input.written,
+            });
+        }
         if let (Source::Range(first), len) = Source::from(v)? {
             if input.kind != Kind::Int || !v.is_list() {
                 return None;
@@ -87,11 +102,29 @@ impl<'a> Column<'a> {
         }))
     }
 
+    // A failed expansion ends this attempt. The actual register still
+    // owns the complete committed prefix, including earlier patches.
+    pub(super) fn expand_uniform(&mut self) -> Option<()> {
+        if let Self::Uniform { owner, written } = self {
+            let v = owner.take()?;
+            *self = if *written {
+                Self::Write(v.writable_words(Base::Int)?)
+            } else {
+                let (Source::Words(xs), _) = Source::from(v)? else {
+                    return None;
+                };
+                Self::Read(xs)
+            };
+        }
+        Some(())
+    }
+
     #[inline]
     pub(super) fn get(&self, index: i64) -> Option<i64> {
         let i = usize::try_from(index).ok()?;
         match self {
             Self::Read(xs) => xs.get(i).copied(),
+            Self::Uniform { owner, .. } => owner.as_ref()?.int_word(i),
             Self::Write(xs) => xs.get(i).copied(),
             Self::Range { range, .. } => (i < range.len).then(|| range.first + index),
         }
@@ -106,6 +139,7 @@ impl<'a> Column<'a> {
                 *xs.get_mut(i)? = x;
                 Some(())
             }
+            Self::Uniform { .. } => self.patch(i, x),
             Self::Range { range, owner } => {
                 let updated = range.updated(i, x)?;
                 let v = owner.take()?;
@@ -117,5 +151,110 @@ impl<'a> Column<'a> {
                 Some(())
             }
         }
+    }
+
+    // Keep detaching the owner and expanding a full patch log out of
+    // the inlined dense store in the portable interpreter.
+    #[inline(never)]
+    fn patch(&mut self, i: usize, x: i64) -> Option<()> {
+        let Self::Uniform {
+            owner,
+            written: true,
+        } = self
+        else {
+            return None;
+        };
+        let v = owner.as_mut()?;
+        if i >= v.len().ok()? {
+            return None;
+        }
+        if !v.patch_fill(&[(i, x)]) {
+            self.expand_uniform()?;
+            let Self::Write(xs) = self else {
+                unreachable!()
+            };
+            xs[i] = x;
+        }
+        Some(())
+    }
+}
+
+// Ordered.preflight. Even a valid range index can fail to materialize.
+// Prepare lazy columns without changing a logical value, then publish in
+// source order. No guard may return to the VM once the first store runs.
+pub(super) fn commit_many(columns: &mut [Column<'_>], bank: &Bank, writes: &[Store]) -> Option<()> {
+    let mut prepared = [false; MAX_ARRAYS];
+    for &(id, at, _) in writes {
+        let index = usize::try_from(bank[at as usize]).ok()?;
+        let column = &mut columns[id as usize];
+        match column {
+            Column::Write(xs) if index < xs.len() => (),
+            Column::Range {
+                range,
+                owner: Some(_),
+            } if index < range.len => {
+                let first = range.first;
+                column.write(0, first)?;
+            }
+            Column::Uniform {
+                owner: Some(v),
+                written: true,
+            } if index < v.len().ok()? => {
+                if !prepared[id as usize] {
+                    let count = writes.iter().filter(|w| w.0 == id).count();
+                    if !v.prepare_fill_batch(count) {
+                        column.expand_uniform()?;
+                    }
+                    prepared[id as usize] = true;
+                }
+            }
+            _ => return None,
+        }
+    }
+    for &(id, at, src) in writes {
+        let index = bank[at as usize] as usize;
+        let value = bank[src as usize];
+        match &mut columns[id as usize] {
+            Column::Write(xs) => xs[index] = value,
+            Column::Uniform { owner: Some(v), .. } => {
+                assert!(v.patch_fill(&[(index, value)]));
+            }
+            _ => unreachable!("prepared writable column"),
+        }
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_on_another_column_cannot_publish_the_first_write() {
+        let mut bank = [0; BANK_WORDS];
+        bank[2] = 77;
+        let mut dense = [11];
+        let mut lazy = V::repeated_int(5, 1024);
+        let mut owner = V::Small(0);
+        let mut columns = [
+            Column::Write(&mut dense),
+            Column::Uniform {
+                owner: Some(&mut lazy),
+                written: true,
+            },
+            Column::Range {
+                range: state::IntegerRange::new(0, MAX_CELLS + 1).unwrap(),
+                owner: Some(&mut owner),
+            },
+        ];
+        // In bounds, but the last column is too large to materialize.
+        let writes = [(0, 0, 2), (1, 0, 2), (2, 0, 2)];
+        assert!(commit_many(&mut columns, &bank, &writes).is_none());
+        for bad in [-1, 1024] {
+            bank[3] = bad;
+            assert!(commit_many(&mut columns, &bank, &[(0, 0, 2), (1, 3, 2)]).is_none());
+        }
+        assert_eq!(columns[0].get(0), Some(11));
+        assert_eq!(columns[1].get(0), Some(5));
     }
 }

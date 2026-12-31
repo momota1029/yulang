@@ -1,8 +1,9 @@
 //! §2.1, §3.4, §3b.1, §3b.5, §4.2, §4.6. A written argument type fixes the public domain,
 //! even when a function is unused or is later passed at a smaller domain.
-use super::super::branch::decision::pattern::{Atom, Pattern, ungroup};
+use super::super::branch::decision::pattern::{Atom, Pattern};
 use super::*;
 
+mod inhabited;
 mod presence;
 
 // Grouping is transparent, but a tuple component, record field, or
@@ -152,189 +153,24 @@ impl Driver<'_> {
         }
     }
 
-    fn refutable_scalar_head(&self, head: &Node) -> bool {
-        // The domain was resolved at its written type. A record alias
-        // can place that type in another module, but the pattern's
-        // constructors and literals still have their own lexical scope.
-        let types = self.types_at(head);
-        // The tests below cover neither all values of a scalar
-        // nor the sole inhabitant of unit. The unit pattern itself
-        // is not among them.
+    // The tests below cover neither all values of a scalar nor the sole
+    // inhabitant of unit. The unit pattern itself is not among them.
+    fn literal_test(&self, head: &Node) -> bool {
         match head.kind() {
             K::IntegerPattern => true,
             K::RangePattern => matches!(
-                Atom::read(types, head),
+                Atom::read(self.types_at(head), head),
                 Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
             ),
             K::StringLiteral => super::super::plain_string(head).is_ok(),
             K::IdentifierPattern => plain_identifier(head).is_some_and(|word| {
-                if matches!(word, "true" | "false") {
-                    !types.opens_constructor(word) && !self.lib.exports.opens_constructor(word)
-                } else {
-                    // §3b.2: a visible nullary constructor tests
-                    // a nominal value; a name with a payload can
-                    // still be bound when written without one.
-                    matches!(types.resolve(head, None), Ok(Some(key)) if !types.unary(key))
-                }
+                let scope = self.types_at(head);
+                matches!(word, "true" | "false")
+                    && !scope.opens_constructor(word)
+                    && !self.lib.exports.opens_constructor(word)
             }),
             _ => false,
         }
-    }
-
-    // Use the source of a resolved record alias, including the scopes of
-    // its fields. A spread, optional field or repeated label does not
-    // provide the closed required-domain witness needed by this check.
-    fn written_required_fields(&self, ty: &Node) -> Option<HashMap<String, Node>> {
-        let ty = super::super::aliases::ungroup_source(ty.clone());
-        let record = self.types_at(&ty).aliases.record(&ty, false).or_else(|| {
-            has_tokens(&ty, [])
-                .then(|| one(&ty, K::NamedRecordType).ok())
-                .flatten()
-        })?;
-        let mut fields = HashMap::new();
-        for field in record.children() {
-            // The closing delimiter is a CST node, not a field.
-            if field.kind() == K::NamedRecordTypeClose {
-                break;
-            }
-            if field.kind() != K::TypeRecordField {
-                return None;
-            }
-            let (name, optional) = product::field_name(&field).ok()?;
-            if optional
-                || fields
-                    .insert(name, one(&field, K::TypeExpression).ok()?)
-                    .is_some()
-            {
-                return None;
-            }
-        }
-        Some(fields)
-    }
-
-    fn written_tuple_types(&self, ty: &Node) -> Option<Vec<Node>> {
-        let ty = super::super::aliases::ungroup_source(ty.clone());
-        if tokens(&ty).next().is_some() {
-            return None;
-        }
-        let group = one(&ty, K::ParenthesizedTypeGroup).ok()?;
-        if !product::comma(&group) {
-            return None;
-        }
-        let types: Vec<_> = group.children().collect();
-        types
-            .iter()
-            .all(|ty| ty.kind() == K::TypeExpression)
-            .then_some(types)
-    }
-
-    // A field that is not tested (including a shorthand name binding)
-    // still contributes to the inhabitance of the declared record.
-    fn known_inhabited_written_type(&self, ty: Node, remaining: &mut usize) -> Option<()> {
-        let mut pending = vec![ty];
-        while let Some(ty) = pending.pop() {
-            *remaining = remaining.checked_sub(1)?;
-            if self.written_formal_domain(ty.clone()).is_some() {
-                continue;
-            }
-            if let Some(types) = self.written_tuple_types(&ty) {
-                pending.extend(types);
-            } else if let Some(fields) = self.written_required_fields(&ty) {
-                pending.extend(fields.into_values());
-            } else {
-                return None;
-            }
-        }
-        Some(())
-    }
-
-    // A product is inhabited only when every component is. Establish
-    // that evidence from its written domain (or complete positional
-    // component annotations), without guessing an inferred sibling.
-    // Skip alternatives, open or optional records, nominal domains and
-    // overlapping annotations: their evidence belongs to ordinary typing.
-    fn written_product_refutation(&self, formal: &Node) -> Option<Node> {
-        let shape = bindings::BindingShape::read_parameter(formal).ok()?;
-        if !(shape.head.kind() == K::RecordPattern
-            || shape.head.kind() == K::ParenthesizedPattern && product::comma(&shape.head))
-        {
-            return None;
-        }
-        let mut pending = vec![(shape, None)];
-        let mut refutation = None;
-        // Alias resolution already rejects recursive structural aliases
-        // and limits an expanded record to 16,384 nodes. Also bound
-        // the total of these witnesses, including repeated aliases in a
-        // single formal; exceeding the budget defers to ordinary typing.
-        let mut remaining = 16_384usize;
-        while let Some((shape, inherited)) = pending.pop() {
-            remaining = remaining.checked_sub(1)?;
-            if shape.annotation.is_some() && inherited.is_some() {
-                return None;
-            }
-            let ty = shape.annotation.or(inherited);
-            let head = shape.head;
-            if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
-                let fields: Vec<_> = head.children().collect();
-                if fields.is_empty() || fields.iter().any(|p| p.kind() != K::Pattern) {
-                    return None;
-                }
-                let types = match ty {
-                    Some(ty) => {
-                        let types = self.written_tuple_types(&ty)?;
-                        if types.len() != fields.len() {
-                            return None;
-                        }
-                        types.into_iter().map(Some).collect()
-                    }
-                    None => vec![None; fields.len()],
-                };
-                // Keep source order for the refutable leaf.
-                for (field, ty) in fields.into_iter().zip(types).rev() {
-                    pending.push((bindings::BindingShape::read_parameter(&field).ok()?, ty));
-                }
-            } else if head.kind() == K::RecordPattern {
-                let mut declared = self.written_required_fields(&ty?)?;
-                let mut children = Vec::new();
-                for field in head.children() {
-                    if field.kind() != K::RecordPatternField {
-                        return None;
-                    }
-                    let ty = declared.remove(&identifier(&field).ok()?)?;
-                    match (field.first_child(), field.children().count()) {
-                        (None, 0) => self.known_inhabited_written_type(ty, &mut remaining)?,
-                        (Some(pat), 1) if pat.kind() == K::Pattern => children
-                            .push((bindings::BindingShape::read_parameter(&pat).ok()?, Some(ty))),
-                        // Defaults and spreads have their own matching rules.
-                        _ => return None,
-                    }
-                }
-                // An omitted required sibling might have an empty type.
-                for ty in declared.into_values() {
-                    self.known_inhabited_written_type(ty, &mut remaining)?;
-                }
-                pending.extend(children.into_iter().rev());
-            } else {
-                self.written_formal_domain(ty?)?;
-                if !matches!(
-                    head.kind(),
-                    K::IntegerPattern
-                        | K::RangePattern
-                        | K::StringLiteral
-                        | K::IdentifierPattern
-                        | K::ParenthesizedPattern
-                ) {
-                    return None;
-                }
-                if head.kind() == K::ParenthesizedPattern && head.first_child().is_some() {
-                    return None;
-                }
-                if refutation.is_none() && self.refutable_scalar_head(&head) {
-                    refutation = Some(head);
-                }
-            }
-        }
-        refutation
     }
 
     // §3b.4–§3b.7. Validate an annotated scalar disjunction before
@@ -403,61 +239,183 @@ impl Driver<'_> {
         )
     }
 
-    // §3b.5. Only the whole head of a value binding is inspected
-    // here. An application at the outer level defines a function,
-    // even when its name is also an opened constructor.
-    fn check_destructuring(&self, head: &Node) -> Check<()> {
-        let Some(pat) = head.parent().filter(|n| n.kind() == K::Pattern) else {
-            return Ok(());
+    // A written type leaves room for a value unless it is never, or an
+    // alias whose body this check does not open.
+    fn admits_a_value(&self, ty: &Node) -> bool {
+        self.written_formal_domain(ty.clone()).is_some()
+            || ty
+                .descendants()
+                .filter(|n| n.kind() == K::TypeExpression)
+                .all(|n| {
+                    plain_identifier(&n).is_none_or(|name| {
+                        let aliases = &self.types_at(&n).aliases;
+                        let target = aliases.canonical_at(&n, name);
+                        target != "never" && !(target == name && aliases.contains_at(&n, name))
+                    })
+                })
+    }
+
+    // §3.4, §3b.5. A binding and a formal take only patterns that cannot
+    // miss. The form decides: a literal, a finite range, a list of some
+    // length and one constructor of several each leave values out,
+    // whether or not the body runs or its input type is written.
+    // Err stops at an input that may have no value at all, where a test
+    // has nothing to miss. An alternative may cover the rest, so it is
+    // left to the coverage check of its own domain.
+    fn first_refutation(&self, pat: &Node) -> Result<Option<Node>, ()> {
+        let Some(head) = pat.first_child() else {
+            return Ok(None);
         };
-        let Some(item) = pat
-            .parent()
-            .filter(|n| n.kind() == K::BindingHeader)
-            .and_then(|header| header.parent())
-            .filter(|n| n.kind() == K::BindingStatement)
-        else {
-            return Ok(());
-        };
-        if super::super::modules::function(&item) {
-            return Ok(());
+        let mut annotation = None;
+        for tail in pat.children().skip(1) {
+            match tail.kind() {
+                K::PatternAlternationTail => return Ok(None),
+                K::PatternTypeAnnotation => annotation = one(&tail, K::TypeExpression).ok(),
+                _ => (),
+            }
         }
-        let pat = ungroup(&pat);
-        let Some(first) = pat.first_child() else {
-            return Ok(());
+        if let Some(ty) = &annotation
+            && !self.admits_a_value(ty)
+        {
+            return Err(());
+        }
+        let parts = |node: &Node| -> Result<Option<Node>, ()> {
+            let mut first = None;
+            for part in node.children().filter(|n| n.kind() == K::Pattern) {
+                first = first.or(self.first_refutation(&part)?);
+            }
+            Ok(first)
         };
-        let refutable = match first.kind() {
+        match head.kind() {
+            K::ParenthesizedPattern => parts(&head),
+            K::RecordPattern => {
+                let mut first = None;
+                for field in head.children() {
+                    first = first.or(parts(&field)?);
+                }
+                Ok(first)
+            }
             // The empty pattern misses nonempty lists. Any fixed
             // element misses the empty list. [..xs] binds every list.
-            K::ListPattern => {
-                first.first_child().is_none()
-                    || first.children().any(|item| item.kind() == K::Pattern)
+            K::ListPattern => Ok((head.first_child().is_none()
+                || head.children().any(|item| item.kind() == K::Pattern))
+            .then(|| pat.clone())),
+            K::IdentifierPattern if !self.literal_test(&head) => {
+                // A name that resolves to no constructor binds its input.
+                let Ok(Some(patterns::Constructor {
+                    tag: Tag::Enum(key),
+                    payload,
+                    ..
+                })) = self.nominal_payload_constructor(pat)
+                else {
+                    return Ok(None);
+                };
+                let bare = plain_identifier(&head)
+                    .filter(|_| !pat.children().any(|tail| tail.kind() == K::PatternPathTail));
+                // No value of a written scalar type is a constructor. An
+                // opened constructor with the name of a Boolean leaves a
+                // type error, which stays with the annotation.
+                let scalar = annotation.is_some_and(|ty| self.written_formal_domain(ty).is_some());
+                if scalar && matches!(bare, Some("true" | "false")) {
+                    return Ok(None);
+                }
+                if scalar || self.types_at(&head).count(key.owner) > 1 {
+                    let bare = bare.is_some() && payload.is_empty();
+                    return Ok(Some(if bare { head } else { pat.clone() }));
+                }
+                let mut first = None;
+                for part in &payload {
+                    first = first.or(self.first_refutation(part)?);
+                }
+                Ok(first)
             }
-            K::IdentifierPattern => matches!(
-                self.nested_constructor(&pat),
-                Ok(Some(patterns::Constructor { tag: Tag::Enum(key), .. }))
-                    if self.types_at(&first).count(key.owner) > 1
-            ),
-            _ => false,
+            // A literal of another written type is a type error. Keep
+            // that diagnosis with the annotation.
+            _ if annotation.is_some_and(|ty| self.written_formal_domain(ty).is_none()) => Ok(None),
+            _ => Ok(self.literal_test(&head).then_some(head)),
+        }
+    }
+
+    fn check_total_form(&self, pat: &Node) -> Check<()> {
+        let miss = match self.first_refutation(pat) {
+            Ok(result) => result,
+            // The ordinary syntactic check cannot see inside a record
+            // alias and treats a nested never conservatively. A written
+            // product sometimes supplies an explicit counterexample.
+            Err(()) => self.inhabited_product_refutation(pat),
         };
-        if refutable {
-            return Err(self.locate(&pat, error(&pat, Cause::RefutableParameter)));
+        match miss {
+            Some(at) => Err(self.locate(&at, error(&at, Cause::RefutableParameter))),
+            None => Ok(()),
+        }
+    }
+
+    // The binding head, or every formal of a function head. An outer
+    // application defines a function even when its name is also an
+    // opened constructor.
+    fn check_binding_forms(&self, site: &Node) -> Check<()> {
+        if site.kind() == K::LambdaExpression {
+            for pat in site.children().filter(|n| n.kind() == K::Pattern) {
+                self.check_total_form(&pat)?;
+            }
+            return Ok(());
+        }
+        let Some(pat) = site.first_child().filter(|n| n.kind() == K::Pattern) else {
+            return Ok(());
+        };
+        if site
+            .parent()
+            .is_none_or(|item| item.kind() != K::BindingStatement)
+        {
+            return Ok(());
+        }
+        if !super::super::modules::function(&site.parent().unwrap()) {
+            // A bare name at the head is what the binding defines, also
+            // when an opened constructor has the same name.
+            let defines = pat
+                .first_child()
+                .is_some_and(|head| plain_identifier(&head).is_some() && !self.literal_test(&head))
+                && pat
+                    .children()
+                    .skip(1)
+                    .all(|tail| tail.kind() == K::PatternTypeAnnotation);
+            return if defines {
+                Ok(())
+            } else {
+                self.check_total_form(&pat)
+            };
+        }
+        for tail in pat.children() {
+            if matches!(
+                tail.kind(),
+                K::PatternCallTail | K::PatternMlApplicationTail
+            ) {
+                for formal in tail.children().filter(|n| n.kind() == K::Pattern) {
+                    self.check_total_form(&formal)?;
+                }
+            }
         }
         Ok(())
     }
 
+    // A name that the program opens can stand for one constructor of
+    // several wherever a formal is written.
+    pub(super) fn opens_constructors(&self) -> bool {
+        self.types.opens_constructors() || self.bundled.opens_linked_constructors()
+    }
+
     pub(super) fn check_binding_patterns(&mut self, item: &Node) -> Check<()> {
-        let mut checked_products = std::collections::HashSet::new();
         super::super::surface::visit_selected(
             item,
             |kind, _| {
                 matches!(
                     kind,
-                    K::PatternTypeAnnotation | K::ListPattern | K::ParenthesizedPattern
+                    K::PatternTypeAnnotation | K::BindingHeader | K::LambdaExpression
                 )
             },
             |annotation, _| {
                 if annotation.kind() != K::PatternTypeAnnotation {
-                    return self.check_destructuring(&annotation);
+                    return self.check_binding_forms(&annotation);
                 }
                 let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
                     return Ok(());
@@ -471,15 +429,6 @@ impl Driver<'_> {
                     }
                     return Ok(());
                 };
-                if (!whole
-                    || formal.first_child().is_some_and(|head| {
-                        matches!(head.kind(), K::ParenthesizedPattern | K::RecordPattern)
-                    }))
-                    && checked_products.insert(formal.clone())
-                    && let Some(head) = self.written_product_refutation(&formal)
-                {
-                    return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
-                }
                 let pat = if whole { &formal } else { &local };
                 let Ok(bindings::BindingShape {
                     head,
@@ -496,25 +445,7 @@ impl Driver<'_> {
                     }
                     return Ok(());
                 };
-                self.check_record_formal_defaults(&head, &ty)?;
-                // Only written, inhabited scalar and unit domains.
-                // Simple aliases use the same lexical resolution as the
-                // annotations; an unresolved alias or a compound type
-                // is not classified by its spelling.
-                // §3b.1: an as-pattern binds the original subject, not a
-                // different set of matches. Aliases do not make a literal
-                // or finite range total. Keep the same whole-domain check.
-                if !whole {
-                    return Ok(());
-                }
-                if self.written_formal_domain(ty).is_none() {
-                    return Ok(());
-                }
-                let refutable = self.refutable_scalar_head(&head);
-                if refutable {
-                    return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
-                }
-                Ok(())
+                self.check_record_formal_defaults(&head, &ty)
             },
         )
     }

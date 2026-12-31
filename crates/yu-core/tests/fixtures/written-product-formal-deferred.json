@@ -1,0 +1,8 @@
+[
+  [
+    "pub f([]:list never)=7\nsay 2",
+    "[]",
+    "Unsupported(ListPattern)",
+    "2\n"
+  ]
+]

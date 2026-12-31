@@ -1,0 +1,4 @@
+[
+  "type fields={a:int,b:never}\npub f ({a:0}:fields)=7\nsay 2",
+  "type fields={a:int,b?:never}\npub f ({a:0}:fields)=7\nsay 2"
+]

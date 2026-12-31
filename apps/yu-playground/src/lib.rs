@@ -824,6 +824,16 @@ read (rtype {run: \f -> {f 7; ()}})"#;
                 "absent::item int",
             ),
             (
+                "our p()=({x:1,} as {x:int,x:absent::item})",
+                "absent",
+                "absent::item",
+            ),
+            (
+                "our p()=({x:1,} as {x:int,x:absent::item int})",
+                "absent",
+                "absent::item int",
+            ),
+            (
                 "our p(x)=x as std::control::var::absent int",
                 "absent",
                 "::absent",
@@ -845,7 +855,6 @@ read (rtype {run: \f -> {f 7; ()}})"#;
             assert_eq!(error.message, format!("Unknown(\"{name}\")"));
         }
         for (body, finish, expected) in [
-            ("our p()=({x:1,} as {x:int,x:absent::item})", "say 3", "3\n"),
             (
                 "mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)",
                 "say 3",
@@ -853,11 +862,6 @@ read (rtype {run: \f -> {f 7; ()}})"#;
             ),
             (
                 "mod std:\n    pub mod control:\n        pub mod var:\n            pub type scalar=int\nour p(x)=x as (int,std::control::var::scalar)",
-                "say 3",
-                "3\n",
-            ),
-            (
-                "our p()=({x:1,} as {x:int,x:absent::item int})",
                 "say 3",
                 "3\n",
             ),
@@ -1039,6 +1043,22 @@ read (rtype {run: \f -> {f 7; ()}})"#;
         assert_eq!(bad["error"]["start"], owner);
         assert_eq!(bad["error"]["end"], owner + 3);
         assert_eq!(bad["stdout"], "");
+    }
+
+    #[test]
+    fn an_inline_module_keeps_its_band_operations_during_edits() {
+        let mut engine = Playground::new();
+        let source = "mod o:\n    our act query:\n        our get: () -> int\n        our run(x: [_] _) = catch x:\n            query::get(), k -> k 5\nuse o::query as q\nsay: (q::get()).run";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "5\n");
+        let invalid = source.replace("q::get", "q::missing");
+        let failure = engine.evaluate(&invalid);
+        assert!(failure.error.is_some(), "{}", failure.encode());
+        assert!(failure.stdout.is_empty() && failure.roots.is_empty());
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "5\n");
     }
 
     #[test]

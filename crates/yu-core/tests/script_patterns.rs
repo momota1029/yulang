@@ -82,6 +82,112 @@ fn destructuring_distinguishes_bindings_from_constructor_named_functions() {
     }
 }
 
+// §3.4, §3b.5. The form of the pattern decides, wherever a name could be
+// bound. No use of the binding, and no written type, is needed.
+#[test]
+fn every_binding_place_rejects_each_pattern_that_can_miss() {
+    let lib = Prelude::standard().unwrap();
+    let forms = [
+        ("true", "true"),
+        ("(false)", "false"),
+        ("1", "1"),
+        ("1..3", "1..3"),
+        ("\"a\"", "\"a\""),
+        ("nil", "nil"),
+        ("(just x)", "just x"),
+        ("(true, x)", "true"),
+        ("(x, (1, y))", "1"),
+        ("{a: true}", "true"),
+        ("true: bool", "true"),
+        ("nil: opt int", "nil"),
+        ("just x: opt int", "just x: opt int"),
+        ("(just x): opt int", "just x"),
+        ("(red: color, x)", "red"),
+        ("(x: int, 1: int)", "1"),
+        ("(red)", "red"),
+        ("(color::blue)", "color::blue"),
+    ];
+    for (form, at) in forms {
+        for place in [
+            "our g(P) = 3",
+            "our g x (P) = 3",
+            "our g = \\(P) -> 3",
+            "our g() =\n    my h(P) = 3\n    3",
+            "mod m:\n    pub g(P) = 3",
+            "our g(b) =\n    my (P) = b\n    3",
+            "struct h {r: int} with:\n    our q.m(P) = 3",
+            "act a:\n    our op: () -> int\n    our h(z, P) = 3",
+        ] {
+            let source = format!(
+                "enum color = red | blue\nuse color::*\n{}\nsay 3",
+                place.replace('P', form)
+            );
+            for issue in [
+                lib.compile_script(source.as_str().into()).err(),
+                lib.inspect_script(source.as_str().into()).err(),
+            ] {
+                let issue = issue.unwrap_or_else(|| panic!("accepted: {source}"));
+                assert_eq!(
+                    issue.cause,
+                    Cause::RefutableParameter,
+                    "{source}: {issue:?}"
+                );
+                assert_eq!(&source[issue.range], at, "{source}");
+            }
+        }
+    }
+    for source in [
+        "my true = false\nsay 3",
+        "my true: bool = true\nsay 3",
+        "mod m:\n    my false = true\n    pub y = 1\nsay 3",
+    ] {
+        assert_eq!(
+            compile(source).err().expect(source).cause,
+            Cause::RefutableParameter,
+            "{source}"
+        );
+    }
+}
+
+// The other side of the same rule: these cannot miss, or are not
+// patterns of the bound value at all.
+#[test]
+fn total_forms_and_names_that_only_look_like_constructors_still_bind() {
+    for (source, expected) in [
+        ("our g((x, _), {a}) = x + a\nsay: g((1, 2), {a: 3,})", "4\n"),
+        ("our g((true | false): bool) = 3\nsay: g true", "3\n"),
+        ("our g(true: never) = 3\nsay 3", "3\n"),
+        ("our g((1: int, x: never)) = 3\nsay 3", "3\n"),
+        (
+            "enum one = only int\nuse one::*\nour g(only x) = x\nsay 3",
+            "3\n",
+        ),
+        ("enum one = only int\nour g(one::only x) = x\nsay 3", "3\n"),
+        ("enum color = red | blue\nour g(red) = red\nsay: g 3", "3\n"),
+        // A bare name at the head is the name that the binding defines.
+        (
+            "enum color = red | blue\nuse color::*\nmy red = 3\nsay red",
+            "3\n",
+        ),
+        (
+            "enum color = red | blue\nuse color::*\nour g() =\n    my red: int = 3\n    red\nsay: g()",
+            "3\n",
+        ),
+        ("my nil = 3\nsay nil", "3\n"),
+        (
+            "enum color = red | blue\nuse color::*\nour red(x) = x\nsay: red 3",
+            "3\n",
+        ),
+        ("our g x = case x: 1 -> 2, _ -> 3\nsay: g 5", "3\n"),
+        (
+            "enum choice = true | false\nour g(x) = case x: choice::true -> 3, _ -> 4\nsay: g choice::true",
+            "3\n",
+        ),
+    ] {
+        assert_eq!(run(source).1, expected, "{source}");
+    }
+}
+
 #[test]
 fn a_bare_unopened_name_binds_the_enum_and_warns_only_on_later_arms() {
     let source = r#"enum color = red | green | blue
@@ -1510,6 +1616,15 @@ fn written_scalar_formal_domains_require_total_patterns() {
             "our f(0:int) = 7\nour ignore (f: never -> int) = 7\nignore f",
             "0",
         ),
+        // §3.4. The formal decides, not a use at an empty type.
+        (
+            "our f(0) = 7\nour ignore (f: never -> int) = 7\nignore f",
+            "0",
+        ),
+        (
+            "our f = \\(0) -> 7\nour ignore (f: never -> int) = 7\nignore f",
+            "0",
+        ),
         (
             "our f = \\(0:int) -> 7\nour ignore (f: never -> int) = 7\nignore f",
             "0",
@@ -1522,8 +1637,6 @@ fn written_scalar_formal_domains_require_total_patterns() {
     for source in [
         "our f(0:never) = 7\n3",
         "our f = \\(0:never) -> 7\n3",
-        "our f(0) = 7\nour ignore (f: never -> int) = 7\nignore f",
-        "our f = \\(0) -> 7\nour ignore (f: never -> int) = 7\nignore f",
         "our f((0:int, x:never)) = 7\n3",
         "our f = \\(0:int, x:never) -> 7\n3",
         "our f = \\(true | false:bool) -> 7\n3",
