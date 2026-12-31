@@ -577,13 +577,17 @@ impl Paragraph {
         if text.is_empty() {
             return;
         }
-        if !self.runs.last().is_some_and(|r| {
-            matches!(r.content, Content::Text)
-                && r.form == form
-                && r.face == face
-                && r.size == size
-                && r.points == self.font_points
-        }) {
+        // A proof label can end in the same face that starts the body.
+        // The two still have independent expansion when painting the line.
+        if self.proof_label_end() == self.text.len()
+            || !self.runs.last().is_some_and(|r| {
+                matches!(r.content, Content::Text)
+                    && r.form == form
+                    && r.face == face
+                    && r.size == size
+                    && r.points == self.font_points
+            })
+        {
             self.runs.push(Run {
                 points: self.font_points,
                 start: self.text.len(),

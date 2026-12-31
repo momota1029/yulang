@@ -3196,6 +3196,24 @@ def check_reference_expansion(root, yulang):
     assert returned.count(r"\eqref{") == 4
 
 
+def check_proof_labels(root, yulang):
+    # amsart uses an item label. Its interword glue and italic glyphs
+    # keep their natural widths even on an expanded or compressed line.
+    tex, yu = optical_article()
+    yu = "use std::mark::ams::theorem::*\n" + yu
+    body = ("Consider the restriction of the map to the compact interval. "
+            "The image of every closed subinterval is closed and bounded.")
+    for heading in ("", "Proof of the first assertion", "Proof of the converse"):
+        optional = f"[{heading}]" if heading else ""
+        prefix = r"\proof_heading[" + heading + ".]" if heading else ""
+        tex += "\\begin{proof}" + optional + "\n" + body + "\n\\end{proof}\n"
+        yu += "\\proof:\n    " + prefix + body + "\n\n"
+    tex += r"\begin{proof}[\textup{Second proof?}]" + body + "\n\\end{proof}\n"
+    yu += r'\proof(title="Second proof?", upright=true):' + "\n    " + body + "\n"
+    returned, _, _ = roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 423)
+    assert returned.count(r"\begin{proof}") == 4
+
+
 def check_operator_expansion(root, yulang):
     tex, yu = optical_article()
     # Keep operator names packed while expanding the digits and
@@ -4145,7 +4163,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_compound_slashes, check_reference_expansion, check_operator_expansion,
+                     check_compound_slashes, check_reference_expansion, check_operator_expansion, check_proof_labels,
                      check_nested_operator_fences,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):

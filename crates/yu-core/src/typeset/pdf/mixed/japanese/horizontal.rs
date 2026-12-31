@@ -793,7 +793,7 @@ pub(in super::super) fn layout(
     let mut fills = vec![];
     // The label box on a theorem's first list item also encloses
     // the heading when the author supplies a custom label.
-    let mut label_end = p.composition.inline_label_end;
+    let mut label_end = p.composition.inline_label_end.max(p.proof_label_end());
     if p.composition.role == super::Role::Statement
         && let Some((end, _)) = p.composition.item_label
     {
@@ -1298,8 +1298,8 @@ pub(in super::super) fn layout(
                 glue
             }
         };
-        // The leading theorem and its list label form one natural-width
-        // box. Only the text that follows participates in justification.
+        // The leading theorem with its list label, or the proof label,
+        // forms one natural-width box. Only the body is justified.
         if item.text_range.start < label_end {
             before.stretch = 0.;
             before.shrink = 0.;

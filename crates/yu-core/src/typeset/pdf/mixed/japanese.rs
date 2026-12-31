@@ -503,14 +503,25 @@ impl Paragraph {
         Some(label.len() + '　'.len_utf8())
     }
 
-    /// A list marker or the \@hangfrom box in article.cls is already
-    /// packed when microtype adjusts the rest of the line. Neither its
-    /// outer margin nor its character widths participate in that pass.
+    /// amsart packs the proof heading as a trivlist item label, even
+    /// when the optional title contains references or several words.
+    pub(super) fn proof_label_end(&self) -> usize {
+        if self.article_skip == super::ArticleSkip::Proof {
+            self.article_head_space.map_or(0, |space| space + 1)
+        } else {
+            0
+        }
+    }
+
+    /// List markers and the \@hangfrom box in article.cls are already
+    /// packed when microtype adjusts the rest of the line. Neither their
+    /// outer margins nor their character widths participate in that pass.
     pub(super) fn in_fixed_label(&self, byte: usize) -> bool {
         self.composition
             .item_label
             .is_some_and(|(end, _)| byte < end)
             || self.heading_label_end().is_some_and(|end| byte < end)
+            || byte < self.proof_label_end()
     }
 
     /// Recover sub-unit advances for TeX paragraph breaks and the
