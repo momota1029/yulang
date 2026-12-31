@@ -57,6 +57,13 @@ pub struct Glue {
 }
 
 impl Paragraph {
+    /// The standard amsthm separator can stretch in a justified line.
+    /// Keep the class-scaled natural width for labels set in a box.
+    pub fn theorem_head_glue(&mut self, glue: Glue, size: Option<f32>) {
+        self.article_head_space = Some(self.text.len());
+        self.glue(glue, size);
+    }
+
     pub fn leader(&mut self, g: Glue, size: Option<f32>, style: Leader) {
         self.leaders.push((self.glues.len(), style));
         self.glue(g, size);

@@ -126,7 +126,10 @@ my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, italic_em:floa
             else if p.content == "italic": nearest(p.target.level*italic_em)
             else if p.content == "upright": p.target.level
             else: thm_gap
-        span {font:p.font,kind:"glue",content:gap.show+" 0 0 1 0 0 1",target:cite "" ""}
+        // Only amsthm's standard heading has 5pt plus 1pt minus 1pt.
+        // Proof and bibliography labels and custom styles are fixed.
+        my tag = if print_flow and not editor_latex and p.content == "theorem": "theorem " else: ""
+        span {font:p.font,kind:"glue",content:tag+gap.show+" 0 0 1 0 0 1",target:cite "" ""}
     else if p.target.family == "layout" and (p.target.name == "proof" or p.target.name == "after-proof"):
         structural (p.target.name+" "+(nearest(6000.0*pt)).show) p
     else if p.kind == "statement-end" and p.target.family == "layout":

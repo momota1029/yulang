@@ -426,6 +426,28 @@ jsarticle(""").replace("BODY", r"""定義域は$ x" ""on "T $とする。
             raise ValueError((expected, actual))
 
 
+def check_theorem_head_spacing(root, tool):
+    # Justification shares its adjustment with amsthm's headsep.
+    # A short final line keeps the natural width.
+    sentence = "写像が連続となるための条件は次の通りであることが分かるので結論が従う。"
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + "".join(
+        r"\begin{lemma}[閉集合]" + text + "\\end{lemma}\n"
+        for text in (sentence, "写像は連続である。")) + "\\end{document}\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "".join(
+        '\\lemma(title="閉集合"):\n    ' + text + "\n\n"
+        for text in (sentence, "写像は連続である。"))
+    typeset(root, tool, yu, tex)
+
+    def starts(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        return [float(ch.get("x")) for ch in ET.fromstring(xml).iter("char") if ch.get("c") == "写"]
+
+    original, native = starts("original.pdf"), starts("native.pdf")
+    if len(original) != 2 or abs(original[0] - original[1]) < .1 or any(
+            abs(a - b) > .03 for a, b in zip(original, native, strict=True)):
+        raise ValueError((original, native))
+
+
 def check_proof_title_shape(root, tool):
     # Justification may change the word spaces in the body, but the
     # words in the label have already been set in a natural-width box.
@@ -3628,6 +3650,8 @@ def main():
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
     with TemporaryDirectory() as folder:
         check_proof_title_shape(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_theorem_head_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_heading_with_custom_item(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

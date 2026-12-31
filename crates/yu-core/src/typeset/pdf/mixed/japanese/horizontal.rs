@@ -887,6 +887,12 @@ pub(in super::super) fn layout(
                     return None;
                 }
                 after.width = f64::from(glue.width) * unit * 0.001;
+                if p.article_head_space == Some(item.text_range.start) {
+                    // The class has already scaled amsthm's 5pt by the
+                    // document magnification. Both flexible parts are 1pt.
+                    after.stretch = after.width / 5.;
+                    after.shrink = after.width / 5.;
+                }
                 if let Some((start, excess)) = p.composition.label_overhang
                     && start == k
                 {

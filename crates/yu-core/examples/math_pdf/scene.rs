@@ -1294,6 +1294,11 @@ impl Scene {
                         size,
                         style,
                     );
+                } else if let Some(space) = spec.strip_prefix("theorem ") {
+                    p.theorem_head_glue(
+                        glue(space).ok_or_else(|| fail("invalid theorem glue"))?,
+                        size,
+                    );
                 } else {
                     p.glue(glue(spec).ok_or_else(|| fail("invalid glue"))?, size);
                 }
