@@ -91,6 +91,21 @@ fn beamer_uses_live_author_year_fields_and_description_labels() {
 }
 
 #[test]
+fn beamer_columns_do_not_share_display_paragraph_state() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "column-group 0 T\n0\n|text\ncolumn-ratio 0 \n\n|32768\n",
+        "paragraph 0 \n\n|\ndisplay 1 \n\n|<mi>x</mi>\n",
+        "column-ratio 0 \n\n|32768\nparagraph 0 \n\n|\ntext 0 \n\n|Heading\n",
+        "skip 5978 skip\nmedskip\n|\nparagraph 0 \n\n|\ntext 0 \n\n|Body\n",
+        "columns-end 0 \n\n|\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    let lines = tex.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert!(lines.contains("Heading\n\\medskip\n\nBody"), "{tex}");
+}
+
+#[test]
 fn break_settings_cannot_inject_frame_options_and_fraction_is_bounded() {
     let input = concat!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",

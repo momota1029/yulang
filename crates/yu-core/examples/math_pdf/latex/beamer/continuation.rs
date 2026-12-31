@@ -340,6 +340,9 @@ pub(super) fn write(
             }
             "column-ratio" | "column-width" => {
                 let state = columns.as_mut().ok_or("column outside columns")?;
+                // A display can resume its paragraph only in its own
+                // minipage. The next column consumes its opener below.
+                after_display = false;
                 if state.active {
                     paper.body.push_str("\\end{column}\n");
                 }
@@ -358,6 +361,7 @@ pub(super) fn write(
                 }
             }
             "columns-end" => {
+                after_display = false;
                 let state = columns
                     .take()
                     .filter(|v| v.active)
