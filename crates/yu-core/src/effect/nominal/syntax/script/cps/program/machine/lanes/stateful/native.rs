@@ -4,6 +4,7 @@ use super::super::native::{Function, address, emit};
 use super::*;
 
 mod fill;
+pub(super) mod table;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
     condcodes::IntCC,
@@ -82,6 +83,7 @@ enum Access {
     ReadInt,
     Write,
     WriteItem,
+    Rows(usize),
 }
 
 struct Executable {
@@ -138,6 +140,11 @@ impl Executable {
                     }
                     (xs.as_mut_ptr(), xs.len(), 0)
                 }
+                (Access::Rows(width), memory::Column::Write(xs))
+                    if (1..=MAX_ARRAYS).contains(&width) && xs.len() % width == 0 =>
+                {
+                    (xs.as_mut_ptr(), xs.len() / width, 0)
+                }
                 (Access::ReadInt, memory::Column::Range { range, owner: None }) => {
                     (std::ptr::null_mut(), range.len, range.first)
                 }
@@ -151,6 +158,8 @@ impl Executable {
         // prefix length. It checks all bank and table offsets and emits
         // stores only for writable entries. WriteItem uses first+pos
         // with pos < count, bounded above by this live slice's length.
+        // Rows checks the index against the number of complete rows
+        // before scaling to a byte offset within the same mutable slice.
         // Other accesses check their own live column. Only ReadInt
         // accepts null, branching to addition instead of the load.
         // Binding excluded aliases and detached snapshots. The code
@@ -417,7 +426,20 @@ impl Body<'_> {
                     }
                 }
                 Op::Lookup(dst, id, i) => {
-                    slots[dst as usize] = Some(self.load(f, id, reg(i)?)?);
+                    let index = reg(i)?;
+                    if let Access::Rows(width) = self.columns.get(id as usize)?.mode {
+                        let at = self.row_address(f, index, width)?;
+                        for (i, dst) in slots
+                            .get_mut(dst as usize..)?
+                            .get_mut(..width)?
+                            .iter_mut()
+                            .enumerate()
+                        {
+                            *dst = Some(f.ins().load(I64, MemFlagsData::new(), at, (i * 8) as i32));
+                        }
+                    } else {
+                        slots[dst as usize] = Some(self.load(f, id, index)?);
+                    }
                 }
                 Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {
@@ -471,6 +493,9 @@ impl Body<'_> {
                 slots[src as usize]?
             };
             args.push(value.into());
+        }
+        if !exit.rows.is_empty() {
+            self.store_rows(f, slots, exit)?;
         }
         if let Some((_, store)) = self.shared {
             f.ins().jump(store, &args);
