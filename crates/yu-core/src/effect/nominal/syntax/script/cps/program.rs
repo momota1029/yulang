@@ -32,6 +32,8 @@ pub(super) struct Program {
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     ssa: machine::PlanCache,
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    ranges: machine::RangeCache,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     walks: machine::WalkCache,
     code: Vec<Instr>,
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]

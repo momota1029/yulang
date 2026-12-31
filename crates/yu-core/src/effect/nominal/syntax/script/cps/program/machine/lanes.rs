@@ -17,6 +17,8 @@ mod nested;
 mod paired;
 mod portable;
 mod stateful;
+pub(super) use stateful::Cache as LocalCache;
+pub(in super::super) use stateful::RangeCache;
 
 type Slot = u8;
 
@@ -215,7 +217,6 @@ impl Kernel {
 #[derive(Default)]
 pub(super) struct Engine {
     paired: paired::Cache,
-    local: stateful::Cache,
     templates: Vec<nested::Template>,
     addresses: gather::Positions,
     portable: portable::Workspace,

@@ -77,14 +77,11 @@ impl Array {
         if column.kind() != Kind::Int {
             return None;
         }
-        // Without a local early exit, reserve a bounded first chunk of
-        // the already charged append capacity. Conditional pushes may
-        // still use less, and the published buffer is trimmed as usual.
-        let capacity = if can_break {
-            len
-        } else {
-            limit.min(len + 4096)
-        };
+        // One small chunk even on an early exit avoids growing a short
+        // work queue one allocation at a time. The full limit is charged
+        // above, and the published buffer is trimmed as usual.
+        let spare = if can_break { WRITES } else { 4096 };
+        let capacity = limit.min(len + spare);
         buffer.words.try_reserve_exact(capacity).ok()?;
         match column.view()? {
             columns::View::Words(xs) => buffer.words.extend_from_slice(xs),

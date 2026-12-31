@@ -85,15 +85,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some(mut window) = Window::new(&span, offset) else {
             return;
         };
-        let Some(mut engine) = self.lanes.take() else {
+        if self.local_loops.sites.is_empty() {
             return;
-        };
+        }
+        let mut cache = std::mem::take(&mut self.local_loops);
         // Execute the increment and jump even if rebinding then fails.
         // A miss continues at Step, never at Bounds or at the old Send.
         self.write(pos, V::Small(offset as i64));
         self.pc = step;
-        let result = engine
-            .local
+        let result = cache
             .sites
             .iter_mut()
             .find(|(pc, _)| *pc == step)
@@ -101,7 +101,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             // Repacking a whole table at every side exit could be quadratic.
             .filter(|r| r.plan.table.is_none())
             .and_then(|r| self.run_local(r, &mut window));
-        self.lanes = Some(engine);
+        self.local_loops = cache;
         if let Some(progress) = result {
             self.finish_local(&window, pos, exit, progress, retries);
         }

@@ -6,7 +6,9 @@ use real::IntegerDivision;
 use smallvec::SmallVec;
 use std::num::NonZeroU8;
 
+mod entry;
 mod lower;
+pub(in super::super::super) use entry::RangeCache;
 mod memory;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 use memory::Memory;
@@ -172,17 +174,19 @@ enum Request {
 }
 
 struct Runner {
-    plan: Plan,
+    plan: Arc<Plan>,
     request: Request,
+    accepted: bool,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     site: native::Site,
 }
 
 impl Runner {
-    fn new(plan: Plan, request: Request) -> Self {
+    fn new(plan: Arc<Plan>, request: Request) -> Self {
         Self {
             plan,
             request,
+            accepted: false,
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             site: native::Site::default(),
         }
@@ -190,7 +194,7 @@ impl Runner {
 }
 
 #[derive(Default)]
-pub(super) struct Cache {
+pub(in super::super) struct Cache {
     sites: Vec<(usize, Option<Runner>)>,
 }
 
@@ -202,13 +206,21 @@ impl Cache {
         m: &Machine<'_, TRACE>,
         item: u32,
         end: usize,
+        prepared: Option<Arc<Plan>>,
     ) -> Option<&mut Runner> {
         let pc = m.pc;
         let i = match self.sites.iter().position(|e| e.0 == pc) {
             Some(i) => i,
             None if self.sites.len() < 32 => {
                 let i = self.sites.len();
-                let runner = lower::build(m.p, pc + 2, item, end, &|key| m.representation(key));
+                let runner = match prepared {
+                    Some(plan) => Some(Runner::new(plan, Request::None)),
+                    None => lower::build(m.p, pc + 2, item, end, &|key| m.representation(key)),
+                };
+                // A single loop need not reserve four full JIT sites.
+                if i == 0 {
+                    self.sites.reserve_exact(1);
+                }
                 self.sites.push((pc, runner));
                 i
             }
@@ -285,64 +297,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return None;
         }
         rows::layout(self.p, v).map(Repr::Table)
-    }
-
-    pub(in super::super) fn local_range(
-        &mut self,
-        sequence: &V,
-        position: u32,
-        item: u32,
-        exit: usize,
-    ) -> Run<()> {
-        let pos = self.base + position as usize;
-        if !matches!(self.regs.get(pos), Some(V::Small(0))) {
-            return Ok(());
-        }
-        let V::Range(span) = sequence else {
-            return Ok(());
-        };
-        let try_whole = |m: &mut Self| {
-            if TRACE || m.debugging {
-                return None;
-            }
-            // Use the full finite interval, not the capped local window.
-            let (Source::Range(start), len) = Source::from(sequence)? else {
-                return None;
-            };
-            m.try_ssa_loop(start, len, item, exit, None)
-        };
-        let Some(mut window) = Window::new(span, 0) else {
-            return try_whole(self).unwrap_or(Ok(()));
-        };
-        let mut engine = self.lanes.take().unwrap_or_default();
-        let runner = engine.local.runner(self, item, exit - 2);
-        // Committing even one local item would prevent SSA from running
-        // a closed handler across the send and the remaining suffix.
-        let first = !TRACE
-            && !self.debugging
-            && runner.as_ref().is_some_and(|r| match r.request {
-                Request::None => false,
-                // Do not lower a whole loop just to rediscover a multi-shot
-                // handler. Keep the local prefix and re-enter on each shot.
-                Request::Unit(key) => self.direct_response(key),
-                Request::Value => true,
-            });
-        if first && let Some(result) = try_whole(self) {
-            self.lanes = Some(engine);
-            return result;
-        }
-        let result = runner.and_then(|r| self.run_local(r, &mut window));
-        self.lanes = Some(engine);
-        if !first
-            && result.is_none_or(|(done, _)| done == 0)
-            && let Some(outcome) = try_whole(self)
-        {
-            return outcome;
-        }
-        if let Some(progress) = result {
-            self.finish_local(&window, position, exit, progress, resume::RETRIES);
-        }
-        Ok(())
     }
 
     fn run_local(&mut self, runner: &mut Runner, window: &mut Window) -> Option<(usize, usize)> {

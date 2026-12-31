@@ -125,7 +125,7 @@ pub(super) fn build(
                 .inputs
                 .iter()
                 .any(|v| matches!(v.place, Place::Cell(_)))))
-    .then(|| Runner::new(plan, b.request))
+    .then(|| Runner::new(Arc::new(plan), b.request))
 }
 
 impl Builder<'_> {

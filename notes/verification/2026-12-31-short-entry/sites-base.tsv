@@ -1,0 +1,6 @@
+case	steps	native	requests	stops	rollbacks	trace_local	trace_native	trace_stops
+again	0	0	0	0	0	2048	0	0
+changing	381	0	0	0	0	0	0	0
+four	0	0	0	0	0	2048	0	0
+one	0	0	0	0	0	8	0	0
+twelve	0	0	0	0	0	2112	0	0
