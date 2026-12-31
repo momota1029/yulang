@@ -99,3 +99,81 @@ fn live_addresses_need_the_full_interpreter() {
         assert!(bind(&p).is_none());
     }
 }
+
+#[test]
+fn a_comparison_routes_the_live_parameter_and_only_checks_its_own_edge() {
+    let mut p = plan(&[
+        Op::State(0), // 7
+        Op::Binary(Arithmetic::Less, 5, 6),
+        Op::If(8, 11),
+        Op::Binary(Arithmetic::Add, 7, 5),
+        Op::Else(13),
+        Op::Binary(Arithmetic::Sub, 7, 6),
+        Op::End,
+        Op::Phi(8, 10, 12),
+    ]);
+    p.nodes[8].kind = Kind::Bit;
+    p.outputs.push(14);
+    let (block, prepared) = bind(&p).unwrap();
+    let mut state = [7];
+    // The addition on the second row would overflow if taken.
+    assert!(matches!(
+        block.run(
+            &[[3, 4], [i64::MAX, 1]],
+            &prepared.initial,
+            &mut state,
+            &mut []
+        ),
+        Some(Outcome::Done)
+    ));
+    assert_eq!(state, [9]);
+    assert!(
+        block
+            .run(
+                &[[4, 6], [i64::MAX - 1, i64::MAX]],
+                &prepared.initial,
+                &mut state,
+                &mut []
+            )
+            .is_none()
+    );
+    assert_eq!(state, [9]);
+    p.nodes[12].op = Op::Binary(Arithmetic::Add, 7, 3);
+    assert!(bind(&p).is_none());
+}
+
+#[test]
+fn the_equality_test_and_two_edge_arguments_are_live_after_the_join() {
+    let mut p = plan(&[
+        Op::Binary(Arithmetic::Eq, 5, 6), // 7
+        Op::If(7, 9),
+        Op::Else(10),
+        Op::End,
+        Op::Phi(7, 5, 6),
+        Op::Constant(0),
+        Op::Phi(7, 12, 5),
+    ]);
+    p.nodes[7].kind = Kind::Bit;
+    p.mapped.extend([11, 13]);
+    let (block, prepared) = bind(&p).unwrap();
+    let mut out = [0; 4];
+    assert!(matches!(
+        block.run(&[[3, 4], [6, 6]], &prepared.initial, &mut [], &mut out),
+        Some(Outcome::Done)
+    ));
+    assert_eq!(out, [4, 3, 6, 0]);
+    p.mapped.clear();
+    p.mapped.push(7);
+    let (block, prepared) = bind(&p).unwrap();
+    let mut bits = [0; 2];
+    assert!(matches!(
+        block.run(&[[3, 4], [6, 6]], &prepared.initial, &mut [], &mut bits),
+        Some(Outcome::Done)
+    ));
+    assert_eq!(bits, [0, 1]);
+    p.nodes.push(Node {
+        kind: Kind::Bit,
+        op: Op::Require(7),
+    });
+    assert!(bind(&p).is_none());
+}
