@@ -1385,6 +1385,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SequenceSupport.active
 #print axioms Yulang.UnifiedInference.SequenceSupport.sparse
 #print axioms Yulang.UnifiedInference.SequenceSupport.producer
+#print axioms Yulang.UnifiedInference.LeafExtension.regions
+#print axioms Yulang.UnifiedInference.LeafExtension.no_children
+#print axioms Yulang.UnifiedInference.LeafExtension.same_head
+#print axioms Yulang.UnifiedInference.LeafExtension.observation
+#print axioms Yulang.UnifiedInference.LeafExtension.distinction
+#print axioms Yulang.UnifiedInference.LeafExtension.nested
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

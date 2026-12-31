@@ -73,6 +73,16 @@ impl Graph {
             && self.variants.len() >= 3
             && self.lists.len() >= 2
             && self.enum_sites.values().any(|&producer| producer)
+            // LeafExtension.nested. No change to the pending edges can
+            // create the two written layers that seed the backward pass.
+            && self.lists.values().any(|&item| {
+                self.ports[item].item_origin == ItemOrigin::Declaration
+                    && self.enum_sites.get(&item) == Some(&false)
+                    && self.option_payload(item).is_some_and(|child| {
+                        self.enum_sites.get(&child) == Some(&false)
+                            && self.option_payload(child).is_some()
+                    })
+            })
     }
 
     pub(in super::super) fn meet_option_inputs(&mut self) -> bool {

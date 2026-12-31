@@ -1764,7 +1764,7 @@ impl Graph {
         &mut self,
         width: &mut width::Width,
         prefix: Option<&mut ShapeWork>,
-        cut: Option<&mut default_shapes::Cut>,
+        mut cut: Option<&mut default_shapes::Cut>,
     ) -> Option<bool> {
         // include_default can introduce new structural bounds between
         // the cut and the continuation. Sharing their sequence fields
@@ -1788,6 +1788,9 @@ impl Graph {
         };
         match plan {
             ShapeWork::Closed(model) => {
+                if let Some(info) = cut.as_deref_mut() {
+                    info.common_model = true;
+                }
                 let shapes = model.install(self);
                 self.expand_shapes(width, shapes, cut)
             }

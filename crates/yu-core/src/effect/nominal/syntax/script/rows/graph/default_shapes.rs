@@ -5,6 +5,7 @@ use super::*;
 
 pub(super) struct Cut {
     pub(super) initial: usize,
+    pub(super) common_model: bool,
     ports: usize,
     leaves: bool,
 }
@@ -18,14 +19,36 @@ impl Cut {
             && g.product_bounds.is_empty()
             && g.defaults
                 .iter()
-                .all(|d| shapes.unstructured(d.from) && shapes.unstructured(d.to));
+                .all(|d| shapes.unstructured(d.from) && shapes.unstructured(d.to))
+            && Self::same_shared_observations(g, shapes);
+    }
+
+    // LeafExtension.observation. Equality paths end at the affected
+    // leaves. A weak variable may observe their merge even if no
+    // constructor changes. Check whole classes, not just port numbers.
+    fn same_shared_observations(g: &Graph, shapes: &shape::Classes) -> bool {
+        if g.shared.values.is_empty() {
+            return true;
+        }
+        let root = |i| shapes.representative(i);
+        let mut observed = g.shared.values.values().map(|&i| root(i));
+        if g.defaults.len() == 1 {
+            let d = &g.defaults[0];
+            let (s, t) = (root(d.from), root(d.to));
+            return s == t || !observed.any(|i| i == s || i == t);
+        }
+        let observed: PortSet = observed.collect();
+        g.defaults.iter().all(|d| {
+            let (s, t) = (root(d.from), root(d.to));
+            s == t || (!observed.contains(&s) && !observed.contains(&t))
+        })
     }
 }
 
 // When the cut can be checked in place, the open graph itself is
 // the checkpoint. Otherwise save the alignment before the value solve.
 pub(in super::super) struct Alignment {
-    initial: usize,
+    cut: Cut,
     saved: Option<Graph>,
     closed: Option<Closed>,
 }
@@ -68,7 +91,6 @@ impl Graph {
             || self.has_top
             || self.families.is_some()
             || !self.spreads.is_empty()
-            || !self.shared.values.is_empty()
             || !self.product_bounds.is_empty()
             || self.has_dense_operations()
             || self.defaults.iter().any(|d| d.thunk || d.missing.is_some())
@@ -84,6 +106,7 @@ impl Graph {
             && self.optional.is_empty();
         let mut cut = Cut {
             initial,
+            common_model: false,
             ports: self.ports.len(),
             leaves: false,
         };
@@ -106,7 +129,7 @@ impl Graph {
             let mut closed = None;
             if self.check_leaf_cut(&mut closed) {
                 *aligned = Some(Alignment {
-                    initial,
+                    cut,
                     saved: None,
                     closed,
                 });
@@ -116,7 +139,7 @@ impl Graph {
             // the old solver had a shared prefix or no product edges.
             if !shared_prefix && !self.product_inputs.is_empty() {
                 *aligned = Some(Alignment {
-                    initial,
+                    cut,
                     saved: Some(self.snapshot()),
                     closed: None,
                 });
@@ -132,7 +155,8 @@ impl Graph {
     fn check_leaf_cut(&mut self, closed: &mut Option<Closed>) -> bool {
         // No structural selection, lexical scope or row check may be
         // pending. Row routing alone cannot change a port's bounds.
-        if self.has_top
+        if !self.shared.values.is_empty()
+            || self.has_top
             || !self.elements.is_empty()
             || self.role_slots.is_some()
             || self
@@ -263,7 +287,7 @@ impl Graph {
             false
         } else if let Some(alignment) = aligned {
             closed = alignment.closed;
-            self.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open))
+            self.resume_defaults(alignment.cut, alignment.saved.unwrap_or(open))
         } else {
             false
         };
@@ -327,7 +351,8 @@ impl Graph {
         self.solve_inner(prefix)
     }
 
-    fn resume_defaults(&mut self, initial: usize, mut aligned: Self) -> bool {
+    fn resume_defaults(&mut self, cut: Cut, mut aligned: Self) -> bool {
+        let initial = cut.initial;
         // The open solve can still discover heads during projection.
         // Check the actual suffix emitted by include_default.
         if !self.product_bounds.is_empty()
@@ -351,7 +376,12 @@ impl Graph {
             }
             affected[t] = true;
         }
-        if self.operators.iter().any(|&(i, ..)| affected[i]) || !self.same_join_stream() {
+        // LeafExtension.same_head. With a single certified model the
+        // added targets are leaves. They supply no new nominal, list
+        // or product joins. Separate cuts still need the stream check.
+        if self.operators.iter().any(|&(i, ..)| affected[i])
+            || (!cut.common_model && !self.same_join_stream())
+        {
             return false;
         }
 
@@ -440,6 +470,99 @@ mod tests {
             true,
         );
         (g, value, output)
+    }
+
+    #[test]
+    fn a_shared_slot_observes_an_entire_class_even_through_a_generated_field() {
+        for at_output in [false, true] {
+            for count in [1, 3] {
+                let (mut g, value, output) = graph();
+                let other = g.port();
+                let watched = g.port();
+                g.flow(watched, if at_output { value } else { other });
+                g.shared.values.insert((0, watched), watched);
+                for _ in 0..count {
+                    let source = g.literal(Bound::scalar(Base::Int));
+                    g.alternative(source, output);
+                }
+                let mut reference = g.clone();
+                let mut first = reference.snapshot();
+                assert_eq!(first.solve_inner(None), Some(true));
+                let expected = reference.solve_continuation(first, None, None);
+                let mut open = g.snapshot();
+                let mut aligned = None;
+                assert_eq!(open.solve_cut(None, &mut aligned), Some(true));
+                assert_eq!(aligned.is_some(), !at_output);
+                if let Some(alignment) = &aligned {
+                    assert!(alignment.cut.common_model);
+                }
+                assert_eq!(g.solve_continuation(open, None, aligned), expected);
+                assert_values(&g, &reference);
+                assert_eq!(g.shared.demanded, reference.shared.demanded);
+                assert_eq!(g.shared.heads, reference.shared.heads);
+            }
+        }
+    }
+
+    #[test]
+    fn the_option_pass_needs_two_consecutive_declared_layers() {
+        for depth in 0..=4 {
+            for producer in [false, true] {
+                let (mut g, value, output) = graph();
+                g.option_owner = Some(0);
+                let head = Head {
+                    owner: Nominal::Enum(0),
+                    name: "opt".into(),
+                    layout: None,
+                };
+                let mut item = value;
+                for i in 0..depth {
+                    item = g.variant(head.clone(), item, producer && i + 1 == depth);
+                }
+                for _ in 0..3 {
+                    g.variant(head.clone(), value, true);
+                }
+                g.ports[item].item_origin = ItemOrigin::Declaration;
+                g.list(item, false);
+                g.list(output, true);
+                assert_eq!(g.may_meet_option_inputs(), depth >= 2 && !producer);
+            }
+        }
+    }
+
+    #[test]
+    fn compare_four_leaf_default_subsets_with_a_full_second_alignment() {
+        let pairs = [
+            (0, 1),
+            (1, 0),
+            (2, 3),
+            (3, 0),
+            (1, 2),
+            (0, 2),
+            (3, 1),
+            (2, 0),
+        ];
+        for mask in 1..256 {
+            let (mut g, value, output) = graph();
+            let ids = [value, output, g.port(), g.port()];
+            for (bit, &(x, y)) in pairs.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    g.alternative(ids[x], ids[y]);
+                } else {
+                    g.flow(ids[x], ids[y]);
+                }
+            }
+            let mut full = g.clone();
+            let mut first = full.snapshot();
+            assert_eq!(first.solve_inner(None), Some(true));
+            assert_eq!(full.solve_continuation(first, None, None), Some(true));
+            let mut open = g.snapshot();
+            let mut aligned = None;
+            assert_eq!(open.solve_cut(None, &mut aligned), Some(true));
+            assert!(aligned.as_ref().unwrap().cut.common_model, "mask {mask}");
+            assert_eq!(g.solve_continuation(open, None, aligned), Some(true));
+            assert_values(&g, &full);
+        }
     }
 
     #[test]
@@ -541,7 +664,7 @@ mod tests {
             g.flow(other, to);
             let mut full = g.clone();
             assert_eq!(full.solve(), Some(true));
-            let resumed = g.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open));
+            let resumed = g.resume_defaults(alignment.cut, alignment.saved.unwrap_or(open));
             assert_eq!(resumed, !direct);
             let result = if resumed {
                 g.finish_values()
@@ -616,7 +739,7 @@ mod tests {
         for d in std::mem::take(&mut g.defaults) {
             g.flow(d.from, d.to);
         }
-        assert!(g.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open)));
+        assert!(g.resume_defaults(alignment.cut, alignment.saved.unwrap_or(open)));
         assert_eq!(g.finish_values(), Some(true));
         let mut full = reference.snapshot();
         assert_eq!(full.solve_inner(None), Some(true));
