@@ -1341,6 +1341,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReceiverCone.receiver_bound
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind_bool
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.solved
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_eq
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.resume_extension
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.added_senders
 #print axioms Yulang.UnifiedInference.AssociatedRows.agrees_iff
 #print axioms Yulang.UnifiedInference.AssociatedRows.covers_iff
 #print axioms Yulang.UnifiedInference.OutputReplay.selects
