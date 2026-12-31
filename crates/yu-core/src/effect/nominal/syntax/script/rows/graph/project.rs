@@ -7,6 +7,7 @@ use super::*;
 mod binders;
 #[cfg(test)]
 mod origins;
+mod row_origins;
 mod scalars;
 use scalars::{Reader, Series};
 mod spreads;
@@ -603,6 +604,7 @@ pub(super) struct Boundary {
     #[cfg(test)]
     reading: structural::Recorder,
     pub(super) tails: HashMap<Id, Vec<Id>>,
+    tail_reads: std::cell::RefCell<row_origins::Reads>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
     pub(super) consumers: HashMap<Id, Id>,
     pub(super) through: computation::Relays,
@@ -843,7 +845,7 @@ impl Boundary {
             };
             let key = if let Some(selector) = key {
                 for &(_, id) in &selector.rows {
-                    self.tails.entry(g.row_root(id)).or_default().push(id);
+                    self.add_tail(g, id);
                 }
                 let i = selector.port;
                 let (nominal, vars, lower) = if g.leaf(i) {
@@ -934,8 +936,8 @@ impl Boundary {
             env.sources.entry(g.value_root(id)).or_default().push(id);
             env.values.entry(g.value_root(id)).or_default().push(id);
         }
-        for &id in &env.shared.rows {
-            env.tails.entry(g.row_root(id)).or_default().push(id);
+        for i in 0..env.shared.rows.len() {
+            env.add_tail(g, env.shared.rows[i]);
         }
         if !g.products.is_empty() {
             g.mark_interface([root], |id, pos| {
@@ -979,7 +981,7 @@ impl Boundary {
                 let send = site.action.is_none();
                 if !send {
                     for &(_, id) in &site.callbacks {
-                        self.tails.entry(g.row_root(id)).or_default().push(id);
+                        self.add_tail(g, id);
                     }
                 }
                 for (end, positive) in [(site.payload, send), (site.reply, !send || site.consumed)]
@@ -995,13 +997,10 @@ impl Boundary {
                 }
             }
             if !pos {
-                self.tails
-                    .entry(g.row_root(a.latent))
-                    .or_default()
-                    .push(a.latent);
+                self.add_tail(g, a.latent);
             } else if let Some(&action) = g.computations.get(&a.input) {
                 for &path in g.paths(&action) {
-                    self.tails.entry(g.row_root(path)).or_default().push(path);
+                    self.add_tail(g, path);
                 }
             }
             self.scan_with(series, a.input, !pos, left, depth + 1)?;
@@ -1019,10 +1018,7 @@ impl Boundary {
                 && upper != Bound::NEVER
                 && g.receiver_bound(a.output) == upper
             {
-                self.tails
-                    .entry(g.row_root(a.latent))
-                    .or_default()
-                    .push(a.latent);
+                self.add_tail(g, a.latent);
             } else {
                 self.scan_with(series, *item, pos, left, depth + 1)?;
             }
@@ -1186,6 +1182,16 @@ impl Boundary {
     }
 
     pub(super) fn row(&self, g: &Graph, row: Id) -> Vec<Atom> {
+        if let Some(atoms) = self.direct_row(g, row) {
+            // Retain the independent region, transfer and removal certificates.
+            #[cfg(test)]
+            assert_eq!(atoms, self.planned_row(g, row));
+            return atoms;
+        }
+        self.planned_row(g, row)
+    }
+
+    fn planned_row(&self, g: &Graph, row: Id) -> Vec<Atom> {
         let mut atoms = Vec::new();
         let share = self.tails.len() > 1 && !self.consumers.is_empty() && g.handled.is_empty();
         let mut origins = Vec::new();
