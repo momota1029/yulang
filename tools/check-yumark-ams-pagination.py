@@ -2676,6 +2676,8 @@ def check_scalable_norms(root, yulang, size=11):
 Test $a\left\|x\right\|b$ and $a\lVert x\rVert b$ between two variables.
 \[(a)\left\|x\right\|_p(b)+\left\|a\right\|\lVert b\rVert\left\|c\right\|\]
 Pairs next to a scalable norm keep their thin spaces.
+\[a\left\|x\right\|b+a\left\|x\right\|_p b+a\left\|x\right\|_q b\]
+These norms are defined by the author.
 \[\left\|(I-H_{n,d})A\right\|_{(d)}\leq \lVert T\rVert_{(p)}\]
 The index belongs to the box on the left.
 \[\left\|\frac{x}{y}\right\|_p+\lVert\frac{x}{y}\rVert_p\]
@@ -2686,6 +2688,8 @@ The last pair has a fixed height.
 use std::mark::typeset::*
 use std::mark::ams::article::*
 use std::mark::ams::math::*
+my norm arg = '$lr(|| \arg; ||)$
+my indexed arg = '$lr(|| \arg; ||)_q$
 amsart(size=SIZE, manuscript::get())
 
 ...
@@ -2696,6 +2700,10 @@ $$ (a)lr(|| x ||)_p (b)+lr(|| a ||)fixed(|| b ||)lr(|| c ||) $$
 
 Pairs next to a scalable norm keep their thin spaces.
 
+$$ a norm(x)b+a norm(x)_p b+a indexed(x)b $$
+
+These norms are defined by the author.
+
 $$ lr(|| (I-H_(n,d))A ||)_((d)) <= fixed(|| T ||)_((p)) $$
 
 The index belongs to the box on the left.
@@ -2704,8 +2712,8 @@ $$ lr(|| frac(x,y) ||)_p+fixed(|| frac(x,y) ||)_p $$
 
 The last pair has a fixed height.
 """.replace("SIZE", str(size))
-    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 145)
-    assert returned.count(r"\left\|") == returned.count(r"\right\|") == 6
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 185)
+    assert returned.count(r"\left\|") == returned.count(r"\right\|") == 9
     assert returned.count(r"\lVert") == returned.count(r"\rVert") == 4
     assert r"\right\|_{(d)}" in returned
 

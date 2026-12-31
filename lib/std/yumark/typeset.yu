@@ -1212,10 +1212,13 @@ my push(f: metrics, p: frame, child: box, kind) = {
     my a = p.a
     my atom = normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
     if a.id < 0:
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:0,rows:0}
+        // For a row, count the atoms so a one-atom macro expansion
+        // can carry the same class as its unwrapped contents.
+        my count = if p.tag == "mrow": 1 else: 0
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:count,rows:0}
     else if p.tag == "mrow":
         my row = beside(a, math_gap f p.level p.atom atom, child)
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:p.cols+1,rows:0}
     else if p.b.id < 0:
         frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else if p.tag == "msubsup" and p.c.id < 0:
@@ -2000,7 +2003,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
-            else if f.tex and p.tag == "mrow" and p.atom == "stretch-norm": "inner"
+            else if f.tex and p.tag == "mrow" and p.atom == "inner" and p.cols == 1: "inner"
             else if p.tag == "mtext" and parent.tag == "mrow": p.atom
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
@@ -2092,7 +2095,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         else: a
         my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
-            else if p.atom == "stretch-norm": "stretch-norm"
+            else if p.atom == "stretch-norm": "inner"
             else if f.tex and (atom_class(left) == "open" or (left == "‖" and (not tall or p.atom == "plain-fence"))): "paired"
             else: "close"
         push(f, start parent.tag parent.level parent.tight, body, kind)
