@@ -219,3 +219,83 @@ say: ($s, $bits[0], $bits[1])"#,
     );
     assert_eq!((stats.local_steps, stats.local_stops), (6, 0));
 }
+
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[test]
+fn a_hot_plan_rebinds_the_array_and_rechecks_its_exit_and_bounds() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let lib = Prelude::standard().unwrap();
+    let program = |n, stop, delta, add| {
+        let src = format!(
+            r#"my run n stop delta =
+    my $xs = (0..<n).map \_ -> (0-1)
+    my $s = 0
+    for i in 0..<4096:
+        if i == stop: last
+        my k = builtin::int_mod i 9
+        &xs[k] = $xs[k]+delta
+        &s = $s + $xs[builtin::int_mod i 7] + {add}
+    ($s, $xs[0])
+say: run {n} {stop} {delta}"#
+        );
+        lib.compile_cps_program_at(src.into(), None).unwrap()
+    };
+    let a = program(1024, 4096, 1, 17);
+    let expected = a.observe(65536).unwrap().0;
+    // Small completed prefixes do not register a plan on their own.
+    let short = program(520, 128, 2, 17);
+    let short_expected = short.observe(65536).unwrap().0;
+    for _ in 0..65 {
+        let (out, report) = short.evaluate_ssa(65536).unwrap();
+        assert_eq!(out, short_expected);
+        assert_eq!(report.local_native_steps, 0);
+    }
+    for native in [0, 0, 4095] {
+        let (out, report) = a.evaluate_ssa(65536).unwrap();
+        assert_eq!(out, expected);
+        assert_eq!(report.local_native_steps, native);
+        assert_eq!(report.local_steps, 4096);
+    }
+    // A different program supplies a dense column and a shorter prefix.
+    let (out, report) = short.evaluate_ssa(65536).unwrap();
+    assert_eq!(out, short_expected);
+    assert_eq!(report.local_native_steps, 128);
+    assert_eq!(short.observe(65536).unwrap().1.local_native_steps, 0);
+
+    // A literal baked into the plan must select a different entry.
+    let other = program(520, 512, 1, 19);
+    let (out, report) = other.evaluate_ssa(65536).unwrap();
+    assert_eq!(out, other.observe(65536).unwrap().0);
+    assert_eq!(report.local_native_steps, 0);
+
+    let too_short = program(5, 512, 1, 17);
+    let err = too_short.run_to(&mut Vec::new(), 65536).unwrap_err();
+    assert!(
+        matches!(err, RunError::Abort(ref m) if m.as_ref() == "index 5 out of bounds for length 5"),
+        "{err:?}"
+    );
+}
+
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[test]
+fn work_before_the_first_large_window_counts_once() {
+    let src = r#"my run n =
+    my $xs = (0..<520).map: \i -> i*i
+    for i in 0..<n:
+        my k = builtin::int_mod i 11
+        &xs[k] = $xs[k]+1
+    $xs[0]
+say: (run 128, run 128, run 3968, run 3967, run 1, run 512)"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (expected, trace) = p.observe(65536).unwrap();
+    assert_eq!(trace.local_native_steps, 0);
+    let (out, report) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(out, expected);
+    // Before the one-item call the count is 8191. A missed or doubled
+    // prefix changes which call first enters the compiled function.
+    assert_eq!(report.local_steps, 8192 + 512);
+    assert_eq!(report.local_native_steps, 512);
+}

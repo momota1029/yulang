@@ -275,8 +275,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let calls = window.slots[PRIMITIVES as usize] as usize;
             self.report.calls += calls;
             self.report.primitives += calls;
-            self.report.local_steps += done + inner;
         }
+        self.report.local_steps += done + inner;
         self.serial += done + inner;
         let complete = span.end.as_ref().is_some_and(|end| {
             let Ok(end) = i64::try_from(end) else {
@@ -334,9 +334,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 return None;
             }
             let done = table.run(self.p, self.regs.get_mut(index)?, plan, window, self.report)?;
-            // Tables are disabled under TRACE. Include their interpreted
-            // prefix when reporting the native share via evaluate_ssa.
-            self.report.local_steps += done;
             #[cfg(test)]
             {
                 self.report.table_steps += done;
@@ -369,7 +366,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 .site
                 .run::<TRACE>(plan, window, &mut memory, self.report);
             #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-            let done = portable::run::<TRACE>(plan, window, &mut memory, 0..window.len);
+            let done = portable::run::<TRACE>(plan, window, memory.as_mut_slice(), 0..window.len);
             drop(memory);
             done
         };

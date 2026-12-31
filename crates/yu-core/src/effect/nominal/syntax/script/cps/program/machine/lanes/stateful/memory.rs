@@ -139,20 +139,7 @@ impl<'a> Column<'a> {
                 *xs.get_mut(i)? = x;
                 Some(())
             }
-            Self::Uniform { owner, written } => {
-                let v = owner.as_mut()?;
-                if !*written || i >= v.len().ok()? {
-                    return None;
-                }
-                if !v.patch_fill(&[(i, x)]) {
-                    self.expand_uniform()?;
-                    let Self::Write(xs) = self else {
-                        unreachable!()
-                    };
-                    xs[i] = x;
-                }
-                Some(())
-            }
+            Self::Uniform { .. } => self.patch(i, x),
             Self::Range { range, owner } => {
                 let updated = range.updated(i, x)?;
                 let v = owner.take()?;
@@ -164,5 +151,30 @@ impl<'a> Column<'a> {
                 Some(())
             }
         }
+    }
+
+    // Keep detaching the owner and expanding a full patch log out of
+    // the inlined dense store in the portable interpreter.
+    #[inline(never)]
+    fn patch(&mut self, i: usize, x: i64) -> Option<()> {
+        let Self::Uniform {
+            owner,
+            written: true,
+        } = self
+        else {
+            return None;
+        };
+        let v = owner.as_mut()?;
+        if i >= v.len().ok()? {
+            return None;
+        }
+        if !v.patch_fill(&[(i, x)]) {
+            self.expand_uniform()?;
+            let Self::Write(xs) = self else {
+                unreachable!()
+            };
+            xs[i] = x;
+        }
+        Some(())
     }
 }
