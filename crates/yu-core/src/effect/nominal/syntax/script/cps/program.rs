@@ -117,6 +117,19 @@ impl super::Program {
         host: Host,
         args: &[String],
     ) -> Result<(), RunError> {
+        self.invoke(out, depth, host, args)
+    }
+
+    // Erase the writer before entering the interpreter. A generic call
+    // from another crate would otherwise instantiate the VM there too.
+    #[inline(never)]
+    fn invoke(
+        &self,
+        out: &mut dyn std::io::Write,
+        depth: usize,
+        host: Host,
+        args: &[String],
+    ) -> Result<(), RunError> {
         let mut invocation = terminal::Invocation::new(out, host, args);
         let result = machine::execute::<false>(
             &self.0,

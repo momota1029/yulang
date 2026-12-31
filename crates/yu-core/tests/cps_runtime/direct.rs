@@ -268,3 +268,28 @@ say "end""#,
         "begin\n18446744073709551621\n340282366920938463463374607431768211456\nend\n",
     );
 }
+
+#[test]
+fn a_short_writer_keeps_the_decimal_prefix_and_only_fails_one_invocation() {
+    let src = "say: 0\nsay: (-9223372036854775808, [0, 9223372036854775807])\nsay: 42";
+    let expected = "0\n(-9223372036854775808, [0, 9223372036854775807])\n42\n";
+    let lib = Prelude::standard().unwrap();
+    let (script, p) = lib.compile_cps_at(src.into(), None).unwrap();
+    let mut reference = Vec::new();
+    script
+        .run_with_host(&mut reference, 128, Host::Preview)
+        .unwrap();
+    assert_eq!(reference, expected.as_bytes());
+
+    let mut prefix = [0; 12];
+    assert!(matches!(
+        p.run_to(&mut prefix.as_mut_slice(), 128),
+        Err(RunError::Io(e)) if e.kind() == std::io::ErrorKind::WriteZero
+    ));
+    assert_eq!(prefix, reference[..prefix.len()]);
+    let mut fresh = Vec::new();
+    p.run_to(&mut fresh, 128).unwrap();
+    assert_eq!(fresh, reference);
+    assert_eq!(p.run(128).unwrap(), reference);
+    assert_eq!(p.observe(128).unwrap().0, reference);
+}

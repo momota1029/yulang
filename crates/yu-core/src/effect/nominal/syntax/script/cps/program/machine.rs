@@ -194,10 +194,21 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         self.read_at(self.base, src)
     }
 
+    // Keep local reads and integer literals in the dispatch loop.
+    // Share the remaining operand switch across all instructions.
     #[inline(always)]
     fn read_at(&self, base: usize, src: Src) -> Run<V> {
+        match src {
+            Src::Local(i) | Src::Take(i) | Src::Shot(i) => Ok(self.regs[base + i as usize].clone()),
+            Src::Small(i) => Ok(V::Small(i.into())),
+            _ => self.read_other(base, src),
+        }
+    }
+
+    #[inline(never)]
+    fn read_other(&self, base: usize, src: Src) -> Run<V> {
         Ok(match src {
-            Src::Local(i) | Src::Take(i) | Src::Shot(i) => self.regs[base + i as usize].clone(),
+            Src::Local(_) | Src::Take(_) | Src::Shot(_) | Src::Small(_) => unreachable!(),
             Src::Up(i) | Src::CapturedShot(i) => {
                 let V::Closure(_, f) = &self.regs[base] else {
                     return Err(Invalid);
@@ -210,7 +221,6 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             Src::Function(id) => V::Function(id),
             Src::Operation(key) => V::Operation(key),
             Src::Constructor(key) => V::Constructor(key),
-            Src::Small(i) => V::Small(i.into()),
             Src::Minimum(b) => V::Minimum(b),
             Src::Bit(b) => V::Bit(b),
             Src::Unit => V::Unit,
