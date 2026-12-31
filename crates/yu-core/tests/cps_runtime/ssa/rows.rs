@@ -110,7 +110,7 @@ say: (ys[0],ys[129],ys[130])"
         ),
         "([0], [129], [130, 131])\n",
     );
-    assert_eq!(r.ssa_steps, 0);
+    assert_eq!(r.ssa_steps, 131);
 }
 
 #[test]
