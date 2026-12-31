@@ -2663,31 +2663,38 @@ my set_delimiter(word: str) =
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
+my group_close(word: str, inline: bool) = case word:
+    "mo>{" -> "mo>}"
+    "mo stretchy='false'>{" -> "mo stretchy='false'>}"
+    "mo>(" -> if inline: "mo>)" else: ""
+    "mo>[" -> if inline: "mo>]" else: ""
+    _ -> ""
+// Upper-first scripts arrive as msub(msup(base, upper), lower).
+my script_base(words: list str, i: int, count: int) =
+    if i+1 < count and words[i] == "msub>" and words[i+1] == "msup>": i+2 else: i+1
 // The inner pair of F((n-1)t,2t) is part of the same inline list.
 // Its two medium skips can shrink or stretch just as in F(n-1).
 // Only flatten ordinary, matched delimiters around short material.
+// Record script moves in reading order during this scan. Each entry
+// is (position, script tag to reopen), with zero for a skipped tag.
 my flexible_group(words: list str, i: int, count: int, inline: bool) =
     my $right = 0
-    my close = if i+8 < count and words[i+2] == "/mo>":
-        case words[i+1]:
-            "mo>{" -> "mo>}"
-            "mo stretchy='false'>{" -> "mo stretchy='false'>}"
-            "mo>(" -> if inline: "mo>)" else: ""
-            "mo>[" -> if inline: "mo>]" else: ""
-            _ -> ""
-    else: ""
+    my $moves: list (int,int) = []
+    my close = if i+8 < count and words[i+2] == "/mo>": group_close words[i+1] inline else: ""
     my set = close == "mo>}" or close == "mo stretchy='false'>}"
     if not (close == ""):
         my $depth = 1
-        my $script = false
+        my $scripts = 0
+        my $bases: list (int,int) = []
         my $elastic = false
         for j in (i+3)..<count:
             my w = words[j]
+            my script = $scripts > 0
             if w == "mrow>":
                 // A named operator can have one enclosing row from the
                 // author's macro. Do not open arbitrary grouped expressions.
                 my named = j+3 < count and prefix_name words[j+1] and words[j+2] == "/mo>" and words[j+3] == "/mrow>"
-                if not $script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
+                if not script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
                 &depth = $depth+1
                 next
             if w == "/mrow>":
@@ -2695,27 +2702,45 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                 if $depth == 0:
                     if $elastic and words[j-1] == "/mo>" and words[j-2] == close: &right = j-2
                     last
+                // In F((r-c)^2) only the ')' after c owns the script.
+                // Check its mate before exposing the base. The following
+                // argument (including e.g. n+1) stays in script style.
+                case $bases:
+                    [(depth,at),..rest] ->
+                        if depth == $depth:
+                            my row = script_base words at count
+                            if not (words[j-1] == "/mo>" and words[j-2] == group_close words[row+1] true): last
+                            &moves = $moves + [(j-2,at),(j,0)]
+                            &scripts = row-at
+                            &bases = rest
+                    _ -> ()
                 next
             if w.starts_with "mi>" or w.starts_with "mi mathvariant=" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
             if w == "msub>" or w == "msup>" or w == "msubsup>":
-                if $script: last
-                &script = true
+                if script: last
+                if w == "msup>" and words[j-1] == "msub>": next
+                my row = script_base words j count
+                if inline and row+3 < count and words[row] == "mrow>" and words[row+2] == "/mo>" and not (group_close words[row+1] true == ""):
+                    &bases = [($depth,j)] + $bases
+                    &moves = $moves + [(j,0)]
+                    if row == j+2: &moves = $moves + [(j+1,0)]
+                else: &scripts = 1
                 next
             if w == "/msub>" or w == "/msup>" or w == "/msubsup>":
-                &script = false
+                &scripts = $scripts-1
                 next
             if set_delimiter w or prefix_name w: next
             // A colon in the body of a set is a relation. Leave colons
             // in a nested expression under their original parent.
-            if set and w == "mo>:" and not $script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
+            if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
                 if inline: &elastic = true
                 next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
-            if not $script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
-    $right
+            if not script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
+    ($right,$moves)
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
     word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
@@ -2841,7 +2866,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $outer_row = false
     my $inner_rows = 0
     my $group_end = 0
-    my $script = ""
+    my $moves: list (int,int) = []
     my words = m.mathml.split "<"
     my count = builtin::length words
     // An initial <mrow> has the same level and style as the empty
@@ -2863,11 +2888,18 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             if $inner_rows > 0:
                 if i > $left+1 and i < $left+2 + $inner_rows: next
                 if i < $right and not (i + $inner_rows < $right): next
-            if i == $right and not ($script == ""):
-                my prior = $top
-                &parents = [surrounding {outer:prior,tall:$tall}] + $parents
-                &tall = false
-                &top = reopen_script f prior $script
+            if builtin::length $moves > 0:
+                my (pos,at) = $moves[0]
+                if i == pos:
+                    &moves = case $moves:
+                        [_,..rest] -> rest
+                        _ -> []
+                    if at == 0: next
+                    for j in at..<(script_base words at count):
+                        my prior = $top
+                        &parents = [surrounding {outer:prior,tall:$tall}] + $parents
+                        &tall = false
+                        &top = reopen_script f prior words[j]
         // amsmath permits a cut immediately before the congruence
         // suffix. The initial kern disappears when that cut is taken.
         if word == "mrow>" and i+1 < count and can_break($top, wrap, $parents, $implicit):
@@ -2888,7 +2920,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my row = word == "mrow>"
             my scripted = word == "msub>" or word == "msup>" or word == "msubsup>"
             if row or scripted:
-                my start = if row: i else: i+1
+                my start = if row: i else: script_base words i count
                 my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,0)
                 // TeX attaches the exponent in (a+b)^2 to the closing
                 // parenthesis. The interior keeps both flexible spaces,
@@ -2898,15 +2930,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // A display can give up medium glue inside a short
                 // set to keep its number beside the formula. The
                 // exponent in max{1,k/(n-k)}^2 attaches to the brace.
-                my end = if pair > 0 or not paired: pair
+                my (end,moves) = if pair > 0 or not paired: (pair,[])
                     else: flexible_group words start count (level == 1)
                 if end > 0:
                     if pair == 0: &group_end = end
+                    &moves = if row: moves else: moves + [(end,i)]
                     &left = if bar_end > 0 and extra: start+2 else: start+1
                     &right = end
                     &outer_row = bar_end > 0 and extra
                     &inner_rows = if pair > 0 and bar_end == 0: 1 else: argument
-                    &script = if row: "" else: word
                     next
         my units = case word:
             "mspace width='0.166667em'/>" -> 3

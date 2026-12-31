@@ -259,6 +259,41 @@ def check_inline_math_widths(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_scripted_pairs(root, tool):
+    # Both sides of the minus in a parenthesized base can stretch or
+    # shrink. Operators in the actual script must stay in the script box.
+    pairs = [
+        ("F((r-c)_+^2)", "F((r-c)_+^2)"),
+        ("F((r-c)^2_+)", "F((r-c)^2_+)"),
+        ("F((r-c)^(n+1))", "F((r-c)^{n+1})"),
+        ("F([a+(r-c)^2]^2)", "F([a+(r-c)^2]^2)"),
+        ("F((r-c)_i+(a-b)^2)", "F((r-c)_i+(a-b)^2)"),
+        ("F((r-c)^2)_i", "F((r-c)^2)_i"),
+        ("x_(r-c)", "x_{r-c}"),
+        ("exp(-K(r-c)_+^2 slash 2)", r"\exp(-K(r-c)_+^2/2)"),
+    ]
+
+    def body(index):
+        return "\n\n".join(f"ここで関数$ {pair[index]} $の値が条件を満たすことを確かめる。"
+                           for pair in pairs)
+
+    typeset(root, tool, YU.replace("@", "0").replace("BODY", body(0)),
+            TEX.replace("@", "0").replace("BODY", body(1)))
+
+    def positions(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((unicodedata.normalize("NFKC", ch.get("c")), float(ch.get("y")), float(ch.get("x")))
+                      for ch in ET.fromstring(xml).iter("char") if not ch.get("c").isspace())
+
+    expected = positions("original.pdf")
+    actual = positions("native.pdf")
+    if sum(c == "r" for c, _, _ in expected) != len(pairs):
+        raise ValueError(expected)
+    for (c, y, x), (d, v, u) in zip(expected, actual, strict=True):
+        if c != d or max(abs(x - u), abs(y - v)) > 0.05:
+            raise ValueError(((c, x, y), (d, u, v)))
+
+
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
     label = r"(\alph*)"
@@ -2998,6 +3033,8 @@ def main():
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
     with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:
