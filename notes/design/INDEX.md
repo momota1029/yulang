@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [使用位置の要求から多相な定義を検査する](2026-12-31-demand-inference.md) — Draft。結果型と残余制約、要求列の比較、let の検査数の下界と比較予算。
 - [継続の引数として計算と効果を扱う](2026-12-30-continuation-arguments.md) — Draft。経路ごとの使用回数と、応答・状態の合流。
 - [レジスタ実行の共通化と、組版の初回検査を減らす条件](2026-12-30-execution-and-print.md) — Draft。整数列の更新、分岐と出口の共有、原稿間で検査結果を照合する条件。
 - [小数の演算と統計側の検査](2026-12-30-float-methods.md) — ユーザー決定。小数のメソッド、円周率、丸めと統計の診断。
