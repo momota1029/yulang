@@ -23,7 +23,8 @@ pub struct SlideFonts {
     pub gothic_regular: Option<usize>,
     pub liberation: Option<usize>,
     pub symbols: Option<usize>,
-    pub latin_math: Option<usize>,
+    /// Latin Modern Math face and CMSY advances for 5-10 and 12 pt.
+    pub math_bullet: Option<(usize, [f32; 7])>,
     pub italic: Option<usize>,
     pub sans_oblique: Option<usize>,
     pub termes: Option<usize>,
@@ -54,7 +55,7 @@ enum BoxLine {
 pub(in super::super) struct Format {
     pub(super) heading: Option<Heading>,
     box_line: Option<BoxLine>,
-    pub(in super::super) symbol: bool,
+    pub(in super::super) symbol_advance: Option<f64>,
     // A running header or footer belongs to every overlay of the
     // frame, even when the source places it after the final pause.
     pub(in super::super) running: bool,
@@ -362,7 +363,7 @@ impl Paragraph {
                 && matches!(font, "ipa" | "ja-latin" | "ja-latin-bold"),
             stock: None,
             flow,
-            symbol: false,
+            symbol_advance: None,
         };
         if let Some(cell) = cell {
             let width = flow
@@ -429,13 +430,27 @@ impl Paragraph {
         let marker_len = marker.len();
         // The optional text symbol face has the AMS triangle but no
         // bullet. Use the math face for an explicit $\bullet$ template.
-        let symbol = if dot && style.flow.is_some_and(|f| f.cm_sans && !labelled) {
-            fonts.latin_math.or(fonts.symbols)
+        let symbol = if dot
+            && style.flow.is_some_and(|f| f.cm_sans && !labelled)
+            && let Some((face, widths)) = fonts.math_bullet
+        {
+            let pt = (em + 500) / 1000;
+            let design = if pt >= 12 {
+                6
+            } else {
+                (pt.clamp(5, 10) - 5) as usize
+            };
+            style.symbol_advance = Some(f64::from(widths[design]));
+            Some(face)
         } else {
-            fonts.symbols
-        }
-        .filter(|_| bullet && (style.stock.is_some() || style.themed()));
-        style.symbol = symbol.is_some();
+            let face = fonts
+                .symbols
+                .filter(|_| bullet && (style.stock.is_some() || style.themed()));
+            if face.is_some() && !dot {
+                style.symbol_advance = Some(7. / 9.);
+            }
+            face
+        };
         let title = first && zone.boxed();
         let pt = if title {
             10. * PT

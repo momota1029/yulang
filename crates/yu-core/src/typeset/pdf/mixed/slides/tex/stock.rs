@@ -170,7 +170,7 @@ impl Paragraph {
                 width_delta: 0,
                 label: None,
                 cell_width: None,
-                symbol: false,
+                symbol_advance: None,
             };
             p.typeset_slide(
                 style,

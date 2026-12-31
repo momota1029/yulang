@@ -806,7 +806,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         gothic_regular,
         liberation,
         symbols,
-        latin_math,
+        math_bullet: latin_math.map(|slot| (slot, super::measure::bullet_advances())),
         italic,
         sans_oblique,
         termes,

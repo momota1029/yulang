@@ -527,9 +527,12 @@ pub(super) fn advances(
 ) -> Result<(), Error> {
     let slot = run.face;
     let face = metric_face(p, slot);
-    let marker = p
-        .slide_format
-        .filter(|f| f.symbol && p.text[run.start..].starts_with('▶'));
+    let marker = p.slide_format.and_then(|f| {
+        let width = f.symbol_advance?;
+        p.text[run.start..]
+            .starts_with(['▶', '•'])
+            .then_some((f, width))
+    });
     if face.is_none() && marker.is_none() && p.marks.is_none() {
         return Ok(());
     }
@@ -543,16 +546,18 @@ pub(super) fn advances(
         let mut advance = f64::from(g.items[i].x_advance);
         if let Some(width) = p.marks.as_ref().and_then(|m| m.advance(&range, run.size?)) {
             advance = width;
-        } else if let Some(style) = marker
-            && text == "▶"
+        } else if let Some((style, width)) = marker
+            && matches!(text, "▶" | "•")
             && p.text[..range.start].trim().is_empty()
         {
             // beamerinnerthemedefault raises the AMS marker by 1.25pt,
             // and by 1.5pt for subitems.
-            if let Some(size) = run.size {
+            if text == "▶"
+                && let Some(size) = run.size
+            {
                 g.items[i].y_offset += style.marker_raise() * (72. / 72.27) / size;
             }
-            advance = 7. / 9.;
+            advance = width;
         } else if !adjacent
             && let Some(face) = face
             && let Some(c) = letter(p, face, text)

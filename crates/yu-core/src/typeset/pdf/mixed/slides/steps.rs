@@ -121,7 +121,7 @@ fn projected_beamer_markers_use_the_label_glue_and_keep_the_body_at_normal_size(
         );
         p.text("Body");
         let fonts = SlideFonts {
-            latin_math: Some(30),
+            math_bullet: Some((30, [0.73, 0.64, 0.59, 0.53125, 0.514, 0.5, 0.5])),
             ..Default::default()
         };
         p.slide_format(&format!("{spec} {kind}"), fonts, false)?;
@@ -147,6 +147,7 @@ fn projected_beamer_markers_use_the_label_glue_and_keep_the_body_at_normal_size(
         assert!(p.slide_ball(0, 14., 20., 100., 8. * PT).is_none());
         if kind.is_empty() {
             assert_eq!(p.runs[0].face, 30);
+            assert_eq!(p.slide_format.unwrap().symbol_advance, Some(0.53125));
         }
     }
     assert!(build("Body", "item-ball").is_err());
