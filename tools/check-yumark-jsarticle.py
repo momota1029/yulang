@@ -337,6 +337,34 @@ def check_inline_implications(root, tool):
             raise ValueError((expected, actual))
 
 
+def check_theorem_math_text(root, tool):
+    # \text inherits the theorem's face. The same literal in prose
+    # stays upright, even when its only neighbour is a math space.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", r"""\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{補題}
+\begin{document}""").replace("BODY", r"""定義域は$x\ \text{on }T$とする。
+\begin{lemma}同じ$x\ \text{on }T$を考える。\end{lemma}""")
+    yu = YU.replace("@", "0").replace("jsarticle(", r"""my lemma = newtheorem("補題", "lemma", "document")
+jsarticle(""").replace("BODY", r"""定義域は$ x" ""on "T $とする。
+
+\lemma:
+    同じ$ x" ""on "T $を考える。""")
+    typeset(root, tool, yu, tex)
+
+    def words(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        return [(float(c.get("x")), "Italic" in font.get("name") or "CMTI" in font.get("name"))
+                for font in ET.fromstring(xml).iter("font") for c in font.iter("char")
+                if c.get("c") in ("o", "n")]
+
+    expected, actual = words("original.pdf"), words("native.pdf")
+    if [italic for _, italic in expected] != [False, False, True, True]:
+        raise ValueError(expected)
+    for (x, a), (u, b) in zip(expected, actual, strict=True):
+        if a != b or abs(x - u) > .1:
+            raise ValueError((expected, actual))
+
+
 def check_proof_title_shape(root, tool):
     # Justification may change the word spaces in the body, but the
     # words in the label have already been set in a natural-width box.
@@ -3499,6 +3527,8 @@ def main():
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_theorem_math_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:

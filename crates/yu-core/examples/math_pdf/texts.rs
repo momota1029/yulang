@@ -187,7 +187,12 @@ impl Texts {
                 ("rm12".to_owned(), 12),
             ]);
         }
-        let italic = source.contains(r"\tex_italic[") || source.contains(r"\textit[");
+        // JS theorems set body 2 without spelling \textit. A standalone
+        // \text{on } must use the same optical italic as a mixed run.
+        // The renderer still selects the face locally for each occurrence.
+        let italic = source.contains(r"\tex_italic[")
+            || source.contains(r"\textit[")
+            || !slides && (source.contains(r"\italic[") || source.contains("newtheorem"));
         if (italic || mixed)
             && let Some(start) = extended.italic
         {
