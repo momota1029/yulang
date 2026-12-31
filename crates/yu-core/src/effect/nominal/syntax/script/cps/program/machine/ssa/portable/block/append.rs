@@ -6,7 +6,30 @@ use super::*;
 const OPS: usize = 12;
 const PARAMS: usize = 4;
 
-pub(in super::super) struct Append {
+// Keep the temporary block and its drop paths out of the interpreter's
+// stack frame. None declines before mutation. A failed run, Some(None),
+// must discard the private state instead of interpreting the loop twice.
+#[inline(never)]
+pub(in super::super) fn try_run(
+    body: &Template,
+    prepared: &Prepared,
+    values: &[i64],
+    start: i64,
+    len: usize,
+    state: &mut [i64],
+    buffer: &mut memory::Buffer,
+) -> Option<Option<Outcome>> {
+    if body.can_break
+        || body.stop.is_some()
+        || !matches!(body.arrays.as_slice(), [a] if a.writes == 1 && a.pushes == 1)
+    {
+        return None;
+    }
+    let block = Append::bind(&body.plan, prepared, values, start, buffer.len())?;
+    Some(block.run(start, len, values, state, buffer))
+}
+
+struct Append {
     index: u8,
     reads: SmallVec<[(u8, usize); 4]>,
     lengths: SmallVec<[(u8, usize); 2]>,
@@ -19,13 +42,7 @@ impl Append {
     // Rebind to this invocation: offsets, length and even whether a
     // read consumes the value just appended may change between calls.
     #[inline(never)]
-    pub(in super::super) fn bind(
-        plan: &Plan,
-        p: &Prepared,
-        values: &[i64],
-        start: i64,
-        initial: usize,
-    ) -> Option<Self> {
+    fn bind(plan: &Plan, p: &Prepared, values: &[i64], start: i64, initial: usize) -> Option<Self> {
         if !plan.mapped.is_empty()
             || plan.nodes.len() > 256
             || p.code.len() > OPS
@@ -96,7 +113,7 @@ impl Append {
     }
 
     #[inline(never)]
-    pub(in super::super) fn run(
+    fn run(
         &self,
         start: i64,
         len: usize,

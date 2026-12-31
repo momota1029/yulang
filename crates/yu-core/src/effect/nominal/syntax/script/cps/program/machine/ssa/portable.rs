@@ -87,11 +87,10 @@ pub(super) fn run(
         values[i] = *inputs.get(j)?;
     }
     if let [buffer] = memory.as_mut_slice()
-        && matches!(body.arrays.as_slice(), [a] if a.writes == 1 && a.pushes == 1)
-        && let Some(block) =
-            block::append::Append::bind(plan, prepared, values, start, buffer.len())
+        && let Some(result) =
+            block::append::try_run(body, prepared, values, start, len, state, buffer)
     {
-        return block.run(start, len, values, state, buffer);
+        return result;
     }
     let pairs = pair_prefix(plan, prepared, &views, start, len);
     if let Some((rows, slots)) = pairs
