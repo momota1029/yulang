@@ -3713,12 +3713,13 @@ my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
     (box {id:id,width:w,up:u,down:d,slot:slot},parts)
 }
-my typeset_math(f: metrics, level, m: math) = {
-    my (b,_) = request_math f level m.mathml false 0
+// Alignment cells already hold MathML. Forward it to the shape request
+// without constructing a math value just to unpack the same string.
+my layout_at(f: metrics, source: str) = {
+    my (b,_) = request_math f 0 source false 0
     b
 }
 
-my layout_at f m = typeset_math f 0 m
 pub layout_math(m: math) = { my (b,_) = math_parts face(0) 0 m false 0; b }
 
 pub struct paper {site:str}
@@ -4778,7 +4779,7 @@ my strip_last(s: str, suffix: str) = {
     std::text::str::index_range_raw s 0: s.len - suffix.len
 }
 my cell_box(f: metrics, s: str) =
-    if s == "<mrow></mrow>": empty else: layout_at(f, math {mathml:s,})
+    if s == "<mrow></mrow>": empty else: layout_at f s
 my measure_pair(f: metrics, cells: str) = case cells.split("</mtd>" + rhs):
     [a] -> aligned {left:cell_box f a,right:empty,gap:0}
     [a,b] ->
@@ -4800,7 +4801,7 @@ my measure_row(f: metrics, plain: str) =
     my pairs = body.split: "</mtd>" + lhs
     my (joined,_,_) = builtin::str_partition body rhs
     if builtin::length pairs == 1 and not joined:
-        (layout_at(f, math {mathml:body,}),[])
+        (layout_at f body,[])
     else:
         my $cells: list aligned = []
         for pair in pairs:
@@ -5129,7 +5130,7 @@ my sheet(document: rows) = {
         if not (p.kind == "display"): builtin::abort "use --flow for text"
         my a = $out
         my source = p.content
-        my b = layout_at(math_face 0 0 0 p.font.size false, math {mathml:source,})
+        my b = layout_at (math_face 0 0 0 p.font.size false) source
         &out = if a.id < 0: b else: stack_boxes 1100 a b
     my b = $out
     if b.width > 11654 or b.up+b.down > 16535: builtin::abort "math exceeds the proof sheet"
@@ -6421,14 +6422,14 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my refs = if flow: math_references doc continuous else: []
         draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, line), 0)
         if words: print_job::line "language-end" else: ()
-our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
-    grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0
+// These calls enclose the entire layout, including nested display math.
+// Set the defaults together to keep the caller stack shallow.
 pub article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    article_output_with kind path manuscript base format_block defaults leading false false ""
+    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0
 pub article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =
-    article_output output_path() manuscript base format_block defaults 0
+    article_output_as "pdf" output_path() manuscript base format_block defaults 0
 pub output_as manuscript base format_block =
     output_with_defaults manuscript base format_block nil
 pub output manuscript = output_as manuscript standard: \part -> part.font.paragraph
