@@ -115,6 +115,12 @@ impl<const T: bool> Builder<'_, '_, T> {
             (Term::Tuple(i) | Term::List(i), Projection::Item(j)) => {
                 return self.products[i].get(*j).copied();
             }
+            (Term::Prefix(i, len), Projection::Item(j)) => {
+                return self.prefix_item(i, len, *j);
+            }
+            (Term::Prefix(..) | Term::List(_), Projection::Length) => {
+                return Some(Term::Value(self.list_length(x)?));
+            }
             (Term::Record(i, keys), Projection::Named(name)) => {
                 let j = self.names[keys].iter().position(|k| k == name)?;
                 return self.products[i].get(j).copied();
@@ -144,15 +150,29 @@ impl<const T: bool> Builder<'_, '_, T> {
         }
     }
 
+    // The original indexing operation must still run if any selected
+    // row is too short, even when the indexed result is discarded.
+    fn prefix_item(&mut self, list: usize, len: Id, index: usize) -> Option<Term> {
+        let item = *self.products[list].get(index)?;
+        let position = self.literal(Word::Int(index as i64))?;
+        let valid = self.binary(Arithmetic::Less, position, len)?;
+        self.emit(Kind::Bit, Op::Require(valid))?;
+        Some(item)
+    }
+
     pub(super) fn index(&mut self, col: Term, i: Id) -> Option<Term> {
         if self.kind(i) != Kind::Int {
             return None;
         }
-        if let Term::List(list) = col {
+        if let Term::List(list) | Term::Prefix(list, _) = col {
             let Op::Constant(n) = self.body.plan.nodes[i].op else {
                 return None;
             };
-            return self.products[list].get(usize::try_from(n).ok()?).copied();
+            let j = usize::try_from(n).ok()?;
+            if let Term::Prefix(_, len) = col {
+                return self.prefix_item(list, len, j);
+            }
+            return self.products[list].get(j).copied();
         }
         let Term::Column(j) = col else { return None };
         if let Some(layout) = self.args.columns[j].layout().cloned() {
@@ -236,7 +256,11 @@ impl<const T: bool> Builder<'_, '_, T> {
                 {
                     ()
                 }
-                Term::Tuple(_) | Term::List(_) | Term::Record(..) if self.plain(arg, &mut 32) => (),
+                Term::Tuple(_) | Term::List(_) | Term::Prefix(..) | Term::Record(..)
+                    if self.plain(arg, &mut 32) =>
+                {
+                    ()
+                }
                 Term::Value(_) | Term::Column(_) | Term::Object(_) | Term::Unit => (),
                 _ => return None,
             }

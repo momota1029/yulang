@@ -17,6 +17,9 @@ pub(in super::super::super) enum Row {
     Integer,
     Tuple(Vec<Row>),
     List(Vec<Row>),
+    // A length word followed by this many payload words, including
+    // padding. A nested row must advance to its next sibling.
+    Prefix(Vec<Row>, usize),
     Record(Arc<[Arc<str>]>, Vec<Row>),
 }
 
@@ -57,11 +60,13 @@ impl Row {
             Self::Tuple(fields) => {
                 V::components(fields.iter().map(|f| f.expand(words)).collect::<Run<_>>()?)
             }
-            Self::List(items) => match items.as_slice() {
-                [] => V::Empty,
-                [item] => V::single(item.expand(words)?),
-                _ => V::flat(items.iter().map(|f| f.expand(words)).collect::<Run<_>>()?),
-            },
+            Self::List(items) => Self::list(items, words)?,
+            Self::Prefix(items, width) => {
+                let len = usize::try_from(*words.next().ok_or(Invalid)?).map_err(|_| Invalid)?;
+                let (row, tail) = words.as_slice().split_at_checked(*width).ok_or(Invalid)?;
+                *words = tail.iter();
+                Self::list(items.get(..len).ok_or(Invalid)?, &mut row.iter())?
+            }
             Self::Record(names, fields) => {
                 let mut map = BTreeMap::new();
                 for (name, field) in names.iter().zip(fields) {
@@ -69,6 +74,14 @@ impl Row {
                 }
                 V::record(map)
             }
+        })
+    }
+
+    fn list(items: &[Row], words: &mut std::slice::Iter<'_, i64>) -> Run<V> {
+        Ok(match items {
+            [] => V::Empty,
+            [item] => V::single(item.expand(words)?),
+            _ => V::flat(items.iter().map(|f| f.expand(words)).collect::<Run<_>>()?),
         })
     }
 }

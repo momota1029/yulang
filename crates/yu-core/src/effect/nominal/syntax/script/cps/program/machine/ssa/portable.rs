@@ -26,6 +26,7 @@ enum Code {
     Divide(real::IntegerDivision, u16, u16),
     Read(u16, u16),
     Not(u16),
+    Require(u16),
     If(u16, u16),
     Unless(u16, u16),
     Start,
@@ -98,6 +99,12 @@ pub(super) fn run(
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
                 Read(c, x) => views.get(c as usize)?.get(get(x))?,
                 Not(x) => get(x) ^ 1,
+                Require(x) => {
+                    if get(x) == 0 {
+                        return None;
+                    }
+                    continue;
+                }
                 Start => {
                     visits = INNER_VISITS;
                     continue;
@@ -245,6 +252,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Read(c, x) => Read(short(c)?, short(x)?),
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
+            Op::Require(x) => Require(short(x)?),
             Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
             Op::Else(end) => Jump(short(end + 1)?),
             Op::Phi(test, yes, no) => Phi(short(test)?, short(yes)?, short(no)?),

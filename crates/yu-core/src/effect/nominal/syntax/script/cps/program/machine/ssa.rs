@@ -34,7 +34,8 @@ enum Kind {
 const INNER_VISITS: usize = 1024;
 
 // Definitions are numbered once. If/Else/End delimit two edges into
-// a common continuation. Its parameters immediately follow End.
+// a common continuation. Its parameters follow End, interleaved
+// only with constants that are already available on both edges.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
     Constant(i64),
@@ -46,6 +47,7 @@ enum Op {
     Binary(Arithmetic, Id, Id),
     Divide(real::IntegerDivision, Id, Id),
     Not(Id),
+    Require(Id),
     If(Id, usize),
     Else(usize),
     End,

@@ -191,6 +191,22 @@ struct Split {
     end: usize,
 }
 
+impl Split {
+    // Constants for lengths and padding are bound at function entry.
+    // They can be introduced while merging fields, between parameters.
+    fn parameters(&self, plan: &Plan) -> impl Iterator<Item = (Id, Id, Id, Id)> {
+        plan.nodes
+            .iter()
+            .enumerate()
+            .skip(self.end + 1)
+            .take_while(|(_, n)| matches!(n.op, Op::Phi(..) | Op::Constant(_)))
+            .filter_map(|(i, n)| match n.op {
+                Op::Phi(test, yes, no) => Some((i, test, yes, no)),
+                _ => None,
+            })
+    }
+}
+
 struct Iteration {
     index: Reg,
     pos: Reg,
@@ -243,6 +259,11 @@ fn body(
             }
             Op::Read(c, x) => columns.get(c)?.read(f, fail, reg(x)?, node.kind)?,
             Op::Not(x) => f.ins().bxor_imm_u(reg(x)?, 1),
+            Op::Require(x) => {
+                let bad = f.ins().icmp_imm_s(IntCC::Equal, reg(x)?, 0);
+                emit::reject(f, fail, bad);
+                continue;
+            }
             Op::ToFloat(x) => {
                 let y = emit::exact_float(f, fail, reg(x)?);
                 f.ins().bitcast(I64, MemFlagsData::new(), y)
@@ -280,10 +301,7 @@ fn body(
                     return None;
                 };
                 if matches!(plan.nodes[other - 1].op, Op::Stop { .. })
-                    || matches!(
-                        plan.nodes.get(split.end + 1).map(|n| n.op),
-                        Some(Op::Phi(..))
-                    )
+                    || split.parameters(plan).next().is_some()
                 {
                     return None;
                 }
@@ -327,8 +345,7 @@ fn body(
                 // Emit only the values of this incoming edge. In particular,
                 // an overflow check in the untaken arm is never executed.
                 args.clear();
-                for n in &plan.nodes[split.end + 1..] {
-                    let Op::Phi(test, yes, no) = n.op else { break };
+                for (_, test, yes, no) in split.parameters(plan) {
                     if test != split.test {
                         return None;
                     }
@@ -344,9 +361,11 @@ fn body(
                     f.switch_to_block(split.otherwise);
                 } else {
                     f.switch_to_block(split.join);
-                    for &param in f.block_params(split.join) {
-                        values[pc] = Some(param);
-                        pc += 1;
+                    for ((index, ..), &param) in
+                        split.parameters(plan).zip(f.block_params(split.join))
+                    {
+                        values[index] = Some(param);
+                        pc = index + 1;
                     }
                     stack.pop();
                 }

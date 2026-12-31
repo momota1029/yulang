@@ -10,7 +10,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         *budget = left;
         match value {
             Term::Value(_) => true,
-            Term::Tuple(i) | Term::List(i) | Term::Record(i, _) => {
+            Term::Tuple(i) | Term::List(i) | Term::Prefix(i, _) | Term::Record(i, _) => {
                 self.products[i].iter().all(|&x| self.plain(x, budget))
             }
             _ => false,
@@ -24,9 +24,14 @@ impl<const T: bool> Builder<'_, '_, T> {
                 self.body.plan.mapped.push(id);
                 return Some(Row::Integer);
             }
+            Term::Prefix(i, len) => {
+                self.body.plan.mapped.push(len);
+                i
+            }
             Term::Tuple(i) | Term::List(i) | Term::Record(i, _) => i,
             _ => return None,
         };
+        let start = self.body.plan.mapped.len();
         let mut fields = Vec::with_capacity(self.products[i].len());
         for j in 0..self.products[i].len() {
             fields.push(self.row_layout(self.products[i][j], budget)?);
@@ -34,6 +39,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         Some(match value {
             Term::Tuple(_) => Row::Tuple(fields),
             Term::List(_) => Row::List(fields),
+            Term::Prefix(..) => Row::Prefix(fields, self.body.plan.mapped.len() - start),
             Term::Record(_, keys) => Row::Record(self.names[keys].clone(), fields),
             _ => return None,
         })
@@ -48,18 +54,20 @@ impl<const T: bool> Builder<'_, '_, T> {
         first: Id,
         offset: &mut i64,
     ) -> Option<Term> {
-        let children = match row {
-            Row::Integer => {
-                let index = if *offset == 0 {
-                    first
-                } else {
-                    let delta = self.literal(Word::Int(*offset))?;
-                    self.binary(Arithmetic::Add, first, delta)?
-                };
-                *offset += 1;
-                return Some(Term::Value(self.value(Kind::Int, Op::Read(col, index))?));
-            }
-            Row::List(items) | Row::Tuple(items) | Row::Record(_, items) => items,
+        let mut word = |b: &mut Self| {
+            let index = if *offset == 0 {
+                first
+            } else {
+                let delta = b.literal(Word::Int(*offset))?;
+                b.binary(Arithmetic::Add, first, delta)?
+            };
+            *offset += 1;
+            b.value(Kind::Int, Op::Read(col, index))
+        };
+        let (children, length) = match row {
+            Row::Integer => return Some(Term::Value(word(self)?)),
+            Row::Prefix(items, _) => (items, Some(word(self)?)),
+            Row::List(items) | Row::Tuple(items) | Row::Record(_, items) => (items, None),
         };
         let mut fields = Vec::with_capacity(children.len());
         for item in children {
@@ -70,6 +78,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         Some(match row {
             Row::Tuple(_) => Term::Tuple(i),
             Row::List(_) => Term::List(i),
+            Row::Prefix(..) => Term::Prefix(i, length?),
             Row::Record(keys, _) => {
                 self.names.push(keys.clone());
                 Term::Record(i, self.names.len() - 1)
