@@ -384,7 +384,7 @@ impl Graph {
         } else {
             None
         };
-        if !open.solve_cut(ready.or(copied.as_mut()), &mut aligned)? {
+        if !open.solve_cut_from(ready.or(copied.as_mut()), &mut aligned, Some(self))? {
             self.product_error = open.product_error;
             self.failed_bound = open.failed_bound;
             self.undeclared = open.undeclared;

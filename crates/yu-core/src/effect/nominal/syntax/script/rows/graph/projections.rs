@@ -265,6 +265,19 @@ impl Graph {
         Some(self.variant(head, tuple, true))
     }
 
+    // Also used to rule out any shape-changing selection while
+    // checking a default and its continuation in one pass.
+    pub(super) fn can_select(&self, source: Id, selector: &Selector) -> bool {
+        selector.explicit
+            || (self.scalar_methods.enabled() && self.leaf(source))
+            || selector.unary().is_some()
+            || self.has_assumptions()
+            || self
+                .variants
+                .get(&source)
+                .is_some_and(|(h, _)| h.layout.is_some())
+    }
+
     // Each successful wave removes at least one demand. Open inputs,
     // including earlier associated variables, cannot select an impl.
     pub(super) fn discharge_projections(
@@ -293,14 +306,7 @@ impl Graph {
         let mut picked = Vec::new();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
-                && (selector.explicit
-                    || (self.scalar_methods.enabled() && self.leaf(source))
-                    || selector.unary().is_some()
-                    || self.has_assumptions()
-                    || self
-                        .variants
-                        .get(&source)
-                        .is_some_and(|(h, _)| h.layout.is_some()))
+                && self.can_select(source, selector)
             {
                 use attached::evidence::{self, InputKey};
                 let mut receiver = None;

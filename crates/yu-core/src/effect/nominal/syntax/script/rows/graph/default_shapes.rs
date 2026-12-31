@@ -3,6 +3,8 @@
 //! check its value bounds without duplicating the entire aligned graph.
 use super::*;
 
+mod observers;
+
 pub(super) struct Cut {
     pub(super) initial: usize,
     pub(super) common_model: bool,
@@ -77,10 +79,20 @@ impl Closed {
 }
 
 impl Graph {
-    pub(in super::super) fn solve_cut(
+    #[cfg(test)]
+    fn solve_cut(
         &mut self,
         prefix: Option<&mut ShapeWork>,
         aligned: &mut Option<Alignment>,
+    ) -> Option<bool> {
+        self.solve_cut_from(prefix, aligned, None)
+    }
+
+    pub(in super::super) fn solve_cut_from(
+        &mut self,
+        mut prefix: Option<&mut ShapeWork>,
+        aligned: &mut Option<Alignment>,
+        original: Option<&mut Graph>,
     ) -> Option<bool> {
         // Keep phases that can rewrite the initial stream, observe
         // class identity or require another closure on the ordinary
@@ -111,7 +123,9 @@ impl Graph {
             leaves: false,
         };
         let shared_prefix = matches!(prefix, Some(ShapeWork::Prefix(_)));
-        if !self.align_with_cut(&mut width, prefix, Some(&mut cut))? || !width.finish(self) {
+        if !self.align_with_cut(&mut width, prefix.as_deref_mut(), Some(&mut cut))?
+            || !width.finish(self)
+        {
             return Some(false);
         }
         // With product inputs, Width runs even without defaults. With
@@ -126,6 +140,24 @@ impl Graph {
                 && self.required.is_empty()
                 && self.optional.is_empty());
         if cut.leaves && same_width && self.product_bounds.is_empty() {
+            if cut.common_model
+                && let Some(base) = original
+                && let Some(mut targets) = self.separated(base)
+            {
+                #[cfg(test)]
+                let mut reference = self.clone();
+                self.replay_defaults(base, initial, &mut targets);
+                if self.finish_values() == Some(true) {
+                    #[cfg(test)]
+                    assert_eq!(reference.finish_values(), Some(true));
+                    return Some(true);
+                }
+                // Only the successful result implies acceptance of
+                // the cut. Restore its diagnostic priority exactly.
+                *self = base.clone();
+                // A common model borrows its closed classes immutably.
+                return self.solve_cut_from(prefix, aligned, None);
+            }
             let mut closed = None;
             if self.check_leaf_cut(&mut closed) {
                 *aligned = Some(Alignment {
@@ -386,33 +418,42 @@ impl Graph {
             return false;
         }
 
-        // ShapeQueue.batchReplay. For each affected leaf, the old
-        // alignment has D(initial ++ children). Replay initial ++ added
-        // once, then the saved row, keeping the first copy of each edge.
-        // We can now use the original graph's empty rows as scratch:
-        // all declines are above, and we are about to replace it.
-        let mut seen = Incoming::new(self.ports.len());
-        for &(s, t) in &self.pending {
-            if affected[t] && seen.insert(s, t) {
-                self.before.push(t, s);
-            }
-        }
-        for &(_, t) in self.pending.range(initial..) {
-            if std::mem::take(&mut affected[t]) {
-                for &s in &aligned.before[t] {
-                    if seen.insert(s, t) {
-                        self.before.push(t, s);
-                    }
-                }
-                aligned.before.truncate(t, 0);
-                for &s in &self.before[t] {
-                    aligned.before.push(t, s);
-                }
-            }
-        }
-        aligned.defaults.clear();
+        aligned.replay_defaults(self, initial, &mut affected);
         *self = aligned;
         true
+    }
+
+    // ShapeQueue.batchReplay. For each affected leaf, the old
+    // alignment has D(initial ++ children). Replay initial ++ added
+    // once, then the saved row, keeping the first copy of each edge.
+    // Only empty rows of the original graph may be used as scratch.
+    fn replay_defaults(&mut self, base: &mut Graph, initial: usize, affected: &mut [bool]) {
+        let mut seen = Incoming::new(self.ports.len());
+        let added = self
+            .defaults
+            .iter()
+            .filter(|d| d.from != d.to)
+            .map(|d| (d.from, d.to));
+        for (s, t) in base.pending.range(..initial).copied().chain(added.clone()) {
+            if affected[t] && seen.insert(s, t) {
+                base.before.push(t, s);
+            }
+        }
+        for (_, t) in added {
+            if std::mem::take(&mut affected[t]) {
+                for &s in &self.before[t] {
+                    if seen.insert(s, t) {
+                        base.before.push(t, s);
+                    }
+                }
+                self.before.truncate(t, 0);
+                for &s in &base.before[t] {
+                    self.before.push(t, s);
+                }
+                base.before.truncate(t, 0);
+            }
+        }
+        self.defaults.clear();
     }
 
     // A leaf edge can create a new join. Recheck both cuts on the
@@ -563,6 +604,9 @@ mod tests {
             let mut first = full.snapshot();
             assert_eq!(first.solve_inner(None), Some(true));
             assert_eq!(full.solve_continuation(first, None, None), Some(true));
+            let mut fused = g.clone();
+            assert_eq!(fused.solve(), Some(true));
+            assert_values(&fused, &full);
             let mut open = g.snapshot();
             let mut aligned = None;
             assert_eq!(open.solve_cut(None, &mut aligned), Some(true));
@@ -570,6 +614,99 @@ mod tests {
             assert_eq!(g.solve_continuation(open, None, aligned), Some(true));
             assert_values(&g, &full);
         }
+    }
+
+    #[test]
+    fn a_demand_must_reach_the_new_row_before_it_can_observe_a_division() {
+        for demanded in [false, true] {
+            let (mut g, value, target) = graph();
+            let out = g.arithmetic(value, value, Infix::Div, 1).unwrap();
+            let alias = g.port();
+            g.flow(target, alias);
+            if demanded {
+                g.require(alias, Bound::scalar(Base::Float));
+            }
+            g.alternative(out, target);
+            let mut open = g.snapshot();
+            let mut plan = None;
+            assert_eq!(
+                open.solve_cut_from(None, &mut plan, Some(&mut g)),
+                Some(true)
+            );
+            assert_eq!(open.defaults.is_empty(), !demanded);
+        }
+    }
+
+    #[test]
+    fn one_value_pass_preserves_both_directions_of_operator_and_range_dependencies() {
+        // Lower evidence can reach a reader; a cap can travel back
+        // from a target. A shared input alone does not imply either.
+        let mut count = 0;
+        for bits in 0..512 {
+            let (mut g, value, target) = graph();
+            let left = g.port();
+            let right = g.port();
+            let range = g.literal(Bound::RANGE);
+            let arg = g.port();
+            let item = g.port();
+            g.elements.push((arg, None, item));
+            g.flow(range, arg);
+            g.flow(value, left);
+            g.flow(item, right);
+            let out = g.arithmetic(left, right, Infix::Div, 2).unwrap();
+            g.reopen_order(left, right, None, None);
+            for (k, (a, b)) in [
+                (target, left),
+                (right, left),
+                (left, right),
+                (target, arg),
+                (out, value),
+                (left, target),
+                (out, right),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if bits & (1 << k) != 0 {
+                    g.flow(a, b);
+                }
+            }
+            if bits & 128 != 0 {
+                g.require(target, Bound::scalar(Base::Int));
+            }
+            g.alternative(if bits & 256 != 0 { out } else { value }, target);
+            let mut reference = g.clone();
+            let mut cut = reference.snapshot();
+            let expected = cut.solve_inner(None).and_then(|ok| {
+                if ok {
+                    reference.solve_continuation(cut, None, None)
+                } else {
+                    Some(false)
+                }
+            });
+            let mut trial = g.snapshot();
+            let mut plan = None;
+            let actual = trial
+                .solve_cut_from(None, &mut plan, Some(&mut g))
+                .and_then(|ok| {
+                    if !ok {
+                        return Some(false);
+                    }
+                    if trial.defaults.is_empty() {
+                        count += 1;
+                        g = trial;
+                        Some(true)
+                    } else {
+                        g.solve_continuation(trial, None, plan)
+                    }
+                });
+            assert_eq!(actual, expected, "graph {bits}");
+            if actual == Some(true) {
+                assert_values(&g, &reference);
+                assert_eq!(g.elements.len(), reference.elements.len());
+            }
+        }
+        assert!(count > 0 && count < 512, "fused {count}");
     }
 
     #[test]
