@@ -45,6 +45,10 @@ impl Formula<'_, '_> {
                 return Ok(());
             }
         }
+        let limits = name == "operatorname" && self.consume("*");
+        if limits {
+            self.space();
+        }
         let arg = if self.consume("{") {
             let (arg, _) = self.rest().split_once('}').ok_or_else(invalid)?;
             self.at += arg.len() + 1;
@@ -82,6 +86,23 @@ impl Formula<'_, '_> {
             self.emit(&bold.to_string());
             return Ok(());
         }
+        if name == "operatorname" {
+            let op = if limits { "limits" } else { "op" };
+            if arg.contains(r"\,") {
+                if !arg
+                    .split(r"\,")
+                    .all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphabetic()))
+                {
+                    return Err(invalid());
+                }
+                self.emit(&format!("{op}(\"{}\")", arg.replace(r"\,", " ")));
+            } else if !arg.is_empty() && arg.bytes().all(|c| c.is_ascii_alphanumeric()) {
+                self.emit(&format!("{op}(\"{arg}\")"));
+            } else {
+                return Err(invalid());
+            }
+            return Ok(());
+        }
         if arg.is_empty() || !arg.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(invalid());
         }
@@ -101,7 +122,6 @@ impl Formula<'_, '_> {
         match name {
             "begin" if matches!(arg, "array" | "subarray") => self.array(arg, depth)?,
             "begin" => self.grid(arg, depth)?,
-            "operatorname" => self.emit(&format!("op(\"{arg}\")")),
             "mathrm" => self.emit(&format!("\"{arg}\"")),
             _ => {
                 if arg.len() > 1 {

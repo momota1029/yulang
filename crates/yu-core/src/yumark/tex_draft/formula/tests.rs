@@ -358,6 +358,23 @@ fn ordinary_norm_scripts_preserve_operator_glue_and_nested_macro_positions() {
 }
 
 #[test]
+fn operator_words_recover_math_spacing_and_limit_placement() {
+    assert_eq!(
+        simple(r"\operatorname*{ess\,sup}_m").unwrap(),
+        r#"limits("ess sup")_m"#
+    );
+    assert_eq!(
+        simple(r"\operatorname{arg\,min}").unwrap(),
+        r#"op("arg min")"#
+    );
+    assert_eq!(
+        simple(r"\operatorname*{rank}").unwrap(),
+        r#"limits("rank")"#
+    );
+    assert!(simple(r"\operatorname*{ess\,\cmd}").is_err());
+}
+
+#[test]
 fn sized_middle_bars_keep_their_relation_class() {
     for size in ["big", "Big", "bigg", "Bigg"] {
         for tex in [

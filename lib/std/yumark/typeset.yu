@@ -299,13 +299,14 @@ my tex_italic(s: str) =
     else: math_italic s
 // Roman operators and mathrm words have math-size metrics, including
 // the optical script sizes. Keep natural language with the shaping engine.
-my tex_word(s: str) =
+my word_in(s: str, alphabet: str) =
     my $ok = s.len > 0
     for i in 0..<s.len:
         my ch = std::text::str::index_range_raw s i: i+1
-        my (found,_,_) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" ch
+        my (found,_,_) = builtin::str_partition alphabet ch
         if not found: &ok = false
     $ok
+my tex_word(s: str) = word_in s "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 // The default newtxmath size declarations are distinct from fontmath.ltx.
 my newtx_points(pt: int, level: int) =
     if pt < 7500: 5500
@@ -343,6 +344,34 @@ my kern_units(size: int, design: int, steps: int) =
     my units = [34723,32407,30755,29514,28549,27779,27199]
     my v = size*units[design]*steps
     std::int::div (v + (if v < 0: (-500000) else: 500000)) 1000000
+// Uppercase OT1 kern pairs from cmr5..12 and rm-lmr5..12. Every
+// design has the same step counts, including V-a in Var and T-o in Tor.
+my capital_steps(left: str, right: str, lm: bool) =
+    if left == "F" or left == "V" or left == "W":
+        if right == "A": (-4)
+        else if "CGOQ".contains(right): (-1)
+        else if "aeoru".contains(right) or (lm and "cdgmnpsvwyz".contains(right)): (-3)
+        else: 0
+    else if left == "T" or left == "Y":
+        if left == "T" and right == "y": (-1)
+        else if "Aaeoru".contains(right) or (lm and "cdgnpsvwxz".contains(right)): (-3)
+        else: 0
+    else if left == "A" or left == "R" or left == "L":
+        if right == "V" or right == "W": (-4)
+        else if right == "T" or right == "Y": (-3)
+        else if left == "L": 0
+        else if "CGOQUt".contains(right): (-1)
+        else if lm and left == "R" and "uvwy".contains(right): (-1)
+        else if lm and left == "A":
+            if right == "v": (-4) else if right == "w" or right == "y": (-3)
+            else if "cdeoqu".contains(right): (-1) else: 0
+        else: 0
+    else if left == "P": if right == "A": (-3) else if "aeo".contains(right): (-1) else: 0
+    else if left == "D" or left == "O": if "AVWXY".contains(right): (-1) else: 0
+    else if left == "K" and lm: if right == "v": (-3) else if "CGQow".contains(right): (-1) else: 0
+    else if left == "K" or left == "X": if "CGOQ".contains(right): (-1) else: 0
+    else if left == "I" and right == "I": 1
+    else: 0
 my roman_kern(f: metrics, level, size, text: str, i, right: str) =
     my left = std::text::str::index_range_raw text (i-1) i
     // The sets below contain literal one-character strings. Keep
@@ -360,7 +389,7 @@ my roman_kern(f: metrics, level, size, text: str, i, right: str) =
     else if (left == "v" or left == "w" or left == "k" or left == "y") and (right == "e" or right == "a" or right == "o" or right == "c"):
         if right == "a" and (left == "v" or (left == "k" and f.alphabet == "ams")): (-2)
         else if right == "c" and left == "y": 0 else: (-1)
-    else: 0
+    else: capital_steps left right (f.alphabet == "ams-lmodern")
     if steps == 0: 0 else:
         my pt = level_points f: maximum 0: level-1
         kern_units size (tex_design pt) steps
@@ -1785,18 +1814,28 @@ my literal_box(f: metrics, level, text: str) =
     if not (extra == ""): measured_text size extra
     else if f.tex and tex_word text: token f level "mn" text
     else: text_box (if f.tex and f.body > 1: 0 else: f.body) size text
-my operator_box(f: metrics, level, text: str) =
-    my size = em_at f level
-    if f.tex and tex_word text: token f level "mn" text
-    // amsopn uses two upright math words separated by \, (3 mu).
-    // A text run here would change both the width and the depth used
-    // to place the subscript and the next alignment row.
-    else if f.tex and text == any ["lim inf","lim sup","inj lim","proj lim"]:
-        my (_,left,right) = builtin::str_partition text " "
-        my pt = level_points f: maximum 0: level-1
-        my gap = std::int::div(scaled size (tex_quad pt) + 3, 6)
-        beside (token f level "mn" left) gap (token f level "mn" right)
+// Separate alphabetic words with three math units. Keep labels with
+// punctuation, digits or extra blanks on the ordinary text path.
+my operator_words(text: str) =
+    if not (text.contains(" ")): []
     else:
+        my words = text.split " "
+        my $ok = true
+        for word in words:
+            if not (word_in word "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"): &ok = false
+        if $ok: words else: []
+my operator_box(f: metrics, level, text: str) =
+    my words = operator_words text
+    if f.tex and tex_word text: token f level "mn" text
+    else if builtin::length words > 0:
+        my gap = std::int::div(math_quad f level + 3, 6)
+        my $out = empty
+        for word in words:
+            my part = token f level "mn" word
+            &out = if $out.id < 0: part else: beside $out gap part
+        $out
+    else:
+        my size = em_at f level
         my extra = if f.tex:
             my pt = level_points f: maximum 0 (level-1)
             my name = "rm" + optical_design pt
@@ -2712,6 +2751,10 @@ my set_delimiter(word: str) =
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
 my operator_row(words: list str, i: int, count: int) =
     i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
+// Scripts inherit the class of their base. A row inside a subscript
+// or superscript itself cannot determine the class of the outer atom.
+my operator_parent(p: frame) =
+    p.tag == "mrow" or (p.a.id < 0 and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup"))
 my group_close(word: str, inline: bool) = case word:
     "mo>{" -> "mo>}"
     "mo stretchy='false'>{" -> "mo stretchy='false'>}"
@@ -3065,7 +3108,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // row. Preserve the operator's thin space after an ordinary atom.
         // A longer expression ending in an operator stays grouped.
         else if f.tex and closing and atom.atom == "op" and i >= 3 and operator_row words (i-3) count
-            and builtin::length $parents > 0 and $parents[0].outer.tag == "mrow":
+            and builtin::length $parents > 0 and operator_parent $parents[0].outer:
             frame {tag:"mo",level:atom.level,tight:atom.tight,a:atom.a,b:empty,c:empty,atom:"op",mark:"",cols:0,rows:0}
         else: atom
         if p.tag == "mpadded":

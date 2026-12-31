@@ -1,6 +1,36 @@
 use super::formula;
 
 #[test]
+fn operator_words_keep_thin_spaces_but_labels_stay_text() {
+    let op = |name, limits| {
+        formula(&format!(
+            "<mo form='prefix' movablelimits='{limits}'>{name}</mo>"
+        ))
+        .unwrap()
+    };
+    assert_eq!(op("ess sup", true), r"\operatorname*{ess\,sup}");
+    assert_eq!(op("arg min", false), r"\operatorname{arg\,min}");
+    assert_eq!(op("lim sup", true), r"\limsup");
+    assert_eq!(op("case 1", false), r"\operatorname{\text{case 1}}");
+}
+
+#[test]
+fn scripts_on_a_single_operator_preserve_its_class() {
+    let op = "<mo form='prefix' movablelimits='false'>Ent</mo>";
+    let expr = |body: &str| {
+        formula(&format!(
+            "<msubsup><mrow>{body}</mrow><mi>u</mi><mn>2</mn></msubsup>"
+        ))
+        .unwrap()
+    };
+    assert_eq!(expr(op), r"\operatorname{Ent}_{u}^{2}");
+    assert_eq!(
+        expr(&format!("<mi>t</mi>{op}")),
+        r"{t \operatorname{Ent}}_{u}^{2}"
+    );
+}
+
+#[test]
 fn a_sized_relation_bar_is_distinct_from_an_ordinary_bar() {
     for (em, size) in [
         ("1.2", "big"),
