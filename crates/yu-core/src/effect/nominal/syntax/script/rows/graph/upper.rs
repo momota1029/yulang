@@ -50,6 +50,7 @@ impl Graph {
         }
         let work = self.send_upper(
             work,
+            |_| {},
             #[cfg(test)]
             trace,
         );
@@ -59,6 +60,7 @@ impl Graph {
     pub(super) fn send_upper(
         &mut self,
         mut work: Vec<Id>,
+        mut changed: impl FnMut(Id),
         #[cfg(test)] mut trace: Option<upper_probe::Sample>,
     ) -> Vec<Id> {
         while let Some(i) = work.pop() {
@@ -72,6 +74,7 @@ impl Graph {
                 let merged = Port::meet(old, sent);
                 if merged != old {
                     self.ports[j].upper = merged;
+                    changed(j);
                     #[cfg(test)]
                     if let Some(t) = &mut trace {
                         t.writes.push((i, j, old, sent, self.ports[j].upper));

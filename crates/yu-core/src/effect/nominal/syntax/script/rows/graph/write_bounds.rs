@@ -31,7 +31,18 @@ impl WriteBounds {
         if self.budget > 0 {
             return g.receiver_evidence(i, |_| self.budget = self.budget.saturating_sub(1));
         }
-        let table = self.table.get_or_insert_with(|| {
+        self.watch(g);
+        let lower = self.table.as_ref().unwrap().lower[i].join(Bound::NEVER);
+        #[cfg(test)]
+        assert_eq!(lower, g.receiver_bound(i));
+        lower
+    }
+
+    // A selective wave must already cover every possible successor
+    // before skipping the first write. Short scans can stay local.
+    pub(super) fn watch(&mut self, g: &Graph) {
+        self.budget = 0;
+        self.table.get_or_insert_with(|| {
             let after = representations::transpose(g);
             let lower = weak_displays::gather(g, &after);
             Table {
@@ -40,19 +51,21 @@ impl WriteBounds {
                 pending: ExpandedPorts::new(),
             }
         });
+        self.flush(|_| {});
+    }
+
+    pub(super) fn flush(&mut self, mut changed: impl FnMut(Id)) {
+        let Some(table) = &mut self.table else { return };
         // A port can acquire Str at most once. All remaining tags and
         // flags are unchanged. Normalize only at the observation point.
         while let Some(j) = table.pending.pop() {
             let mask = &mut table.lower[j].scalars;
             if !mask.contains(Base::Str) {
                 *mask = mask.join(Union::atom(Base::Str));
+                changed(j);
                 table.pending.extend_from_slice(&table.after[j]);
             }
         }
-        let lower = table.lower[i].join(Bound::NEVER);
-        #[cfg(test)]
-        assert_eq!(lower, g.receiver_bound(i));
-        lower
     }
 
     pub(super) fn supply_text(&mut self, center: Id, old: Option<Id>) {

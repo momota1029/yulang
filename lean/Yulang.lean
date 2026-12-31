@@ -234,6 +234,7 @@ import Yulang.SharedLeaves
 import Yulang.SiteContext
 import Yulang.ReadProjection
 import Yulang.ReadDefaults
+import Yulang.ObservedWave
 import Yulang.ProductCheck
 import Yulang.ProductReplay
 import Yulang.SuppliedMethods

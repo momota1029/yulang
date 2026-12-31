@@ -1451,49 +1451,7 @@ impl Graph {
             self.product_error = evidence.product_error;
             return Some(false);
         }
-        let text = Bound::scalar(Base::Str);
-        // A second assignment can constrain the same cell or key. Drain
-        // all forced string writes before emitting the list obligations.
-        // Each productive pass removes at least one pending write.
-        let mut upper = UpperDelta::default();
-        let mut lower = write_bounds::WriteBounds::new(&evidence);
-        loop {
-            upper.close(&mut evidence);
-            let before = writes.len();
-            writes.retain(|&(center, index, rhs, old, _)| {
-                if lower.read(&evidence, index) == Bound::RANGE
-                    || evidence.ports[index].upper == Some(Bound::RANGE)
-                    || lower.read(&evidence, center) == text
-                    || evidence.ports[center].upper == Some(text)
-                {
-                    // The reference access already contributed its latent row.
-                    // The splice callback reads str and writes str on every call.
-                    for graph in [&mut *self, &mut evidence] {
-                        if let Some(read) = old {
-                            graph.annotate(read, text);
-                        }
-                        graph.require(index, Bound::RANGE);
-                        graph.require(rhs, text);
-                        graph.require(center, text);
-                        graph.supply(center, text);
-                    }
-                    lower.supply_text(center, old);
-                    // As before, wait until the next round before sending
-                    // the new caps. Later writes still see direct demands.
-                    for id in [index, rhs, center].into_iter().chain(old) {
-                        upper.changed(&evidence, id);
-                    }
-                    false
-                } else {
-                    true
-                }
-            });
-            if writes.is_empty() || writes.len() == before {
-                break;
-            }
-        }
-        drop(lower);
-        drop(upper);
+        write_wave::force_text(self, &mut evidence, &mut writes);
         // After removing forced text writes, a reduced probe must
         // establish each remaining receiver independently of the RHS.
         if deferred && writes.iter().any(|(id, ..)| !evidence.has_list(*id)) {
@@ -2334,6 +2292,7 @@ pub(super) use shots::ClausePath;
 mod upper;
 mod upper_delta;
 mod write_bounds;
+mod write_wave;
 use upper_delta::UpperDelta;
 #[cfg(test)]
 mod upper_probe;

@@ -182,6 +182,7 @@ private def Flag.both (f : Flag) := "self." ++ f.rust ++ " && other." ++ f.rust
 
 private def Update.rust (pad : String) : Update → String
   | .store => pad ++ "self.ports[j].upper = merged;\n" ++
+    pad ++ "changed(j);\n" ++
     pad ++ "#[cfg(test)]\n" ++
     pad ++ "if let Some(t) = &mut trace {\n" ++
     pad ++ "    t.writes.push((i, j, old, sent, self.ports[j].upper));\n" ++
@@ -246,6 +247,7 @@ def source : String :=
   "        }\n" ++
   "        let work = self.send_upper(\n" ++
   "            work,\n" ++
+  "            |_| {},\n" ++
   "            #[cfg(test)]\n" ++
   "            trace,\n" ++
   "        );\n" ++
@@ -255,6 +257,7 @@ def source : String :=
   "    pub(super) fn send_upper(\n" ++
   "        &mut self,\n" ++
   "        mut work: Vec<Id>,\n" ++
+  "        mut changed: impl FnMut(Id),\n" ++
   "        #[cfg(test)] mut trace: Option<upper_probe::Sample>,\n" ++
   "    ) -> Vec<Id> {\n" ++
   "        while let Some(i) = work.pop() {\n" ++

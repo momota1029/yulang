@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [条件が変わった要求だけを再判定する](2027-01-01-solve-sharing.md) — Draft。未解決要求の順序と制約の再検査。
 - [親の判定と入れ子の宣言の自由参照を共有する](2026-12-31-syntax-walk.md) — Draft。構文位置の状態と自由参照の深さ。
 - [未解決の演算子の到達範囲を合流後も使う](2026-12-31-operator-sharing.md) — Draft。入力の同値閉包と追加した辺からの伝播。
 - [列の要素と探索順を一度ずつ持つ](2026-12-31-single-list-table.md) — Draft。リスト要素の直接参照と合流点の列挙。

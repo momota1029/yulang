@@ -1410,6 +1410,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReadProjection.defaults_exact
 #print axioms Yulang.UnifiedInference.ReadProjection.split_events
 #print axioms Yulang.UnifiedInference.ReadProjection.split_reads
+#print axioms Yulang.UnifiedInference.ObservedWave.skip_block
+#print axioms Yulang.UnifiedInference.ObservedWave.Pass.exact
+#print axioms Yulang.UnifiedInference.ObservedWave.Pass.first
+#print axioms Yulang.UnifiedInference.ObservedWave.Pass.available
+#print axioms Yulang.UnifiedInference.ObservedWave.Run.available
+#print axioms Yulang.UnifiedInference.ObservedWave.Run.exact
+#print axioms Yulang.UnifiedInference.ObservedWave.Pass.cost
+#print axioms Yulang.UnifiedInference.ObservedWave.Run.cost
+#print axioms Yulang.UnifiedInference.ObservedWave.ordered
+#print axioms Yulang.UnifiedInference.ObservedWave.writes_cover
 #print axioms Yulang.UnifiedInference.ProductCheck.project
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact
