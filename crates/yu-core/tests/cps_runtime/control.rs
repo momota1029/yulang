@@ -1,6 +1,10 @@
 //! §3c. Control labels identify a particular active delimiter.
 //! A recursive case, by contrast, takes a new argument at each call.
 use super::*;
+
+#[path = "control/windows.rs"]
+mod windows;
+
 #[test]
 fn linear_quotients_and_remainders_transfer_without_saving_the_generator() {
     let t = check(
