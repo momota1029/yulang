@@ -152,6 +152,21 @@ pub(super) fn write(
     title: &str,
     mut body: &[Span],
 ) -> Result<(), String> {
+    if body.iter().any(|p| p.kind == "slide-pause") {
+        if marker.kind == "slide-flow" {
+            return Err("pause and frame breaks cannot share a slide".into());
+        }
+        if body.split(|p| p.kind == "slide-pause").any(|step| {
+            step.iter().all(|p| match p.kind {
+                "text" => p.text.trim().is_empty(),
+                "paragraph" | "list-start" | "list-spacing" | "list-end" | "slide-label"
+                | "new-par" | "skip" | "stretch" => true,
+                _ => false,
+            })
+        }) {
+            return Err("pause requires content between slide steps".into());
+        }
+    }
     let mut options = String::new();
     if marker.kind == "slide-flow" {
         let fraction = marker
@@ -323,13 +338,7 @@ pub(super) fn write(
                 body = rest;
                 continue;
             }
-            "slide-label" => {
-                if p.text.is_empty() {
-                    return Err("empty slide label".into());
-                }
-                let anchor = paper.index.label(&p.text, "slide", title)?;
-                writeln!(paper.body, "{anchor}").unwrap();
-            }
+            "slide-label" => super::frame_label(paper, &p.text)?,
             "subtitle-start" => {
                 let (mut text, rest) = split(tail, "subtitle-end")?;
                 let sub = take_text(&mut text, &mut paper.index)?;
@@ -347,7 +356,7 @@ pub(super) fn write(
                 body = rest;
                 continue;
             }
-            "slide-pause" => return Err("pause and frame breaks cannot share a slide".into()),
+            "slide-pause" => paper.body.push_str("\\pause\n"),
             "slide-break" => paper.body.push_str("\\framebreak\n"),
             "new-par" => paper.body.push('\n'),
             "stretch" => paper.body.push_str("\\vfill\n"),

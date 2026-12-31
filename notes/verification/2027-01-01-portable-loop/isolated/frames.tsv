@@ -1,0 +1,9 @@
+version	runner	portable	bytes	stack_sub	machine	bytes
+base	run	0xeae470	7472	1064	0x10b10c0	87476
+base	run-cold	0xd24e90	7472	1064	0xd2b670	87476
+base	portable	border,offset,pair,resume,variable91
+base	append	-
+jit	run	0xe53570	7525	1064	0x175c0c0	87476
+jit	run-cold	0xdceb20	7525	1064	0x168b890	87476
+jit	portable	border,offset,pair,resume,variable91
+jit	append	-

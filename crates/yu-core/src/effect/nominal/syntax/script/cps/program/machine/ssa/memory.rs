@@ -151,6 +151,16 @@ impl Buffer {
         Some(())
     }
 
+    // One unconditional push per row. Reserve only the part of the
+    // previously charged limit used by this invocation of the loop.
+    pub(super) fn append_window(&mut self, rows: usize) -> Option<&mut Vec<i64>> {
+        if self.pending.is_some() || self.words.len().checked_add(rows)? > self.limit {
+            return None;
+        }
+        self.words.try_reserve_exact(rows).ok()?;
+        Some(&mut self.words)
+    }
+
     #[inline]
     pub fn push(&mut self, x: i64) -> Option<()> {
         if self.pending.is_some() || self.words.len() >= self.limit {

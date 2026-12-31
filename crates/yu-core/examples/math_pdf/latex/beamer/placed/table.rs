@@ -61,10 +61,6 @@ fn paragraph(
             continue;
         }
         let mut tex = inline_body(part, &mut paper.index)?.ok_or("missing table text")?;
-        if part.kind == "page" && part.family != "page-number" {
-            let key = paper.index.label_key(part.name);
-            tex = format!(r"\hyperref[{key}]{{\pageref*{{{key}}}}}");
-        }
         if matches!(part.kind, "text" | "inline") {
             while let Some(next) = parts.next_if(|p| {
                 matches!(p.kind, "text" | "inline")

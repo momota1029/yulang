@@ -308,3 +308,48 @@ say: run 17";
     );
     assert_eq!((r.ssa_steps, r.ssa_rollbacks), (41, 0));
 }
+
+#[test]
+fn appending_once_can_read_the_same_index_from_different_versions() {
+    let src = r"my run seed shift =
+    my $q = seed
+    my $s = 0
+    for i in 0..<64:
+        &q += [$q[i]+1]
+        &s += $q[i+shift]
+    ($s, $q[64], builtin::length $q, seed)
+say: (run [0] 1, run [1,10] 1, run [2,20] 2)";
+    let r = trial(
+        src,
+        "((2080, 64, 65, [0]), (1376, 33, 66, [1, 10]), (1760, 34, 66, [2, 20]))\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (192, 0));
+    assert!(r.ssa_plan_hits > 0);
+}
+
+#[test]
+fn overflow_after_an_append_restarts_without_publishing_partial_state() {
+    let src = r"my run () =
+    my $q = [0]
+    my $s = 9223372036854775750
+    for i in 0..<100:
+        &q += [$q[i]+1]
+        &s += $q[i+1]
+    ($s, $q[100], builtin::length $q)
+say: run()";
+    let r = trial(src, "(9223372036854780800, 100, 101)\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}
+
+#[test]
+fn moving_addresses_still_check_intermediate_arithmetic() {
+    let src = r"my run n =
+    my $q = [0]
+    for i in 0..<n:
+        my pos = (i + 9223372036854775807) - 9223372036854775807
+        &q += [$q[pos]+1]
+    ($q[n], builtin::length $q)
+say: run 80";
+    let r = trial(src, "(80, 81)\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}

@@ -266,6 +266,18 @@ impl Template {
             }
             return Some((outcome, from));
         }
+        // Only straight-line appends can bypass the common interpreter.
+        // They never need the native prefix used for a possible stop.
+        if let [a] = self.arrays.as_slice()
+            && a.writes == 1
+            && a.pushes == 1
+            && !self.can_break
+            && self.stop.is_none()
+            && mapped.is_empty()
+            && let Some(result) = portable::try_append(self, start, len, args)
+        {
+            return Some((result?, None));
+        }
         Some((portable::run(self, start, len, args, mapped)?, None))
     }
 }

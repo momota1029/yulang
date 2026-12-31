@@ -45,6 +45,10 @@ impl Sizes {
     }
 }
 
+pub(super) fn sans_quad(size: u8) -> f32 {
+    Sizes::read(size).quad
+}
+
 impl Paragraph {
     pub fn beamer_frame(
         frame: &mut [Paragraph],
@@ -166,7 +170,7 @@ impl Paragraph {
                 width_delta: 0,
                 label: None,
                 cell_width: None,
-                symbol: false,
+                symbol_advance: None,
             };
             p.typeset_slide(
                 style,

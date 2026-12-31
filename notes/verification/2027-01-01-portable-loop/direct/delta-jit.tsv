@@ -1,0 +1,9 @@
+jit-192	128	21750226	10	2
+function	7	ring_core_0_17_14__p256_point_mul_base
+function	3	ring_core_0_17_14__p256_point_mul_base_vartime
+jit-576	512	21750226	6	2
+function	4	ring_core_0_17_14__p256_point_mul_base
+function	2	ring_core_0_17_14__p256_point_mul_base_vartime
+jit-1024	896	21750226	12	2
+function	8	ring_core_0_17_14__p256_point_mul_base
+function	4	ring_core_0_17_14__p256_point_mul_base_vartime

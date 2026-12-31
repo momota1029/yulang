@@ -392,6 +392,7 @@ struct Index {
     listings: Vec<String>,
     listing_names: listing::Names,
     class_front: bool,
+    beamer: bool,
     labels: BTreeMap<String, (String, String)>,
     source_keys: Arc<labels::Keys>,
     names: super::scene::references::names::Names,
@@ -456,6 +457,9 @@ impl Index {
             ("auto-ref", _) if s.family == "tex-plain-number" => format!(r"\ref*{{{id}}}"),
             ("auto-ref", _) if s.family == "tex-paren" => format!(r"\eqref{{{id}}}"),
             ("page", _) if s.family == "page-number" => format!(r"\pageref*{{{id}}}"),
+            // Beamer's \pageref prints the page but does not link it.
+            // Keep a single link to the same anchor in every frame layout.
+            ("page", _) if self.beamer => format!(r"\hyperref[{id}]{{\pageref*{{{id}}}}}"),
             ("page", _) => format!(r"\pageref{{{id}}}"),
             ("prefix-ref", "equation") => format!(r"{}\eqref{{{id}}}", escape(&s.text)?),
             (_, "equation") => format!(r"\eqref{{{id}}}"),

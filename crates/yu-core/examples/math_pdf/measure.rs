@@ -59,6 +59,12 @@ mod script;
 #[path = "measure/tex_metrics.rs"]
 mod tex_metrics;
 
+pub(super) fn bullet_advances() -> [f32; 7] {
+    tex_metrics::advances('•')
+        .expect("CMSY bullet metrics")
+        .map(|fix| fix as f32 / 1_048_576.)
+}
+
 pub struct Table {
     pub script: Option<script::ScriptFace>,
     /// The ink of the text-size vertical bar, in em units. Its outline

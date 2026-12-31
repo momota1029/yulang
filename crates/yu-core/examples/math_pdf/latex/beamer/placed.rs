@@ -301,6 +301,7 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
             && matches!(
                 part.family,
                 "" | "literal"
+                    | "typewriter"
                     | "web-url"
                     | "text-link"
                     | "tex-italic"
@@ -765,11 +766,6 @@ pub(super) fn write(
             let Some(mut tex) = inline_fragment(part, &mut paper.index, *split_address)? else {
                 return Err("missing slide inline".into());
             };
-            if part.kind == "page" && part.family != "page-number" {
-                // Beamer's pageref prints the number without a link.
-                let name = paper.index.label_key(part.name);
-                tex = format!(r"\hyperref[{name}]{{\pageref*{{{name}}}}}");
-            }
             if part.kind == "text" && part.family.is_empty() && part.text.contains('　') {
                 let quad = if style.face == r"\yuIpa" {
                     r"\hspace{1em}"

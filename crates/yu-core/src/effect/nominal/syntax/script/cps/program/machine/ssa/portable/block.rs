@@ -3,6 +3,7 @@
 //! back edge moves results in parallel, and only the exit writes state.
 //! A failed arithmetic check still abandons the entire traversal.
 use super::*;
+pub(super) mod append;
 mod choice;
 mod sum;
 use choice::Choice;
@@ -189,21 +190,25 @@ impl Step {
         }
         let mut steps = Steps::new();
         for &(dst, op) in code {
-            let (op, x, y) = match op {
-                Code::Add(x, y) => (Binary::Add, x, y),
-                Code::Sub(x, y) => (Binary::Sub, x, y),
-                Code::Mul(x, y) => (Binary::Mul, x, y),
-                Code::Divide(op, x, y) => (Binary::Divide(op), x, y),
-                _ => return None,
-            };
-            steps.push(Self {
-                dst: slot(dst as Id)?,
-                op,
-                x: slot(x as Id)?,
-                y: slot(y as Id)?,
-            });
+            steps.push(Self::decode(dst, op, slot)?);
         }
         Some(steps)
+    }
+
+    fn decode(dst: u16, op: Code, slot: &impl Fn(Id) -> Option<u8>) -> Option<Self> {
+        let (op, x, y) = match op {
+            Code::Add(x, y) => (Binary::Add, x, y),
+            Code::Sub(x, y) => (Binary::Sub, x, y),
+            Code::Mul(x, y) => (Binary::Mul, x, y),
+            Code::Divide(op, x, y) => (Binary::Divide(op), x, y),
+            _ => return None,
+        };
+        Some(Self {
+            dst: slot(dst as Id)?,
+            op,
+            x: slot(x as Id)?,
+            y: slot(y as Id)?,
+        })
     }
 
     #[inline]

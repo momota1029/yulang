@@ -161,7 +161,10 @@ fn execute_with<'a, const TRACE: bool>(
         output: String::new(),
         invocation,
         pc: 0,
-        regs: Vec::new(),
+        // A small call with an active handler already spans several
+        // frames. Skip the first two growths without scaling this hint
+        // with program size or reserving for tiny straight-line programs.
+        regs: Vec::with_capacity(if p.code.len() >= 16 { 16 } else { 0 }),
         spare: None,
         pair: None,
         words: Vec::new(),

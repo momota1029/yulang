@@ -1,6 +1,21 @@
 //! The absolute placements use integer PDF points. Keep the full physical
 //! paper dimensions in TeX and round down only for integer placement bounds.
 mod frames;
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Japanese {
+    #[default]
+    Auto,
+    Ptex,
+    Mincho,
+    Medium,
+}
+
+impl Japanese {
+    pub(super) fn opentype(self) -> bool {
+        matches!(self, Self::Mincho | Self::Medium)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum MathFace {
     StockSans,

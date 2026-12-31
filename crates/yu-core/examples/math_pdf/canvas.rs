@@ -78,6 +78,27 @@ impl<'a> Sheets<'a> {
             items: vec![],
         }
     }
+
+    fn vector_path(
+        &mut self,
+        at: Point,
+        path: &yu_core::typeset::pdf::mixed::DiagramPath,
+    ) -> Result<(), Error> {
+        let [dash, gap] = path.dash.unwrap_or_default();
+        self.items.push(Item::Path(Box::new(Vector(
+            -3,
+            at.x,
+            at.y,
+            1.,
+            path.svg(),
+            f64::from(path.width),
+            f64::from(dash),
+            f64::from(gap),
+            path.fill.map(color),
+            color(path.ink),
+        ))));
+        Ok(())
+    }
 }
 
 impl BookTarget for Sheets<'_> {
@@ -182,26 +203,17 @@ impl Page for Sheets<'_> {
         self.print.rotate_row(at, angle);
         self.items.push(Item::Turn(-5, at.x, at.y, angle));
     }
+    fn slide_ball(&mut self, ball: yu_core::typeset::pdf::mixed::SlideBall) -> Result<(), Error> {
+        self.print.slide_ball(ball)?;
+        ball.paths(|at, path| self.vector_path(at, path))
+    }
     fn diagram_path(
         &mut self,
         at: Point,
         path: &yu_core::typeset::pdf::mixed::DiagramPath,
     ) -> Result<(), Error> {
         self.print.diagram_path(at, path)?;
-        let [dash, gap] = path.dash.unwrap_or_default();
-        self.items.push(Item::Path(Box::new(Vector(
-            -3,
-            at.x,
-            at.y,
-            1.,
-            path.svg(),
-            f64::from(path.width),
-            f64::from(dash),
-            f64::from(gap),
-            path.fill.map(color),
-            color(path.ink),
-        ))));
-        Ok(())
+        self.vector_path(at, path)
     }
     fn web_link(&mut self, rect: Rect, uri: &str) {
         self.print.web_link(rect, uri);

@@ -54,6 +54,34 @@ enum Code {
     Stop(u16, u16, u16),
 }
 
+// Bind directly into the block's register file. Declining before any
+// mutation (None) still permits ordinary interpretation. A failed run
+// (Some(None)) must discard the private state instead of replaying it here.
+#[inline(never)]
+pub(super) fn try_append(
+    body: &Template,
+    start: i64,
+    len: usize,
+    args: &mut Bindings,
+) -> Option<Option<Outcome>> {
+    let [buffer] = args.memory.as_mut_slice() else {
+        return None;
+    };
+    if !args.columns.is_empty() {
+        return None;
+    }
+    let plan = &body.plan;
+    let p = body.prepared.get_or_init(|| prepare(plan)).as_ref()?;
+    let mut bank = [0; 256];
+    let values = bank.get_mut(..p.initial.len())?;
+    values.copy_from_slice(&p.initial);
+    for &(i, j) in &p.inputs {
+        values[i] = *args.inputs.get(j)?;
+    }
+    let block = block::append::Append::bind(plan, p, values, start, buffer.len())?;
+    Some(block.run(start, len, &mut bank, &mut args.state, buffer))
+}
+
 // Keep the dispatch loop separate from the caller even when the
 // native backend is disabled and there is only one call site.
 #[inline(never)]

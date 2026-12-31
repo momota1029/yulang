@@ -206,6 +206,25 @@ fn a_wrapped_path_keeps_its_font_and_measured_baselines() {
 }
 
 #[test]
+fn a_wrapped_typewriter_paragraph_stays_on_its_measured_rows() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 typewriter\n\n|paper_ref --test 資料\nslide-end 1 \n\n|\n"
+    );
+    let lines = [
+        at(25., 92., 0, 9),
+        at(25., 104., 10, "--test 資料".len() + 10),
+    ];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    let body = tex.split_once(r"\begin{document}").unwrap().1;
+    assert!(!body.contains(r"\yuParagraph{"), "{body}");
+    let (one, two) = body.split_once(r"\yuAt{25.000}{104.000}").unwrap();
+    assert!(one.contains(r"\yuAt{25.000}{92.000}"));
+    assert!(one.contains(r"\texttt{paper\_ref}"));
+    assert!(two.contains(r"\texttt{-{}-test 資料}"));
+    assert!(!body.contains(r"\nolinkurl"));
+}
+
+#[test]
 fn operators_inside_one_inline_do_not_displace_the_following_run() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|式\ninline 1 \n\n|<mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow>\ntext 1 \n\n|を使う\nslide-end 1 \n\n|\n"
@@ -407,6 +426,34 @@ fn invalid_slides_fail_without_silently_dropping_content() {
 }
 
 #[test]
+fn pauses_inside_structured_lists_keep_one_environment_and_counter() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "list-start 0 \n\n|numbers\nparagraph 0 \n\n|\n",
+        "list-label 0 \n\n|1.\ntext 0 \n\n|Red\nslide-pause 0 \n\n|\n",
+        "paragraph 0 \n\n|\nlist-label 0 \n\n|2.\ntext 0 \n\n|Blue\n",
+        "list-end 0 \n\n|\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    let (_, body) = tex.split_once(r"\begin{document}").unwrap();
+    let lines = body.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert!(
+        lines.contains("\\begin{enumerate}\n\\item Red\n\\pause\n\\item Blue\n\\end{enumerate}"),
+        "{tex}"
+    );
+    assert!(!body.contains(r"\yuAt") && !body.contains(r"\only"));
+    let pause = "slide-pause 0 \n\n|\n";
+    for broken in [
+        input.replace("slide-source 0 center\n\n|", "slide-flow 0 center\n\n|0.95"),
+        input.replace(pause, &pause.repeat(2)),
+        input.replace("list-start 0", &format!("{pause}list-start 0")),
+        input.replace("list-end 0", &format!("{pause}list-end 0")),
+    ] {
+        assert!(export(&broken).unwrap_err().contains("pause"));
+    }
+}
+
+#[test]
 fn pauses_share_one_frame_and_reserve_future_panels() {
     let tex = convert(&[
         ("slide-start", ""),
@@ -578,6 +625,52 @@ fn stock_math_is_an_explicit_override_of_the_historical_classic_default() {
 }
 
 #[test]
+fn boadilla_inherits_the_presentation_color_until_the_title_overrides_it() {
+    let input = concat!(
+        "slide-start 3000 screen\n10 10 51 51 179 normal roman Boadilla default default sansmath\n|frame\n",
+        "text 1 \n\n|Study\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
+    );
+    for (theme, default_color, override_color) in [
+        ("default", "51 51 179", "0 0 0"),
+        ("seagull", "0 0 0", "51 51 179"),
+    ] {
+        let source = input.replace("Boadilla default", &format!("Boadilla {theme}"));
+        let tex = export(&source.replace("51 51 179", default_color)).unwrap();
+        assert!(tex.contains(r"\usetheme{Boadilla}"));
+        assert!(!tex.contains("frameTitle"), "{tex}");
+        let custom = export(&source.replace("51 51 179", override_color)).unwrap();
+        assert!(custom.contains(r"\setbeamercolor{frametitle}{fg=frameTitle}"));
+        assert!(custom.contains(&override_color.replace(' ', ",")));
+    }
+}
+
+#[test]
+fn boadilla_keeps_the_opentype_family_and_uses_its_own_quad() {
+    let input = concat!(
+        "slide-format 1 \n\n|beamer-169\n|8 10 7 7\n",
+        "slide-start 3000 screen\n7.970112 7.970112 51 51 179 normal roman Boadilla default default mincho sansmath\n|frame\n",
+        "text 1 \n\n|Tests\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|本文\nslide-end 1 \n\n|\n"
+    );
+    for (family, name) in [
+        ("mincho", "HaranoAjiMincho-Regular"),
+        ("medium", "HaranoAjiGothic-Medium"),
+    ] {
+        let out = export(&input.replace("mincho", family)).unwrap();
+        let face = out
+            .lines()
+            .find(|s| s.starts_with(r"\setCJKsansfont"))
+            .unwrap();
+        assert!(face.ends_with(&format!("{{{name}.otf}}")), "{face}");
+        assert!(face.contains("Scale=0.962216"));
+        assert!(!out.contains(r"\setbeamersize"), "{out}");
+    }
+    let out = export(&input.replace("7.970112 7.970112", "24 32")).unwrap();
+    assert!(out.contains(r"\setbeamersize{text margin left=24bp,text margin right=32bp}"));
+}
+
+#[test]
 fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     let input = concat!(
         "slide-format 1 \n\n|beamer-169\n|9 11 28 28\n",
@@ -650,7 +743,10 @@ fn forward_frame_links_survive_layout_metadata_and_pauses() {
         "paragraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
     ))
     .unwrap();
-    assert!(tex.contains(r"\ref{second}\pageref{second}"), "{tex}");
+    assert!(
+        tex.contains(r"\ref{second}\hyperref[second]{\pageref*{second}}"),
+        "{tex}"
+    );
     assert!(tex.contains(r"\label{second}"));
     assert!(
         convert(&[
@@ -663,6 +759,36 @@ fn forward_frame_links_survive_layout_metadata_and_pauses() {
         ])
         .is_err()
     );
+}
+
+#[test]
+fn structured_frame_links_use_numbers_without_the_title_or_nested_links() {
+    let input = concat!(
+        "slide-start 1 \n\n|\ntext 1 \n\n|Results & discussion\nslide-title-end 1 \n\n|\n",
+        "slide-source 0 center\n\n|\nslide-label 1 \n\n|first\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|See \nauto-ref 1 \n\n|next\n",
+        "slide-pause 1 \n\n|\nparagraph 1 \n\n|\npage 1 \nnext\n|8888\nslide-end 1 \n\n|\n",
+        "slide-start 1 \n\n|\ntext 1 \n\n|More\nslide-title-end 1 \n\n|\n",
+        "slide-source 0 center\n\n|\nslide-label 1 \n\n|next\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Back: \nauto-ref 1 \n\n|first\n",
+        "page 1 \nfirst\n|8888\npage 1 page-number\nfirst\n|888\nslide-end 1 \n\n|\n"
+    );
+    for source in [
+        input.to_owned(),
+        input.replace(
+            "slide-source 0 center\n\n|\nslide-label 1 \n\n|next",
+            "slide-flow 0 center\n\n|0.95\nslide-label 1 \n\n|next",
+        ),
+    ] {
+        let tex = export(&source).unwrap();
+        assert!(tex.contains(r"See \ref{next}"), "{tex}");
+        assert!(tex.contains(r"\hyperref[next]{\pageref*{next}}"), "{tex}");
+        assert!(
+            tex.contains(r"Back: \ref{first}\hyperref[first]{\pageref*{first}}\pageref*{first}"),
+            "{tex}"
+        );
+        assert_eq!(tex.matches(r"\hyperref[").count(), 2);
+    }
 }
 
 #[test]
