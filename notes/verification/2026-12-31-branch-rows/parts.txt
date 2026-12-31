@@ -1,0 +1,13 @@
+case clock median_us min_us max_us
+branch ns 155.291 152.414 166.703
+branch cpu_ns 169.997 155.322 173.045
+linear ns 72.308 68.038 73.17
+linear cpu_ns 89.197 82.117 107.069
+literal ns 14.82 14.583 15.516
+literal cpu_ns 18.491 17.484 19.402
+produce ns 76.912 73.158 81.55
+produce cpu_ns 106.796 87.741 107.97
+repeat ns 211.227 191.012 215.292
+repeat cpu_ns 214.793 214.355 248.54
+scan ns 127.06 125.146 129.499
+scan cpu_ns 157.369 141.567 165.166

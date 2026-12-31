@@ -3,6 +3,8 @@
 //! need remapping. A phi reads the slot on the taken edge exclusively.
 use super::*;
 
+mod block;
+
 /// Only constants and slot mappings survive across invocations. Neither
 /// an environment nor a partially executed branch can seed the next call.
 pub(super) struct Prepared {
@@ -26,6 +28,7 @@ enum Code {
     Divide(real::IntegerDivision, u16, u16),
     Read(u16, u16),
     Not(u16),
+    Require(u16),
     If(u16, u16),
     Unless(u16, u16),
     Start,
@@ -65,6 +68,11 @@ pub(super) fn run(
         values[i] = *inputs.get(j)?;
     }
     let pairs = pair_prefix(plan, prepared, &views, start, len);
+    if let Some((rows, slots)) = pairs
+        && let Some(block) = block::Block::bind(plan, prepared, slots)
+    {
+        return block.run(rows, values, state, mapped);
+    }
     let mut visits = 0;
     for iter in 0..len {
         values[prepared.index] = start + iter as i64;
@@ -98,6 +106,12 @@ pub(super) fn run(
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
                 Read(c, x) => views.get(c as usize)?.get(get(x))?,
                 Not(x) => get(x) ^ 1,
+                Require(x) => {
+                    if get(x) == 0 {
+                        return None;
+                    }
+                    continue;
+                }
                 Start => {
                     visits = INNER_VISITS;
                     continue;
@@ -245,6 +259,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Read(c, x) => Read(short(c)?, short(x)?),
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
+            Op::Require(x) => Require(short(x)?),
             Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
             Op::Else(end) => Jump(short(end + 1)?),
             Op::Phi(test, yes, no) => Phi(short(test)?, short(yes)?, short(no)?),

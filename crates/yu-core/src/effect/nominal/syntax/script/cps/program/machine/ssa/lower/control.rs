@@ -127,7 +127,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let result = self.read(k, x)?;
                     match result {
                         Term::Value(_) => (),
-                        Term::Tuple(_) | Term::List(_) | Term::Record(..)
+                        Term::Tuple(_) | Term::List(_) | Term::Prefix(..) | Term::Record(..)
                             if self.plain(result, &mut 32) =>
                         {
                             ()
@@ -147,6 +147,13 @@ impl<const T: bool> Builder<'_, '_, T> {
                         return None;
                     }
                     (dst, Term::Value(self.value(Kind::Bit, Op::Not(a))?))
+                }
+                Primitive(dst, Builtin::Length, args, _) => {
+                    let &[x] = args.slice(self.p) else {
+                        return None;
+                    };
+                    let list = self.read(k, x)?;
+                    (dst, Term::Value(self.list_length(list)?))
                 }
                 Primitive(dst, Builtin::Native(op), args, _) => {
                     let div = real::IntegerDivision::primitive(op)?;
@@ -306,7 +313,12 @@ impl<const T: bool> Builder<'_, '_, T> {
         self.emit(self.kind(a), Op::Phi(test, a, b))
     }
 
-    fn merge_state(&mut self, k: &mut Continuation, other: &Continuation, test: Id) -> Option<()> {
+    pub(super) fn merge_state(
+        &mut self,
+        k: &mut Continuation,
+        other: &Continuation,
+        test: Id,
+    ) -> Option<()> {
         if other.installs != k.installs {
             return None;
         }
@@ -336,7 +348,7 @@ impl<const T: bool> Builder<'_, '_, T> {
 impl Continuation {
     // Both static paths need the same bindings. At run time exactly
     // one of them supplies arguments to the join.
-    fn alternative(&self) -> Self {
+    pub(super) fn alternative(&self) -> Self {
         Self {
             slots: self.slots.clone(),
             versions: self.versions.clone(),

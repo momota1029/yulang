@@ -436,6 +436,51 @@ my walk xs n a b =
 式の認識、Rust の格納形式や機械語への変換は補題の範囲外であり、
 [実行結果を比較する](../verification/2026-12-31-first-traversal/README.md)。
 
+### 分岐で長さが変化する行
+
+[合流](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/lower/joins.rs)
+では、両側のリストの最大長を格納できる形を作り、実際の長さを 1 語で渡す。
+長さも各項も同じ条件で選ぶ。片側にしかない項は、他方の辺で定数のゼロを渡す。
+既に長さの付いた行を再び分岐で選ぶときにも、その行の実際の長さを引き継ぐ。
+組の各項と、同じキー集合を持つレコードの同名の各項を再帰的に合流できる。
+形の展開は 32 個まで、出力の最大幅は長さを含めて 16 語のまま。
+[機械語への変換](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/native.rs)
+では関数の入口で定数を束縛し、合流の引数間に長さやゼロの定義が入っても、
+両側から同じ順序で値を渡す。
+
+[復元](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/packed/layout.rs)
+では長さが上限を超えないことを確認し、その個数だけを読み出す。後続の項への移動には
+予約した幅全体を使う。行内の定数添字に対する境界検査は選んだ枝の中で実行し、
+失敗したら走査の結果を破棄して元の命令に戻す。内側の fold は各項が存在する場合だけ
+コールバックを呼び、累積値とハンドラの状態を次の項に渡す。存在しない項では送信しない。
+
+[Branches.lean](../verification/2026-12-31-branch-rows/Branches.lean) では、
+整数リストを選ぶ有限の分岐木について、各語を別々に合流しても、幅が各葉の長さの最大に
+一致し、実際の長さだけ読むと選んだ葉のリストに一致することを扱う。格納時の幅検査、
+入れ子の構成子、効果と機械語は対象外。
+
+### 機械語の生成前に渡す値
+
+[短い直線部分](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/portable/block.rs)
+では、前述の 2 項の読み取りに続く 4 操作までの整数算術を扱う。
+状態は 1 語または 2 語。最終演算で 1 語の累積値を更新するか、2 語を同時に更新する。
+状態を持たない map は出力先に各語を書く。定数と捕捉した値を含む領域は呼び出しごとに
+用意し、最大 256 語とする。行ごとに算術の失敗を検査し、使わない演算も省略しない。
+
+[分岐を含む場合](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/portable/block/choice.rs)
+は二つの入力の比較、条件付きの移動、左右の短い直線部分と合流の引数を確認する。
+比較の結果もその行の値として残す。成立した側の演算だけを実行し、その辺に対応する
+引数を合流先に転送する。合流の引数が互いを参照することはなく、1 語の状態を直接
+上書きする場合も最後の転送まで元の値は有効である。走査位置や添字の中間結果を
+後で読むとき、追加の検査や送信があるときは通常の SSA 実行を使う。
+適用範囲と速度は[走査ごとに検査する](../verification/2026-12-31-branch-rows/README.md)。
+
+[Edges.lean](../verification/2026-12-31-branch-rows/Edges.lean) では、転送先が後続の読出し元を
+上書きしないことを仮定して、各引数を順に移した結果と一括で渡した結果の一致を扱う。
+選択した辺の計算が成功したとき通常の呼び出しと一致するという条件の下で、
+1〜2 語の状態による走査の成功と、失敗して初期値からやり直す場合を扱う。
+Rust の命令の認識、算術検査、出力列への格納はこの補題の範囲外である。
+
 ## 再帰する値と関数引数
 
 [再帰する分岐の変換](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/lower.rs)

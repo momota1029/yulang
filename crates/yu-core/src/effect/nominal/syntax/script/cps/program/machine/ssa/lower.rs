@@ -9,6 +9,7 @@ mod tail;
 use cache::{Guard, Location};
 use functions::Callee;
 mod effects;
+mod joins;
 mod products;
 mod rows;
 
@@ -127,6 +128,8 @@ enum Term {
     Tuple(usize),
     Record(usize, usize),
     List(usize),
+    // Only the first length entries are members of the selected list.
+    Prefix(usize, Id),
     // Finite range expansion is private to unrolling, never a list result.
     Range(usize),
     Unit,
