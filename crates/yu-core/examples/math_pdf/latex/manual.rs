@@ -260,7 +260,10 @@ impl List {
                         out.push_str("\\compactreferences\n");
                     }
                 }
-                let (alignment, sample) = if part.family == "bibliography" {
+                if part.family == "amsplain" {
+                    writeln!(out, r"\bibliographystyle{{amsplain}}").unwrap();
+                }
+                let (alignment, sample) = if matches!(part.family, "bibliography" | "amsplain") {
                     let (opts, sample) = match part.name.split_once('\t') {
                         Some((_, s)) if s.is_empty() || s.contains('\t') => {
                             return Err("invalid bibliography sample".into());
@@ -440,6 +443,16 @@ mod tests {
         };
         let numbered = width("auto\t99").unwrap();
         assert!(numbered.contains(r"\begin{thebibliography}{99}"));
+        assert!(!numbered.contains(r"\bibliographystyle"));
+        let dotted = export(&input.replacen(
+            "references-start 1 \n\n|",
+            "references-start 1 amsplain\nauto\t99\n|",
+            1,
+        ))
+        .unwrap();
+        assert!(dotted.contains("\\bibliographystyle{amsplain}\n\\begin{thebibliography}{99}"));
+        assert!(dotted.contains(r"\cite{first,other}"));
+        assert!(dotted.contains(r"\bibitem[A\&B]{first}"));
         assert!(
             width("right\tA&B")
                 .unwrap()

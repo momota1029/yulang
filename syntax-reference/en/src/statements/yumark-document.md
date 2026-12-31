@@ -480,6 +480,10 @@ The `\section_sign;` command from `std::mark::print` exports as `\S`.
 In Japanese prose a literal `§` keeps its Japanese spacing.
 Group manual `\bibitem` entries in `\reference_list("References"){…}` or
 `\reference_section("参考文献"){…}`.
+In an AMS article, `\reference_list(style="amsplain", widest="1", "References"):`
+prints the label of `\bibitem("one", "1")` as `1.` in the list and keeps
+`\citation("one")` as `[1]` in the text. Use `widest="99"` to reserve the
+width of `99.`. Omitting `style` keeps the brackets in the list.
 
 With `std::mark::js`, declare `my step = step_heading("Step", "proof")` and
 write `\step:first[. Preparation.]Choose $ x $.` in the manuscript. The number

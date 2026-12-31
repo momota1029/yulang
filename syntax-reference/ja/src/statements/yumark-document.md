@@ -477,6 +477,9 @@ TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
 和文書体の`§`を使うときはそのまま書く。
 `\bibliography_as(english_reference, books)` で英語の項目書式を指定できる。
 手入力の `\bibitem` は `\reference_list("References"){…}` または `\reference_section("参考文献"){…}` にまとめる。
+AMS の `\reference_list(style="amsplain", widest="1", "References"):` では、
+`\bibitem("one", "1")` の番号を一覧で `1.`、本文の `\citation("one")` で `[1]` と表示する。
+`widest="99"` ならピリオドを含む `99.` の幅を確保する。`style` を省くと一覧でも `[1]` となる。
 
 `std::mark::js` では、宣言部に `my step = step_heading("Step", "proof")` と書き、
 本文で `\step:first[（準備）]まず $ x $ を選ぶ。` と呼び出す。

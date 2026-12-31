@@ -3304,6 +3304,32 @@ def check_database_expansion(root, yulang):
     check_citation_expansion(root, yulang, database=True)
 
 
+def check_manual_amsplain(root, yulang):
+    # A two-digit reserve must right-align the one-digit marks. A change
+    # in \@biblabel must not change the brackets or the links of \cite.
+    tex, yu = optical_article()
+    tex += r"""Compare \cite{one} with \cite{two}.
+\bibliographystyle{amsplain}
+\begin{thebibliography}{99}
+\bibitem{one} A. Young, The first book.
+\bibitem{two} B. Young, The second book.
+\end{thebibliography}
+\end{document}
+"""
+    yu += r"""Compare \citation("one") with \citation("two").
+
+\reference_list(style="amsplain", widest="99", "References"):
+    \bibitem("one", "1")A. Young, The first book.
+
+    \bibitem("two", "2")B. Young, The second book.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 63)
+    if (returned.count(r"\bibliographystyle{amsplain}") != 1
+            or r"\begin{thebibliography}{99}" not in returned
+            or returned.count(r"\cite{") != 2 or returned.count(r"\bibitem{") != 2):
+        raise ValueError(returned)
+
+
 def check_proof_labels(root, yulang):
     # amsart uses an item label. Its interword glue and italic glyphs
     # keep their natural widths even on an expanded or compressed line.
@@ -4287,7 +4313,7 @@ if __name__ == "__main__":
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
                      check_compound_slashes, check_theorem_number, check_reference_expansion,
                      check_operator_expansion, check_proof_labels, check_citation_expansion,
-                     check_database_expansion,
+                     check_database_expansion, check_manual_amsplain,
                      check_nested_operator_fences,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):

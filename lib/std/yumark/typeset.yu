@@ -6033,7 +6033,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 // including the formulae measured before reordering.
                 if $work or $manual_work or (english and print_article and kind == "work"):
                     my font = change part.font {size:em-2,}
-                    my text = if close: "]" else: part.content
+                    my text = if close: part.target.name else: part.content
                     span {font:font,kind:part.kind,content:text,target:target}
                 else if $minor_heading and not ($minor_design == em) and part.font.size == em:
                     my font = change part.font {size:$minor_design,}
