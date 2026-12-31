@@ -665,6 +665,9 @@ import Yulang.SemilinearRowQuotient
 import Yulang.SolvedRecursiveTypes
 import Yulang.SolvedRecursiveTypeExamples
 import Yulang.ValueBounds
+import Yulang.ValueSeeds
+import Yulang.ValueReverse
+import Yulang.ValueGrouped
 import Yulang.ValueBoundSolvers
 import Yulang.ValueBoundExamples
 import Yulang.RecursiveValueBounds

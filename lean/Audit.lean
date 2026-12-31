@@ -1633,6 +1633,19 @@ run_cmd do
 #print axioms Yulang.RigidRecordFunctionQuotient.instances_exact
 #print axioms Yulang.RigidRecordFunctionQuotient.principal_formula_exact
 #print axioms Yulang.RigidRecordFunctionQuotient.instantiate_sound
+
+-- Indexed lower bounds and grouped signed upper checks
+#print axioms Yulang.ValueBounds.SeedIndex.select_build
+#print axioms Yulang.ValueBounds.Reverse.mem_predecessors
+#print axioms Yulang.ValueBounds.Reverse.path_iff
+#print axioms Yulang.ValueBounds.Reverse.mem_ancestors
+#print axioms Yulang.ValueBounds.Reverse.prepare_eq
+#print axioms Yulang.ValueBounds.Grouped.meet_iff
+#print axioms Yulang.ValueBounds.Grouped.solveWith_eq
+#print axioms Yulang.ValueBounds.Grouped.solve_eq
+#print axioms Yulang.ValueBoundSolvers.solveSigned_eq
+#print axioms Yulang.ValueBoundSolvers.solveSigned_some_iff
+
 #print axioms Yulang.ValueBounds.least_models_iff
 #print axioms Yulang.ValueBounds.solve_some_iff
 #print axioms Yulang.ValueBounds.solve_none_iff
