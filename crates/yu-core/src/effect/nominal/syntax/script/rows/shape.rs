@@ -260,13 +260,40 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     // Consume the probe so a later non-leaf discards the entire attempt.
     pub(super) fn with_leaf_edges(mut self, edges: impl Iterator<Item = (Id, Id)>) -> Option<Self> {
         for (a, b) in edges {
-            let (a, b) = (self.root(a), self.root(b));
-            if self.parent[a] != Cell::FREE || self.parent[b] != Cell::FREE {
-                return None;
+            self.link_leaves(a, b)?;
+        }
+        self.compress();
+        Some(self)
+    }
+
+    fn link_leaves(&mut self, a: Id, b: Id) -> Option<()> {
+        let (a, b) = (self.root(a), self.root(b));
+        if self.parent[a] != Cell::FREE || self.parent[b] != Cell::FREE {
+            return None;
+        }
+        if a != b {
+            self.parent[b] = Cell::link(a);
+        }
+        Some(())
+    }
+
+    // WriteCut.Cut.exact_iff. The demand is a fresh alias of the
+    // receiver. Its child is either fresh or the slot of an update.
+    // Only two leaf equations remain, irrespective of sharing.
+    pub(super) fn with_writes(
+        mut self,
+        writes: impl Iterator<Item = (Id, Id, Id, Id)>,
+    ) -> Option<Self> {
+        for (source, demand, item, rhs) in writes {
+            let root = self.root(source);
+            let slot = self.list(root)?;
+            if item == self.len() {
+                self.parent.push(Cell::FREE);
             }
-            if a != b {
-                self.parent[b] = Cell::link(a);
-            }
+            debug_assert_eq!(self.len(), demand);
+            self.parent.push(Cell::link(root));
+            self.link_leaves(slot, item)?;
+            self.link_leaves(item, rhs)?;
         }
         self.compress();
         Some(self)

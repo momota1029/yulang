@@ -5,6 +5,7 @@ use super::*;
 
 mod reads;
 mod support;
+mod writes;
 use reads::Reads;
 
 // The first two forms belong to different points in the input
@@ -12,6 +13,9 @@ use reads::Reads;
 #[derive(Clone)]
 pub(in super::super) enum ShapeWork {
     Closed(Envelope),
+    // This model predates the writable Index obligations. It can
+    // answer the cut, never the final graph without an extension.
+    BeforeWrites(Envelope),
     Prefix(shape::Prefix),
     Separate,
 }
@@ -26,6 +30,7 @@ impl ShapeWork {
 pub(in super::super) struct Envelope {
     shapes: shape::Classes,
     reads: Reads,
+    writes_seeded: bool,
 }
 
 impl Envelope {
@@ -45,6 +50,12 @@ impl Envelope {
         }
         let mut shapes = g.initial_shapes();
         shapes.begin_readers(g.pending.iter().copied())?;
+        // Adding a list to a still suspended receiver could cause a
+        // different ordering of reader waves, even with the same heads.
+        let writes_seeded = g.indexed_writes.iter().all(|&(s, ..)| {
+            let root = shapes.root(s);
+            shapes.list(root).is_some()
+        });
         let reads = Reads::close(g, &mut shapes)?;
         shapes.compress();
         shapes.acyclic()?;
@@ -53,7 +64,11 @@ impl Envelope {
         }
         #[cfg(test)]
         tests::observe();
-        Some(Self { shapes, reads })
+        Some(Self {
+            shapes,
+            reads,
+            writes_seeded,
+        })
     }
 
     // LiteralCuts.group. Literal reads also consider declared index

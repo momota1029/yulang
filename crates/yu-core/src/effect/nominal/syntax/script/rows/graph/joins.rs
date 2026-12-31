@@ -216,19 +216,28 @@ impl Graph {
             self.literal_alternatives(option_fields);
             return None;
         }
-        // Check the current alternatives even in a body with calls or
-        // assignments. Only an unchanged stream may reuse the model.
-        let stable = self.pending_calls.is_empty() && self.indexed_writes.is_empty();
-        let mut work = ShapeWork::plan(self);
-        if let ShapeWork::Closed(m) = &work
-            && m.covers_literals(self)
-        {
-            return stable.then_some(work);
+        // A call can rewrite the stream. A write has a distinct cut
+        // which still uses exactly the original equations.
+        let calls = !self.pending_calls.is_empty();
+        let writes = !self.indexed_writes.is_empty();
+        let mut work = match ShapeWork::plan(self) {
+            ShapeWork::Closed(m) if m.covers_literals(self) => {
+                return (!calls).then_some(if writes {
+                    ShapeWork::BeforeWrites(m)
+                } else {
+                    ShapeWork::Closed(m)
+                });
+            }
+            work => work,
+        };
+        let changed = self.literal_alternatives(option_fields);
+        if calls || writes {
+            return None;
         }
-        if self.literal_alternatives(option_fields) {
+        if changed {
             work = ShapeWork::Separate;
         }
-        stable.then_some(work)
+        Some(work)
     }
 
     // Return true if the original stream or any of its delayed

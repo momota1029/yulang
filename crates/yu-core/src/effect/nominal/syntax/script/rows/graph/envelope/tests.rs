@@ -4,6 +4,7 @@ use std::cell::Cell;
 thread_local! {
     pub(super) static DISABLED: Cell<bool> = const { Cell::new(false) };
     static MODELS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static WRITES: Cell<usize> = const { Cell::new(0) };
 }
 
 pub(super) fn observe() {
@@ -137,6 +138,10 @@ fn compare(g: Graph) {
     DISABLED.set(false);
     let mut current = g;
     assert_eq!(current.solve(), prior);
+    same_graph(&current, &baseline);
+}
+
+pub(super) fn same_graph(current: &Graph, baseline: &Graph) {
     assert_eq!(current.ports.len(), baseline.ports.len());
     assert_eq!(current.pending, baseline.pending);
     assert_eq!(current.product_bounds, baseline.product_bounds);
@@ -441,6 +446,7 @@ fn an_empty_path_to_an_open_branch_is_not_a_proper_cycle() {
 fn replacements_and_aliased_readers_match_the_cut_collector() {
     let mut accepted = 0;
     let mut declined = 0;
+    WRITES.take();
     for mask in 0..512 {
         let mut g = Graph::default();
         let (a, b) = (g.literal_center(), g.literal_center());
@@ -483,11 +489,17 @@ fn replacements_and_aliased_readers_match_the_cut_collector() {
         } else {
             declined += 1;
         }
-        // No early shape model is a proof about the outcome of the write.
-        assert!(g.clone().prepare_literals().is_none());
+        // The old closure can serve the independent cut. It must
+        // never be returned as a closure of the write itself.
+        match g.clone().prepare_literals() {
+            Some(ShapeWork::BeforeWrites(_)) => assert!(Envelope::build(&g).is_some()),
+            None => (),
+            _ => panic!("uncut write model"),
+        }
         compare(g);
     }
     assert!(accepted > 0 && declined > 0);
+    assert!(WRITES.get() > 0);
 }
 
 #[test]
@@ -594,4 +606,86 @@ fn a_key_cap_and_an_earlier_edge_can_supply_an_upper_bound() {
     for i in [key, alias] {
         assert_eq!(probe.ports[i].upper, Some(Bound::scalar(Base::Int)));
     }
+}
+
+#[test]
+fn a_write_cannot_seed_a_read_wave_early_or_hide_a_range_key() {
+    let mut g = Graph::default();
+    let (item, receiver, key, rhs) = (g.port(), g.port(), g.port(), g.port());
+    let inner = g.list(item, true);
+    let outer = g.list(inner, true);
+    g.elements.push((outer, None, receiver));
+    g.write_element(receiver, key, rhs, None);
+    let model = Envelope::build(&g).unwrap();
+    assert!(model.shapes.list(receiver).is_some());
+    assert!(!model.independent_writes(&g));
+    compare(g.clone());
+
+    g.flow(inner, receiver);
+    assert!(Envelope::build(&g).unwrap().independent_writes(&g));
+    let k = g.port();
+    let (r, s) = (g.row(), g.row());
+    let a = g.arrow(key, rhs, r);
+    let b = g.arrow(k, rhs, s);
+    g.flow(a, b);
+    for upper in [false, true] {
+        let mut probe = g.clone();
+        if upper {
+            probe.require(k, Bound::RANGE);
+        } else {
+            probe.supply(k, Bound::RANGE);
+        }
+        let model = Envelope::build(&probe).unwrap();
+        assert!(!model.independent_writes(&probe));
+        compare(probe);
+    }
+}
+
+#[test]
+fn writes_through_aliased_cells_and_arrow_polarities_keep_the_original_edges() {
+    WRITES.take();
+    for bits in 0..2048 {
+        let mut g = Graph::default();
+        let a = g.literal(Bound::scalar(Base::Int));
+        let b = g.port();
+        let c = g.port();
+        let seq = |kind| {
+            if kind {
+                Container::Array
+            } else {
+                Container::List
+            }
+        };
+        let xs = g.sequence(a, true, seq(bits & 1 != 0));
+        let ys = g.sequence(b, false, seq(bits & 2 != 0));
+        let (x, y) = (g.port(), g.port());
+        let (r, s) = (g.row(), g.row());
+        let f = g.arrow(x, ys, r);
+        let h = g.arrow(xs, y, s);
+        if bits & 4 == 0 {
+            g.flow(f, h);
+        } else {
+            g.flow(h, f);
+        }
+        if bits & 8 != 0 {
+            g.flow(x, y);
+        }
+        if bits & 16 != 0 {
+            g.elements.push((xs, None, c));
+        }
+        let index = g.literal(Bound::scalar(Base::Int));
+        let key = if bits & 32 == 0 { g.port() } else { index };
+        let item = if bits & 64 == 0 { c } else { a };
+        let old = (bits & 128 != 0).then_some(item);
+        g.write_element(x, key, b, old);
+        g.write_element(if bits & 256 == 0 { x } else { y }, index, item, None);
+        if bits & 512 != 0 {
+            g.indexed_writes.reverse();
+        }
+        if bits & 1024 != 0 {
+            g.require(a, Bound::scalar(Base::Str));
+        }
+        compare(g);
+    }
+    assert!(WRITES.get() > 512);
 }

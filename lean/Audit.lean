@@ -1381,6 +1381,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReceiverSupport.sent
 #print axioms Yulang.UnifiedInference.ReceiverSupport.sequence
 #print axioms Yulang.UnifiedInference.ReceiverSupport.stalled
+#print axioms Yulang.UnifiedInference.WriteCut.independent
+#print axioms Yulang.UnifiedInference.WriteCut.first_pass
+#print axioms Yulang.UnifiedInference.WriteCut.Cut.exact_iff
+#print axioms Yulang.UnifiedInference.WriteCut.Cut.unchanged
+#print axioms Yulang.UnifiedInference.WriteCut.Network.array_iff
+#print axioms Yulang.UnifiedInference.WriteCut.Network.positive
+#print axioms Yulang.UnifiedInference.WriteCut.Network.restrict
 #print axioms Yulang.UnifiedInference.OperandDemand.preserved
 #print axioms Yulang.UnifiedInference.OperandDemand.steps
 #print axioms Yulang.UnifiedInference.OperandDemand.exact

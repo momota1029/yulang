@@ -1346,9 +1346,13 @@ impl Graph {
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
     pub(super) fn solve_inner(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
-        if !self.indexed_writes.is_empty() && !self.resolve_writes()? {
-            return Some(false);
+        if !self.indexed_writes.is_empty() {
+            return self.solve_writes(prefix);
         }
+        self.solve_after_writes(prefix)
+    }
+
+    fn solve_after_writes(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         let compatible = self.casts.is_none() || self.resolve_casts();
         let result = self.solve_constraints(prefix);
         // Keep shape diagnostics. Even when shape comparison itself is
@@ -1359,10 +1363,10 @@ impl Graph {
     // Select the writable Index contract from independent evidence.
     // In particular, the key or the receiver can be an alias whose
     // value edges have not yet been decomposed when the write is read.
-    fn resolve_writes(&mut self) -> Option<bool> {
+    fn resolve_writes(&mut self, model: Option<&mut ShapeWork>) -> Option<bool> {
         let mut writes = std::mem::take(&mut self.indexed_writes);
         let mut evidence = self.probe();
-        let mut prepared = evidence.prepare_shapes(None);
+        let mut prepared = evidence.prepare_shapes(model);
         if prepared.is_none() && !self.covariant_joins.is_empty() {
             let joins = writes
                 .iter()
@@ -1490,9 +1494,7 @@ impl Graph {
             {
                 self.note_branch_join(item);
             }
-            let list = self.indexed_sequence(item);
-            self.ports[list].explicit_item_reads_only = old.is_none();
-            self.flow(center, list);
+            self.write_receiver(center, item, old.is_none());
             // A resolved target can check each structural branch now.
             // Do not let an incompatible arm hide behind the other one.
             if old.is_none()
@@ -1821,6 +1823,7 @@ impl Graph {
                 self.expand_shapes(width, shapes, cut)
             }
             ShapeWork::Prefix(start) => self.align_separate(width, Some(start), cut),
+            ShapeWork::BeforeWrites(_) => unreachable!("index cut not discharged"),
             ShapeWork::Separate => self.align_separate(width, None, cut),
         }
     }
