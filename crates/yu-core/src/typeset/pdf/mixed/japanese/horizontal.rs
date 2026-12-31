@@ -1156,7 +1156,22 @@ pub(in super::super) fn layout(
                 unit
             };
             let ptex = article;
-            let (left, right) = if ptex
+            let (left, right) = if p.slide_format.is_some()
+                && class == Open
+                && i > 0
+                && (matches!(prev, Latin | Object)
+                    || prev == Other
+                        && matches!(p.runs[owners[i - 1]].content, Content::Text)
+                        && p.text[g.items[i - 1].text_range.clone()]
+                            .ends_with(|c: char| c.is_ascii_graphic()))
+            {
+                // In the slide JFM an opening bracket after Latin text,
+                // a reference or inline math has the same half-zw glue
+                // as after a Japanese letter. Keep it before the bracket
+                // so that a break discards it and the preceding link
+                // doesn't claim the bearing. Spaces are separate nodes.
+                (Ja, class)
+            } else if ptex
                 && matches!(class, Ja | Half | Dash)
                 && matches!(prev, Latin | Other)
                 && i > 0

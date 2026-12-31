@@ -951,6 +951,59 @@ Done.
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn japanese_openers_keep_their_full_advance_between_slide_links() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::get())
+
+...
+
+\frame[Question]:
+    \ref:goal;（\page_ref:goal;）
+
+    \ref:goal;「\page_ref:goal;」
+
+\frame[Answer]:
+    \slide_label("goal")
+
+    Done.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (revision, style) in [(1, "classic=true"), (2, r#"theme="Boadilla""#)] {
+                let source = SOURCE.replace("classic=true", style);
+                let files = [(PathBuf::from("main.yu"), Some(Arc::from(source.as_str())))];
+                session.build(revision, files, false, None).unwrap();
+                let view = session
+                    .canvas(revision, 0..1, None, &mut Default::default())
+                    .unwrap();
+                let links = view["links"].as_array().unwrap();
+                assert_eq!(links.len(), 4);
+                // Beamer's 11pt class uses 10.95 TeX points. Neither hit box
+                // includes the intervening bracket or its left side bearing.
+                let zw = 10.95 * 72. / 72.27 * 0.962216;
+                for pair in links.chunks_exact(2) {
+                    let gap =
+                        pair[1]["left"].as_f64().unwrap() - pair[0]["right"].as_f64().unwrap();
+                    assert!((gap - zw).abs() < 0.02, "{style}: {gap} {pair:?}");
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_space_before_columns_moves_both_cells_and_the_next_paragraph_once() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*
