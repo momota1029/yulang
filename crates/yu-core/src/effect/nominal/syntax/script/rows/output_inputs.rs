@@ -1,7 +1,7 @@
 //! OutputInputs.mask_exact. For each opened signature, index the
 //! operands already flowing through a derived result. A use still
 //! creates its own ports and all its arithmetic requirements.
-use super::{Id, Requirement};
+use super::{Id, Instance, Requirement};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -13,16 +13,41 @@ pub(super) struct Derived<'a> {
     by_carrier: Option<Box<FxHashMap<Id, Operands<'a>>>>,
 }
 
+impl Instance<'_> {
+    pub(super) fn for_output_input(&mut self, inputs: &[Id], mut visit: impl FnMut(&mut Self, Id)) {
+        let demands = self.arithmetic;
+        if inputs.len() <= 1 || demands.is_empty() {
+            for &i in inputs {
+                visit(self, i);
+            }
+        } else if demands.len() == 1 || inputs.len().saturating_mul(demands.len()) <= 16 {
+            // Do not build a table or collect a mask just to skip a few
+            // edges. Keep the reference short circuit on these small rows.
+            for &i in inputs {
+                if !covered(demands, inputs, i) {
+                    visit(self, i);
+                }
+            }
+        } else {
+            let skip = self.derived.hidden(demands, inputs);
+            for (position, &i) in inputs.iter().enumerate() {
+                if skip.get(position) != Some(&true) {
+                    visit(self, i);
+                }
+            }
+        }
+    }
+}
+
 impl<'a> Derived<'a> {
     // The empty mask means no exclusions. Preserve the original
     // occurrence order, even when distinct inputs open to one port.
     pub(super) fn hidden(&mut self, demands: &'a [Requirement], inputs: &[Id]) -> Mask {
-        if inputs.len() <= 1 || demands.is_empty() {
+        if inputs.len() <= 1 {
             return Mask::new();
         }
-        // No index for a lone operation. Also retain the reference
-        // search for noncanonical output lists.
-        if demands.len() == 1 || !inputs.windows(2).all(|p| p[0] < p[1]) {
+        // The inverse search assumes a unique position for each ID.
+        if !inputs.windows(2).all(|p| p[0] < p[1]) {
             return direct(demands, inputs);
         }
         let index = self.by_carrier.get_or_insert_with(|| {
@@ -75,18 +100,20 @@ impl<'a> Derived<'a> {
     }
 }
 
+fn covered(demands: &[Requirement], inputs: &[Id], i: Id) -> bool {
+    demands.iter().any(|d| {
+        #[cfg(test)]
+        tests::VISITS.set(tests::VISITS.get() + 1);
+        d.derived()
+            && inputs.binary_search(&d.carrier).is_ok()
+            && d.inputs.binary_search(&i).is_ok()
+    })
+}
+
 fn direct(demands: &[Requirement], inputs: &[Id]) -> Mask {
     inputs
         .iter()
-        .map(|i| {
-            demands.iter().any(|d| {
-                #[cfg(test)]
-                tests::VISITS.set(tests::VISITS.get() + 1);
-                d.derived()
-                    && inputs.binary_search(&d.carrier).is_ok()
-                    && d.inputs.binary_search(i).is_ok()
-            })
-        })
+        .map(|&i| covered(demands, inputs, i))
         .collect()
 }
 
@@ -167,6 +194,30 @@ mod tests {
         assert_eq!(BUILT.get(), N);
         assert_eq!(PROBES.get(), 4 * N);
         assert_eq!(VISITS.get(), 3 * N * N + N);
+    }
+
+    #[test]
+    fn small_and_indexed_outputs_preserve_the_same_subsequence() {
+        let ds: Vec<_> = (0..9).map(|i| demand(2 * i + 1, vec![2 * i])).collect();
+        for m in 0..=ds.len() {
+            for n in 0..=18 {
+                let mut instance = Instance {
+                    arithmetic: &ds[..m],
+                    ..Instance::default()
+                };
+                let xs: Vec<_> = (0..n).collect();
+                let mut got = Vec::new();
+                instance.for_output_input(&xs, |_, i| got.push(i));
+                let expected: Vec<_> = (0..n)
+                    .filter(|&i| i % 2 == 1 || i / 2 >= m || i + 1 >= n)
+                    .collect();
+                assert_eq!(got, expected);
+                assert_eq!(
+                    instance.derived.by_carrier.is_some(),
+                    m > 1 && n > 1 && n * m > 16
+                );
+            }
+        }
     }
 
     #[test]

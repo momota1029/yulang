@@ -2002,12 +2002,8 @@ impl Instance<'_> {
                 // A derived result already receives its operands when the
                 // requirement opens. A second edge can force a product
                 // shape before dictionary selection.
-                let skip = self.derived.hidden(self.arithmetic, inputs);
-                for (position, i) in inputs.iter().enumerate() {
-                    if skip.get(position) == Some(&true) {
-                        continue;
-                    }
-                    let from = self.value(g, *i);
+                self.for_output_input(inputs, |this, i| {
+                    let from = this.value(g, i);
                     if *lower == Bound::default() {
                         g.flow(from, id);
                         if inputs.len() == 1 {
@@ -2016,7 +2012,7 @@ impl Instance<'_> {
                     } else {
                         g.alternative(from, id);
                     }
-                }
+                });
                 id
             }
             Ty::Arrow(dom, row, cod) => {
