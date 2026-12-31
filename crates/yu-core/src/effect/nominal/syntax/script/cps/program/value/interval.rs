@@ -105,21 +105,30 @@ impl Interval {
     }
 
     pub(super) fn step(&self, i: usize) -> Option<V> {
-        if let Self::Small(b) = self
-            && let Ok(delta) = i64::try_from(i)
-            && let Some(x) = b.first.checked_add(delta)
-        {
-            return b
-                .end
-                .is_none_or(|end| x < end || b.inclusive && x == end)
-                .then_some(V::Small(x));
+        match self {
+            Self::Wide(b) => b.step(i),
+            Self::Small(b) => {
+                if let Ok(delta) = i64::try_from(i)
+                    && let Some(x) = b.first.checked_add(delta)
+                {
+                    return b
+                        .end
+                        .is_none_or(|end| x < end || b.inclusive && x == end)
+                        .then_some(V::Small(x));
+                }
+                // An open interval may cross i64::MAX. A large offset can
+                // also land in range when the first item is negative.
+                self.exact().step(i)
+            }
         }
-        // An open interval may cross i64::MAX. A large offset can also
-        // land inside the word range when the first item is negative.
-        let b = self.exact();
-        let x = &b.first + i;
-        if let Some(end) = &b.end
-            && (x > *end || !b.inclusive && x == *end)
+    }
+}
+
+impl Bounds<BigInt> {
+    fn step(&self, i: usize) -> Option<V> {
+        let x = &self.first + i;
+        if let Some(end) = &self.end
+            && (x > *end || !self.inclusive && x == *end)
         {
             return None;
         }
