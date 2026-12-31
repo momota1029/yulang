@@ -4,6 +4,9 @@ use rustybuzz::ttf_parser::{Face, name_id};
 use std::collections::BTreeSet;
 use yu_core::typeset::pdf::{FormulaShaper, FormulaText};
 
+#[path = "texts/stock_sans.rs"]
+mod stock_sans;
+
 #[derive(Default)]
 pub struct Texts {
     pub runs: Vec<(usize, String, FormulaText)>,
@@ -213,6 +216,19 @@ impl Texts {
         {
             slots.push(("mi".to_owned(), start + 2));
         }
+        // The stock Beamer theme uses separate OT1 alphabets for
+        // operators and variables. The custom slide-v1 families above
+        // keep their own variables even when both occur in one program.
+        if slides && source.contains("\"sansmath\"") && source.contains("std::mark::beamer::theme")
+        {
+            slots.push(("bsb".to_owned(), 7));
+            for (i, slot) in [14, 9, 10, 8, 11].into_iter().enumerate() {
+                slots.push((format!("bss{i}"), slot));
+                if let Some(start) = extended.sans_oblique {
+                    slots.push((format!("bsi{i}"), start + i));
+                }
+            }
+        }
         if slides
             && slide_serif(source)
             && let Some(start) = extended.italic
@@ -238,6 +254,40 @@ impl Texts {
         )
     }
 
+    // In math a script changes the design size and a subscript can
+    // cancel a letter's italic correction. Keep all four dimensions
+    // separate from the outline measured by the text shaper.
+    fn stock_face(&mut self, name: &str, slot: usize, bytes: &[u8], entries: &mut Vec<String>) {
+        let Ok(mut shaper) = FormulaShaper::new(bytes) else {
+            return;
+        };
+        let mut add = |text: &str, [w, h, d, italic]: [i32; 4]| {
+            let Ok(run) = shaper.measure(text) else {
+                return;
+            };
+            entries.push(format!(
+                "{name}:{text}<{} {w} {h} {d} {italic}",
+                self.runs.len()
+            ));
+            self.runs.push((slot, text.to_owned(), run));
+        };
+        if name == "bsb" {
+            for &(c, metrics) in stock_sans::BOLD {
+                add(c, metrics);
+            }
+        } else if let [b'b', b's', b'i' | b's', design @ b'0'..=b'4'] = name.as_bytes() {
+            let letters = if name.starts_with("bss") {
+                stock_sans::UPRIGHT
+            } else {
+                stock_sans::SLANTED
+            };
+            let design = usize::from(*design - b'0');
+            for (c, designs) in letters {
+                add(c, designs[design]);
+            }
+        }
+    }
+
     fn measure<'a>(
         bodies: impl Iterator<Item = (String, usize, &'a [u8])>,
         args: &mut Vec<String>,
@@ -253,6 +303,10 @@ impl Texts {
             Vec::new()
         };
         for (name, slot, bytes) in bodies {
+            if name.starts_with("bs") {
+                result.stock_face(&name, slot, bytes, &mut entries);
+                continue;
+            }
             // Formula variables are single Latin letters, independent
             // of the literal text strings found by the compiler.
             let alphabet;
@@ -909,6 +963,35 @@ mod tests {
             assert_eq!(args, [mode]);
             assert!(texts.runs.is_empty());
         }
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS including the Latin Modern Sans optical faces"]
+    fn stock_beamer_uses_ot1_operators_and_oblique_variables_without_liberation() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(
+            super::ROMAN
+                .into_iter()
+                .chain(super::JAPANESE)
+                .chain(super::SANS_OBLIQUE)
+                .map(|(name, _)| std::fs::read(dir.join(name)).unwrap()),
+        );
+        let mut args = vec!["--flow".to_owned()];
+        let source = "use std::mark::beamer::theme::*\nbeamer(classic=true, font=slide_font(math=\"sansmath\"), manuscript::get())";
+        let texts = super::Texts::prepare_flow(&faces, &mut args, Default::default(), source);
+        let metric = |key: &str| {
+            let record = args[2].lines().find_map(|l| l.strip_prefix(key)).unwrap();
+            let (i, value) = record.split_once(' ').unwrap();
+            (texts.runs[i.parse::<usize>().unwrap()].0, value)
+        };
+        assert_eq!(metric("bsi2:x<"), (19, "461 444 0 92"));
+        assert_eq!(metric("bsi0:j<"), (17, "283 685 194 92"));
+        assert_eq!(metric("bss2:=<"), (10, "778 370 -130 0"));
+        assert_eq!(metric("bss0:Γ<").0, 14);
+        assert_eq!(metric("bsb:C<").0, 7);
+        assert_eq!(metric("bsi2:ffi<").0, 19);
+        assert!(!args[2].contains("mi:x<"));
     }
 
     #[test]

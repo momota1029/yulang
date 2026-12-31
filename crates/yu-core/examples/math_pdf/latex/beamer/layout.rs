@@ -3,6 +3,7 @@
 mod frames;
 #[derive(Clone, Copy, PartialEq)]
 enum MathFace {
+    StockSans,
     Sans,
     LuaSans,
     Serif,

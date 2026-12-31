@@ -561,6 +561,23 @@ fn beamer_dimensions_and_margins_govern_flow_and_placements() {
 }
 
 #[test]
+fn stock_math_is_an_explicit_override_of_the_historical_classic_default() {
+    let input = concat!(
+        "slide-start 3000 screen\n10 10 51 51 179 normal roman default default default\n|\n",
+        "slide-title-end 1 \n\n|\nstatement-end 1 layout\nbeamer-v1 11 c 28346 -\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
+    );
+    let original = export(input).unwrap();
+    assert!(original.contains(r"\usefonttheme[onlymath]{serif}"));
+    for option in ["sansmath", "ptex sansmath"] {
+        let source = input.replace("default\n|", &format!("default {option}\n|"));
+        let stock = export(&source).unwrap();
+        assert!(!stock.contains(r"\usefonttheme"), "{stock}");
+        assert!(!stock.contains(r"\setmathfont"), "{stock}");
+    }
+}
+
+#[test]
 fn forward_frame_links_survive_layout_metadata_and_pauses() {
     let tex = export(concat!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",

@@ -456,6 +456,10 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 `\column(0.45){...}` 内で `\centering()` を行頭に独立して置くと、
 その後の図や本文はその段の中で中央に寄る。
 `slide_font(japanese="mincho")` は和文を明朝に、`slide_font(japanese="medium")` はゴシックの Medium に固定する。
+`beamer(classic=true, font=slide_font(math="sansmath"), manuscript::get())` は
+標準 Beamer に合わせ、数式の英字変数をサンセリフの斜体、数字と演算子名を
+サンセリフの立体で組む。`upright(Q)` はローマン体を保つ。
+`classic=true` で `math` を省くと従来どおりセリフの数式になる。
 
 同じテーマの `\rect_at(0, 0, 160, 90, ink(240,240,240))` と
 `\image_at(trim=crop(0.1,0,0,0), 8, 18, 72, 50, "figure.png")` は、

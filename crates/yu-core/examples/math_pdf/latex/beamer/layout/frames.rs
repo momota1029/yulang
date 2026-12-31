@@ -78,7 +78,15 @@ impl Layout {
             if style.margins.is_some() {
                 continue;
             }
-            let mut fields = span.name.split_whitespace();
+            // With standard Beamer fonts the class already replaces
+            // letters, numbers and operators. Keep that setup intact.
+            let spec = if let Some(rest) = span.name.strip_suffix(" sansmath") {
+                self.math = Some(MathFace::StockSans);
+                rest
+            } else {
+                span.name
+            };
+            let mut fields = spec.split_whitespace();
             let mut dimension = || {
                 fields
                     .next()

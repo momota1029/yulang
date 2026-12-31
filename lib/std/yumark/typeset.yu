@@ -178,6 +178,9 @@ my physical(f: metrics, n: int) =
     my raw = if f.tex: n*1000 else: n
     std::int::div(raw + half pt, pt)
 my is_ams(name: str) = name == "ams" or name == "ams-lmodern"
+// Standard Beamer changes OT1 letters and digits but keeps the
+// Computer Modern symbol and extension fonts supplied by amsmath.
+my cm_symbols(name: str) = is_ams name or name == "stock-sans"
 // For TeX documents the empty alphabet selects jsclasses, or xearticle
 // when the article pitch is present. Only the latter keeps contextual
 // colons. article.cls and amsart both use the AMS math alphabet.
@@ -195,7 +198,7 @@ my cm_extension(pt: int) =
 my extension_em(f: metrics, size: int) =
     if f.alphabet == "ams-lmodern": physical f 10000 else: size
 my extension_design(f: metrics, size: int) =
-    if f.alphabet == "ams": scaled size f.design else: 10000
+    if f.alphabet == "ams" or f.alphabet == "stock-sans": scaled size f.design else: 10000
 my extension_index(f: metrics, size: int) =
     my pt = extension_design f size
     if pt < 7500: 0 else if pt < 8500: 1 else if pt < 9500: 2 else: 3
@@ -344,52 +347,62 @@ my kern_units(size: int, design: int, steps: int) =
     my units = [34723,32407,30755,29514,28549,27779,27199]
     my v = size*units[design]*steps
     std::int::div (v + (if v < 0: (-500000) else: 500000)) 1000000
-// Uppercase OT1 kern pairs from cmr5..12 and rm-lmr5..12. Every
-// design has the same step counts, including V-a in Var and T-o in Tor.
-my capital_steps(left: str, right: str, lm: bool) =
-    if left == "F" or left == "V" or left == "W":
-        if right == "A": (-4)
-        else if "CGOQ".contains(right): (-1)
-        else if "aeoru".contains(right) or (lm and "cdgmnpsvwyz".contains(right)): (-3)
-        else: 0
-    else if left == "T" or left == "Y":
-        if left == "T" and right == "y": (-1)
-        else if "Aaeoru".contains(right) or (lm and "cdgnpsvwxz".contains(right)): (-3)
-        else: 0
-    else if left == "A" or left == "R" or left == "L":
-        if right == "V" or right == "W": (-4)
-        else if right == "T" or right == "Y": (-3)
-        else if left == "L": 0
-        else if "CGOQUt".contains(right): (-1)
-        else if lm and left == "R" and "uvwy".contains(right): (-1)
-        else if lm and left == "A":
-            if right == "v": (-4) else if right == "w" or right == "y": (-3)
-            else if "cdeoqu".contains(right): (-1) else: 0
-        else: 0
-    else if left == "P": if right == "A": (-3) else if "aeo".contains(right): (-1) else: 0
-    else if left == "D" or left == "O": if "AVWXY".contains(right): (-1) else: 0
-    else if left == "K" and lm: if right == "v": (-3) else if "CGQow".contains(right): (-1) else: 0
-    else if left == "K" or left == "X": if "CGOQ".contains(right): (-1) else: 0
-    else if left == "I" and right == "I": 1
-    else: 0
+// OT1 kern pairs from cmr5..12 and rm-lmr5..12, including V-a in
+// Var and T-o in Tor. Both inputs are single characters. Dispatch by
+// the left character so no lookup traverses unrelated pairs.
+my roman_steps(left: str, right: str, alphabet: str) =
+    my lm = alphabet == "ams-lmodern"
+    case left:
+        "F" | "V" | "W" ->
+            if right == "A": (-4)
+            else if "CGOQ".contains(right): (-1)
+            else if "aeoru".contains(right) or (lm and "cdgmnpsvwyz".contains(right)): (-3)
+            else: 0
+        "T" | "Y" ->
+            if left == "T" and right == "y": (-1)
+            else if "Aaeoru".contains(right) or (lm and "cdgnpsvwxz".contains(right)): (-3)
+            else: 0
+        "A" | "R" | "L" ->
+            case right:
+                "V" | "W" -> (-4)
+                "T" | "Y" -> (-3)
+                "C" | "G" | "O" | "Q" | "U" | "t" -> if left == "L": 0 else: (-1)
+                _ ->
+                    if lm and left == "A":
+                        if right == "v": (-4) else if right == "w" or right == "y": (-3)
+                        else if "cdeoqu".contains(right): (-1) else: 0
+                    else if lm and left == "R" and "uvwy".contains(right): (-1)
+                    else: 0
+        "P" -> if right == "A": (-3) else if "aeo".contains(right): (-1) else: 0
+        "D" | "O" -> if "AVWXY".contains(right): (-1) else: 0
+        "K" | "X" ->
+            if left == "K" and lm:
+                if right == "v": (-3) else if "CGQow".contains(right): (-1) else: 0
+            else if "CGOQ".contains(right): (-1)
+            else: 0
+        "I" -> if right == "I": 1 else: 0
+        "b" | "o" | "p" | "a" ->
+            case right:
+                "j" -> if lm: 1 else: 2
+                "x" -> if left == "a": 0 else: (-1)
+                "v" | "y" | "w" -> (-1)
+                "c" | "d" | "e" | "o" | "q" -> if left == "a": 0 else: 1
+                _ -> 0
+        "g" -> if right == "j": 1 else: 0
+        "h" | "m" | "n" -> if "tubyvw".contains(right): (-1) else: 0
+        "c" -> if right == "h" or right == "k": (-1) else: 0
+        "u" -> if right == "w": (-1) else: 0
+        "t" -> if right == "y" or right == "w": (-1) else: 0
+        "v" | "w" | "k" | "y" ->
+            case right:
+                "a" -> if left == "v" or (left == "k" and alphabet == "ams"): (-2) else: (-1)
+                "c" -> if left == "y": 0 else: (-1)
+                "e" | "o" -> (-1)
+                _ -> 0
+        _ -> 0
 my roman_kern(f: metrics, level, size, text: str, i, right: str) =
     my left = std::text::str::index_range_raw text (i-1) i
-    // The sets below contain literal one-character strings. Keep
-    // these tests local to the pair instead of opening a list loop.
-    my round = left == "o" or left == "b" or left == "p"
-    my steps = if round and (right == "c" or right == "d" or right == "e" or right == "o" or right == "q"): 1
-    else if right == "j" and (round or left == "a"): if f.alphabet == "ams-lmodern": 1 else: 2
-    else if left == "g" and right == "j": 1
-    else if round and right == "x": (-1)
-    else if (left == "h" or left == "m" or left == "n") and (right == "t" or right == "u" or right == "b" or right == "y" or right == "v" or right == "w"): (-1)
-    else if (round or left == "a") and (right == "v" or right == "y" or right == "w"): (-1)
-    else if left == "c" and (right == "h" or right == "k"): (-1)
-    else if left == "u" and right == "w": (-1)
-    else if left == "t" and (right == "y" or right == "w"): (-1)
-    else if (left == "v" or left == "w" or left == "k" or left == "y") and (right == "e" or right == "a" or right == "o" or right == "c"):
-        if right == "a" and (left == "v" or (left == "k" and f.alphabet == "ams")): (-2)
-        else if right == "c" and left == "y": 0 else: (-1)
-    else: capital_steps left right (f.alphabet == "ams-lmodern")
+    my steps = roman_steps left right f.alphabet
     if steps == 0: 0 else:
         my pt = level_points f: maximum 0: level-1
         kern_units size (tex_design pt) steps
@@ -400,7 +413,84 @@ my roman_ligature(text: str, i: int) =
     my three = if n < 3: "" else: std::text::str::index_range_raw text i (i+3)
     if three == "ffi" or three == "ffl": three else:
         my two = if n < 2: "" else: std::text::str::index_range_raw text i (i+2)
-        if two == any ["ff","fi","fl"]: two else: ""
+        case two:
+            "ff" | "fi" | "fl" -> two
+            _ -> ""
+my alphabet_token(text: str, plain: str, glyphs: str) =
+    my $out = ""
+    for i in 0..<text.len:
+        my ch = std::text::str::index_range_raw text i: i+1
+        my (found, before, _) = builtin::str_partition plain ch
+        my glyph = if found:
+            std::text::str::index_range_raw glyphs before.len: before.len+1
+        else: ch
+        &out = $out + glyph
+    $out
+my latin_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+my sans_letters = "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫"
+my bold_letters = "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗"
+// The OT1 sans designs share the CMR kern unit, with a different set
+// of pairs. cmss8 and rm-lmss8 are the smallest optical designs.
+my sans_steps(left: str, right: str, lm) =
+    my round = "CGOQ".contains(right)
+    my lower = "aeo".contains(right)
+    my extra = lm and "cdgnpsvwz".contains(right)
+    case left:
+        "A" | "L" ->
+            if right == "V" or right == "W": (-4)
+            else if right == "T" or right == "Y": (-3)
+            else if left == "A" and (round or right == "U" or right == "t" or (lm and "cdeoquvwy".contains(right))): (-1)
+            else: 0
+        "T" | "Y" ->
+            if lower or extra or "Aru".contains(right) or (left == "T" and right == "y") or (lm and "xy".contains(right)): (-3) else: 0
+        "F" | "V" | "W" ->
+            if right == "A": (-3)
+            else if round or lower or extra or right == "r" or right == "u" or (lm and (right == "m" or right == "y")): (-1)
+            else: 0
+        "P" -> if right == "A": (-3) else if lower: (-1) else: 0
+        "D" | "O" -> if "AVWXY".contains(right): (-1) else: 0
+        "K" -> if "CGQ".contains(right) or (if lm: "ov".contains(right) else: right == "O"): (-1) else: 0
+        "X" -> if round: (-1) else: 0
+        "I" -> if right == "I": 1 else: 0
+        "g" -> if right == "j": (if lm: 3 else: 1) else: 0
+        "a" | "b" | "o" | "p" ->
+            if "rwy".contains(right) or (right == "x" and not (left == "a")): (-1)
+            else if not (left == "a") and "cdeoq".contains(right): 1
+            else: 0
+        "w" -> if lower or right == "c": (-1) else: 0
+        "y" -> if lower: (-1) else: 0
+        "k" ->
+            if "ceo".contains(right) or (not lm and right == "a"): (-1)
+            else if lm and "VW".contains(right): (-3) else: 0
+        "e" -> if lm and right == "V": (-3) else: 0
+        "t" -> if "wy".contains(right): (-1) else: 0
+        "u" -> if right == "w": (-1) else: 0
+        "R" -> if lm and right == "u": (-1) else: 0
+        _ -> 0
+// A measured variable is a single character, not a composite box (-1).
+// Slots below -1 carry the italic correction that TeX cancels for a
+// subscript; the actual text run is referenced by the drawing command.
+my variable_box(size: int, entry: str, correct: bool) =
+    case entry.split " ":
+        [slot,w,h,d,italic] ->
+            my extra = if correct: scaled size number(italic) else: 0
+            my id = drawing::store: "mtext " + slot + " " + size.show
+            box {id:id,width:scaled(size,number(w))+extra,up:signed size number(h),down:signed size number(d),slot:(-2)-extra}
+        _ -> builtin::abort "invalid variable metrics"
+// Beamer assigns pureletters to slanted cmss and OT1 operators to
+// upright cmss. A named Roman alphabet and the OML symbols stay intact.
+my stock_face(f: metrics, level, tag: str, s: str) =
+    my pt = level_points f: maximum 0 (level-1)
+    my design = if pt < 8500: "0" else if pt < 9500: "1" else if pt < 11500: "2" else if pt < 15800: "3" else: "4"
+    if tag == "mi" and word_in s "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz": ("bsi"+design+":",s)
+    else if word_in s sans_letters: ("bss"+design+":",alphabet_token s sans_letters latin_letters)
+    else if word_in s bold_letters: ("bsb:",alphabet_token s bold_letters latin_letters)
+    else: ("bss"+design+":",s)
+my stock_kern(f: metrics, level, size, left: str, right: str, bold) =
+    my design = maximum 3: level_index f: maximum 0: level-1
+    my steps = sans_steps left right false
+    // The bold OT1 design has a 1.1 em quad at every script size.
+    kern_units (if bold: scaled size 1100 else: size) (if bold: 5 else: design) steps
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
     // MathML treats ∂ as an operator. TeX uses the same OML font as
@@ -412,7 +502,9 @@ my token(f: metrics, level, tag: str, s: str) =
     my $out = empty
     // jsclasses and the AMS articles share OT1 operator letters.
     // Their pair kern affects both the glyph positions and the line break.
-    my ot = f.tex and (is_ams f.alphabet or f.alphabet == "")
+    my stock = f.tex and f.alphabet == "stock-sans"
+    my (sans,plain) = if stock and not (tag == "upright"): stock_face f level tag s else: ("","")
+    my ot = f.tex and (cm_symbols f.alphabet or f.alphabet == "")
     my roman = tag == "upright" and ot
     my upright = text.len > 1 and ot and (roman or (tag == "mn" and tex_word text))
     // Keep math widths, kern pairs and script attachment. Only the ink
@@ -426,6 +518,19 @@ my token(f: metrics, level, tag: str, s: str) =
     for i in 0..<text.len:
         if i < $until: next
         my ch = std::text::str::index_range_raw text i: i+1
+        if not (sans == ""):
+            my letter = std::text::str::index_range_raw plain i: i+1
+            my lig = if letter == "f": roman_ligature plain i else: ""
+            my key = if lig == "": letter else: lig
+            my spec = locate_text (sans+key) 0: builtin::length text_pool
+            if not (spec == ""):
+                &until = i+key.len
+                my piece = variable_box size spec ($until == text.len)
+                my kern = if i == 0: 0 else:
+                    my left = std::text::str::index_range_raw plain (i-1) i
+                    stock_kern f level size left letter (sans == "bsb:")
+                &out = if i == 0: piece else: beside $out kern piece
+                next
         my base = find_slot ch
         my slot = style_slot f level base
         my alt = if f.alphabet == "newtx": newtx_slot f level base else: (-1)
@@ -656,7 +761,7 @@ my cm_subarray(pt: int) =
 my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box, sup: box) = {
     my display = level == 0
     my both = sub.id > (-1) and sup.id > (-1)
-    my ams = f.tex and is_ams f.alphabet
+    my ams = f.tex and cm_symbols f.alphabet
     // The Japanese classes also use cmsy at each optical size. In
     // particular, cmsy9's sub1 is 1pt, not 90% of cmsy10's 1.5pt.
     my cm = ams or (f.tex and f.alphabet == "")
@@ -904,7 +1009,7 @@ my ams_root(f: metrics, size, need) =
 my radical(f: metrics, size, display, a: box) = {
     if roots.share < 0 or roots.share > 1000 or roots.gap < 0 or roots.right < 0:
         builtin::abort "invalid radical settings"
-    my ams = is_ams f.alphabet
+    my ams = cm_symbols f.alphabet
     my rule = if ams: extension_rule f size else: metric f size 13
     my clearance = if ams: rule + (if display: scaled size 108 else: std::int::div(rule,4))
         else: metric(f, size, if display: 12 else: 24)
@@ -929,7 +1034,7 @@ my frac(f: metrics, size, display, a: box, b: box) =
     my axis = metric f size 0
     // The fraction shifts belong to the symbol font. The extension
     // font controls rule thickness and minimum clearance independently.
-    my ams = is_ams f.alphabet
+    my ams = cm_symbols f.alphabet
     my design = scaled size f.design
     my (up,down) = if not ams: (metric f size base,metric f size (base+1))
         else:
@@ -1101,14 +1206,14 @@ my math_quad(f: metrics, level: int) =
     my size = em_at f level
     // Explicit mu skips, including the two sides of a mapping colon,
     // scale with cmsy7 or cmsy5 in jsclasses scripts.
-    if f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0):
+    if f.tex and (tex_math_spacing f.alphabet (f.article_pitch > 0) or f.alphabet == "stock-sans"):
         scaled size: tex_quad: level_points f (maximum 0 (level-1))
     else: size
 my five_mu(f: metrics, level) = std::int::div(5 * math_quad(f, level) + 9, 18)
 // \quad and \qquad use the text font's dimension 6, including in
 // scripts. cmr12 and ec-lmr12 are narrower than a 12pt symbol quad.
 my text_quad(f: metrics) =
-    if not (is_ams f.alphabet): 1000
+    if not (cm_symbols f.alphabet): 1000
     else if not (f.design < 11500) and f.design < 16500: 979
     else: tex_quad f.design
 // jsclasses use xkanjiskip on the Latin edge of a Japanese run.
@@ -1963,16 +2068,6 @@ my operator_box(f: metrics, level, text: str) =
         my id = drawing::store: "shift " + at b.id 0 0
         box {id:id,width:b.width,up:b.up,down:b.down,slot:b.slot}
     else: b
-// A measured variable is a single character, not a composite box (-1).
-// Slots below -1 carry the italic correction that TeX cancels for a
-// subscript; the actual text run is referenced by the drawing command.
-my variable_box(size: int, entry: str, lua: bool) =
-    case entry.split " ":
-        [slot,w,h,d,italic] ->
-            my extra = if lua: scaled size number(italic) else: 0
-            my id = drawing::store: "mtext " + slot + " " + size.show
-            box {id:id,width:scaled(size,number(w))+extra,up:signed size number(h),down:signed size number(d),slot:(-2)-extra}
-        _ -> builtin::abort "invalid variable metrics"
 // TeX sets \ldots and \cdots as inner groups of three punctuation atoms.
 // A single drawing command preserves the searchable ellipsis even when
 // the face or the script style changes the positions of the three dots.
@@ -1990,6 +2085,7 @@ my slide_token(f: metrics, level, tag: str, text: str) =
         my dot = token f level "mo" "."
         my gap = math_gap f level "punct" "ord"
         beside (beside dot gap dot) gap dot
+    else if f.alphabet == "stock-sans": token f level tag text
     else:
         my entry = if not (f.alphabet == "slide" or f.alphabet == "newtx") and tag == "mi" and text.len == 1:
             my pt = level_points f: maximum 0 (level-1)
@@ -2267,16 +2363,6 @@ my script_capital(f: metrics, level, text: str) =
     else:
         my b = glyph f size: first+before.len
         box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
-my alphabet_token(text: str, plain: str, glyphs: str) =
-    my $out = ""
-    for i in 0..<text.len:
-        my ch = std::text::str::index_range_raw text i: i+1
-        my (found, before, _) = builtin::str_partition plain ch
-        my glyph = if found:
-            std::text::str::index_range_raw glyphs before.len: before.len+1
-        else: ch
-        &out = $out + glyph
-    $out
 // Select actual heavy glyphs before measuring, including in scripts.
 my heavy_token(text: str) =
     my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ"
@@ -2284,8 +2370,6 @@ my heavy_token(text: str) =
     alphabet_token text plain bold
 // An embedded expression is already parsed when it enters a sans row.
 // Only plain Latin variables and digits inherit the surrounding family.
-my latin_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-my sans_letters = "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫"
 my sans_token(text: str) = alphabet_token text latin_letters sans_letters
 // OT1 capital Greek letters follow the current math family. The
 // lowercase OML letters keep the math italic face. The bundled LM Sans
@@ -2541,7 +2625,15 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             else: ""
         else: ""
         my fixed = delimiter_size raw
-        my q = if raw == "mo stretchy='false'":
+        // A reference has its own text and script layout. Dispatch it
+        // before opening the chain of operator and delimiter handlers.
+        my q = if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*":
+            my b = numeric_reference f level text tag
+            frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if tag == "link" or tag == "link-page":
+            my b = caption_reference f level text (tag == "link-page")
+            frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if raw == "mo stretchy='false'":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
         else if raw == "mo class='varnothing'":
             if not (text == "∅"): builtin::abort "expected an alternate empty set"
@@ -2602,12 +2694,6 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my side = atom_class text
             my kind = if bar: "rel" else if f.tex and (side == "open" or side == "close"): side else: "ord"
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"fixed",cols:0,rows:0}
-        else if tag == "link" or tag == "link-page":
-            my b = caption_reference f level text (tag == "link-page")
-            frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*":
-            my b = numeric_reference f level text tag
-            frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mi mathvariant='normal'":
             if not (tex_word text): builtin::abort "expected upright letters or digits"
             my b = token f level "upright" text
@@ -2688,7 +2774,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
     // negative kern must not turn a complete box into a negative width.
     my level = next_level p
     my em = if not text: math_quad f level
-        else if is_ams f.alphabet: text_quad f
+        else if cm_symbols f.alphabet: text_quad f
         else: em_at f level
     my width = if units < 0:
         if p.tag == "mrow": maximum(0 - p.a.width, 0 - std::int::div(3 * em + 9, 18))
@@ -2798,38 +2884,6 @@ my punctuation_steps(s: str, slash: bool) =
         else if c: if slash: 4 else: 6
         else if slash and (s == "N" or s == "X"): 3
         else: 0
-// The OT1 sans designs share the CMR kern unit, with a different set
-// of pairs. cmss8 and rm-lmss8 are the smallest optical designs.
-my sans_steps(left: str, right: str, lm) =
-    my round = if right == any ["C","G","O","Q"]: true else: false
-    my lower = if right == any ["a","e","o"]: true else: false
-    my extra = if lm and right == any ["c","d","g","n","p","s","v","w","z"]: true else: false
-    if left == "A" or left == "L":
-        if right == "V" or right == "W": (-4)
-        else if right == "T" or right == "Y": (-3)
-        else if left == "A" and (round or right == "U" or right == "t" or (lm and right == any ["c","d","e","o","q","u","v","w","y"])): (-1)
-        else: 0
-    else if left == "T" or left == "Y":
-        if lower or extra or right == any ["A","r","u"] or (left == "T" and right == "y") or (lm and right == any ["x","y"]): (-3) else: 0
-    else if left == any ["F","V","W"]:
-        if right == "A": (-3)
-        else if round or lower or extra or right == "r" or right == "u" or (lm and (right == "m" or right == "y")): (-1)
-        else: 0
-    else if left == "P": if right == "A": (-3) else if lower: (-1) else: 0
-    else if (left == "D" or left == "O") and right == any ["A","V","W","X","Y"]: (-1)
-    else if left == "K" and (right == "C" or right == "G" or right == "Q" or (if lm: right == "o" or right == "v" else: right == "O")): (-1)
-    else if left == "X" and round: (-1)
-    else if left == "I" and right == "I": 1
-    else if left == "g" and right == "j": if lm: 3 else: 1
-    else if left == any ["a","b","o","p"]:
-        if right == any ["r","w","y"] or (right == "x" and not (left == "a")): (-1)
-        else if not (left == "a") and right == any ["c","d","e","o","q"]: 1
-        else: 0
-    else if (left == "w" and (lower or right == "c")) or (left == "y" and lower): (-1)
-    else if left == "k" and (right == "c" or right == "e" or right == "o" or (not lm and right == "a")): (-1)
-    else if lm and ((left == "k" and (right == "V" or right == "W")) or (left == "e" and right == "V")): (-3)
-    else if (left == "t" and (right == "w" or right == "y")) or (left == "u" and right == "w") or (lm and left == "R" and right == "u"): (-1)
-    else: 0
 my sans_letter(text: str, inherit) =
     my (found, before, _) = builtin::str_partition sans_letters text
     if found: std::text::str::index_range_raw latin_letters before.len: before.len+1
@@ -2872,6 +2926,35 @@ my integral_after(words: list str, i) =
     my count = builtin::length words
     my base = if i < count and words[i] == any ["msub>","msup>","msubsup>"]: script_base words i count else: i
     base < count and words[base] == any ["mo>∫","mo>∮","mo>∬","mo>∭","mo>⨌"]
+// Beamer assigns variables to a text family. TeX's make_ord removes
+// the first italic correction and applies the font kern, even if the
+// next variable carries a script. A script on the first one ends a pair.
+my stock_pair(f: metrics, p: frame, words: list str, i, inherit) =
+    my count = builtin::length words
+    my j = if words[i+2] == any ["msub>","msup>","msubsup>"]: script_base words (i+2) count else: i+2
+    my right = if j < count and words[j].len == 4 and words[j].starts_with "mi>":
+        std::text::str::index_range_raw words[j] 3 4
+    else: ""
+    if right == "": p else:
+        my (face,left) = stock_face f p.level "mi" p.mark
+        my value = if inherit: sans_token right else: right
+        my (next,letter) = stock_face f p.level "mi" value
+        if not (face == next and tex_word left and tex_word letter): p else:
+            my a = p.a
+            my kern = stock_kern f p.level (em_at f p.level) left letter (face == "bsb:")
+            my k = box {id:a.id,width:maximum(0,a.width+2+a.slot+kern),up:a.up,down:a.down,slot:(-2)}
+            frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+my stock_ligature(words: list str, i, count) =
+    if i+3 < count and words[i+1] == "/mi>" and words[i+3] == "/mi>":
+        case words[i+2]:
+            "mi>f" ->
+                if i+5 < count and words[i+5] == "/mi>" and words[i+4] == "mi>i": "ffi"
+                else if i+5 < count and words[i+5] == "/mi>" and words[i+4] == "mi>l": "ffl"
+                else: "ff"
+            "mi>i" -> "fi"
+            "mi>l" -> "fl"
+            _ -> ""
+    else: ""
 my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
     if not f.tex: p
     // \dotsi starts one thin space to the left of ordinary \cdots.
@@ -2888,6 +2971,8 @@ my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
         my k = box {id:a.id,width:a.width+thin,up:a.up,down:a.down,slot:a.slot}
         frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else if not (i+2 < builtin::length words): p
+    else if f.alphabet == "stock-sans" and row and p.tag == "mi" and p.a.slot < (-1):
+        stock_pair f p words i sans
     // In one text-font family TeX treats consecutive ordinary letters
     // as a word. Keep the italic correction on the last variable only.
     // In particular x y has no extra italic kern between x and y.
@@ -3245,7 +3330,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $divided: list (int,box) = []
     my $rise = 0
     my $cells = []
-    my adjust = wrap and f.tex and (f.alphabet == "" or is_ams f.alphabet)
+    my adjust = wrap and f.tex and (f.alphabet == "" or cm_symbols f.alphabet)
     my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0
@@ -3263,11 +3348,12 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $implicit = outer
     my first = if outer: 2 else: 0
     my $skip = false
+    my $ligature_end = 0
     for i in first..<count:
         my word = words[i]
         my skip = $skip
         &skip = false
-        if skip or word.len == 0: next
+        if skip or i < $ligature_end or word.len == 0: next
         my group_child = i < $group_end and builtin::length $parents == (if $implicit: 0 else: 1)
         if group_child and (word == "mrow>" or word == "/mrow>"): next
         if $right > 0:
@@ -3374,13 +3460,26 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             and parent.tag == "mrow" and parent.mark == ""
             and (scripted_bar words i count or bar_before_operator words i count)
         my atom = if closing: parent
-            // An ordinary bar inside [...] must not request taller
-            // brackets the way an explicitly sized delimiter does.
-            else if ordinary_bar:
-                my plain = if word == "mo>|": "mo fence='false'>|" else: "mo fence='false'>‖"
-                open_child(f, parent, plain, $heavy > 0, $sans_depth > 0)
-            else if ($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word): row_delimiter f level word
-            else: pair_kern(f, open_child(f, parent, word, $heavy > 0, $sans_depth > 0), words, i, $sans_depth > 0, parent.tag == "mrow")
+            else if not ordinary_bar and (($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word)):
+                row_delimiter f level word
+            else:
+                // Open one child for a ligature. The following kern
+                // belongs to its last letter, not to the initial f.
+                my lig = if word == "mi>f" and f.alphabet == "stock-sans" and parent.tag == "mrow" and $heavy == 0 and $sans_depth == 0:
+                    stock_ligature words i count
+                else: ""
+                // An ordinary bar inside [...] must not request taller
+                // brackets the way an explicitly sized delimiter does.
+                my value = if ordinary_bar:
+                    if word == "mo>|": "mo fence='false'>|" else: "mo fence='false'>‖"
+                else if lig == "": word
+                else: "mi>"+lig
+                my child = open_child f parent value ($heavy > 0) ($sans_depth > 0)
+                if ordinary_bar: child else:
+                    my index = if lig == "": i else:
+                        &ligature_end = i+2*lig.len
+                        $ligature_end-2
+                    pair_kern f child words index ($sans_depth > 0) (parent.tag == "mrow")
         // A set-builder colon is a relation. A fixed brace pair has
         // one extra row around its contents. Do not change a colon in
         // a nested function or in the rest of the formula.
@@ -5045,6 +5144,7 @@ my key(t: citation) = {
 // design and its script ratios use the same fractional em as the prose.
 my formula_points(n: int, scale: int, alphabet: str) =
     if is_ams alphabet and n == 11 and scale == 995: 10950
+    else if alphabet == "stock-sans" and scale == 1000 and n == 11: 10950
     else if scale == 0 or not (alphabet == ""): n*scale
     else if n == 6: 5*scale
     else if n == 14: scaled scale 14400
@@ -5701,6 +5801,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $final_dot = false
     my $frame_number = 0
     my $tex_metrics = (0,0,"",0)
+    my $stock_sans = false
     my $ams_face = "ams"
     my $jot = 0 - 1
     my $body_design = em
@@ -6002,6 +6103,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 if kind == "slide-start":
                     &frame_number = $frame_number + 1
                     if target_family == "screen": &jot = target.level
+                    &stock_sans = target_family == "screen" and target_name.ends_with(" sansmath")
                 write_boundary part $frame_number
             else:
                 if english and print_article and $depth > 0 and reference_head original.kind original.target:
@@ -6049,6 +6151,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             my scales = if english and print_article and formula:
                 my scale = if effective.font.size == 11: 995 else: 1000
                 (scale,scale,$ams_face,0)
+            else if $stock_sans and formula:
+                my (scale,optical,_,pitch) = $tex_metrics
+                (scale,optical,"stock-sans",pitch)
             else: $tex_metrics
             // A table of contents replays the heading, but only the body
             // owns the PDF destination (including multi-span headings).

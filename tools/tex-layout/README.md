@@ -684,11 +684,18 @@ Computer Modern の行内数式では、単一の文字に付けた一段の添�
 
 Beamer の `-newtx` 指定では欧文・ギリシャ文字と一部の記号に newtxmath の寸法を使う。字形は STIX Two Math なので、輪郭や対応外の記号まで同じになるわけではない。STIX Two Math を利用できない場合は通常の数式書体で組む。
 
+標準 Beamer の `classic=true` と `slide_font(math="sansmath")` の組合せでは、
+英字変数、数字、演算子名、太字を CMSSI、CMSS、CMSSBX の TFM で測る。
+直接出力の字形は対応する Latin Modern Sans を使う。TeX に戻すと
+Beamer が標準で行う数式書体の置換を保つ。
+
 検算する場合は出力先を分けられる。
 
 ```sh
 python3 -B tools/tex-layout/metrics.py target/tex-tables
-for f in examples/math_pdf/measure/tex_metrics.rs examples/math_pdf/measure/newtx.rs src/typeset/pdf/mixed/latin/widths.rs
+for f in examples/math_pdf/measure/tex_metrics.rs examples/math_pdf/measure/newtx.rs \
+         examples/math_pdf/texts/stock_sans.rs src/typeset/pdf/mixed/latin/widths.rs \
+         src/typeset/pdf/mixed/latin/lmodern.rs src/typeset/pdf/mixed/latin/extended/data.rs
 do
     cmp "target/tex-tables/$f" "crates/yu-core/$f"
 done

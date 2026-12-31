@@ -1312,7 +1312,10 @@ my frame_settings(t:design,classic:bool,pages:rows) =
     my colors = if t.theme.seagull: " seagull" else: " default"
     my bullets = if t.theme.dot: " dot" else: " default"
     my family = if t.fonts.japanese == "ptex": " ptex" else: ""
-    my config = t.page.left.show+" "+t.page.right.show+" "+ink+" "+shape+theme+colors+bullets+family
+    // The stock compositor can switch from inline to flowing layout in
+    // the same deck. Both layouts take their math alphabet from the frame.
+    my math = if classic and t.fonts.math == "sansmath": " sansmath" else: ""
+    my config = t.page.left.show+" "+t.page.right.show+" "+ink+" "+shape+theme+colors+bullets+family+math
     my parts = pages.items.map: \p ->
         if p.kind == "slide-start":
             my extra = p.content == "appendix"
