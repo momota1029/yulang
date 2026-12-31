@@ -1,0 +1,15 @@
+struct pair {lo: int, hi: int}
+my step n =
+    my start = pair {lo: 5, hi: 9}
+    my $xs = [start, start]
+    my $s = 0
+    for i in 0..<n:
+        my x = $xs[0]
+        &s = $s+1
+        &xs[0] = pair {lo: x.lo+1, hi: i}
+        if i == 2077:
+            say: $s
+            last
+        &xs[1] = pair {lo: i, hi: x.lo}
+    ($s,$xs[0].lo,$xs[1].lo,start.hi)
+say: step 65536
