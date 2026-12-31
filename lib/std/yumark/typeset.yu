@@ -393,6 +393,14 @@ my roman_kern(f: metrics, level, size, text: str, i, right: str) =
     if steps == 0: 0 else:
         my pt = level_points f: maximum 0: level-1
         kern_units size (tex_design pt) steps
+// In TeX, make_ord can replace two or three OT1 letters in one family.
+// Prefer the longest available ligature before applying the next kern.
+my roman_ligature(text: str, i: int) =
+    my n = text.len-i
+    my three = if n < 3: "" else: std::text::str::index_range_raw text i (i+3)
+    if three == "ffi" or three == "ffl": three else:
+        my two = if n < 2: "" else: std::text::str::index_range_raw text i (i+2)
+        if two == any ["ff","fi","fl"]: two else: ""
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
     // MathML treats ∂ as an operator. TeX uses the same OML font as
@@ -404,8 +412,19 @@ my token(f: metrics, level, tag: str, s: str) =
     my $out = empty
     // jsclasses and the AMS articles share OT1 operator letters.
     // Their pair kern affects both the glyph positions and the line break.
-    my upright = tag == "mn" and text.len > 1 and f.tex and (is_ams f.alphabet or f.alphabet == "") and tex_word text
+    my ot = f.tex and (is_ams f.alphabet or f.alphabet == "")
+    my roman = tag == "upright" and ot
+    my upright = text.len > 1 and ot and (roman or (tag == "mn" and tex_word text))
+    // Keep math widths, kern pairs and script attachment. Only the ink
+    // comes from the corresponding optical Roman design, including in
+    // italic theorems. Older hosts can omit any of these faces.
+    my face = if roman:
+        my design = level_index f: maximum 0: level-1
+        "rm" + ["5","6","7","8","9","10","12"][design] + ":"
+    else: ""
+    my $until = 0
     for i in 0..<text.len:
+        if i < $until: next
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
         my slot = style_slot f level base
@@ -416,9 +435,24 @@ my token(f: metrics, level, tag: str, s: str) =
         my inner = upright and i+1 < text.len
         my chosen = if inner or alt < 0: slot else: alt
         my index = glyph_index f chosen
+        if roman and ch == "f":
+            my lig = roman_ligature text i
+            my entry = if lig == "": "" else: locate_text (face+lig) 0: builtin::length text_pool
+            if not (entry == ""):
+                my run = measured_text size entry
+                &until = i+lig.len
+                // The terminal ff carries the correction of f.
+                my correction = if lig == "ff" and $until == text.len: signed size data[f.offset+index+3] else: 0
+                my piece = box {id:run.id,width:run.width+correction,up:run.up,down:run.down,slot:(-1)}
+                &out = if i == 0: piece else: beside $out 0 piece
+                next
+        my entry = if roman: locate_text (face+ch) 0: builtin::length text_pool else: ""
         // The Unicode white triangles fill a large operator square.
         // OML slots 46 and 47 are small binary operators on the axis.
-        my b = if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
+        my b = if not (entry == ""):
+            my run = measured_text size entry
+            box {id:run.id,width:metric f size index,up:signed size data[f.offset+index+1],down:signed size data[f.offset+index+2],slot:chosen}
+        else if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
             my ink = data[f.offset+18] + 4*chosen
             my width = metric f size index
             my natural = maximum 1 data[f.offset+ink]
@@ -2446,7 +2480,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mi mathvariant='normal'":
             if not (tex_word text): builtin::abort "expected upright letters or digits"
-            my b = token f level "mn" text
+            my b = token f level "upright" text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text

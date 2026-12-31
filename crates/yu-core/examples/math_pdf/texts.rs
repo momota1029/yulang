@@ -355,6 +355,26 @@ pub(super) fn reference_texts<'a>(
     sources: impl Iterator<Item = &'a str> + Clone,
     strings: &mut BTreeSet<String>,
 ) {
+    // A Roman math word uses the optical faces and TeX's five f
+    // ligatures. Keep the pool bounded even for a computed argument.
+    let mut roman = BTreeSet::new();
+    for source in sources.clone() {
+        for tail in source.split("upright").skip(1) {
+            let Some(tail) = tail.trim_start().strip_prefix('(') else {
+                continue;
+            };
+            let word = tail.trim_start();
+            if word.starts_with('\\') {
+                roman.extend(('A'..='Z').chain('a'..='z').chain('0'..='9'));
+                break;
+            }
+            roman.extend(word.chars().take_while(char::is_ascii_alphanumeric));
+        }
+    }
+    if roman.contains(&'f') {
+        strings.extend(["ff", "fi", "fl", "ffi", "ffl"].map(String::from));
+    }
+    strings.extend(roman.into_iter().map(|c| c.to_string()));
     // The named argument, when present, is a Boolean. Only measure
     // literal captions. A computed expression is never run by this scan.
     for tail in sources.clone().flat_map(|s| s.split(r"\mathlink").skip(1)) {
@@ -408,6 +428,28 @@ pub(super) fn reference_texts<'a>(
 }
 
 #[test]
+fn upright_measurements_supply_roman_letters_and_ligatures() {
+    let mut strings = BTreeSet::new();
+    reference_texts(
+        ["$upright(fi) upright (row2) upright(F)$"].into_iter(),
+        &mut strings,
+    );
+    assert_eq!(
+        strings.into_iter().collect::<Vec<_>>(),
+        [
+            "2", "F", "f", "ff", "ffi", "ffl", "fi", "fl", "i", "o", "r", "w"
+        ]
+    );
+    let mut dynamic = BTreeSet::new();
+    reference_texts(
+        [r"my roman arg = '$upright(\arg;)$"].into_iter(),
+        &mut dynamic,
+    );
+    assert_eq!(dynamic.len(), 67);
+    assert!(dynamic.contains("Z") && dynamic.contains("7"));
+}
+
+#[test]
 fn measured_reference_tags_are_literal_and_only_needed_inside_math() {
     let mut strings = BTreeSet::new();
     let tags = r#"\tag("通常B") \tag_plain( "A&B" ) \tag(variable) \tag("X" + suffix) \tag("A-*")"#;
@@ -430,6 +472,7 @@ fn measured_reference_tags_are_literal_and_only_needed_inside_math() {
 
 pub(super) fn needs_roman(source: &str) -> bool {
     source.contains("op(\"")
+        || source.contains("upright")
         || source.contains("limits(\"")
         || source.contains("xrightarrow(")
         || source.contains("xleftarrow(")

@@ -2584,6 +2584,7 @@ def check_norm_spacing(root, tool):
         (r"\mathrm{Sep}(Y)", "upright(Sep)(Y)"),
         (r"t\mathrm{sin}(x)", "t upright(sin)(x)"),
         (r"\mathrm{F}_i", "upright(F)_i"),
+        (r"X_{\mathrm{row}}\mathrm{fi}", "X_(upright(row)) upright(fi)"),
         (r"x\operatorname{Ent}(y)", r"x \Ent;(y)"),
         (r"\max_i|\operatorname{Ent}(x)-\operatorname{Ent}(y)|",
          r'limits("max")_i|\Ent;(x)-\Ent;(y)|'),
