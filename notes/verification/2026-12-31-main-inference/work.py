@@ -109,7 +109,9 @@ impl Graph {
         )
         insert(
             cuts,
-            "self.replay_defaults(base, initial, &mut targets);",
+            ("self.replay_defaults(origin.base(), initial, &mut targets);"
+             if "enum CutOrigin" in cuts.read_text()
+             else "self.replay_defaults(base, initial, &mut targets);"),
             step("combined_trials", "self.ports.len()"),
         )
         insert(
