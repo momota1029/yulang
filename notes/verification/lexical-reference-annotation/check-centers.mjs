@@ -7,8 +7,8 @@ import { pathToFileURL } from 'node:url';
 const [mode, path] = process.argv.slice(2);
 assert.ok(['cli', 'playground'].includes(mode) && path,
   'usage: node check-centers.mjs cli <yuami> | playground <checkout>');
-const cases = JSON.parse(readFileSync(
-  new URL('../../../crates/yu-core/tests/fixtures/reference-sequence-heads.json', import.meta.url), 'utf8'));
+const cases = ['reference-sequence-heads', 'lexical-type-centers'].flatMap(name =>
+  JSON.parse(readFileSync(new URL(`../../../crates/yu-core/tests/fixtures/${name}.json`, import.meta.url), 'utf8')));
 const prefix = '// 型の照合 🦋\n';
 let Playground;
 if (mode === 'playground') {
@@ -81,4 +81,4 @@ if (Playground) {
   } finally { p.free(); }
 }
 const deferred = cases.filter(c => c.status === 'deferred').length;
-console.log(`${mode}: ${cases.length - deferred} reference sequence-head cases plus ${deferred} deferred-scheme controls passed`);
+console.log(`${mode}: ${cases.length - deferred} lexical type-center cases plus ${deferred} deferred-scheme controls passed`);

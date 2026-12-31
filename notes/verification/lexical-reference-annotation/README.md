@@ -69,3 +69,59 @@ cargo test -p yu-core --features syntax --test script_reference_annotations a_se
 node notes/verification/lexical-reference-annotation/check-centers.mjs cli /path/to/yuami
 node notes/verification/lexical-reference-annotation/check-centers.mjs playground "$PWD"
 ```
+
+## Scalar leaves and generic nominal payloads
+
+A reference into a tuple or a sequence must retain the resolved scalar
+identity as well. In this example the annotation names a structure in
+scope, not the builtin integer, so reading the stored pair cannot satisfy
+it:
+
+```yuami
+struct int {v:bool}
+pub read(r:ref _ (int,bool))=r.get()
+my $x=(7,true)
+say: read &x
+```
+
+The same check applies to a local reference, a return annotation and a
+scalar leaf inside a nested sequence. A scalar alias remains transparent;
+for example `type count=int` works when the written `int` denotes the
+builtin. A shadow in an unrelated module does not change the declaration
+site of an imported alias. The compiler rejects an unsupported nominal
+center rather than assigning it a scalar runtime representation. This
+is not general support for mutable nominal payloads.
+
+The parameterized enum constructor uses the same resolved scalar check
+and the resolved standard list declaration. A local `enum int` cannot
+stand in for the builtin integer field of a payload, and a local
+`struct list 'a` cannot stand in for the recursive sequence field of an
+enum. An actual standard list may be written `std::data::list::list`;
+the qualification does not change its recursive invariant parameter.
+The resolved standard array remains a different representation, and
+this check does not introduce a new array payload feature or a cast.
+
+An open collection field in a generic structure must likewise resolve
+its standard head at each nesting level. For example, with a declared
+`struct list 'a {v:'a}`, a `bag 'a {items:list 'a}` cannot accept the
+ordinary list `[7]` as its `items` value. Bare standard list and array
+fields, nested combinations, and qualified standard list fields retain
+the same types and values. Some valid authored types named `list` or
+`array` are still unsupported through the general nominal field path;
+this change prevents the incorrect builtin interpretation, not general
+support for all such nominal applications.
+
+`ReferenceCenters.exact_iff` and `nested_iff` describe equality of
+resolved reference centers. `NominalConstructions.plan_retains_constructor`
+and `plan_retains_original_sites` retain the already resolved constructor
+and parameter sites. These are the properties respected by the checker;
+source-to-kernel correspondence, including full nominal payload support,
+is not proved by these changes.
+
+`lexical-type-centers.json` exercises the same contracts in native and
+Playground checking, including real aliases, lexical parent versus
+unrelated caller scope, recursive standard constructors, and unsupported
+nominal centers. Run `cargo test -p yu-core --features syntax --test
+script_lexical_type_centers` and the CLI/Playground `check-centers.mjs`
+commands above. Rejection checks include diagnostic cause and byte span;
+positive checks include complete public types and emitted values.

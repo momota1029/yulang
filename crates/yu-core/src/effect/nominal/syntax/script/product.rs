@@ -109,7 +109,7 @@ impl Driver<'_> {
         let mut path = Vec::new();
         let mut t = ty.clone();
         loop {
-            let arg = if self.is_list_annotation(&t) {
+            let arg = if kinds::standard_list_head(self, &t) {
                 let arg = self.annotation_list_argument(&t).ok()?;
                 path.push(Collection::List(t));
                 one(&arg, K::TypeExpression).ok()?
@@ -209,17 +209,7 @@ impl Driver<'_> {
             .children()
             .map(|component| {
                 let component = lists::ungroup_element(component).ok()?;
-                if self.standard_str_annotation(&component) {
-                    return Some(Base::Str);
-                }
-                if !super::super::aliases::atomic(&component)
-                    || !has_tokens(&component, [K::Identifier])
-                {
-                    return None;
-                }
-                self.types_at(&component)
-                    .aliases
-                    .primitive_at(&component, &identifier_text(&component).ok()?)
+                self.resolved_scalar_center(&component)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(bases.into())
@@ -267,17 +257,30 @@ impl Driver<'_> {
         if let Some(bases) = self.reference_tuple(value) {
             return Some(Center::FlatTuple(bases));
         }
+        self.resolved_scalar_center(value).map(Center::Scalar)
+    }
+
+    pub(super) fn resolved_scalar_center(&self, value: &Node) -> Option<Base> {
         if self.standard_str_annotation(value) {
-            return Some(Center::Scalar(Base::Str));
+            return Some(Base::Str);
         }
         if !atomic(value) || !has_tokens(value, [K::Identifier]) {
             return None;
         }
-        let center = self
-            .types_at(value)
-            .aliases
-            .primitive_at(value, &identifier_text(value).ok()?)?;
-        Some(Center::Scalar(center))
+        let name = identifier_text(value).ok()?;
+        let scope = self.types_at(value);
+        if super::super::aliases::has_path(value) {
+            return scope.aliases.primitive_at(value, &name);
+        }
+        // A resolved scalar alias is allowed; a non-scalar declaration
+        // must never become a builtin just because its spelling matches.
+        if let Some(base) = scope.aliases.linked_scalar_name(value, &name) {
+            return Base::from_name(base);
+        }
+        if scope.declared_type(&name) || self.declared_structure(value).is_some() {
+            return None;
+        }
+        Base::from_name(scope.aliases.scalar_endpoint_at(value, &name).ok()??)
     }
 
     pub(super) fn reference_annotation_arguments(

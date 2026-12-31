@@ -3861,8 +3861,9 @@ for (const errorType of ["(origin::bad int)", "absent"]) {
     assert.ok(run(wrappedFamily.replace("result int origin::bad", "result int " + errorType)).error);
 }
 
-// Reference centers distinguish a standard sequence from a lexical nominal head.
-for (const c of JSON.parse(read("../../../crates/yu-core/tests/fixtures/reference-sequence-heads.json"))) {
+// Reference centers and generic nominal payloads distinguish resolved types from spellings.
+for (const c of ['reference-sequence-heads', 'lexical-type-centers'].flatMap(name =>
+    JSON.parse(read(`../../../crates/yu-core/tests/fixtures/${name}.json`)))) {
     const source = "// 型の照合 🦋\n" + c.source;
     const result = run(source);
     if (c.error) {
