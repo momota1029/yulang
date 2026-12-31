@@ -166,14 +166,16 @@ struct Plan {
 
 struct Runner {
     plan: Plan,
+    request: bool,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     site: native::Site,
 }
 
 impl Runner {
-    fn new(plan: Plan) -> Self {
+    fn new(plan: Plan, request: bool) -> Self {
         Self {
             plan,
+            request,
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             site: native::Site::default(),
         }
@@ -199,8 +201,8 @@ impl Cache {
             Some(i) => i,
             None if self.sites.len() < 32 => {
                 let i = self.sites.len();
-                let plan = lower::build(m.p, pc + 2, item, end, &|key| m.representation(key));
-                self.sites.push((pc, plan.map(Runner::new)));
+                let runner = lower::build(m.p, pc + 2, item, end, &|key| m.representation(key));
+                self.sites.push((pc, runner));
                 i
             }
             _ => return None,
@@ -275,26 +277,50 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     pub(in super::super) fn local_range(
         &mut self,
-        span: &value::Interval,
+        sequence: &V,
         position: u32,
         item: u32,
         exit: usize,
-    ) {
+    ) -> Run<()> {
         let pos = self.base + position as usize;
         if !matches!(self.regs.get(pos), Some(V::Small(0))) {
-            return;
+            return Ok(());
         }
+        let V::Range(span) = sequence else {
+            return Ok(());
+        };
+        let try_whole = |m: &mut Self| {
+            if TRACE || m.debugging {
+                return None;
+            }
+            // Use the full finite interval, not the capped local window.
+            let (Source::Range(start), len) = Source::from(sequence)? else {
+                return None;
+            };
+            m.try_ssa_loop(start, len, item, exit, None)
+        };
         let Some(mut window) = Window::new(span) else {
-            return;
+            return try_whole(self).unwrap_or(Ok(()));
         };
         let mut engine = self.lanes.take().unwrap_or_default();
-        let result = engine
-            .local
-            .runner(self, item, exit - 2)
-            .and_then(|runner| self.run_local(runner, &mut window));
+        let runner = engine.local.runner(self, item, exit - 2);
+        // Committing even one local item would prevent SSA from running
+        // a closed handler across the send and the remaining suffix.
+        let first = runner.as_ref().is_some_and(|r| r.request);
+        if first && let Some(result) = try_whole(self) {
+            self.lanes = Some(engine);
+            return result;
+        }
+        let result = runner.and_then(|r| self.run_local(r, &mut window));
         self.lanes = Some(engine);
+        if !first
+            && result.is_none_or(|(done, _)| done == 0)
+            && let Some(outcome) = try_whole(self)
+        {
+            return outcome;
+        }
         let Some((done, inner)) = result else {
-            return;
+            return Ok(());
         };
         if TRACE {
             let calls = window.slots[PRIMITIVES as usize] as usize;
@@ -317,6 +343,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             self.regs[pos] = V::Small(done as i64);
         }
+        Ok(())
     }
 
     fn run_local(&mut self, runner: &mut Runner, window: &mut Window) -> Option<(usize, usize)> {

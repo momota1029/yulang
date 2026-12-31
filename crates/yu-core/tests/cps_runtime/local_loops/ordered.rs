@@ -165,3 +165,90 @@ say: ($xs[1], $xs[2], $xs[4], $xs[5])"#,
     );
     assert_eq!((stats.local_steps, stats.local_stops), (4, 0));
 }
+
+#[test]
+fn a_conditional_request_keeps_the_whole_loop_available_to_ssa() {
+    let src = r#"act out:
+    our give: int -> int
+my loop_over n =
+    my $xs = (0..<6889).map \_ -> (0-1)
+    my $s = 0
+    for i in 0..<n:
+        &xs[0] = $xs[0]+1
+        &xs[1] = $xs[0]+2
+        if i == 2:
+            my delta = out::give $xs[1]
+            &s += delta
+        else: &s += $xs[1]
+    $s+$xs[0]
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+1), s+v)
+    ans -> ans+s
+say: total(loop_over 2048, 0)"#;
+    let stats = check(src, "2102276\n");
+    assert_eq!((stats.local_steps, stats.local_stops), (2, 1));
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (answer, report) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(answer, b"2102276\n");
+    assert_eq!(report.local_steps, 0);
+    assert_eq!(
+        (report.ssa_steps, report.ssa_requests, report.ssa_rollbacks),
+        (2048, 1, 0)
+    );
+
+    // Overflow in the handler, or just after computing its response.
+    // Restart once, exposing neither the speculative send nor its stores.
+    for (source, seed) in [
+        (
+            src.replace("2048, 0)", "2048, 9223372036854775807)"),
+            i64::MAX,
+        ),
+        (
+            src.replace("my $s = 0", "my $s = 9223372036854775800"),
+            i64::MAX - 7,
+        ),
+    ] {
+        let expected = format!("{}\n", i128::from(seed) + 2102276);
+        check(&source, &expected);
+        let p = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+            .unwrap();
+        let (out, r) = p.evaluate_ssa(65536).unwrap();
+        assert_eq!(out, expected.as_bytes());
+        assert_eq!(
+            (r.local_steps, r.ssa_steps, r.ssa_requests, r.ssa_rollbacks),
+            (2, 0, 0, 1)
+        );
+    }
+}
+
+#[test]
+fn a_non_linear_handler_can_still_run_the_silent_prefix() {
+    let src = r#"act ask:
+    our get: int -> int
+my choose (f:[ask] _) = catch f:
+    ask::get v, k -> choose (k (v+10)) + choose (k (v+20))
+    x -> x
+say: choose:
+    my $xs = (0..<520).map: \i -> i*i
+    my $n = 0
+    for i in 0..<128:
+        &xs[0] = $xs[0]+1
+        &xs[0] = $xs[0]+2
+        if i == 125: &n = ask::get $xs[0]
+    [$xs[0], $n]"#;
+    let expected = "[384, 388, 384, 398]\n";
+    let stats = check(src, expected);
+    assert_eq!((stats.local_steps, stats.local_stops), (125, 1));
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (answer, report) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(answer, expected.as_bytes());
+    assert_eq!((report.local_steps, report.ssa_requests), (125, 0));
+}

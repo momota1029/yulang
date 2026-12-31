@@ -68,6 +68,7 @@ struct Builder<'a> {
     first: u32,
     end: usize,
     fuel: usize,
+    request: bool,
     slots: usize,
     plan: Plan,
 }
@@ -78,13 +79,14 @@ pub(super) fn build(
     item: u32,
     end: usize,
     resolve: &dyn Fn(Place) -> Option<Repr>,
-) -> Option<Plan> {
+) -> Option<Runner> {
     let mut b = Builder {
         p,
         resolve,
         first: item,
         end,
         fuel: LIMIT,
+        request: false,
         slots: 2,
         plan: Plan {
             inner: None,
@@ -118,7 +120,7 @@ pub(super) fn build(
                 .inputs
                 .iter()
                 .any(|v| matches!(v.place, Place::Cell(_)))))
-    .then_some(plan)
+    .then(|| Runner::new(plan, b.request))
 }
 
 impl Builder<'_> {
@@ -548,8 +550,12 @@ impl Builder<'_> {
                 Instr::Leave(Src::Unit) => {
                     return self.commit(path, None);
                 }
-                // In particular, a Send goes back through Step, Enter
-                // and the original visibility and continuation protocol.
+                // A word payload might have a closed handler in SSA.
+                // Unit sends (including last) cannot supply a word.
+                Instr::Send(_, _, payload) => {
+                    self.request |= !matches!(payload, Src::Unit);
+                    break;
+                }
                 _ => break,
             };
             path.write(dst, self.first, name)?;

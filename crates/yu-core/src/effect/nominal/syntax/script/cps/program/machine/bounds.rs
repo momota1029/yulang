@@ -31,7 +31,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 && let Ok(rows) = self.read(seq)
                 && (rows.pair_rows().is_some() || rows.product_words().is_some())
             {
-                return self.ssa_loop(0, rows.len()?, item, exit, Some(seq));
+                return self
+                    .try_ssa_loop(0, rows.len()?, item, exit, Some(seq))
+                    .unwrap_or(Ok(()));
             }
             return Ok(());
         };
@@ -87,23 +89,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
         }
-        let original = self.pc;
-        if let V::Range(ref span) = sequence
-            && position.checked_add(1) == Some(item)
-        {
-            self.local_range(span, position, item, exit);
-            // A partially executed loop always resumes on the original tape.
-            if !TRACE
-                && !self.debugging
-                && self.pc == original
-                && matches!(
-                    self.regs.get(self.base + position as usize),
-                    Some(V::Small(0))
-                )
-                && let Some((Source::Range(start), len)) = Source::from(&sequence)
-            {
-                return self.ssa_loop(start, len, item, exit, None);
-            }
+        if matches!(sequence, V::Range(..)) && position.checked_add(1) == Some(item) {
+            return self.local_range(&sequence, position, item, exit);
         } else if !TRACE
             && !self.debugging
             && matches!(sequence, V::List(..))
@@ -114,7 +101,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             )
             && let Ok(len) = sequence.len()
         {
-            return self.ssa_loop(0, len, item, exit, Some(seq));
+            return self
+                .try_ssa_loop(0, len, item, exit, Some(seq))
+                .unwrap_or(Ok(()));
         }
         Ok(())
     }

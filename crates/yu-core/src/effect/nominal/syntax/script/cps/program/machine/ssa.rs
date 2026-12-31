@@ -151,19 +151,19 @@ enum Outcome {
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn ssa_loop(
+    pub(super) fn try_ssa_loop(
         &mut self,
         start: i64,
         len: usize,
         item: u32,
         exit: usize,
         column: Option<Src>,
-    ) -> Run<()> {
+    ) -> Option<Run<()>> {
         if !(64..=lanes::MAX_CELLS).contains(&len)
             || start.checked_add((len - 1) as i64).is_none()
             || self.regs.len() != self.base + item as usize
         {
-            return Ok(());
+            return None;
         }
         self.execute_ssa(
             Site::Loop { item, exit, column },
@@ -172,7 +172,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             0,
             Finish::Loop(exit),
         )
-        .unwrap_or(Ok(()))
     }
 
     fn completed(
