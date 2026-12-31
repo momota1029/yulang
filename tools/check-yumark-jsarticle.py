@@ -303,6 +303,9 @@ def check_scripted_pairs(root, tool):
 
 
 def check_proof_title_shape(root, tool):
+    # Justification may change the word spaces in the body, but the
+    # words in the label have already been set in a natural-width box.
+    long_body = "この行に続く文章を長くして段落を両端ぞろえにする。" * 2
     tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""前の段落。
 \begin{proof}[\textup{[First case]}]First body.\end{proof}
 \begin{proof}[\textup{Done?}]Second body.\end{proof}
@@ -324,6 +327,8 @@ def check_proof_title_shape(root, tool):
 \proof:
     Last body.
 """
+    yu = yu.replace("First body.", long_body)
+    tex = tex.replace("First body.", long_body)
     _, _, export = typeset(root, tool, yu, tex)
     for title in (r"\textup{[First case]}", r"\textup{Done?}", "{{A [third] case}}"):
         if r"\begin{proof}[" + title + "]" not in export:

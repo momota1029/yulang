@@ -746,6 +746,14 @@ pub(in super::super) fn layout(
         || p.composition.bib_label.is_some()
         || p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
+    // The label box on a theorem's first list item also encloses
+    // the heading when the author supplies a custom label.
+    let mut label_end = p.composition.inline_label_end;
+    if p.composition.role == super::Role::Statement
+        && let Some((end, _)) = p.composition.item_label
+    {
+        label_end = label_end.max(end);
+    }
     let item_start = p
         .slide_format
         .filter(|s| s.hang > 0.)
@@ -1228,7 +1236,7 @@ pub(in super::super) fn layout(
         };
         // The leading theorem and its list label form one natural-width
         // box. Only the text that follows participates in justification.
-        if item.text_range.start < p.composition.inline_label_end {
+        if item.text_range.start < label_end {
             before.stretch = 0.;
             before.shrink = 0.;
             after.stretch = 0.;
@@ -1289,7 +1297,7 @@ pub(in super::super) fn layout(
     let mut points = Vec::with_capacity(pieces.len() + 1);
     points.push(Boundary::default());
     for piece in pieces {
-        if !piece.hard && piece.end < p.composition.inline_label_end {
+        if !piece.hard && piece.end < label_end {
             continue;
         }
         // amsart's \author@andify prefers the comma before the final

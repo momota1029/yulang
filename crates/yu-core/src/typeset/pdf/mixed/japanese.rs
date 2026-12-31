@@ -758,6 +758,14 @@ impl Layout {
         }
     }
 
+    pub fn proof_label(&mut self, index: usize, p: &Paragraph) {
+        // amsthm packs the proof name and its punctuation as an item
+        // label. A leading list finishes its own box later.
+        if self.active() && p.item.is_none() {
+            self.blocks.entry(index).or_default().inline_label_end = p.byte_len();
+        }
+    }
+
     pub fn item_label(
         &mut self,
         index: usize,

@@ -977,7 +977,8 @@ pub theorem_style {above = 0.6, below = 0.6, gap = 0.5, mark = "．", italic = f
     make_theorem spec italic mark space before after caption (statement_family series alias) within ref title d
 
 my proof_intro(text: phrase) =
-    phrase {items:text.items + [head_gap "proof"],}
+    my end = if print_flow and not editor_latex: [cue "proof-label-end"] else: []
+    phrase {items:text.items + [head_gap "proof"] + end,}
 pub proof_title(d: _ -> [typography] phrase) =
     if editor_latex: latex_note: d(paper {site:"",})
     else:

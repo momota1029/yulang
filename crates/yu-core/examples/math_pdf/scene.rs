@@ -751,7 +751,10 @@ impl Scene {
                 layout
                     .item_label(index, &mut paragraphs[index], line.ends_with("-start"))
                     .map_err(fail)?;
-            } else if matches!(line, "layout description-title" | "layout runin-end") {
+            } else if matches!(
+                line,
+                "layout description-title" | "layout runin-end" | "layout proof-label-end"
+            ) {
                 let index = paragraphs
                     .len()
                     .checked_sub(1)
@@ -760,6 +763,8 @@ impl Scene {
                 let end = paragraphs[index].byte_len();
                 if line == "layout runin-end" {
                     layout.runin_title(index, end);
+                } else if line == "layout proof-label-end" {
+                    layout.proof_label(index, &paragraphs[index]);
                 } else {
                     layout.description_term(index, end);
                 }
