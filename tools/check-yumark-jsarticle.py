@@ -305,6 +305,38 @@ def check_scripted_pairs(root, tool):
             raise ValueError(((c, x, y), (d, u, v)))
 
 
+def check_inline_implications(root, tool):
+    # The shorter prefix fits P and Q on one line. One more character
+    # pushes Q to the next line and discards both skips after the arrow.
+    prefix = "この前提が満たされるとき区間上で次の条件が成り立つ"
+
+    def body(tex):
+        return "\n\n".join(
+            prefix[:n] + "$P" + ("\\" if tex else " ") + op + " Q$であるとする。"
+            for op in ("iff", "implies", "impliedby") for n in (19, 20))
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    (root / "original.tex").write_text(tex.replace("@", "0").replace("BODY", body(True)), encoding="utf8")
+    yu = YU.replace("@", "0").replace("BODY", body(False))
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, "dvipdfmx", "-q", "original.dvi")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+
+    def positions(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [(float(c.get("x")), float(c.get("y"))) for c in ET.fromstring(xml).iter("char")
+                if unicodedata.normalize("NFKC", c.get("c")) in ("P", "Q")]
+
+    expected, actual = positions("original.pdf"), positions("native.pdf")
+    if len(expected) != 12 or any(
+            (expected[i][1] == expected[i + 1][1]) != (i % 4 == 0) for i in range(0, 12, 2)):
+        raise ValueError(expected)
+    for (x, y), (u, v) in zip(expected, actual, strict=True):
+        if max(abs(x - u), abs(y - v)) > .05:
+            raise ValueError((expected, actual))
+
+
 def check_proof_title_shape(root, tool):
     # Justification may change the word spaces in the body, but the
     # words in the label have already been set in a natural-width box.
@@ -3465,6 +3497,8 @@ def main():
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:

@@ -2352,6 +2352,7 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
     else:
         my id = drawing::store: "mlink " + mark + " " + key
         box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+my implication_gap(f: metrics, level) = std::int::div(5 * math_quad(f, level) + 9, 18)
 my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
@@ -2458,7 +2459,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             // scripts, or when the arrow touches a fence.
             if not (text == any ["⟺","⟹","⟸"]): builtin::abort "expected an implication arrow"
             my arrow = if f.tex: tex_relation f level "mo" text else: token f level "mo" text
-            my gap = std::int::div(5 * math_quad(f, level) + 9, 18)
+            my gap = implication_gap f level
             my id = drawing::store: "shift " + at arrow.id gap 0
             my b = box {id:id,width:arrow.width+2*gap,up:arrow.up,down:arrow.down,slot:(-1)}
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"rel",mark:text,cols:0,rows:0}
@@ -3054,10 +3055,19 @@ my reopen_script(f: metrics, p: frame, word: str) =
     my _ = em_at f level
     start tag level tight
 
+// Move an explicit \; from the arrow box into an adjacent line-breaking
+// space. Keep the same ink and total width when the line stays unbroken.
+my release_skip(p: frame, size, left) =
+    my a = p.a
+    my id = if left: drawing::store: "shift " + at a.id (0-size) 0
+        else: a.id
+    my b = box {id:id,width:a.width-size,up:a.up,down:a.down,slot:(-1)}
+    frame {tag:p.tag,level:p.level,tight:p.tight,a:b,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:p.cols,rows:p.rows}
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
     my $space = 0
+    my $arrow_tail = 0
     my $heavy = 0
     my $sans_depth = 0
     my $top = start "mrow" level false
@@ -3290,6 +3300,13 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my after = kind == "rel" or kind == "bin"
         my before = if inline and not after: break_kind prev p wrap $parents $implicit else: ""
         my joined = (before == "rel" or before == "bin") and not (prev.atom == "open")
+        // amsmath's two explicit thick spaces stretch with the implicit
+        // relation glue. The right one disappears at a cut after \iff.
+        // Keep it inside the box until we know a following atom exists.
+        my pad = if inline and p.atom == "rel" and word.starts_with "mo lspace='0.555556em'":
+            implication_gap f level
+        else: 0
+        my lead = if joined or after: pad else: 0
         // TeX displays can use both medium spaces to fit the line.
         // The outgoing space stays attached to its operator on wrapping.
         my trailing = prev.atom == "bin" and level == 0 and adjust and not after and can_break(prev,wrap,$parents,$implicit)
@@ -3297,13 +3314,18 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my following = if joined: before else if (inline or trailing) and p.tag == "mrow": "ord" else if inline or trailing: normalize_atom prev.atom p.atom else: kind
             my gap = math_gap f level prev.atom following
             my edge = if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
-            &parts = $parts + break_info height prev edge $whole $space
-            &whole = prefix_box $whole $space prev
-            &space = gap
+            my tail = if after: $arrow_tail else: 0
+            my part = if tail > 0: release_skip prev tail false else: prev
+            &parts = $parts + break_info height part edge $whole $space
+            &whole = prefix_box $whole $space part
+            &space = gap+lead+tail
             resume_row level prev
         else: prev
         if f.tex and not $tall and tall_atom p: &tall = true
-        my reduced = reduce_frame f pending p $cells $tall
+        my item = if lead > 0: release_skip p lead true else: p
+        my reduced = reduce_frame f pending item $cells $tall
+        if (pad > 0 or $arrow_tail > 0) and can_break(reduced, wrap, $parents, $implicit):
+            &arrow_tail = pad
         if adjust and $space == two_quads and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
             &space = two_quads + math_gap f level (after_space f prev.atom) reduced.atom
         if p.tag == "mtd":

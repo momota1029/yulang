@@ -1016,6 +1016,7 @@ pub(in super::super) fn layout(
             let w = if p.inline_advances.is_some() {
                 match cut {
                     Relation(278) => unit * 5. / 18.,
+                    Relation(556) => unit * 10. / 18.,
                     Binary(222) => unit * 4. / 18.,
                     _ => f64::from(cut.space()) * unit / 1000.,
                 }
