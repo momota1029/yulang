@@ -1,0 +1,4 @@
+my go(n, a, b) = if n > 0: go(n-1, b, a+b) else: a
+my xs = (0..<4096).map \i -> std::int::mod (i*17) 29
+my run xs = (0..<4096).fold 1 \s i -> s+go(xs[i]+1, 0, 1)
+say: run xs

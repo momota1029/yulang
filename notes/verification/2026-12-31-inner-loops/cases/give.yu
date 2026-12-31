@@ -1,0 +1,10 @@
+act out:
+    our give: int -> int
+my inner(n, x) =
+    if n == 0: x
+    else: inner(n-1, x + out::give n)
+my run m = (0..<m).fold 0 \s i -> s + inner(std::int::mod i 5, i)
+my total(x:[out] _, s:int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+say: total(run 4096, 2)
