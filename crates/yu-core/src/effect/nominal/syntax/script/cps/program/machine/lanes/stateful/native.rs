@@ -549,6 +549,8 @@ mod tests {
         };
         let code = Executable::new::<false>(&plan).unwrap();
         let mut window = Window {
+            offset: 0,
+            reaches_end: true,
             first: 0,
             len: 2,
             finite: true,

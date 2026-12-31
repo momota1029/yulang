@@ -35,7 +35,7 @@ const ZERO: Origin = Origin {
 };
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn install(&mut self, table: usize, width: u32) {
+    pub(super) fn install(&mut self, table: usize, width: u32, retry_loop: bool) {
         self.regs.truncate(self.base + width as usize);
         self.serial += 1;
         self.push(Mark::Handler {
@@ -43,6 +43,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             table,
             width,
             installation: self.serial,
+            retry_loop,
         });
     }
 
@@ -361,6 +362,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             width,
             table,
             installation,
+            ..
         } = self.marks[i]
         else {
             return Err(Invalid);
@@ -472,6 +474,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             width,
             table,
             installation: k.installation,
+            retry_loop: false,
         });
         for &mark in &k.marks {
             self.push(mark.rebase(ZERO, at));
@@ -611,22 +614,29 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     }
 
     pub(super) fn leave(&mut self, v: V) -> Run<()> {
-        let (at, width, pc, boundaries) = match self.pop().ok_or(Invalid)? {
+        let (at, width, pc, boundaries, retry_loop) = match self.pop().ok_or(Invalid)? {
             Mark::Handler {
-                at, width, table, ..
-            } => (at, width, self.p.handlers[table].normal, 0),
+                at,
+                width,
+                table,
+                retry_loop,
+                ..
+            } => (at, width, self.p.handlers[table].normal, 0, retry_loop),
             Mark::Join {
                 at,
                 width,
                 pc,
                 boundaries,
-            } => (at, width, pc, boundaries),
+            } => (at, width, pc, boundaries, false),
             _ => return Err(Invalid),
         };
         self.restore(at, width);
         self.pc = pc;
         let result = self.unwind(v, boundaries)?;
         self.regs.push(result);
+        if retry_loop {
+            self.resume_local();
+        }
         Ok(())
     }
 }

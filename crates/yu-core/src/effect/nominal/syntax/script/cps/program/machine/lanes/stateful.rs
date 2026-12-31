@@ -13,6 +13,7 @@ use memory::Memory;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
 mod portable;
+mod resume;
 mod rows;
 
 const MAX_ARRAYS: usize = 4;
@@ -212,6 +213,8 @@ impl Cache {
 }
 
 struct Window {
+    offset: usize,
+    reaches_end: bool,
     first: i64,
     len: usize,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
@@ -220,7 +223,7 @@ struct Window {
 }
 
 impl Window {
-    fn new(span: &value::Interval) -> Option<Self> {
+    fn new(span: &value::Interval, offset: usize) -> Option<Self> {
         let first = i64::try_from(&span.first).ok()?;
         let limit = match &span.end {
             Some(end) => i128::from(i64::try_from(end).ok()?) + i128::from(span.inclusive),
@@ -228,13 +231,16 @@ impl Window {
         };
         // The last item, not just the endpoints, must fit the word
         // representation. A longer (or open) range resumes at the cap.
-        let len = usize::try_from((limit - i128::from(first)).min(MAX_CELLS as i128)).ok()?;
-        if len == 0 {
+        let count = limit - i128::from(first);
+        let cap = usize::try_from(count.min(MAX_CELLS as i128)).ok()?;
+        if offset >= cap {
             return None;
         }
         Some(Self {
-            first,
-            len,
+            offset,
+            reaches_end: span.end.is_some() && count <= MAX_CELLS as i128,
+            first: first.checked_add(offset as i64)?,
+            len: cap - offset,
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             finite: span.end.is_some(),
             slots: [0; BANK_WORDS],
@@ -299,7 +305,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             m.try_ssa_loop(start, len, item, exit, None)
         };
-        let Some(mut window) = Window::new(span) else {
+        let Some(mut window) = Window::new(span, 0) else {
             return try_whole(self).unwrap_or(Ok(()));
         };
         let mut engine = self.lanes.take().unwrap_or_default();
@@ -319,29 +325,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return outcome;
         }
-        let Some((done, inner)) = result else {
-            return Ok(());
-        };
-        if TRACE {
-            let calls = window.slots[PRIMITIVES as usize] as usize;
-            self.report.calls += calls;
-            self.report.primitives += calls;
-        }
-        self.report.local_steps += done + inner;
-        self.serial += done + inner;
-        let complete = span.end.as_ref().is_some_and(|end| {
-            let Ok(end) = i64::try_from(end) else {
-                return false;
-            };
-            i128::from(window.first) + done as i128 == i128::from(end) + i128::from(span.inclusive)
-        });
-        if complete {
-            self.pc = exit;
-        } else {
-            if TRACE {
-                self.report.local_stops += 1;
-            }
-            self.regs[pos] = V::Small(done as i64);
+        if let Some(progress) = result {
+            self.finish_local(&window, position, exit, progress);
         }
         Ok(())
     }
