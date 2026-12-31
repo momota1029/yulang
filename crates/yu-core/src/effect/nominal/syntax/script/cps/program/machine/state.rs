@@ -227,3 +227,38 @@ impl IntegerRange {
         Some(V::packed(Base::Int, words, None))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indexed_load_preserves_aliases_bounds_and_mutation() {
+        let prelude = Prelude::standard().unwrap();
+        for i in [0, 2, 3, -1] {
+            let src = format!(
+                r"my run i =
+    my $rows = [[1,2],[3,4],[5,6]]
+    my old = $rows[i]
+    &rows[i] = [7,8]
+    (old,$rows[i])
+say: run ({i})"
+            );
+            let p = prelude.compile_cps_program_at(src.into(), None).unwrap();
+            let expected = p.observe(65536).map(|p| p.0);
+            let mut report = Report::default();
+            let value = execute::<false>(&p.0, 65536, &mut report, None);
+            assert_eq!(value, expected);
+            if (0..3).contains(&i) {
+                let n = 2 * i + 1;
+                assert_eq!(
+                    value.unwrap(),
+                    format!("([{n}, {}], [7, 8])\n", n + 1).as_bytes()
+                );
+                assert_eq!(report.indexed_loads, 2, "{:?}", p.0.code);
+            } else {
+                assert!(value.is_err());
+            }
+        }
+    }
+}

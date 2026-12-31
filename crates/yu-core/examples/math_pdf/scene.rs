@@ -751,7 +751,10 @@ impl Scene {
                 layout
                     .item_label(index, &mut paragraphs[index], line.ends_with("-start"))
                     .map_err(fail)?;
-            } else if matches!(line, "layout description-title" | "layout runin-end") {
+            } else if matches!(
+                line,
+                "layout description-title" | "layout runin-end" | "layout proof-label-end"
+            ) {
                 let index = paragraphs
                     .len()
                     .checked_sub(1)
@@ -760,6 +763,8 @@ impl Scene {
                 let end = paragraphs[index].byte_len();
                 if line == "layout runin-end" {
                     layout.runin_title(index, end);
+                } else if line == "layout proof-label-end" {
+                    layout.proof_label(index, &paragraphs[index]);
                 } else {
                     layout.description_term(index, end);
                 }
@@ -1289,6 +1294,11 @@ impl Scene {
                         size,
                         style,
                     );
+                } else if let Some(space) = spec.strip_prefix("theorem ") {
+                    p.theorem_head_glue(
+                        glue(space).ok_or_else(|| fail("invalid theorem glue"))?,
+                        size,
+                    );
                 } else {
                     p.glue(glue(spec).ok_or_else(|| fail("invalid glue"))?, size);
                 }
@@ -1433,6 +1443,7 @@ impl Scene {
                 .strip_prefix("text ")
                 .or_else(|| line.strip_prefix("heading "))
                 .or_else(|| (line == "section-sign").then_some("§"))
+                .or_else(|| (line == "ja-dash").then_some("–"))
             {
                 let text = if line.starts_with("heading ") {
                     layout.heading(paragraphs.len().saturating_sub(1), text)
@@ -1445,8 +1456,8 @@ impl Scene {
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
                 let start = p.byte_len();
-                if line == "section-sign" {
-                    p.mark_section_sign();
+                if matches!(line, "section-sign" | "ja-dash") {
+                    p.mark_script_sign();
                 }
                 if let Some(class) = &article {
                     p.xurl = xurl;

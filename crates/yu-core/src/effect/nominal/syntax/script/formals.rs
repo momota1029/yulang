@@ -152,8 +152,11 @@ impl Driver<'_> {
         }
     }
 
-    fn refutable_scalar_head(&self, head: &Node, ty: &Node) -> bool {
-        let types = self.types_at(ty);
+    fn refutable_scalar_head(&self, head: &Node) -> bool {
+        // The domain was resolved at its written type. A record alias
+        // can place that type in another module, but the pattern's
+        // constructors and literals still have their own lexical scope.
+        let types = self.types_at(head);
         // The tests below cover neither all values of a scalar
         // nor the sole inhabitant of unit. The unit pattern itself
         // is not among them.
@@ -171,27 +174,101 @@ impl Driver<'_> {
                     // §3b.2: a visible nullary constructor tests
                     // a nominal value; a name with a payload can
                     // still be bound when written without one.
-                    let scope = self.types_at(head);
-                    matches!(scope.resolve(head, None), Ok(Some(key)) if !scope.unary(key))
+                    matches!(types.resolve(head, None), Ok(Some(key)) if !types.unary(key))
                 }
             }),
             _ => false,
         }
     }
 
+    // Use the source of a resolved record alias, including the scopes of
+    // its fields. A spread, optional field or repeated label does not
+    // provide the closed required-domain witness needed by this check.
+    fn written_required_fields(&self, ty: &Node) -> Option<HashMap<String, Node>> {
+        let ty = super::super::aliases::ungroup_source(ty.clone());
+        let record = self.types_at(&ty).aliases.record(&ty, false).or_else(|| {
+            has_tokens(&ty, [])
+                .then(|| one(&ty, K::NamedRecordType).ok())
+                .flatten()
+        })?;
+        let mut fields = HashMap::new();
+        for field in record.children() {
+            // The closing delimiter is a CST node, not a field.
+            if field.kind() == K::NamedRecordTypeClose {
+                break;
+            }
+            if field.kind() != K::TypeRecordField {
+                return None;
+            }
+            let (name, optional) = product::field_name(&field).ok()?;
+            if optional
+                || fields
+                    .insert(name, one(&field, K::TypeExpression).ok()?)
+                    .is_some()
+            {
+                return None;
+            }
+        }
+        Some(fields)
+    }
+
+    fn written_tuple_types(&self, ty: &Node) -> Option<Vec<Node>> {
+        let ty = super::super::aliases::ungroup_source(ty.clone());
+        if tokens(&ty).next().is_some() {
+            return None;
+        }
+        let group = one(&ty, K::ParenthesizedTypeGroup).ok()?;
+        if !product::comma(&group) {
+            return None;
+        }
+        let types: Vec<_> = group.children().collect();
+        types
+            .iter()
+            .all(|ty| ty.kind() == K::TypeExpression)
+            .then_some(types)
+    }
+
+    // A field that is not tested (including a shorthand name binding)
+    // still contributes to the inhabitance of the declared record.
+    fn known_inhabited_written_type(&self, ty: Node, remaining: &mut usize) -> Option<()> {
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            *remaining = remaining.checked_sub(1)?;
+            if self.written_formal_domain(ty.clone()).is_some() {
+                continue;
+            }
+            if let Some(types) = self.written_tuple_types(&ty) {
+                pending.extend(types);
+            } else if let Some(fields) = self.written_required_fields(&ty) {
+                pending.extend(fields.into_values());
+            } else {
+                return None;
+            }
+        }
+        Some(())
+    }
+
     // A product is inhabited only when every component is. Establish
-    // that evidence from an explicit positional type or from complete
-    // component annotations, without guessing an inferred sibling.
-    // Skip alternatives, records, nominal domains and overlapping
-    // annotations: their evidence belongs to ordinary pattern typing.
+    // that evidence from its written domain (or complete positional
+    // component annotations), without guessing an inferred sibling.
+    // Skip alternatives, open or optional records, nominal domains and
+    // overlapping annotations: their evidence belongs to ordinary typing.
     fn written_product_refutation(&self, formal: &Node) -> Option<Node> {
         let shape = bindings::BindingShape::read_parameter(formal).ok()?;
-        if shape.head.kind() != K::ParenthesizedPattern || !product::comma(&shape.head) {
+        if !(shape.head.kind() == K::RecordPattern
+            || shape.head.kind() == K::ParenthesizedPattern && product::comma(&shape.head))
+        {
             return None;
         }
         let mut pending = vec![(shape, None)];
         let mut refutation = None;
+        // Alias resolution already rejects recursive structural aliases
+        // and limits an expanded record to 16,384 nodes. Also bound
+        // the total of these witnesses, including repeated aliases in a
+        // single formal; exceeding the budget defers to ordinary typing.
+        let mut remaining = 16_384usize;
         while let Some((shape, inherited)) = pending.pop() {
+            remaining = remaining.checked_sub(1)?;
             if shape.annotation.is_some() && inherited.is_some() {
                 return None;
             }
@@ -204,32 +281,41 @@ impl Driver<'_> {
                 }
                 let types = match ty {
                     Some(ty) => {
-                        let ty = super::super::aliases::ungroup_source(ty);
-                        if tokens(&ty).next().is_some() {
-                            return None;
-                        }
-                        let group = one(&ty, K::ParenthesizedTypeGroup).ok()?;
-                        if !product::comma(&group) {
-                            return None;
-                        }
-                        let types: Vec<_> = group.children().collect();
-                        if types.len() != fields.len()
-                            || types.iter().any(|t| t.kind() != K::TypeExpression)
-                        {
+                        let types = self.written_tuple_types(&ty)?;
+                        if types.len() != fields.len() {
                             return None;
                         }
                         types.into_iter().map(Some).collect()
                     }
                     None => vec![None; fields.len()],
                 };
-                // Reverse the stack so the reported leaf is the first
-                // refutable one in source order, after every sibling
-                // has supplied an inhabited-domain witness.
+                // Keep source order for the refutable leaf.
                 for (field, ty) in fields.into_iter().zip(types).rev() {
                     pending.push((bindings::BindingShape::read_parameter(&field).ok()?, ty));
                 }
+            } else if head.kind() == K::RecordPattern {
+                let mut declared = self.written_required_fields(&ty?)?;
+                let mut children = Vec::new();
+                for field in head.children() {
+                    if field.kind() != K::RecordPatternField {
+                        return None;
+                    }
+                    let ty = declared.remove(&identifier(&field).ok()?)?;
+                    match (field.first_child(), field.children().count()) {
+                        (None, 0) => self.known_inhabited_written_type(ty, &mut remaining)?,
+                        (Some(pat), 1) if pat.kind() == K::Pattern => children
+                            .push((bindings::BindingShape::read_parameter(&pat).ok()?, Some(ty))),
+                        // Defaults and spreads have their own matching rules.
+                        _ => return None,
+                    }
+                }
+                // An omitted required sibling might have an empty type.
+                for ty in declared.into_values() {
+                    self.known_inhabited_written_type(ty, &mut remaining)?;
+                }
+                pending.extend(children.into_iter().rev());
             } else {
-                let (ty, _) = self.written_formal_domain(ty?)?;
+                self.written_formal_domain(ty?)?;
                 if !matches!(
                     head.kind(),
                     K::IntegerPattern
@@ -243,7 +329,7 @@ impl Driver<'_> {
                 if head.kind() == K::ParenthesizedPattern && head.first_child().is_some() {
                     return None;
                 }
-                if refutation.is_none() && self.refutable_scalar_head(&head, &ty) {
+                if refutation.is_none() && self.refutable_scalar_head(&head) {
                     refutation = Some(head);
                 }
             }
@@ -386,9 +472,9 @@ impl Driver<'_> {
                     return Ok(());
                 };
                 if (!whole
-                    || formal
-                        .first_child()
-                        .is_some_and(|head| head.kind() == K::ParenthesizedPattern))
+                    || formal.first_child().is_some_and(|head| {
+                        matches!(head.kind(), K::ParenthesizedPattern | K::RecordPattern)
+                    }))
                     && checked_products.insert(formal.clone())
                     && let Some(head) = self.written_product_refutation(&formal)
                 {
@@ -421,10 +507,10 @@ impl Driver<'_> {
                 if !whole {
                     return Ok(());
                 }
-                let Some((ty, _)) = self.written_formal_domain(ty) else {
+                if self.written_formal_domain(ty).is_none() {
                     return Ok(());
-                };
-                let refutable = self.refutable_scalar_head(&head, &ty);
+                }
+                let refutable = self.refutable_scalar_head(&head);
                 if refutable {
                     return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
                 }

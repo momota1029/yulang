@@ -23,13 +23,50 @@ pub(super) mod table;
 mod vertical;
 pub use settings::PageStyle;
 
-/// TeX keeps an overfull display on one line when possible. Leave at
-/// least an em on the sheet, on either parity. Never extend a column
-/// into its neighbour, or use the paper margin for a local frame.
+/// Only an explicit overfull="tex" lets single displays use the last
+/// em. Tables retain the usual inset. Both faces of the sheet must fit.
 pub(super) fn display_margin(book: &Book) -> f32 {
+    outer_margin(
+        book,
+        book.policy().line_settings.overfull == super::book::Overfull::Tex,
+    )
+}
+
+pub(super) fn table_margin(book: &Book) -> f32 {
+    table::margin(
+        book.policy().line_settings.overfull,
+        outer_margin(book, false),
+    )
+}
+
+/// At most one em of movement, only in automatic mode. Even when the
+/// two faces have different origins the same row must fit either face.
+pub(super) fn display_shift(book: &Book) -> f32 {
+    if book.policy().line_settings.overfull != super::book::Overfull::Auto {
+        return 0.;
+    }
+    let Some((left, right, em)) = paper_margins(book) else {
+        return 0.;
+    };
+    if right < em {
+        0.
+    } else {
+        (left - em).max(0.).min(em)
+    }
+}
+
+fn outer_margin(book: &Book, to_edge: bool) -> f32 {
+    let Some((_, right, em)) = paper_margins(book) else {
+        return 0.;
+    };
+    let inset = if to_edge { 0. } else { em };
+    (right - inset).max(0.)
+}
+
+fn paper_margins(book: &Book) -> Option<(f32, f32, f32)> {
     use super::book::BreakAlgorithm;
     if book.columns.is_some() {
-        return 0.;
+        return None;
     }
     let policy = book.policy();
     let choice = policy.line_settings.display_breaks;
@@ -39,15 +76,20 @@ pub(super) fn display_margin(book: &Book) -> f32 {
                 || (js.custom || js.xe > 0 && js.article_font.is_none()) && choice.is_none()
                 || choice == Some(BreakAlgorithm::Yumark)
             {
-                return 0.;
+                return None;
             }
             js.em
         }
         None if choice.unwrap_or(policy.lines) == BreakAlgorithm::Tex => book.settings.size,
-        None => return 0.,
+        None => return None,
     };
-    let left = book.left(0).max(book.left(1));
-    (book.settings.width - left - book.width() as f32 - em).max(0.)
+    let a = book.left(0);
+    let b = book.left(1);
+    Some((
+        a.min(b),
+        book.settings.width - a.max(b) - book.width() as f32,
+        em,
+    ))
 }
 
 // Vector diagrams and tables have their own geometry. A manuscript can
@@ -65,8 +107,7 @@ pub(super) struct PanelMetrics {
 
 impl PanelMetrics {
     pub(super) fn for_book(book: &Book, paragraphs: &[Paragraph]) -> Option<Self> {
-        let table_margin =
-            table::margin(book.policy().line_settings.overfull, display_margin(book));
+        let table_margin = table_margin(book);
         if let Some(js) = &book.composition {
             return Some(Self {
                 width: js.width,
@@ -342,6 +383,7 @@ pub struct BlockStyle {
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
     lua: bool,
+    js_text: bool,
     emergency_stretch: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
@@ -469,14 +511,17 @@ impl Paragraph {
             || self.heading_label_end().is_some_and(|end| byte < end)
     }
 
-    /// Recover sub-unit advances for inline TeX math before deciding
-    /// paragraph breaks. Keep the original boxes for drawing and links.
+    /// Recover sub-unit advances for TeX paragraph breaks and the
+    /// pre-display comparison. Keep the original boxes for drawing and links.
     pub fn measure_inline_math(
         &mut self,
         style: &PageStyle,
         mut width: impl FnMut(super::Object, usize) -> Option<f32>,
     ) {
-        if self.display_math || self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+        if self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+            return;
+        }
+        if self.display_math && self.equation.is_none() {
             return;
         }
         let advances = self.inline_advances.get_or_insert_with(Default::default);
@@ -742,6 +787,14 @@ impl Layout {
     pub fn runin_title(&mut self, index: usize, end: usize) {
         if self.active() {
             self.blocks.entry(index).or_default().runin_end = end;
+        }
+    }
+
+    pub fn proof_label(&mut self, index: usize, p: &Paragraph) {
+        // amsthm packs the proof name and its punctuation as an item
+        // label. A leading list finishes its own box later.
+        if self.active() && p.item.is_none() {
+            self.blocks.entry(index).or_default().inline_label_end = p.byte_len();
         }
     }
 
@@ -1924,7 +1977,12 @@ impl Layout {
                 if let Some(mark) = p.item.take() {
                     let sep = items::ArticleList::new(js.xe, b.size, seq.depth).item();
                     b.item = Some(seq.label(mark.text, left, em, sep));
-                    b.role = Role::Entry;
+                    // A custom \item[...] retains its marker here, while
+                    // heading_item already took an automatic marker. Both
+                    // share the theorem's opening line and its outer skip.
+                    if b.role != Role::Statement {
+                        b.role = Role::Entry;
+                    }
                     p.block.indent = 0;
                     p.block.align = Alignment::Justify;
                 }
@@ -2211,6 +2269,7 @@ impl PageStyle {
     fn style(&self, p: &mut Paragraph, roman: bool, fonts: super::SlideFonts) {
         use Role::*;
         p.composition.lua = self.lua;
+        p.composition.js_text = self.xe == 0 && !self.bx_xe && self.article_font.is_none();
         let role = p.composition.role;
         let body = matches!(
             role,
@@ -2334,6 +2393,15 @@ impl PageStyle {
             self.latin_size(self.em * 1.728) * 1.125
         } else if matches!(role, Section | Subsection) && factor > 1. {
             self.latin_size(self.em * factor) * 0.9791565
+        } else if role == Date && front.is_none() && self.xe == 0 && !self.modern && !self.bx_xe {
+            // jsclasses ends the paragraph *after* the \large group.
+            // pTeX therefore inserts normal xkanjiskip between digits
+            // and kanji. The titlepage version ends it inside the group.
+            if self.cover {
+                self.latin_size(self.em * factor) * 0.9791565
+            } else {
+                self.latin_size(self.em)
+            }
         } else if matches!(role, Title | Author | Date) {
             self.latin_size(self.em * factor)
         } else {
@@ -2545,8 +2613,10 @@ impl PageStyle {
                         || c == '§'
                             && (self.xe > 0
                                 || p.composition.lua_skip.is_some()
-                                || p.section_signs.binary_search(&byte).is_ok())
-                        || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
+                                || p.script_mark_at(byte))
+                        || mono.is_none()
+                            && super::latin::western_mark(&p.text, byte, c)
+                            && !p.script_mark_at(byte)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());
                 let term = p.composition.term_end.is_some_and(|(end, _)| byte < end);

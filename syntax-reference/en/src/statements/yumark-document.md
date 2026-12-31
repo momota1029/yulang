@@ -323,6 +323,22 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
+When a single display can use the margins, it normally leaves 1em on each side of the paper.
+If using the right margin alone would force a line break, an unnumbered formula moves left by the minimum needed, up to 1em, to fit on one line at its original size.
+Use `jsarticle(overfull="tex", manuscript::get())` to keep the left edge fixed and use the last em on the right if the formula fits on both left and right pages.
+This setting also controls overfull lines in TeX paragraphs.
+It leaves tables, framed displays, columns and `display_breaks="yumark"` unchanged.
+
+In a Japanese paragraph, use `Arzelà\ja_dash;Ascoli` from `std::mark::print`
+for an en dash with a Japanese advance of one full character.
+TeX export keeps the literal `–` for upLaTeX. The usual `--` and `–`
+between Latin words keep their Latin spacing and export as `--`.
+
+In jsclasses prose, the arrows `← ↑ → ↓ ↔ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇔` use the Japanese font.
+For example, `(a)⇒(b)` has inter-script spacing on each side of the full-width
+arrow and exports as written. In math, `$ P => Q $` uses `\Rightarrow` and
+`$ P implies Q $` uses `\implies`.
+
 In AMS articles, `article` and the Japanese js classes, a literal `:` in math
 is a relation. For example, `jsarticle` sets `$ f:X arrow.r Y $` as TeX's
 `$f:X\to Y$`. Write `$ f colon X arrow.r Y $` for `\colon`.
@@ -334,6 +350,25 @@ In `$ X perp Y $`, `perp` is a relation like TeX's `\perp`. A literal `⊥`
 has the same meaning. Use `bot` and `top` for the ordinary symbols `\bot`
 and `\top`. The glyph in `$ a bot b $` has less space around it than the
 one in `$ a perp b $`.
+
+Write `$ P iff Q $` for `\iff`. The names `implies` and `impliedby` export
+as `\implies` and `\impliedby`. Each adds 5mu on both sides of the
+corresponding long double arrow. Use `arrow.l.r.double.long`,
+`arrow.r.double.long` or `arrow.l.double.long` for the arrow alone.
+
+Inside an argument, `comma` prints a math comma. For example,
+`inline(a comma b)` gives `inline` one expression and exports the comma
+as `,`. Write `$ a,b $` as usual outside an argument. A quoted `","`
+uses text punctuation.
+
+Write `$ hash T $` for the number sign in `\#T`.
+It uses the upright math font even in an italic theorem.
+Quoted `"#"` keeps the surrounding text font.
+
+Write `$ 1,2,dots $` or `$ a+dots+b $` to let the next symbol choose the height of the dots.
+The second example uses centered dots before the plus sign.
+TeX export preserves `\dots` so editing the next symbol in TeX also changes the result.
+Use `dots.h` for `\ldots` and `dots.h.c` for `\cdots` to choose the height explicitly.
 
 With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 `overbrace` leave 0.7ex between the expression and the brace and 0.5ex
@@ -406,11 +441,20 @@ The arguments of `crop` are the fractions to trim from the left, top, right and 
 In `\text_box(align="center", 8, 6, 72, 4, ink(0,0,0))[Title]`, the fourth dimension
 is the font size in millimetres. Use `\speaker_notes{…}` for notes hidden on screen.
 
+With `std::mark::ams::theorem` or a proof declared with `newproof` in `std::mark::js`,
+`\proof(title="[First case]", upright=true):` sets just the heading upright.
+LaTeX export preserves `\begin{proof}[\textup{[First case]}]`. The proof
+environment supplies the final period. The body and later headings keep their styles.
+
 With `std::mark::ams::theorem`, start a proof with `\proof_heading[Proof for $x = 0$.]`
 to use math or references in its heading. Write `\qed_here()` immediately after a
 display to place the end-of-proof symbol on the display.
 With `std::mark::bibliography`, `\bib_at("key", "p. 15")` adds a page to one citation
 and `\bibliography_as(english_reference, books)` selects English formatting.
+Use `\bib_note("key")[\section_sign;3$ frac(1,2) $.1]` to include a Latin
+section sign and a formula in the same citation.
+The `\section_sign;` command from `std::mark::print` exports as `\S`.
+In Japanese prose a literal `§` keeps its Japanese spacing.
 Group manual `\bibitem` entries in `\reference_list("References"){…}` or
 `\reference_section("参考文献"){…}`.
 

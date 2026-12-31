@@ -7,11 +7,27 @@ use std::sync::Mutex;
 const CAPACITY: usize = 8;
 
 #[derive(Default)]
-pub(in super::super::super) struct PlanCache(Mutex<Vec<Arc<Template>>>);
+pub(in super::super::super) struct PlanCache {
+    plans: Mutex<Vec<Arc<Template>>>,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    ranges: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+impl PlanCache {
+    // A first short direct map cannot pay for lowering if there is no
+    // machine code yet. One bit per PC bucket is only a hint: a collision
+    // takes the ordinary plan path sooner. It never selects a plan.
+    pub(super) fn first_range(&self, pc: usize) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        let bit = 1usize.wrapping_shl(pc as u32);
+        self.ranges.load(Relaxed) & bit == 0 && self.ranges.fetch_or(bit, Relaxed) & bit == 0
+    }
+}
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn ssa_plan(&mut self, site: Site) -> Option<(Arc<Template>, Bindings)> {
-        if let Ok(mut plans) = self.p.ssa.0.try_lock() {
+        if let Ok(mut plans) = self.p.ssa.plans.try_lock() {
             for i in 0..plans.len() {
                 let body = &plans[i];
                 if body.pc == self.pc
@@ -28,7 +44,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let (body, args) = lower::build(self, site)?;
         body.permits(self)?;
         let body = Arc::new(body);
-        if let Ok(mut plans) = self.p.ssa.0.try_lock() {
+        if let Ok(mut plans) = self.p.ssa.plans.try_lock() {
             plans.truncate(CAPACITY - 1);
             plans.insert(0, Arc::clone(&body));
         }
@@ -156,6 +172,7 @@ pub(super) enum Guard {
     Word(Kind),
     Seed(Kind, usize),
     Column(Kind),
+    Short(lower::short::Shape),
     Pairs,
     Products(Arc<RowLayout>),
     Function(u32, usize),
@@ -175,6 +192,12 @@ impl Guard {
                 let (kind, bits) = Kind::pack(Word::number(value)?)?;
                 (kind == expected).then_some(())?;
                 args.inputs.push(bits);
+            }
+            Self::Short(expected) => {
+                // A rejected binding discards this entire activation.
+                if lower::short::Shape::bind(value, args)? != expected {
+                    return None;
+                }
             }
             Self::Object => {
                 matches!(

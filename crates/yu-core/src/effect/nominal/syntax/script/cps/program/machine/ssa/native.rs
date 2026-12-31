@@ -16,6 +16,7 @@ use cranelift_frontend::FunctionBuilder;
 mod cache;
 mod inner;
 mod memory;
+mod mutable;
 pub(super) use cache::{Executable, Heat, THRESHOLD};
 
 impl Executable {
@@ -30,8 +31,10 @@ impl Executable {
             inputs,
             state,
             columns,
+            memory: buffers,
         } = args;
         if mapped.len() != len.checked_mul(self.plan.mapped.len())?
+            || buffers.len() != self.plan.memory
             || inputs.len() != self.inputs
             || state.len() != self.plan.outputs.len()
             || !(1..=lanes::MAX_CELLS).contains(&len)
@@ -49,9 +52,10 @@ impl Executable {
             *mut i64,
             *const memory::Buffer,
             *mut i64,
+            *mut mutable::Descriptor,
         ) -> i64;
         let mut stop = [0i64; 4];
-        // SAFETY: compile requires a 64-bit target, emits seven I64 arguments
+        // SAFETY: compile requires a 64-bit target, emits eight I64 arguments
         // and an I64 return value with the native ABI. Offsets into
         // inputs, state and the descriptor table are checked at compile
         // time against the same layouts and lengths verified here.
@@ -61,10 +65,14 @@ impl Executable {
         // disjoint from each other and from all inputs. Each output store
         // uses pos < len, a checked width in 1..=16 and a field < width.
         // Zero width emits no stores. The length check above accounts
-        // for exactly the rows of this call, even after a prefix. The module and
-        // columns live through this synchronous call. No pointer escapes.
+        // for exactly the rows of this call, even after a prefix.
+        // mutable::invoke supplies plan.memory disjoint descriptors and
+        // live, fully initialized private vectors for this synchronous call.
+        // Each mutable access checks its unsigned index against the current
+        // length. Only a checked push below the vector limit increases it.
+        // Neither descriptor nor data pointers escape.
         let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-        let status = unsafe {
+        let status = mutable::invoke(buffers, |arrays| unsafe {
             call(
                 start,
                 len,
@@ -73,8 +81,9 @@ impl Executable {
                 stop.as_mut_ptr(),
                 table.as_ptr(),
                 mapped.as_mut_ptr(),
+                arrays,
             )
-        };
+        })?;
         match status {
             1 => Some(Outcome::Done),
             2 => {
@@ -86,6 +95,10 @@ impl Executable {
                     installs: installs as usize,
                 })
             }
+            3 => Some(Outcome::Break {
+                iter: stop[0] as usize,
+                installs: stop[1] as usize,
+            }),
             _ => None,
         }
     }
@@ -102,7 +115,7 @@ fn compile(
     layouts: &[memory::Layout],
 ) -> Option<&'static str> {
     let sig = &mut f.func.signature;
-    sig.params.extend([AbiParam::new(I64); 7]);
+    sig.params.extend([AbiParam::new(I64); 8]);
     sig.returns.push(AbiParam::new(I64));
     let entry = f.create_block();
     let header = f.create_block();
@@ -110,10 +123,11 @@ fn compile(
     let done = f.create_block();
     f.append_block_params_for_function_params(entry);
     f.switch_to_block(entry);
-    let &[start, len, env, dst, stop, table, mapped] = f.block_params(entry) else {
+    let &[start, len, env, dst, stop, table, mapped, buffers] = f.block_params(entry) else {
         return None;
     };
     let columns = memory::inputs(f, table, layouts)?;
+    let arrays = mutable::arrays(f, buffers, plan.memory)?;
     let zero = f.ins().iconst(I64, 0);
     let mut args: Vec<BlockArg> = vec![zero.into()];
     let pos = f.append_block_param(header, I64);
@@ -145,7 +159,10 @@ fn compile(
         plan,
         &mut values,
         &columns,
+        &arrays,
         Iteration {
+            header,
+            dst,
             index,
             pos,
             stop,
@@ -208,6 +225,8 @@ impl Split {
 }
 
 struct Iteration {
+    header: Block,
+    dst: Reg,
     index: Reg,
     pos: Reg,
     stop: Reg,
@@ -219,9 +238,12 @@ fn body(
     plan: &Plan,
     values: &mut [Option<Reg>],
     columns: &[memory::Input],
+    arrays: &[mutable::Array],
     iter: Iteration,
 ) -> Option<()> {
     let Iteration {
+        header,
+        dst,
         index,
         pos,
         stop,
@@ -258,6 +280,35 @@ fn body(
                 continue;
             }
             Op::Read(c, x) => columns.get(c)?.read(f, fail, reg(x)?, node.kind)?,
+            Op::Peek(c, i) => arrays.get(c)?.peek(f, fail, reg(i)?),
+            Op::Size(c) => arrays.get(c)?.size(f),
+            Op::Write(c, i, x) => {
+                arrays.get(c)?.write(f, fail, reg(i)?, reg(x)?);
+                continue;
+            }
+            Op::Push(c, x) => {
+                arrays.get(c)?.push(f, fail, reg(x)?);
+                continue;
+            }
+            Op::BreakIf(test, installs) => {
+                // This guard precedes any updates of this iteration.
+                // The header still holds exactly the last completed state.
+                let exit = f.create_block();
+                let step = f.create_block();
+                f.ins().brif(reg(test)?, exit, &[], step, &[]);
+                f.switch_to_block(exit);
+                for i in 0..plan.outputs.len() {
+                    let value = f.block_params(header)[i + 1];
+                    f.ins().store(MemFlagsData::new(), value, dst, offset(i)?);
+                }
+                let count = f.ins().iconst(I64, i64::try_from(installs).ok()?);
+                f.ins().store(MemFlagsData::new(), pos, stop, 0);
+                f.ins().store(MemFlagsData::new(), count, stop, 8);
+                let status = f.ins().iconst(I64, 3);
+                f.ins().return_(&[status]);
+                f.switch_to_block(step);
+                continue;
+            }
             Op::Not(x) => f.ins().bxor_imm_u(reg(x)?, 1),
             Op::Require(x) => {
                 let bad = f.ins().icmp_imm_s(IntCC::Equal, reg(x)?, 0);

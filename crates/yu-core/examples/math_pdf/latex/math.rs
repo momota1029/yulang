@@ -90,6 +90,14 @@ fn validate(n: Element<'_>) -> Result<(), String> {
         return fixed_delimiter(n).map(|_| ());
     }
     if tag == "mo"
+        && matches!(n.text(), Some("⟺" | "⟹" | "⟸"))
+        && n.attributes().len() == 2
+        && n.attribute("lspace") == Some("0.555556em")
+        && n.attribute("rspace") == Some("0.555556em")
+    {
+        return Ok(());
+    }
+    if tag == "mo"
         && n.text() == Some(":")
         && ((n.attributes().len() == 1 && n.attribute("form") == Some("infix"))
             || (n.attributes().len() == 2
@@ -132,7 +140,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
                 "ref" | "ref*" | "eqref" | "text-ref" | "text-ref*" | "link" | "link-page",
             )
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
-            | ("mo", "class", "brace" | "wide" | "varnothing")
+            | ("mo", "class", "brace" | "wide" | "varnothing" | "dots")
             | ("mi", "mathvariant", "script" | "normal")
             | ("mi", "class", "normal")
             | ("mrow", "class", "sans" | "infer")
@@ -287,6 +295,12 @@ fn render(n: Element<'_>) -> Tex {
             Ok(format!("\\mathscr{{{text}}}"))
         }
         "mo" if n.has_attribute("minsize") => fixed_delimiter(n),
+        "mo" if n.attribute("class") == Some("dots") => {
+            if !matches!(text, "…" | "⋯") || n.attributes().len() != 1 {
+                return Err("expected an automatic ellipsis".into());
+            }
+            Ok(r"\dots".into())
+        }
         "mo" if n.attribute("class") == Some("varnothing") => {
             if text != "∅" || n.attributes().len() != 1 {
                 return Err("expected an alternate empty set".into());

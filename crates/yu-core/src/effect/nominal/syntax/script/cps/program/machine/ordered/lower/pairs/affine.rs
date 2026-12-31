@@ -3,12 +3,12 @@
 //! Integer division by a constant is allowed only as a final operation.
 use super::*;
 
-pub(super) fn generate(
+pub(super) fn series(
     first: i64,
     len: usize,
     code: &Code,
     fields: [Input; 2],
-) -> Option<Vec<[i64; 2]>> {
+) -> Option<[value::Progression; 2]> {
     let items = Line {
         first,
         step: 1,
@@ -46,30 +46,24 @@ pub(super) fn generate(
             _ => return None,
         });
     }
-    let a = read(&slots, fields[0])?;
-    let b = read(&slots, fields[1])?;
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(len).ok()?;
-    for i in 0..len {
-        rows.push([a.at(i as i64)?, b.at(i as i64)?]);
-    }
-    Some(rows)
+    let output = |input| {
+        let (line, division) = match read(&slots, input)? {
+            Column::Linear(x) => (x, None),
+            Column::Divide(x, op, d) => (x, Some((op, d))),
+        };
+        Some(value::Progression {
+            first: line.first,
+            step: line.step,
+            division,
+        })
+    };
+    Some([output(fields[0])?, output(fields[1])?])
 }
 
 #[derive(Clone, Copy)]
 enum Column {
     Linear(Line),
     Divide(Line, real::IntegerDivision, i64),
-}
-
-impl Column {
-    #[inline]
-    fn at(self, i: i64) -> Option<i64> {
-        match self {
-            Self::Linear(x) => Some(x.at(i)),
-            Self::Divide(x, op, y) => op.checked(x.at(i), y),
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -95,13 +89,17 @@ impl Line {
             last: self.last.checked_mul(k)?,
         })
     }
+}
 
-    #[inline]
-    fn at(self, i: i64) -> i64 {
-        // The difference between endpoints may exceed i64. Computing
-        // modulo 2^64 is exact here because the sum is already bounded.
-        self.first.wrapping_add(self.step.wrapping_mul(i))
-    }
+#[cfg(test)]
+fn generate(first: i64, len: usize, code: &Code, fields: [Input; 2]) -> Option<Vec<[i64; 2]>> {
+    let packed = V::pair_series(series(first, len, code, fields)?, len);
+    let value::PairRows::Series(window) = packed.pair_rows()? else {
+        return None;
+    };
+    let rows: Vec<_> = window.iter().collect();
+    assert_eq!(packed.integer_pairs()?, rows.as_slice());
+    Some(rows)
 }
 
 #[cfg(test)]

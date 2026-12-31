@@ -15,7 +15,7 @@ pub(super) mod dense;
 mod node;
 pub(super) use node::{Node, TagFields};
 mod packed;
-pub(super) use packed::{Row, RowLayout};
+pub(super) use packed::{PairRows, Progression, Row, RowLayout};
 mod products;
 mod render;
 mod rows;

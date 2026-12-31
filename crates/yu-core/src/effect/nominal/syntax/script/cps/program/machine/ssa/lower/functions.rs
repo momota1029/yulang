@@ -96,14 +96,18 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let guard = Guard::Products(c.layout()?.clone());
                     (c, guard)
                 } else {
-                    let c = Column::new(v)?;
+                    let Some(c) = Column::new(v) else {
+                        // A flat list of tuples need not have packed storage.
+                        return self.short_list(at, v);
+                    };
                     let guard = Guard::Column(c.kind());
                     (c, guard)
                 };
+                let binding = self.body.bindings.len();
                 self.body.bindings.push((at, guard));
                 let i = self.args.columns.len();
                 self.args.columns.push(column);
-                Some(Term::Column(i))
+                Some(Term::Column(i, binding))
             }
             _ => None,
         }
@@ -164,6 +168,10 @@ impl<const T: bool> Builder<'_, '_, T> {
         if self.kind(i) != Kind::Int {
             return None;
         }
+        if let Term::Array(c, version) = col {
+            let c = self.current_array(c, version)?;
+            return Some(Term::Value(self.emit(Kind::Int, Op::Peek(c, i))?));
+        }
         if let Term::List(list) | Term::Prefix(list, _) = col {
             let Op::Constant(n) = self.body.plan.nodes[i].op else {
                 return None;
@@ -174,7 +182,7 @@ impl<const T: bool> Builder<'_, '_, T> {
             }
             return self.products[list].get(j).copied();
         }
-        let Term::Column(j) = col else { return None };
+        let Term::Column(j, _) = col else { return None };
         if let Some(layout) = self.args.columns[j].layout().cloned() {
             let width = self.literal(Word::Int(layout.width as i64))?;
             let first = self.binary(Arithmetic::Mul, i, width)?;
@@ -261,7 +269,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                 {
                     ()
                 }
-                Term::Value(_) | Term::Column(_) | Term::Object(_) | Term::Unit => (),
+                Term::Value(_) | Term::Column(..) | Term::Object(_) | Term::Unit => (),
                 _ => return None,
             }
         }
@@ -270,12 +278,14 @@ impl<const T: bool> Builder<'_, '_, T> {
         self.stack.push(i);
         self.body.depth = self.body.depth.max(self.stack.len());
         let saved = std::mem::replace(&mut self.item, 0);
+        // Arguments are no longer needed separately. Reuse their allocation
+        // for the inlined frame, with the callee in slot zero.
+        args.insert(0, callee);
         let mut k = Continuation {
-            slots: vec![callee],
+            slots: args,
             versions: std::mem::take(&mut parent.versions),
             installs: parent.installs,
         };
-        k.slots.extend(args);
         let result = if let Some(inner) = inner::Tail::recognize(self.p, fun.id, mode) {
             self.inner_call(&mut k, inner)?
         } else {

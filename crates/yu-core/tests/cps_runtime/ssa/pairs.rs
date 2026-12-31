@@ -254,3 +254,100 @@ mod rows;
 
 #[path = "branches.rs"]
 mod branches;
+
+#[test]
+fn sliced_signed_quotients_and_remainders_match_the_original_rows() {
+    let src = r"my trim rows = case rows:
+    [_, ..inside, _] -> inside
+    _ -> []
+my xs = (0..<257).map: \i -> (std::int::div (397-7*i) (-9),std::int::mod (397-7*i) (-9))
+my ys = trim (trim xs)
+my sum rows = rows.fold 0 \s (x,y) -> s+7*x+y
+say: (sum ys,sum xs,ys[0],ys[252])";
+    let r = trial(src, "(97177, 98733, (-42, 5), (153, -4))\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (253 + 257, 0));
+}
+
+#[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn a_compiled_consumer_can_rebind_to_a_compact_signed_series() {
+    let src = r"my sum rows = rows.fold 0 \s (x,y) -> s+7*x+y
+my xs = (0..<32768).map: \i -> (i,i+1)
+my ys = (0..<257).map: \i -> (std::int::div (397-7*i) (-9),std::int::mod (397-7*i) (-9))
+say: (sum xs, sum ys, ys[256])";
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (out, r) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(out, b"(4294868992, 98733, (155, 0))\n");
+    assert_eq!((r.ssa_native_steps, r.ssa_rollbacks), (2 * 32768 + 257, 0));
+}
+
+#[test]
+fn successive_reductions_use_the_visible_origin_and_new_seed_and_captures() {
+    let src = r"my trim rows = case rows:
+    [_, ..inside, _] -> inside
+    _ -> []
+my xs = (0..<257).map: \i -> (std::int::mod (23*i-6000) (-37),i-90)
+my sum rows seed weight =
+    rows.fold seed: \s (x,y) -> s+weight*x+y
+my dot s (x,y) = s-x*y
+my ys = trim (trim xs)
+my a = sum ys 13 5
+my b = xs.fold a dot
+say: (a,b,sum ys b (-3),sum xs b 11)";
+    let rows = (0..257_i64)
+        .map(|i| ((23 * i - 6000) % -37, i - 90))
+        .collect::<Vec<_>>();
+    let sum =
+        |xs: &[(i64, i64)], seed, weight| xs.iter().fold(seed, |s, &(x, y)| s + weight * x + y);
+    let inner = &rows[2..255];
+    let a = sum(inner, 13, 5);
+    let b = rows.iter().fold(a, |s, &(x, y)| s - x * y);
+    let expected = (a, b, sum(inner, b, -3), sum(&rows, b, 11));
+    let r = trial(src, &format!("{expected:?}\n"));
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (2 * 253 + 2 * 257, 0));
+}
+
+#[test]
+fn cancellation_after_overflow_must_still_retry_the_fold() {
+    let src = r"my xs = (0..<131).map: \i -> (i,i)
+my add s (x,y) = s+x-y
+say: xs.fold 9223372036854775800 add";
+    let r = trial(src, "9223372036854775800\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}
+
+#[test]
+fn signed_steps_preserve_comparison_edges_and_terminal_divisors() {
+    let src = r"my xs = (0..<257).map: \i -> (std::int::mod (2711-37*i) (-101), i-53)
+my pick s (x,y) = if x < y: s+x*y else: s-x
+my run seed d = xs.fold seed: \s (x,y) -> std::int::div (s+7*x+y) d
+my rem s (x,y) = std::int::mod (s-x*y) (-37)
+my a = xs.fold 17 pick
+my b = run a (-3)
+say: (a,b,run b 7,xs.fold b rem)";
+    let rows: Vec<_> = (0..257_i64)
+        .map(|i| ((2711 - 37 * i) % -101, i - 53))
+        .collect();
+    let a = rows
+        .iter()
+        .fold(17, |s, &(x, y)| if x < y { s + x * y } else { s - x });
+    let run = |seed: i64, d: i64| rows.iter().fold(seed, |s, &(x, y)| (s + 7 * x + y) / d);
+    let b = run(a, -3);
+    let r = rows.iter().fold(b, |s, &(x, y)| (s - x * y) % -37);
+    let expected = (a, b, run(b, 7), r);
+    let report = trial(src, &format!("{expected:?}\n"));
+    assert_eq!((report.ssa_steps, report.ssa_rollbacks), (4 * 257, 0));
+}
+
+#[test]
+fn division_cannot_hide_an_overflow_in_the_first_numerator() {
+    let src = r"my xs = (0..<131).map: \i -> (i+1,2*i)
+my step s (x,y) = std::int::div (s+x-y) 2
+say: xs.fold 9223372036854775807 step";
+    let expected = (0..131_i128).fold(i64::MAX as i128, |s, i| (s + (i + 1) - 2 * i) / 2);
+    let r = trial(src, &format!("{expected}\n"));
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}

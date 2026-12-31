@@ -159,6 +159,41 @@ fn document_binding_shadows_only_after_its_definition() {
 }
 
 #[test]
+fn amsmath_arrows_and_argument_punctuation_keep_their_math_roles() {
+    let ml = output(r#"say ('$P iff Q implies R impliedby S$).mathml"#);
+    for arrow in ["⟺", "⟹", "⟸"] {
+        assert!(
+            ml.contains(&format!(
+                "<mo lspace='0.555556em' rspace='0.555556em'>{arrow}</mo>"
+            )),
+            "{ml}"
+        );
+    }
+    let ml = output(r#"say ('$frac(a comma b,c) ","$).mathml"#);
+    assert!(ml.contains("<mi>a</mi><mo>,</mo><mi>b</mi>"), "{ml}");
+    assert!(ml.contains("<mtext>,</mtext>"), "{ml}");
+}
+
+#[test]
+fn dots_follow_the_next_operator_but_explicit_dots_keep_their_height() {
+    let ml = output(r#"say ('$x + dots , n dots + z, dots times y, dots >= x, dots$).mathml"#);
+    assert_eq!(ml.matches("<mo class='dots'>…</mo>").count(), 2, "{ml}");
+    assert_eq!(ml.matches("<mo class='dots'>⋯</mo>").count(), 3, "{ml}");
+    let ml = output(r#"say ('$x + dots.h + y, dots.h.c ,z$).mathml"#);
+    assert!(
+        ml.contains("<mo>…</mo>") && ml.contains("<mo>⋯</mo>"),
+        "{ml}"
+    );
+}
+
+#[test]
+fn math_number_sign_and_text_number_sign_are_distinct() {
+    let ml = output(r##"say ('$hash T "#"$).mathml"##);
+    assert!(ml.contains("<mo>#</mo><mi>T</mi>"), "{ml}");
+    assert!(ml.contains("<mtext>#</mtext>"), "{ml}");
+}
+
+#[test]
 fn named_glyphs_and_ascii_shortcuts_match_their_printed_symbols() {
     let ascii = output(
         r#"say ('$ell^1 subset.eq bb(R) arrow.l.r.double.long alpha * bold(Gamma) bold(italic(X)) <= x <-> y <=> z perp harpoon.tr ast.op.o$).mathml"#,

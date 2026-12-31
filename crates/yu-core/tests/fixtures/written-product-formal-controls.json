@@ -22,5 +22,37 @@
   [
     "our first ((x,_) | (0,x)) = x + 0\nsay: first (5,6)",
     "5\n"
+  ],
+  [
+    "pub f ({a:x}: {a:int})=x\nsay: f {a:3,}",
+    "3\n"
+  ],
+  [
+    "pub f ({cfg:{a:x}}: {cfg:{a:int}})=x\nsay: f {cfg:{a:3,},}",
+    "3\n"
+  ],
+  [
+    "pub f (({a:x},y):({a:int},int))=x+y\nsay: f ({a:3,},4)",
+    "7\n"
+  ],
+  [
+    "type number=int\ntype fields={a:number}\npub f ({a:x}:fields)=x\nsay: f {a:4,}",
+    "4\n"
+  ],
+  [
+    "pub f ({a=5}: {a?:int})=a\nsay: f {}\nsay: f {a:6,}",
+    "5\n6\n"
+  ],
+  [
+    "pub f ({a:0}: {a:int,b:never})=7\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f ({a:0,b}: {a:int,b:never})=7\nsay 2",
+    "2\n"
+  ],
+  [
+    "enum choice = true | false\nuse choice::*\ntype fields={a:bool}\npub f ({a:true}:fields)=7\nsay 2",
+    "2\n"
   ]
 ]

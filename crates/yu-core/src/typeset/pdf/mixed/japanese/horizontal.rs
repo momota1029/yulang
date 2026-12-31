@@ -432,7 +432,7 @@ fn choose(
             let split = points[j].dash.is_some()
                 || points[j].hyphenated
                     && (super::super::runs::continues_word(&p.text, points[j].byte)
-                        || super::super::latin::after_dash(&p.text, points[j].byte));
+                        || super::super::latin::after_dash(p, points[j].byte));
             let prior = if split { divided.or(parents) } else { parents };
             if prior.is_some_and(|p| !p[0].0.is_finite()) {
                 continue;
@@ -746,6 +746,14 @@ pub(in super::super) fn layout(
         || p.composition.bib_label.is_some()
         || p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
+    // The label box on a theorem's first list item also encloses
+    // the heading when the author supplies a custom label.
+    let mut label_end = p.composition.inline_label_end;
+    if p.composition.role == super::Role::Statement
+        && let Some((end, _)) = p.composition.item_label
+    {
+        label_end = label_end.max(end);
+    }
     let item_start = p
         .slide_format
         .filter(|s| s.hang > 0.)
@@ -768,12 +776,17 @@ pub(in super::super) fn layout(
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
+                } else if text == "–" && p.script_mark_at(item.text_range.start)
+                    || p.composition.js_text
+                        && text.starts_with(super::super::spacing::is_japanese_arrow)
+                {
+                    // A literal jsclasses arrow, like a Japanese en dash,
+                    // occupies one zw. In (a)⇒(b) both sides get xkanjiskip.
+                    Ja
                 } else if text == "§"
                     && (p.composition.xe
                         || p.composition.lua_skip.is_some()
-                        || p.section_signs
-                            .binary_search(&item.text_range.start)
-                            .is_ok())
+                        || p.script_mark_at(item.text_range.start))
                     || article && run.face >= 2 && super::super::latin::is_mark(text)
                 {
                     Latin
@@ -874,6 +887,12 @@ pub(in super::super) fn layout(
                     return None;
                 }
                 after.width = f64::from(glue.width) * unit * 0.001;
+                if p.article_head_space == Some(item.text_range.start) {
+                    // The class has already scaled amsthm's 5pt by the
+                    // document magnification. Both flexible parts are 1pt.
+                    after.stretch = after.width / 5.;
+                    after.shrink = after.width / 5.;
+                }
                 if let Some((start, excess)) = p.composition.label_overhang
                     && start == k
                 {
@@ -1006,6 +1025,7 @@ pub(in super::super) fn layout(
             let w = if p.inline_advances.is_some() {
                 match cut {
                     Relation(278) => unit * 5. / 18.,
+                    Relation(556) => unit * 10. / 18.,
                     Binary(222) => unit * 4. / 18.,
                     _ => f64::from(cut.space()) * unit / 1000.,
                 }
@@ -1226,7 +1246,7 @@ pub(in super::super) fn layout(
         };
         // The leading theorem and its list label form one natural-width
         // box. Only the text that follows participates in justification.
-        if item.text_range.start < p.composition.inline_label_end {
+        if item.text_range.start < label_end {
             before.stretch = 0.;
             before.shrink = 0.;
             after.stretch = 0.;
@@ -1287,7 +1307,7 @@ pub(in super::super) fn layout(
     let mut points = Vec::with_capacity(pieces.len() + 1);
     points.push(Boundary::default());
     for piece in pieces {
-        if !piece.hard && piece.end < p.composition.inline_label_end {
+        if !piece.hard && piece.end < label_end {
             continue;
         }
         // amsart's \author@andify prefers the comma before the final
@@ -1383,6 +1403,18 @@ pub(in super::super) fn layout(
                 let right = f64::from(b.x_max) / f64::from(face.units_per_em());
                 (m.after.width - em(i) * (right + f64::from(m.offset))).clamp(0., m.after.width)
             })
+        } else if !p.composition.italic_ends.is_empty()
+            && !p.composition.xe
+            && !p.composition.lua
+            && !piece.hard
+            && piece.end == piece.visible
+            && visible > 0
+            && metrics[visible - 1].class == Latin
+            && metrics.get(visible).is_some_and(|m| m.class.japanese())
+        {
+            let i = visible - 1;
+            let range = g.items[i].text_range.clone();
+            em(i) * super::super::latin::trailing_correction(p, p.runs[owners[i]].face, range)
         } else {
             0.
         };
@@ -1400,7 +1432,7 @@ pub(in super::super) fn layout(
                 && !piece.hard
                 && piece.visible == piece.end
                 && (p.text[..piece.end].ends_with(['-', '‐'])
-                    || tex_paragraph && super::super::latin::after_dash(&p.text, piece.end)),
+                    || tex_paragraph && super::super::latin::after_dash(p, piece.end)),
             dash: None,
         });
     }

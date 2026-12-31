@@ -334,9 +334,9 @@ pub struct Paragraph {
     // Additional space after the line containing each UTF-8 boundary.
     slide_skips: Vec<(usize, u32)>,
     line_gaps: Vec<(usize, i32)>,
-    // Explicit Latin signs in a paragraph which can also contain
-    // full-width Japanese § characters.
-    section_signs: Vec<usize>,
+    // Byte positions of explicitly Latin § and Japanese –. The same
+    // paragraph may contain their unmarked counterparts.
+    script_signs: Vec<usize>,
     slide_format: Option<slides::Format>,
     // Extra alignment spacing in thousandths of a TeX point.
     slide_alignment: Option<SlideAlignment>,
@@ -554,7 +554,16 @@ impl Paragraph {
     }
 
     pub fn mark_section_sign(&mut self) {
-        self.section_signs.push(self.text.len());
+        self.mark_script_sign();
+    }
+
+    /// The next character is an explicit Latin § or Japanese en dash.
+    pub fn mark_script_sign(&mut self) {
+        self.script_signs.push(self.text.len());
+    }
+
+    fn script_mark_at(&self, byte: usize) -> bool {
+        self.script_signs.binary_search(&byte).is_ok()
     }
 
     /// A zero-based body font and optional size in points. Coalesce adjacent
@@ -1066,6 +1075,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
     geo.breaks = book.policy();
     geo.display_margin = (japanese::display_margin(book) / geo.scale).floor() as u32;
+    geo.display_shift = (japanese::display_shift(book) / geo.scale).floor() as u32;
     if book.composition.is_some() {
         // A full-width rule and a row of whole ems round upwards in the
         // shaper. Use the same unit and rounding for fractional frames.
@@ -1098,7 +1108,13 @@ pub fn layout_book_deferred<T: BookTarget>(
             &geo
         }
     };
-    let columns = japanese::table::fit_columns(paragraphs, data, geometry, max_pieces)?;
+    let columns = japanese::table::fit_columns(
+        paragraphs,
+        data,
+        geometry,
+        japanese::table_margin(book),
+        max_pieces,
+    )?;
     let paragraphs = columns.as_deref().unwrap_or(paragraphs);
     let labels = slides::fit_labels(paragraphs, &mut shapers)?;
     let paragraphs = labels.as_deref().unwrap_or(paragraphs);

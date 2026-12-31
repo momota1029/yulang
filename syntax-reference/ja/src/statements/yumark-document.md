@@ -335,6 +335,20 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
+単独の別行数式が余白を使うときも、通常は紙の左右に1emずつ残す。
+番号のない式が右余白だけでは収まらないときは、文字を縮めずに1行で収まるなら、必要な分だけ最大1em左に寄せる。
+`jsarticle(overfull="tex", manuscript::get())`を指定すると、式の左端を保ち、左右どちらのページでも紙に収まる範囲で右端の1emも使う。
+この指定はTeX式で組む段落のはみ出しにも効く。
+表、枠内の数式、段組みの数式と`display_breaks="yumark"`の数式が使う余白は変わらない。
+
+和文の段落でダッシュを全角の幅で組むときは、`std::mark::print`の`ja_dash`を使って`Arzelà\ja_dash;Ascoli`と書く。
+upLaTeXに書き出すと`Arzelà–Ascoli`になる。
+欧文の単語をつなぐ通常の`--`と`–`は欧文の幅を保ち、TeXには`--`で書き出す。
+
+和文のjs系の本文では、`← ↑ → ↓ ↔ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇔`を直接書くと和文書体の全角で組む。
+たとえば`(a)⇒(b)`は矢印の両側に和欧文間の空きが入り、TeXにも同じ文字で書き出す。
+数式では`$ P => Q $`が`\Rightarrow`、`$ P implies Q $`が`\implies`になる。
+
 AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は TeX の `:` と同じ関係記号になる。
 たとえば `jsarticle` では `$ f:X arrow.r Y $` を `$f:X\to Y$` として組む。
 写像の `\colon` に対応する書き方は `$ f colon X arrow.r Y $`。
@@ -345,6 +359,24 @@ AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は Te
 `$ X perp Y $` の `perp` は TeX の `\perp` に対応し、関係記号として前後を空ける。
 `⊥` を直接書いても同じ意味になる。単独の記号 `\bot` と `\top` には `bot` と `top` を使う。
 たとえば `$ a bot b $` と `$ a perp b $` は記号の形が同じでも組版時の間隔が異なる。
+
+`$ P iff Q $`の`iff`は`\iff`、`implies`と`impliedby`はそれぞれ`\implies`と`\impliedby`に対応する。
+どれも長い二重矢印の左右に5muずつ空きを加える。
+矢印だけを置くときは`arrow.l.r.double.long`、`arrow.r.double.long`、`arrow.l.double.long`を使う。
+
+引数の中で数式のコンマを打つには`comma`と書く。
+たとえば`inline(a comma b)`は`inline`に式を1つ渡し、TeXにはコンマを`,`で書き出す。
+引数の外では従来どおり`$ a,b $`と書ける。
+`","`と引用符で囲むと本文用のコンマになる。
+
+数式の`\#T`は`$ hash T $`と書く。
+定理の本文が斜体でも、番号記号は立体の数式書体で組む。
+`"#"`は周囲の本文書体を使う。
+
+`$ 1,2,dots $`や`$ a+dots+b $`では、次の記号に応じて三点リーダーの高さを選ぶ。
+後者は加算記号の前なので、点が中央に並ぶ。
+TeXには`\dots`と書き出すため、TeX側で次の記号を編集したときも高さが切り替わる。
+高さを固定するときは`\ldots`を`dots.h`、`\cdots`を`dots.h.c`と書く。
 
 `amsart(mathtools=true, manuscript::get())` は、`underbrace` と `overbrace`
 の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
@@ -410,9 +442,18 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 `\text_box(align="center", 8, 6, 72, 4, ink(0,0,0))[題]` の4番目の寸法は文字サイズ。
 `\speaker_notes{…}` は投影面に出さない。
 
+`std::mark::ams::theorem`の証明と、`std::mark::js`の`newproof`で宣言した証明では、
+`\proof(title="[First case]", upright=true):`で見出しだけを立体にする。
+TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
+終止符は証明環境が補う。
+証明の本文と、次の証明の見出しは元の書体を保つ。
+
 `std::mark::ams::theorem` で参照や数式を含む証明の見出しには、証明の冒頭で
 `\proof_heading[Proof for $x = 0$.]` を使う。`\qed_here()` は直前の別行式に証明の終端記号を置く。
 `std::mark::bibliography` の `\bib_at("key", "p. 15")` はその引用だけにページを添える。
+節記号や数式を添えるときは`\bib_note("key")[\section_sign;3$ frac(1,2) $.1]`と書く。
+`std::mark::print`の`\section_sign;`は欧文書体の節記号で、TeXの引用注にも`\S`で戻る。
+和文書体の`§`を使うときはそのまま書く。
 `\bibliography_as(english_reference, books)` で英語の項目書式を指定できる。
 手入力の `\bibitem` は `\reference_list("References"){…}` または `\reference_section("参考文献"){…}` にまとめる。
 

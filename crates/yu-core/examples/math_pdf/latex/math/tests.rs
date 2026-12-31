@@ -1,6 +1,31 @@
 use super::formula;
 
 #[test]
+fn only_automatic_ellipses_follow_the_next_operator() {
+    for (glyph, explicit) in [("…", r"\ldots"), ("⋯", r"\cdots")] {
+        let marked = format!("<mo class='dots'>{glyph}</mo>");
+        assert_eq!(formula(&marked).unwrap(), r"\dots");
+        assert_eq!(formula(&format!("<mo>{glyph}</mo>")).unwrap(), explicit);
+    }
+    assert!(formula("<mo class='dots'>+</mo>").is_err());
+}
+
+#[test]
+fn amsmath_implications_are_distinct_from_long_relation_arrows() {
+    for (arrow, ams, plain) in [
+        ("⟺", r"\iff", r"\Longleftrightarrow"),
+        ("⟹", r"\implies", r"\Longrightarrow"),
+        ("⟸", r"\impliedby", r"\Longleftarrow"),
+    ] {
+        let marked = format!("<mo lspace='0.555556em' rspace='0.555556em'>{arrow}</mo>");
+        assert_eq!(formula(&marked).unwrap(), ams);
+        assert_eq!(formula(&format!("<mo>{arrow}</mo>")).unwrap(), plain);
+        assert!(formula(&marked.replace(arrow, "=")).is_err());
+        assert!(formula(&marked.replacen("0.555556em", "1em", 1)).is_err());
+    }
+}
+
+#[test]
 fn upright_words_remain_math_even_for_operator_names() {
     for word in ["Sep", "sin", "F", "GL2"] {
         assert_eq!(

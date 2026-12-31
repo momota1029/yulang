@@ -126,7 +126,10 @@ my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, italic_em:floa
             else if p.content == "italic": nearest(p.target.level*italic_em)
             else if p.content == "upright": p.target.level
             else: thm_gap
-        span {font:p.font,kind:"glue",content:gap.show+" 0 0 1 0 0 1",target:cite "" ""}
+        // Only amsthm's standard heading has 5pt plus 1pt minus 1pt.
+        // Proof and bibliography labels and custom styles are fixed.
+        my tag = if print_flow and not editor_latex and p.content == "theorem": "theorem " else: ""
+        span {font:p.font,kind:"glue",content:tag+gap.show+" 0 0 1 0 0 1",target:cite "" ""}
     else if p.target.family == "layout" and (p.target.name == "proof" or p.target.name == "after-proof"):
         structural (p.target.name+" "+(nearest(6000.0*pt)).show) p
     else if p.kind == "statement-end" and p.target.family == "layout":
@@ -977,18 +980,23 @@ pub theorem_style {above = 0.6, below = 0.6, gap = 0.5, mark = "．", italic = f
     make_theorem spec italic mark space before after caption (statement_family series alias) within ref title d
 
 my proof_intro(text: phrase) =
-    phrase {items:text.items + [head_gap "proof"],}
+    my end = if print_flow and not editor_latex: [cue "proof-label-end"] else: []
+    phrase {items:text.items + [head_gap "proof"] + end,}
 pub proof_title(d: _ -> [typography] phrase) =
     if editor_latex: latex_note: d(paper {site:"",})
     else:
         my title = proof_intro: with_body(d(paper {site:"",}),2)
         phrase {items:[head_flag "proof-title"] + title.items,}
-my proof_with bold caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
+my proof_with bold caption {title = caption, mark = true, separate = false, upright = false} (d: _ -> [typography] rows) =
     my body = fragment d
-    my name = (if bold: "bold " else: "normal ") + caption
-    // A bold proof name ends before amsthm inserts its italic period.
+    my name = (if upright: "upright " else: "") + (if bold: "bold " else: "normal ") + caption
+    // A shape change ends before amsthm inserts its italic period.
     my start =
-        if bold and title == caption:
+        if upright:
+            my word = with_body(head_text title,0)
+            my period = with_body(head_text(proof_period title),2)
+            proof_intro: phrase {items:word.items+period.items,}
+        else if bold and title == caption:
             my heavy = change current() {fonts:single 1,}
             my word = span {font:heavy,kind:"text",content:title,target:cite "" ""}
             my period = with_body(head_text ".",2)

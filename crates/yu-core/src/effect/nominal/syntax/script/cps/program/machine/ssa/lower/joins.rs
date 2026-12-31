@@ -76,6 +76,10 @@ impl<const T: bool> Builder<'_, '_, T> {
 
     pub(super) fn list_length(&mut self, list: Term) -> Option<Id> {
         match list {
+            Term::Array(c, version) => {
+                let c = self.current_array(c, version)?;
+                self.emit(Kind::Int, Op::Size(c))
+            }
             Term::List(i) => self.literal(Word::Int(self.products[i].len() as i64)),
             Term::Prefix(_, len) => Some(len),
             _ => None,

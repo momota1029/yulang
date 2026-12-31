@@ -47,7 +47,7 @@ pub qed_here() =
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" "qed-line 399"}],}
 
 // Render the body once, outside the styles of both marks.
-pub proof({title = (if current().english: "Proof" else: "証明"), ink = current().ink, heading_font = (if current().english: single 2 else: current().fonts)}, d: _ -> [typography] _) =
+pub proof({title = (if current().english: "Proof" else: "証明"), ink = current().ink, heading_font = (if current().english: single 2 else: current().fonts), upright = false}, d: _ -> [typography] _) =
     my body = fragment d
     my p = paper {site:"",}
     my $rich = false
@@ -58,8 +58,15 @@ pub proof({title = (if current().english: "Proof" else: "証明"), ink = current
     // The printed class reserves a fixed 5pt gap. HTML keeps the space
     // in the label run so it inherits the heading font and point size.
     my fixed = current().english and print_flow
-    my intro = if $rich: "" else if current().english: title+(if fixed: "." else: ". ") else: title+"　"
-    my label = color(with_family(p.render_inline intro, heading_font), ink)
+    my explicit = upright and not $rich
+    my period = if explicit: proof_period title else: "."
+    my suffix = if current().english: period + (if fixed: "" else: " ") else: "　"
+    my heading = if explicit:
+        my word = with_family(p.render_inline title, single 0)
+        my punct = with_family(p.render_inline suffix, heading_font)
+        phrase {items:word.items + punct.items,}
+    else: with_family(p.render_inline(if $rich: "" else: title+suffix), heading_font)
+    my label = color(heading, ink)
     my start = if fixed: phrase {items:label.items + [proof_space],} else: label
     my marked = case body.items:
         [first,..rest] -> if $rich: body.items
@@ -77,7 +84,8 @@ pub proof({title = (if current().english: "Proof" else: "証明"), ink = current
     my mark = color(p.render_inline "□", ink)
     my end = phrase {items:[space] + mark.items,}
     my tail = if not $automatic: [] else if $inline: end.items else: (p.render_block end).items
-    if editor_latex: latex_proof title true body
+    if editor_latex and explicit: latex_named_proof "upright " title true body
+    else if editor_latex: latex_proof title true body
     else if current().english:
         my end = span {font:current(),kind:"statement-end",content:"proof",target:cite "" ""}
         case marked:

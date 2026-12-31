@@ -55,15 +55,15 @@ fn adjacent(c: char) -> bool {
     c.is_ascii_graphic() || super::spacing::western(c) || c == '\u{fffc}'
 }
 
-pub(super) fn before_dash(text: &str, end: usize) -> bool {
-    let (left, right) = text.split_at(end);
-    right.starts_with(['–', '—']) && left.ends_with(adjacent)
+pub(super) fn before_dash(p: &Paragraph, end: usize) -> bool {
+    let (left, right) = p.text.split_at(end);
+    right.starts_with(['–', '—']) && left.ends_with(adjacent) && !p.script_mark_at(end)
 }
 
-pub(super) fn after_dash(text: &str, end: usize) -> bool {
-    let (left, right) = text.split_at(end);
+pub(super) fn after_dash(p: &Paragraph, end: usize) -> bool {
+    let (left, right) = p.text.split_at(end);
     left.strip_suffix(['–', '—'])
-        .is_some_and(|s| s.ends_with(adjacent))
+        .is_some_and(|s| s.ends_with(adjacent) && !p.script_mark_at(s.len()))
         && right.starts_with(adjacent)
 }
 
@@ -75,11 +75,19 @@ fn unspaced_western_ligatures_only_allow_a_break_after_the_dash() {
         ("café", "—", "a"),
         ("a", "—", "\u{fffc}"),
     ] {
-        let text = format!("{a}{mid}{b}");
-        assert!(before_dash(&text, a.len()));
-        assert!(!after_dash(&text, a.len()));
-        assert!(!before_dash(&text, a.len() + mid.len()));
-        assert!(after_dash(&text, a.len() + mid.len()));
+        let mut p = Paragraph {
+            text: format!("{a}{mid}{b}"),
+            ..Paragraph::default()
+        };
+        assert!(before_dash(&p, a.len()));
+        assert!(!after_dash(&p, a.len()));
+        assert!(!before_dash(&p, a.len() + mid.len()));
+        assert!(after_dash(&p, a.len() + mid.len()));
+        if mid == "–" {
+            p.script_signs.push(a.len());
+            assert!(!before_dash(&p, a.len()));
+            assert!(!after_dash(&p, a.len() + mid.len()));
+        }
     }
     for (a, b) in [
         ("North-", "South"),
@@ -89,8 +97,12 @@ fn unspaced_western_ligatures_only_allow_a_break_after_the_dash() {
         ("語", "—字"),
         ("a—", ""),
     ] {
-        assert!(!before_dash(&format!("{a}{b}"), a.len()));
-        assert!(!after_dash(&format!("{a}{b}"), a.len()));
+        let p = Paragraph {
+            text: format!("{a}{b}"),
+            ..Paragraph::default()
+        };
+        assert!(!before_dash(&p, a.len()));
+        assert!(!after_dash(&p, a.len()));
     }
 }
 
@@ -455,7 +467,7 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
 }
 
 fn letter(p: &Paragraph, face: usize, text: &str) -> Option<Letter> {
-    if text == "§" && !p.lmodern && !p.section_signs.is_empty() {
+    if text == "§" && !p.lmodern && p.script_signs.iter().any(|&i| p.text[i..].starts_with('§')) {
         return Letter::section(face, p.composition.large_section());
     }
     Letter::read(face, p.lmodern, text)
@@ -466,6 +478,33 @@ pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> O
     let [_, up, down, _] = letter(p, face, text)?.metrics(face, p.lmodern)?;
     let scale = |n: i32| (f64::from(n) * f64::from(size) * 1000. / EM).round() as u64;
     Some((scale(up), scale(down)))
+}
+
+// LaTeX inserts \/ at the end of an italic span unless immediately
+// followed by a period or a comma.
+fn corrected(p: &Paragraph, face: usize, end: usize) -> bool {
+    (17..MONO).contains(&face)
+        && (p.article_corrections.binary_search(&end).is_ok()
+            || p.composition.italic_ends.binary_search(&end).is_ok()
+                && !p.text[end..].starts_with(['.', ',']))
+}
+
+/// An explicit italic correction immediately before pTeX's inter-script
+/// glue is discarded when TeX breaks at that kern.
+pub(super) fn trailing_correction(
+    p: &Paragraph,
+    slot: usize,
+    range: std::ops::Range<usize>,
+) -> f64 {
+    if let Some(face) = metric_face(p, slot)
+        && corrected(p, face, range.end)
+        && let Some(c) = letter(p, face, &p.text[range])
+        && let Some([_, _, _, correction]) = c.metrics(face, p.lmodern)
+    {
+        f64::from(correction) / EM
+    } else {
+        0.
+    }
 }
 
 /// A discretionary replaces the next letter by a printed dash. The
@@ -527,13 +566,7 @@ pub(super) fn advances(
                 .get(i + 1)
                 .and_then(|next| Letter::read(face, p.lmodern, &p.text[next.text_range.clone()]))
                 .map_or(0, |right| c.kern(face, p.lmodern, right));
-            // LaTeX inserts \/ at the end of an italic span unless
-            // immediately followed by a period or a comma.
-            let italic = if (17..MONO).contains(&face)
-                && (p.article_corrections.binary_search(&range.end).is_ok()
-                    || p.composition.italic_ends.binary_search(&range.end).is_ok()
-                        && !p.text[range.end..].starts_with(['.', ',']))
-            {
+            let italic = if corrected(p, face, range.end) {
                 correction
             } else {
                 0

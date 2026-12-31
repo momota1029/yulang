@@ -109,3 +109,102 @@ fn written_product_formals_match_at_the_cli_boundary() {
         }
     }
 }
+
+// The field type can come from another module, but the interpretation
+// of true in the pattern belongs to the caller. An opened constructor
+// is not a builtin literal; leave that case to ordinary pattern typing.
+#[test]
+fn record_aliases_keep_the_pattern_scope() {
+    let cases: Vec<(String, bool)> =
+        serde_json::from_str(include_str!("fixtures/written-product-formal-lexical.json")).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lexical.yu");
+    for (source, literal) in cases {
+        let start = source.rfind("true").unwrap();
+        let range = start..start + "true".len();
+        let script = lib.compile_script(source.clone().into());
+        let inspection = lib.inspect_script(source.clone().into());
+        let cps = lib.compile_cps_program_at(source.clone().into(), None);
+        if literal {
+            let Err(Error::Script(cps)) = cps else {
+                panic!("expected the source check to reject {source}")
+            };
+            for issue in [
+                script.err().expect(&source),
+                inspection.err().expect(&source),
+                cps,
+            ] {
+                assert_eq!(
+                    issue.cause,
+                    Cause::RefutableParameter,
+                    "{source}: {issue:?}"
+                );
+                assert_eq!(issue.range, range, "{source}");
+            }
+        } else {
+            let (inspected, _) = inspection.unwrap_or_else(|e| panic!("{source}: {e:?}"));
+            for executable in [
+                script.unwrap_or_else(|e| panic!("{source}: {e:?}")),
+                inspected,
+            ] {
+                let mut stdout = Vec::new();
+                executable.run(&mut stdout, 65536).unwrap();
+                assert_eq!(stdout, b"2\n", "{source}");
+            }
+            // Inline modules may still be outside the experimental
+            // runtime subset, but the source check must accept them.
+            match cps {
+                Ok(program) => assert_eq!(program.run(65536).unwrap(), b"2\n"),
+                Err(Error::OutsideSubset(issue)) => {
+                    assert_eq!(
+                        format!("{:?}", issue.cause),
+                        "Unsupported(ModDeclaration)",
+                        "{source}"
+                    );
+                }
+                Err(error) => panic!("{source}: {error:?}"),
+            }
+        }
+        fs::write(&path, &source).unwrap();
+        for mode in [
+            vec!["run"],
+            vec!["check", "--types-full"],
+            #[cfg(feature = "cps-experiment")]
+            vec!["run", "--experimental-cps"],
+        ] {
+            let run = mode[0] == "run";
+            let experimental = mode.contains(&"--experimental-cps");
+            let out = Command::new(env!("CARGO_BIN_EXE_yuami"))
+                .args(mode)
+                .arg(&path)
+                .output()
+                .unwrap();
+            if literal {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(!out.status.success() && out.stdout.is_empty(), "{source}");
+                assert!(
+                    stderr.contains(&format!(
+                        ":{start}..{}: RefutableParameter",
+                        start + "true".len()
+                    )),
+                    "{source}: {stderr}"
+                );
+            } else if experimental && !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    stderr.contains(
+                        "outside the experimental CPS subset (Unsupported(ModDeclaration))"
+                    ),
+                    "{source}: {stderr}"
+                );
+                assert!(out.stdout.is_empty(), "{source}");
+            } else {
+                assert!(out.status.success(), "{source}: {out:?}");
+                if run {
+                    assert_eq!(out.stdout, b"2\n", "{source}");
+                }
+            }
+        }
+    }
+}

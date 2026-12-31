@@ -43,7 +43,7 @@ impl<const T: bool> Machine<'_, T> {
         exit: usize,
     ) -> Option<Run<()>> {
         let rows = self.read(sequence).ok()?;
-        let len = match rows.integer_pairs() {
+        let len = match rows.pair_rows() {
             Some(pairs) => pairs.len(),
             None => {
                 let (layout, words) = rows.product_words()?;
@@ -120,6 +120,15 @@ impl<const T: bool> Machine<'_, T> {
         len: usize,
         direct: impl FnOnce() -> Option<V>,
     ) -> Option<V> {
+        if MAP
+            && len < native::THRESHOLD
+            && self.p.ssa.first_range(self.pc)
+            && native::Executable::cold()
+        {
+            // This direct traversal does not contribute to plan heat.
+            // On subsequent visits the usual promotion rules apply.
+            return direct();
+        }
         let Some((body, mut args)) = self.integer_range_plan::<MAP>() else {
             return direct();
         };

@@ -29,7 +29,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     Some(V::Small(0))
                 )
                 && let Ok(rows) = self.read(seq)
-                && (rows.integer_pairs().is_some() || rows.product_words().is_some())
+                && (rows.pair_rows().is_some() || rows.product_words().is_some())
             {
                 return self.ssa_loop(0, rows.len()?, item, exit, Some(seq));
             }

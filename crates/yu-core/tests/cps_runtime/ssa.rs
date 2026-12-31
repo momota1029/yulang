@@ -363,3 +363,6 @@ say: total(numbers 65536, 1)"#,
 
 #[path = "ssa/pairs.rs"]
 mod pairs;
+
+#[path = "ssa/memory.rs"]
+mod memory;

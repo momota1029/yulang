@@ -122,7 +122,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && plan.prefix.is_empty()
             && let (lower::Input::Field(k), Action::Insert(lower::Input::Field(v))) =
                 (plan.key, &plan.action)
-            && let Some(rows) = source.integer_pairs()
+            && let Some((owner, _)) = source.pair_owner()
+            && let Some(rows) = owner.integer_pairs()
         {
             let mut rest = rows;
             if layout.empty(&result) {

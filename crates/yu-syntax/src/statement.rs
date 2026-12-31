@@ -785,8 +785,11 @@ pub(super) fn where_clause_normalized(
             fence,
             ambient,
         );
+        // The Type child can finish at an ambient statement boundary;
+        // only an actual token here can start a second type in this goal.
         // In an inline clause a final colon before the line break belongs to the impl body.
-        if token_kind(&item) == Some(TokenKind::Colon)
+        if !item.payload_view().is_boundary()
+            && token_kind(&item) == Some(TokenKind::Colon)
             && !implicit_delimited_newline(baseline, item.leading_view())
             && !(inline_impl && crate::declaration::colon_ends_line(i.rb(), item_origin, fence))
         {
@@ -801,7 +804,8 @@ pub(super) fn where_clause_normalized(
                 ambient,
             );
         }
-        if token_kind(&item) != Some(TokenKind::Comma)
+        if item.payload_view().is_boundary()
+            || token_kind(&item) != Some(TokenKind::Comma)
             || implicit_delimited_newline(baseline, item.leading_view())
         {
             break;

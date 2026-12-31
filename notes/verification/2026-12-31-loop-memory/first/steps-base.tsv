@@ -1,0 +1,12 @@
+case	steps	native	requests	stops	rollbacks
+bfs	0	0	0	0	0
+bound	0	0	0	0	0
+inline	0	0	0	0	0
+knapsack	0	0	0	0	0
+negative	0	0	0	0	0
+offset	0	0	0	0	0
+open	0	0	0	0	0
+pairs	2048	2048	0	0	0
+queue	0	0	0	0	0
+reply	0	0	0	0	0
+variable	2048	2048	0	0	0

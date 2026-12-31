@@ -163,16 +163,18 @@ impl Texts {
         if source.contains("infer(") || source.contains("class='infer'") {
             slots.push(("sc".to_owned(), 5));
         }
-        let mixed = !slides
-            && strings
-                .iter()
-                .any(|s| s.chars().any(japanese) && s.bytes().any(|c| c.is_ascii_alphanumeric()));
+        let mixed = !slides && strings.iter().any(|s| mixed_text(s));
         if needs_roman(source)
             || mixed
             || !slides
-                && strings
-                    .iter()
-                    .any(|s| s.chars().any(char::is_alphabetic) && !s.chars().any(japanese))
+                && strings.iter().any(|s| {
+                    // A comma, a digit or a space can be the only text
+                    // in a formula. Its face must not depend on another
+                    // formula happening to contain a Latin letter.
+                    !s.is_empty()
+                        && (s.is_ascii()
+                            || s.chars().any(char::is_alphabetic) && !s.chars().any(japanese))
+                })
         {
             slots.extend([
                 ("rm7".to_owned(), 6),
@@ -182,7 +184,12 @@ impl Texts {
                 ("rm12".to_owned(), 12),
             ]);
         }
-        let italic = source.contains(r"\tex_italic[") || source.contains(r"\textit[");
+        // JS theorems set body 2 without spelling \textit. A standalone
+        // \text{on } must use the same optical italic as a mixed run.
+        // The renderer still selects the face locally for each occurrence.
+        let italic = source.contains(r"\tex_italic[")
+            || source.contains(r"\textit[")
+            || !slides && (source.contains(r"\italic[") || source.contains("newtheorem"));
         if (italic || mixed)
             && let Some(start) = extended.italic
         {
@@ -497,6 +504,12 @@ fn japanese(c: char) -> bool {
         | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{323af}')
 }
 
+// In \text{ とする} the space itself is Roman. It must not switch
+// the entire Japanese part from the class's zw to the larger text em.
+fn mixed_text(text: &str) -> bool {
+    text.chars().any(japanese) && text.bytes().any(|c| c.is_ascii_alphanumeric() || c == b' ')
+}
+
 // Split simple Japanese/Roman math text once per distinct literal. The
 // regular pool supplies the glyphs for each part, including optical Roman
 // sizes. Each descriptor records the inter-script gap and the face key.
@@ -508,8 +521,7 @@ fn mixed_literals(strings: &mut BTreeSet<String>, latin: &mut BTreeSet<String>) 
             entries.push(format!("js:{text}<kanji"));
             continue;
         }
-        if !text.chars().any(japanese)
-            || !text.bytes().any(|b| b.is_ascii_alphanumeric())
+        if !mixed_text(text)
             || !text.chars().all(|c| {
                 c.is_ascii_alphanumeric()
                     || matches!(c, ' ' | '-')
@@ -1004,10 +1016,18 @@ mod tests {
 
     #[test]
     fn mixed_formula_runs_keep_explicit_blanks_and_omit_a_second_gap() {
-        let mut strings = [" はBorelで ", "条件 A", "日本語", "text", "数式<test"]
-            .map(str::to_owned)
-            .into_iter()
-            .collect();
+        let mut strings = [
+            " はBorelで ",
+            "条件 A",
+            "日本語",
+            "text",
+            "数式<test",
+            " 条件 ",
+            "上 下",
+        ]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
         let mut latin = std::collections::BTreeSet::new();
         let runs = super::mixed_literals(&mut strings, &mut latin);
         assert_eq!(latin, [" ", " A", "Borel"].map(str::to_owned).into());
@@ -1015,11 +1035,32 @@ mod tests {
             runs,
             [
                 "js: はBorelで <0:rm: \t0:0:は\t250:rm:Borel\t250:0:で\t0:rm: ",
+                "js: 条件 <0:rm: \t0:0:条件\t0:rm: ",
+                "js:上 下<0:0:上\t0:rm: \t0:0:下",
                 "js:日本語<kanji",
                 "js:条件 A<0:0:条件\t0:rm: A",
             ]
         );
         assert!(strings.contains("Borel") && strings.contains("は") && strings.contains(" A"));
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS with jsclasses optical faces"]
+    fn punctuation_alone_requests_roman_metrics_in_japanese_math() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(
+            super::ROMAN
+                .into_iter()
+                .chain(super::JAPANESE)
+                .map(|(name, _)| std::fs::read(dir.join(name)).unwrap()),
+        );
+        for text in [",", "2", " "] {
+            let mut args = vec!["--flow".to_owned()];
+            let strings = [text.to_owned()].into_iter().collect();
+            super::Texts::prepare_flow(&faces, &mut args, strings, "use std::mark::js::*");
+            assert!(args[2].contains(&format!("rm10:{text}<")), "{}", args[2]);
+        }
     }
 
     #[test]

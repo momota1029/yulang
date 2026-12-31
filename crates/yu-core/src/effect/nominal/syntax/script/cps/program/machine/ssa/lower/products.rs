@@ -71,7 +71,9 @@ impl<const T: bool> Builder<'_, '_, T> {
     }
 
     pub(super) fn product(&mut self, k: &Continuation, id: u32) -> Option<Term> {
+        // Reading an external field can itself introduce tuple rows.
         let n = self.products.len();
+        self.products.push(Vec::new());
         let mut values = Vec::new();
         let t = match &self.p.products[id as usize] {
             Product::List(xs) if xs.len() <= 16 => {
@@ -104,7 +106,7 @@ impl<const T: bool> Builder<'_, '_, T> {
             }
             _ => return None,
         };
-        self.products.push(values);
+        self.products[n] = values;
         Some(t)
     }
 
@@ -117,7 +119,7 @@ impl<const T: bool> Builder<'_, '_, T> {
     ) -> Option<usize> {
         let (pos, exit, rows, enter) = match self.p.code[step] {
             Instr::Step(dst, seq, Src::Local(pos), exit) if dst == pos + 1 => {
-                let (Term::List(items) | Term::Range(items)) = self.read(k, seq)? else {
+                let (Term::List(items) | Term::Range(items)) = self.iterable(k, seq)? else {
                     return None;
                 };
                 let mut enter = step + 1;
@@ -187,7 +189,7 @@ impl<const T: bool> Builder<'_, '_, T> {
     }
 }
 
-// Expand only a bounded, already evaluated literal sequence. Each
+// Expand only a bounded, already evaluated sequence. Each
 // application gets the previous answer, even when the outer accumulator
 // participates only after the last inner item.
 impl<const T: bool> Builder<'_, '_, T> {
@@ -217,7 +219,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         {
             return None;
         }
-        let (i, len) = match self.read(k, seq)? {
+        let (i, len) = match self.iterable(k, seq)? {
             Term::List(i) | Term::Range(i) => (i, None),
             Term::Prefix(i, n) => (i, Some(n)),
             _ => return None,

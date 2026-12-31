@@ -265,6 +265,39 @@ See \cite[Thm.~2--3]{abc} and \cite[$x$]{abc}.
 }
 
 #[test]
+fn latin_section_signs_share_a_citation_note_with_inline_math() {
+    let tex = r"\documentclass{amsart}
+\begin{document}
+\section{Test}
+See \S 6 and \cite[\S6 (i)--(iv)]{abc}.
+By \cite[\textsection{}3$\frac12$.3, \S 4]{abc} and \cite[§5]{abc}.
+Also \cite[\Section{}6]{abc}.
+\end{document}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains(r#"See \section_sign;6 and \bib_note("abc")[\section_sign;6 (i)–(iv)]"#),
+        "{yu}"
+    );
+    assert!(
+        yu.contains(r#"\bib_note("abc")[\section_sign;3$ frac(1,2) $.3, \section_sign;4]"#),
+        "{yu}"
+    );
+    assert!(yu.contains(r#"\bib_at("abc", "§5")"#), "{yu}");
+    assert_eq!(yu.matches(r"\section_sign;").count(), 4, "{yu}");
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(part(tex, &formulas[0], ""), r"$\frac12$");
+    assert_eq!(part(yu, &formulas[0], "yu_"), "$ frac(1,2) $");
+    let latex = render_latex(yu);
+    assert!(latex.contains(r"\cite[\S6 (i)--(iv)]{abc}"), "{latex}");
+    assert!(
+        latex.contains(r"\cite[\S3$ \frac{1}{2} $.3, \S4]{abc}"),
+        "{latex}"
+    );
+}
+
+#[test]
 fn mixed_article_note_preserves_the_citation_and_its_individual_math_sites() {
     let d = draft(
         r"\documentclass{amsart}
@@ -692,10 +725,14 @@ fn explicit_ams_imports_and_escaped_number_sign_render_together() {
 $\dfrac12+\binom nk+\|x\|+\# A$",
     );
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r##"$ dfrac(1,2)+binom(n,k)+|| x ||+"#"A $"##));
+    assert!(
+        yu.contains("$ dfrac(1,2)+binom(n,k)+|| x ||+hash A $"),
+        "{yu}"
+    );
     let text = render_latex(yu);
     assert!(text.contains(r"\Vert x \Vert"), "{text}");
     assert!(text.contains(r"\#"), "{text}");
+    assert!(!text.contains(r"\text{\#}"), "{text}");
 }
 
 #[test]
@@ -1156,15 +1193,17 @@ $\arg; \id{x,y}+\dfrac{x,y}{z}+\begin{bmatrix}x&\vec v\\0&\frac{a,b}{c}\end{bmat
     );
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains(r#"op("arg");"#), "{yu}");
-    assert!(yu.contains(r#"id(x","y)"#), "{yu}");
-    assert!(yu.contains(r#"dfrac(x","y,z)"#), "{yu}");
-    assert!(yu.contains(r#"bmat(x,arrow(v); 0,frac(a","b,c))"#), "{yu}");
+    assert!(yu.contains("id(x comma y)"), "{yu}");
+    assert!(yu.contains("dfrac(x comma y,z)"), "{yu}");
+    assert!(yu.contains("bmat(x,arrow(v); 0,frac(a comma b,c))"), "{yu}");
     let export = render_latex(yu);
     assert!(
         export.contains(r"\begin{bmatrix}") && export.contains(r"\end{bmatrix}"),
         "{export}"
     );
     assert!(export.contains(r"\arg"), "{export}");
+    assert!(export.contains(r"\dfrac{x, y}{z}"), "{export}");
+    assert!(export.contains(r"\frac{a, b}{c}"), "{export}");
 }
 
 #[test]

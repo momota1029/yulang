@@ -1,0 +1,5 @@
+case	version	second_run	portable_both_runs
+repeat	base	1509683	2982448
+repeat	jit	30259	23662
+divide	base	752824	1477900
+divide	jit	753640	1480012

@@ -186,7 +186,18 @@ impl PageStyle {
         } else {
             self.em
         };
-        end + 2000. * quad / self.zw < row.inset
+        // Compare like units on both sides of TeX's predisplay test.
+        // The centered start moves by half the correction to the width.
+        // Wrapped or squeezed rows have their own measured geometry.
+        let mut start = row.inset;
+        if shaped[row.paragraph].wrapped.is_none()
+            && let [run] = p.runs.as_slice()
+            && let super::super::Content::Object(obj) = run.content
+            && let Some(width) = p.inline_advances.as_ref().and_then(|a| a.get(&obj.id))
+        {
+            start += (obj.width as f32 - width) * run.size.unwrap_or(self.em) / (2. * self.zw);
+        }
+        end + 2000. * quad / self.zw < start
     }
 
     // amsthm starts a proof with \par and a trivlist. The opening
@@ -1012,11 +1023,11 @@ impl PageStyle {
                 // ascent of the next line. Older files use one Author
                 // paragraph per row, newer ones have explicit line breaks.
                 let multiline_author = before == Author
-                    && !self.cover
+                    && (!self.cover || role == Date)
                     && self.xe == 0
                     && i >= 2
                     && ps[rest[i - 2].paragraph].composition.role == Author;
-                if role == Date && multiline_author {
+                if role == Date && multiline_author && !self.cover {
                     v = em;
                 }
                 // \@maketitle ends with a centered block and 1.5em of
@@ -1725,7 +1736,22 @@ impl PageStyle {
     ) -> Result<Vec<Region>, Error> {
         let em = self.em;
         let mut breaks = self.chain(rows, ps, shaped, capacity, true)?;
-        super::super::cuts::paragraph_costs(rows, penalties, |i| {
+        let costs = |i: usize| {
+            let block = &ps[i].composition;
+            // jsarticle.cls and ltjsarticle.cls set both registers to
+            // 4000 inside thebibliography. A two-line entry pays both.
+            // Keep stricter document-level prohibitions in force.
+            if block.js_text && block.bib_label.is_some() {
+                super::super::book::ParagraphPenalties {
+                    club: penalties.club.max(4_000),
+                    widow: penalties.widow.max(4_000),
+                    ..penalties
+                }
+            } else {
+                penalties
+            }
+        };
+        super::super::cuts::paragraph_costs(rows, costs, |i| {
             let next = &ps[i].composition;
             next.role == Display && !next.new_par && !next.starts_page()
         });
@@ -2377,6 +2403,7 @@ impl PageStyle {
                     } else if matches!(next.role, Statement | Entry | Node)
                         || next.after_statement
                         || next.after_proof.is_some()
+                        || next.js_text && next.bib_label.is_some() && block.bib_label.is_some()
                     {
                         -51
                     } else {
@@ -2444,9 +2471,15 @@ impl PageStyle {
                         // second legal breakpoint, after the previous depth
                         // has entered the page total. Without it the first
                         // line of a theorem can steal a line on this page.
-                        let depth = rows[at].down.min(mp(self.top_skip) / 2);
-                        let after_label = used(end) + depth + mp(0.5 * self.cv);
-                        cost = cost.min(page_cost(after_label, capacity, stretch, elastic, 0));
+                        let extra = pending_depth(&rows[at]) + mp(0.5 * self.cv);
+                        let after = page_cost(used(end) + extra, capacity, stretch, elastic, 0);
+                        if after <= cost {
+                            // Pack the page at the same breakpoint we
+                            // priced. The fixed skip can force earlier
+                            // display glue to shrink on this page.
+                            depth = extra;
+                            cost = after;
+                        }
                     }
                     #[cfg(feature = "layout-trace")]
                     if layout_trace::japanese() {

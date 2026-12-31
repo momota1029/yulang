@@ -137,9 +137,15 @@ impl<const T: bool> Builder<'_, '_, T> {
                     return Some(Exit::Returned(result));
                 }
                 Binary(dst, op, x, y) => {
-                    let a = self.read(k, x)?.id()?;
-                    let b = self.read(k, y)?.id()?;
-                    (dst, Term::Value(self.binary(op, a, b)?))
+                    let a = self.read(k, x)?;
+                    let b = self.read(k, y)?;
+                    if matches!(a, Term::Array(..)) && op == Arithmetic::Add && pc < limit {
+                        self.append(dst, a, b, self.p.code[pc])?;
+                        pc += 1;
+                        (dst, Term::Dead)
+                    } else {
+                        (dst, Term::Value(self.binary(op, a.id()?, b.id()?)?))
+                    }
                 }
                 Not(dst, x) => {
                     let a = self.read(k, x)?.id()?;
@@ -164,16 +170,9 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let b = self.read(k, y)?.id()?;
                     (dst, Term::Value(self.divide(div, a, b)?))
                 }
-                Load(dst, r) if self.stack.is_empty() => {
-                    let slot = self.cell(r)?;
-                    (dst, Term::Value(k.current(self, slot)))
-                }
-                Store(r, x, path)
-                    if self.stack.is_empty() && self.p.updates[path as usize].is_empty() =>
-                {
-                    let slot = self.cell(r)?;
-                    let v = self.read(k, x)?.id()?;
-                    k.bind(self, slot, v)?;
+                Load(dst, r) if self.stack.is_empty() => (dst, self.load(k, r)?),
+                Store(r, x, path) if self.stack.is_empty() => {
+                    self.store(k, r, x, path)?;
                     continue;
                 }
                 Send(dst, key, x) => {
@@ -237,6 +236,12 @@ impl<const T: bool> Builder<'_, '_, T> {
                 }
                 Unless(x, to) if to >= pc && to <= limit => {
                     let test = self.read(k, x)?.id()?;
+                    if pc < to && self.kind(test) == Kind::Bit && self.exits_loop(k, pc) {
+                        self.emit(Kind::Bit, Op::BreakIf(test, k.installs))?;
+                        self.body.can_break = true;
+                        pc = to;
+                        continue;
+                    }
                     let split = self.split(test)?;
                     let mut other = k.alternative();
                     let yes = self.segment(k, pc, to, d + 1)?;

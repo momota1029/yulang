@@ -131,6 +131,15 @@ pub(super) fn western(c: char) -> bool {
 pub const JAPANESE_OPEN: &str = "「『（［｛〔〈《【〖〘〚";
 pub const JAPANESE_CLOSE: &str = "」』）］｝〕〉》】〗〙〛、。，．";
 
+/// Arrows available as full-width text in the Japanese jsclasses fonts.
+/// Other mathematical arrows may have no corresponding Japanese glyph.
+pub fn is_japanese_arrow(c: char) -> bool {
+    matches!(
+        c,
+        '←' | '↑' | '→' | '↓' | '↔' | '↖' | '↗' | '↘' | '↙' | '⇐' | '⇒' | '⇔'
+    )
+}
+
 fn classify(c: char) -> Class {
     if JAPANESE_OPEN.contains(c) {
         Class::Open

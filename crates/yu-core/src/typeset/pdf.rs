@@ -12,7 +12,9 @@ mod shape;
 pub use shape::{FormulaShaper, FormulaText};
 mod spacing;
 pub(crate) mod words;
-pub use spacing::{JAPANESE_CLOSE, JAPANESE_OPEN, is_letter as is_japanese_letter};
+pub use spacing::{
+    JAPANESE_CLOSE, JAPANESE_OPEN, is_japanese_arrow, is_letter as is_japanese_letter,
+};
 
 /// Dimensions in PDF points. Margins are symmetric on each axis.
 #[derive(Debug, Clone, Deserialize)]
@@ -284,6 +286,9 @@ struct Geometry<'a> {
     /// Extra room for a single display extending into the right margin.
     /// Zero for narrow columns, slides and unframed text.
     display_margin: u32,
+    /// Additional room on the left for an unnumbered display after
+    /// exhausting the right margin. Both are in shaping units.
+    display_shift: u32,
     width: NonZeroU32,
     /// Unrounded line width in PDF points, before the shaper's grid.
     measure: f64,
@@ -357,6 +362,7 @@ impl<'a> Geometry<'a> {
             settings: s,
             breaks: mixed::book::BreakPolicy::default(),
             display_margin: 0,
+            display_shift: 0,
             height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,
             measure: width,

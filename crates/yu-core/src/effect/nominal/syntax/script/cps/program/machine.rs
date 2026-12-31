@@ -725,9 +725,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     let seq = self.read(seq)?;
                     let item = if !TRACE
                         && !self.debugging
-                        && let Some(rows) = seq.integer_pairs()
+                        && let Some(rows) = seq.pair_rows()
                     {
-                        rows.get(i as usize).map(|&row| self.pair_item(row))
+                        rows.get(i as usize).map(|row| self.pair_item(row))
                     } else {
                         seq.step(i as usize)?
                     };
@@ -755,7 +755,31 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 }
                 Load(dst, r) => {
                     let i = self.cell(r)?;
-                    self.write(dst, self.regs[i].clone());
+                    // Index replaces the loaded list in the same slot.
+                    // Its other operand survives the original write, so
+                    // borrow both until the result has been computed.
+                    if !TRACE
+                        && !self.debugging
+                        && let Some(&Index(out, Src::Local(xs), Src::Local(index))) =
+                            self.p.code.get(self.pc)
+                        && out == dst
+                        && xs == dst
+                        && index < dst
+                        && let V::List(..) = self.regs[i]
+                    {
+                        let v = self.regs[i].index(
+                            &self.regs[self.base + index as usize],
+                            &mut self.text_state.positions,
+                        )?;
+                        self.pc += 1;
+                        self.write(dst, v);
+                        #[cfg(test)]
+                        {
+                            self.report.indexed_loads += 1;
+                        }
+                    } else {
+                        self.write(dst, self.regs[i].clone());
+                    }
                 }
                 Store(r, x, path) => self.store(r, x, path)?,
                 Patch(dst, old, x, path) => {

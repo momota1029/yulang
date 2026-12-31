@@ -74,11 +74,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // types and bounds errors to the ordinary instruction.
     pub(super) fn indexed_pair(&self, list: Src, index: Src) -> Option<[i64; 2]> {
         let list = self.read(list).ok()?;
-        let rows = list.integer_pairs()?;
+        let rows = list.pair_rows()?;
         let V::Small(i) = self.read(index).ok()? else {
             return None;
         };
-        rows.get(usize::try_from(i).ok()?).copied()
+        rows.get(usize::try_from(i).ok()?)
     }
 
     pub(super) fn receives(&self, pc: usize, dst: u32, n: u32) -> bool {

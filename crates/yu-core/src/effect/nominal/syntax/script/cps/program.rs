@@ -194,6 +194,8 @@ pub struct Report {
     #[cfg(test)]
     pair_reads: usize,
     #[cfg(test)]
+    indexed_loads: usize,
+    #[cfg(test)]
     pair_maps: usize,
     #[cfg(test)]
     walks: usize,

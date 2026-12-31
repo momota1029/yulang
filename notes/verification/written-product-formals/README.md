@@ -1,7 +1,7 @@
-# Totality in written positional function arguments
+# Totality in written product function arguments
 
 A function parameter must match every value admitted by its written type,
-including when the declaration is unused (§2.1, §3b.5, §4.2).
+including when the declaration is unused (§2.1, §3.4, §3b.3, §3b.5, §4.2).
 
 ```yuami
 pub f((0,x):(int,int)) = x
@@ -9,27 +9,50 @@ say 2
 ```
 
 The argument `(1,2)` belongs to the declared domain but cannot match the
-pattern. Previously the unused declaration could pass and print `2`, although
-an invocation encountered an unsupported integer pattern. The preflight now
-reports `RefutableParameter` at the literal, independently of invocation.
+pattern. Likewise, a record with `a:1` cannot match the argument
+`({a:0}: {a:int})`. The preflight reports `RefutableParameter` at the
+literal in either case, independently of invocation.
 
-For a closed positional product, each component supplies a value witness only
-when its written scalar or Unit type resolves using ordinary lexical
-resolution. This applies both to a written product type and to complete
-component annotations. The check descends through matching nested products
-and reports the first refutable scalar leaf only after all siblings have
-supplied evidence of inhabitance. It deliberately defers an inferred or
-unresolved component, `never`, nominal and record domains, overlapping
-annotations, and product alternatives to their existing pattern typing.
-Thus a product with an uninhabited sibling does not become spuriously
-refutable. Aliases and transparent grouping retain their ordinary meaning.
+Each component of a written product must supply evidence of inhabitance.
+The check descends through closed positional products using either their
+written types or complete component annotations. A required record field
+is checked against its declared type by its label, not by declaration
+order. The other fields, including names bound in shorthand and omitted
+required fields, must also have inhabited written types. In each case,
+resolved scalar or Unit leaves provide witnesses; the first refutable
+leaf is reported only once the complete product's inhabitance is known.
+For example, an unmatched required `never` field does not give a record
+an inhabited domain. Record aliases retain their defining source and
+lexical scopes for their field types; pattern names remain in the caller's scope.
+An opened constructor named `true` is not a builtin Boolean literal, even
+when the written field type came from an alias in another module. Aliases
+and transparent grouping do not change totality.
+The structural alias resolver rejects cycles and limits expanded record
+size. The preflight also bounds its combined written-domain traversal,
+deferring when it cannot establish the witness within that budget.
 
-The resolved product rule in
-`Yulang.ScopedCasePatterns.TotalTyping.pair` composes total component patterns;
-`TotalTyping.matches` proves that such a resolved, typed pattern matches
-every value of its input type. These definitions describe the applicable
-§6 kernel obligation. This patch does not prove that Rust source resolution
-corresponds to the kernel or extend general choice-parameter coverage.
+The preflight defers inferred or unresolved components, `never`, nominal
+domains, optional/open records, repeated field declarations, defaults,
+spreads, overlapping annotations and product alternatives to their existing
+pattern typing. It does not change the optional/default rules, ordinary
+case matching, and the totality of valid product binders.
+
+In the resolved §6 kernel,
+`Yulang.ScopedCasePatterns.TotalTyping.pair` composes total positional
+components and `TotalTyping.field` requires a required field in the input
+type and a total child pattern at that field's type.
+`TotalTyping.matches` (in `lean/Yulang/ScopedCaseTotal.lean`) proves that
+such a resolved, typed pattern matches every value of its input type.
+The check enforces the same necessary totality condition at the written
+source boundary, without adding a kernel rule or claiming that general
+Rust source resolution corresponds to that kernel.
+
+The lexical fixture covers both imported and qualified record aliases,
+with the declaration and pattern scopes interchanged. Normal CLI and
+Playground execute the accepted controls; the experimental CPS frontend
+also checks their source but its inline-module runtime can report
+`OutsideSubset(Unsupported(ModDeclaration))`. Such a result is not a
+successful CPS execution.
 
 Run from the repository root:
 

@@ -157,7 +157,12 @@ def typeset(root, tool, manuscript, original):
     for (p, y, t), (q, z, s) in zip(tex, yu):
         # The automatic dash is drawn separately in Yumark so that
         # selecting both halves of a word preserves the original spelling.
-        if p != q or abs(y - z) > 0.12 or t.removesuffix("-") != s:
+        expected = t.removesuffix("-")
+        if r"\ja_dash;" in manuscript:
+            # dvipdfmx can map the shared Japanese glyph CID 114 back
+            # to U+2012. Native output retains the input U+2013.
+            expected = expected.replace("‒", "–")
+        if p != q or abs(y - z) > 0.12 or expected != s:
             raise ValueError((tex, yu))
     return tex, yu, exported
 
@@ -274,14 +279,17 @@ def check_scripted_pairs(root, tool):
         ("|r-c|", "|r-c|"),
         ("|r-c| |x-y|", "|r-c| |x-y|"),
         ("|r-c|W^2", "|r-c|W^2"),
+        ('|op("dis")_r S-op("dis")_c T|', r"|\operatorname{dis}_r S-\operatorname{dis}_c T|"),
+        ('abs(op("dis")_r S)', r"\lvert\operatorname{dis}_r S\rvert"),
     ]
 
     def body(index):
         return "\n\n".join(f"ここで関数$ {pair[index]} $の値が条件を満たすことを確かめる。"
                            for pair in pairs)
 
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
     typeset(root, tool, YU.replace("@", "0").replace("BODY", body(0)),
-            TEX.replace("@", "0").replace("BODY", body(1)))
+            tex.replace("@", "0").replace("BODY", body(1)))
 
     def positions(pdf):
         xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
@@ -295,6 +303,276 @@ def check_scripted_pairs(root, tool):
     for (c, y, x), (d, v, u) in zip(expected, actual, strict=True):
         if c != d or max(abs(x - u), abs(y - v)) > 0.05:
             raise ValueError(((c, x, y), (d, u, v)))
+
+
+def check_script_measure(root, tool):
+    # A sub-unit error per script accumulates in the first line.
+    # In the second, the centered display clears \predisplaysize by
+    # less than 0.01bp. Both measures must use the same precision.
+    start = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "amsmath,amssymb,")
+    tex = start + ("対象$d_X(x,x')$" * 5) + r"""終。
+
+\noindent ここで$h^2$を用いた場合
+\[
+  \operatorname{Var}(h^2) \leq 4\mathbb{E}[h^2\lVert\nabla h\rVert_2^2] \leq 4\mathbb{E}[h^2] \leq 20.
+\]
+最後の文。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + ("対象$ d_X(x,x^prime) $" * 5) + r"""終。
+
+\noindent()
+
+ここで$ h^2 $を用いた場合
+
+$$ op("Var")(h^2) ≤ 4 bb(E)[h^2 fixed(|| ∇ h ||)_2^2] ≤ 4 bb(E)[h^2] ≤ 20. $$
+
+最後の文。
+"""
+    compare_math_anchors(root, tool, yu, tex, ["終", "最"], .03)
+
+
+def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, "dvipdfmx", "-q", "original.dvi")
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(c, float(ch.get("x")), float(ch.get("y"))) for ch in ET.fromstring(xml).iter("char")
+                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in anchors]
+
+    ref, actual = positions("original"), positions("native")
+    if [c for c, _, _ in ref] != anchors or len(actual) != len(ref) or any(
+            c != d or max(abs(x - u), abs(y - v)) > tolerance
+            for (c, x, y), (d, u, v) in zip(ref, actual)):
+        raise ValueError((ref, actual))
+
+
+def check_inline_atom_spacing(root, tool):
+    # Check the line and position of the script in each example.
+    # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
+    cases = [
+        (7, 'f(A_1 union dots union A_q)', r'f(A_1\cup\dots\cup A_q)'),
+        (9, 'U_n prec.eq_(upright(ab)) V_n', r'U_n\preceq_{\mathrm{ab}} V_n'),
+        (11, 'x =^p y', r'x=^p y'),
+        (8, '(limits("min")lr(brace.l d_(Y_j)(a_(j i),y),D brace.r))_k',
+         r'(\min\{d_{Y_j}(a_{ji},y),D\})_k'),
+    ]
+
+    def body(index):
+        return "\n\n".join("ここで前の条件を満たしている"[:n] + "$ " + case[index] + " $が成り立つことを示す。"
+                           for n, *case in cases)
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath,amssymb}\n\\begin{document}")
+    compare_math_anchors(root, tool, YU.replace("@", "0").replace("BODY", body(0)),
+                         tex.replace("@", "0").replace("BODY", body(1)), ["q", "b", "p", "k"], .05)
+
+
+def check_inline_limit_groups(root, tool):
+    # All three lines fit up to the outer minus. The plus in T_{M+1}
+    # belongs to the subscript and must not offer another cut.
+    prefix = "一様収束から無限列に関する"
+    examples = [(12, 'limits("sup")_(T_M)', r"\sup_{T_M}"),
+                (13, 'limits("inf")', r"\inf"),
+                (11, 'limits("sup")_(T_(M+1))', r"\sup_{T_{M+1}}")]
+    yu, tex = [], []
+    for n, name, command in examples:
+        yu.append(prefix[:n] + '$ limits("max")fixed(brace.l ' + name
+                  + ' |g(T,A_n)-f(T)|,1 slash (M+1) brace.r) $であることがわかる。')
+        tex.append(prefix[:n] + r"$\max\{" + command
+                   + r" |g(T,A_n)-f(T)|,1/(M+1)\}$であることがわかる。")
+    lines, _, _ = typeset(root, tool, YU.replace("@", "0").replace("BODY", "\n\n".join(yu)),
+                          TEX.replace("@", "0").replace("BODY", "\n\n".join(tex)))
+    if sum(text.endswith("−") for _, _, text in lines) != len(examples):
+        raise ValueError(lines)
+
+
+def check_inline_set_space(root, tool):
+    # A literal space after the comma must not hide the break after
+    # a binary or relation sign in a short set.
+    prefix = "ここで次の条件を満たしている点の全体を集めた集合"
+
+    def body(elem):
+        return "\n\n".join(prefix[:n] + "$ " + elem + " $を考えることで結論が従う。"
+                           for n in (15, 16))
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    lines, _, _ = typeset(root, tool,
+                          YU.replace("@", "0").replace("BODY", body('lr(brace.l x:x>0," "x-a<b brace.r)')),
+                          tex.replace("@", "0").replace("BODY", body(r"\{x:x>0,\text{ }x-a<b\}")))
+    if [s[-1] for _, _, s in lines if s.startswith("ここで")] != ["<", "−"]:
+        raise ValueError(lines)
+
+
+def check_inline_implications(root, tool):
+    # The shorter prefix fits P and Q on one line. One more character
+    # pushes Q to the next line and discards both skips after the arrow.
+    prefix = "この前提が満たされるとき区間上で次の条件が成り立つ"
+
+    def body(tex):
+        return "\n\n".join(
+            prefix[:n] + "$P" + ("\\" if tex else " ") + op + " Q$であるとする。"
+            for op in ("iff", "implies", "impliedby") for n in (19, 20))
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    (root / "original.tex").write_text(tex.replace("@", "0").replace("BODY", body(True)), encoding="utf8")
+    yu = YU.replace("@", "0").replace("BODY", body(False))
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, "dvipdfmx", "-q", "original.dvi")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+
+    def positions(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [(float(c.get("x")), float(c.get("y"))) for c in ET.fromstring(xml).iter("char")
+                if unicodedata.normalize("NFKC", c.get("c")) in ("P", "Q")]
+
+    expected, actual = positions("original.pdf"), positions("native.pdf")
+    if len(expected) != 12 or any(
+            (expected[i][1] == expected[i + 1][1]) != (i % 4 == 0) for i in range(0, 12, 2)):
+        raise ValueError(expected)
+    for (x, y), (u, v) in zip(expected, actual, strict=True):
+        if max(abs(x - u), abs(y - v)) > .05:
+            raise ValueError((expected, actual))
+
+
+def check_theorem_math_text(root, tool):
+    # \text inherits the theorem's face. The same literal in prose
+    # stays upright, even when its only neighbour is a math space.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", r"""\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{補題}
+\begin{document}""").replace("BODY", r"""定義域は$x\ \text{on }T$とする。
+\begin{lemma}同じ$x\ \text{on }T$を考える。\end{lemma}""")
+    yu = YU.replace("@", "0").replace("jsarticle(", r"""my lemma = newtheorem("補題", "lemma", "document")
+jsarticle(""").replace("BODY", r"""定義域は$ x" ""on "T $とする。
+
+\lemma:
+    同じ$ x" ""on "T $を考える。""")
+    typeset(root, tool, yu, tex)
+
+    def words(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        return [(float(c.get("x")), "Italic" in font.get("name") or "CMTI" in font.get("name"))
+                for font in ET.fromstring(xml).iter("font") for c in font.iter("char")
+                if c.get("c") in ("o", "n")]
+
+    expected, actual = words("original.pdf"), words("native.pdf")
+    if [italic for _, italic in expected] != [False, False, True, True]:
+        raise ValueError(expected)
+    for (x, a), (u, b) in zip(expected, actual, strict=True):
+        if a != b or abs(x - u) > .1:
+            raise ValueError((expected, actual))
+
+
+def check_theorem_head_spacing(root, tool):
+    # Justification shares its adjustment with amsthm's headsep.
+    # A short final line keeps the natural width.
+    sentence = "写像が連続となるための条件は次の通りであることが分かるので結論が従う。"
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + "".join(
+        r"\begin{lemma}[閉集合]" + text + "\\end{lemma}\n"
+        for text in (sentence, "写像は連続である。")) + "\\end{document}\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "".join(
+        '\\lemma(title="閉集合"):\n    ' + text + "\n\n"
+        for text in (sentence, "写像は連続である。"))
+    typeset(root, tool, yu, tex)
+
+    def starts(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        return [float(ch.get("x")) for ch in ET.fromstring(xml).iter("char") if ch.get("c") == "写"]
+
+    original, native = starts("original.pdf"), starts("native.pdf")
+    if len(original) != 2 or abs(original[0] - original[1]) < .1 or any(
+            abs(a - b) > .03 for a, b in zip(original, native, strict=True)):
+        raise ValueError((original, native))
+
+
+def check_proof_title_shape(root, tool):
+    # Justification may change the word spaces in the body, but the
+    # words in the label have already been set in a natural-width box.
+    long_body = "この行に続く文章を長くして段落を両端ぞろえにする。" * 2
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""前の段落。
+\begin{proof}[\textup{[First case]}]First body.\end{proof}
+\begin{proof}[\textup{Done?}]Second body.\end{proof}
+\begin{proof}[{{A [third] case}}]Third body.\end{proof}
+\begin{proof}Last body.\end{proof}
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""前の段落。
+
+\proof(title="[First case]", upright=true):
+    First body.
+
+\proof(title="Done?", upright=true):
+    Second body.
+
+\proof(title="A [third] case"):
+    Third body.
+
+\proof:
+    Last body.
+"""
+    yu = yu.replace("First body.", long_body)
+    tex = tex.replace("First body.", long_body)
+    _, _, export = typeset(root, tool, yu, tex)
+    for title in (r"\textup{[First case]}", r"\textup{Done?}", "{{A [third] case}}"):
+        if r"\begin{proof}[" + title + "]" not in export:
+            raise ValueError(export)
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+
+    def positions(name):
+        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name))
+        # The two PDF writers emit the folio in a different order.
+        return sorted(((c.get("c"), float(c.get("x")), float(c.get("y")))
+                       for c in doc.iter("char") if c.get("c").isascii() and not c.get("c").isspace()),
+                      key=lambda item: (round(item[2]), item[1]))
+
+    expected = positions("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        for (c, x, y), (d, u, v) in zip(expected, positions(name), strict=True):
+            if c != d or max(abs(x - u), abs(y - v)) > 0.12:
+                raise ValueError((name, (c, x, y), (d, u, v)))
+
+
+def check_heading_with_custom_item(root, tool):
+    # amsthm combines the proof's 6pt plus 6pt with the larger fixed
+    # theorem topsep. A hand-written first label must not undo that.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""最初の段落。
+\begin{proof}最初の証明。\end{proof}
+\begin{lemma}[性質]
+\begin{enumerate}
+\item[(a)] 一番目の項目。
+\item[(b)] 二番目の項目。
+\end{enumerate}
+\end{lemma}
+\begin{proof}続く証明。\end{proof}
+最後の段落。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""最初の段落。
+
+\proof:
+    最初の証明。
+
+\lemma:
+    \theorem_note[性質]
+
+    \enumerate(spacing=0.25, margin=2, around=0.4):
+        - \term[(a)] 一番目の項目。
+
+        - \term[(b)] 二番目の項目。
+
+\proof:
+    続く証明。
+
+最後の段落。
+"""
+    _, _, export = typeset(root, tool, yu, tex)
+    if r"\item[(a)]" not in export or r"\item[(b)]" not in export:
+        raise ValueError(export)
 
 
 def check_heading_break(root, tool):
@@ -376,6 +654,36 @@ $$ y=z $$
     a, b, _ = typeset(root, tool, yu, tex)
     if sum(p == 0 for p, _, _ in a) != first or max(abs(y - z) for (_, y, _), (_, z, _) in zip(a, b)) > 0.03:
         raise ValueError((height, a, b))
+
+
+def check_labelled_break(root, tool):
+    # TeX chooses the break after the label's write node. The 8pt
+    # topsep and the preceding depth shrink both skips around x=y.
+    body = "\n\n".join(["右辺を評価する。", "前の条件。", "別の条件。", "追加の条件。", "最後の条件。"])
+    tail = "\n\n".join(["次の段落。", "ほかの段落。", "ここで終わる。"])
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=46mm")
+    tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{Lemma}
+\begin{document}\pagestyle{empty}""")
+    tex = tex.replace("BODY", r"""先にこの等式を使う。
+\[x=y\]
+""" + body + r"""
+\begin{lemma}\label{one}
+結論。
+\end{lemma}
+""" + tail)
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=46, folio="none",')
+    yu = yu.replace("jsarticle(", 'my lemma = newtheorem("Lemma", "lemma", "document")\njsarticle(')
+    yu = yu.replace("BODY", "先にこの等式を使う。\n\n$$ x=y $$\n\n" + body + r"""
+
+\lemma(ref="one"):
+    結論。
+
+""" + tail)
+    a, _, _ = typeset(root, tool, yu, tex)
+    if a[6][0] != 0 or a[7][0] != 1:
+        raise ValueError(a)
+    check_export_rows(root, a)
 
 
 def check_rule_page(root, tool):
@@ -513,7 +821,7 @@ def check_opening_statement(root, tool):
     check_export_rows(root, a)
 
 
-def check_one_author(root, tool, date):
+def check_one_author(root, tool, date, cover=False):
     # jsclasses uses one [t] tabular for an author, including contact
     # details. Its depth forces lineskip to the next line's real ascent.
     tex = TEX.replace("@", "0").replace("BODY", r"""\title{講義}
@@ -531,10 +839,23 @@ def check_one_author(root, tool, date):
     \code("a@example.org")
 
 DATE本文。""".replace("DATE", ("\\date: " + date + "\n\n") if date else ""))
+    if cover:
+        tex = tex.replace("a4paper]", "a4paper,titlepage]")
+        yu = yu.replace("margin=25", "cover=true, margin=25")
     a, _, source = typeset(root, tool, yu, tex)
     if "\\author{著者\\\\\n  大学\\\\\n  \\texttt{a@example.org}}" not in source:
         raise ValueError(source)
     check_export_rows(root, a)
+    if "年" in date:
+        def date_positions(name):
+            xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+            return [float(c.get("x")) for c in ET.fromstring(xml).iter("char")
+                    if c.get("c") in "年月日"]
+        expected = date_positions("original.pdf")
+        actual = date_positions("native.pdf")
+        if len(expected) != 3 or len(actual) != 3 or any(
+                abs(x - y) > .05 for x, y in zip(actual, expected)):
+            raise ValueError((date, cover, expected, actual))
 
 
 def check_typewriter_kern(root, tool):
@@ -917,6 +1238,25 @@ jsbook(size=11, manuscript::get())
     check_export_rows(root, a)
 
 
+def check_bibliography_page_break(root, tool):
+    # With \bigskip's stretch, cutting before item 2 costs 7030.
+    # Splitting its two lines costs 8065 in jsarticle (65 + 4000 + 4000).
+    items = ["先行研究。", "文献の書誌情報が二行目に続くときの改ページを調べる。", "別の書誌情報。"]
+    lead = "前を確かめる。\n\n\\bigskip\n\n続く段落。\n\n最後の段落。\n\n"
+    bib = "\n".join(rf"\bibitem{{k{i}}}{text}" for i, text in enumerate(items, 1))
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=48.5mm")
+    tex = tex.replace("BODY", "\\pagestyle{empty}\n" + lead + "\\begin{thebibliography}{9}\n"
+                      + bib + "\n\\end{thebibliography}")
+    entries = "\n\n".join(rf'    \bibitem("k{i}", "{i}"){text}' for i, text in enumerate(items, 1))
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=48.5, folio="none",')
+    yu = yu.replace("BODY", lead.replace("bigskip", "bigskip()")
+                    + r'\reference_section(widest="9", "参考文献"):' + "\n" + entries)
+    rows, _, _ = typeset(root, tool, yu, tex)
+    if [page for page, _, s in rows if s.startswith("[")] != [0, 1, 1]:
+        raise ValueError(rows)
+    check_export_rows(root, rows)
+
+
 def check_named_bibliography(root, tool):
     # The sample sets the continuation margin. A label wider than the
     # sample may push the first line further in but must not move the rest.
@@ -975,6 +1315,36 @@ $$ aligned(x & =a; & =b; & =c) $$
 末尾。""")
     a, _, _ = typeset(root, tool, yu, tex)
     check_export_rows(root, a)
+
+
+def check_display_edge(root, tool):
+    # At 10pt, 98 digits and four compact plus signs leave about 5pt
+    # on A4. Two more digits extend beyond the paper even after tightening.
+    yu = YU.replace("@", "0").replace("width=83,", 'width=160, folio="none",')
+    for setting, count, lines in (("", 17, 1), ("", 18, 1), ("", 20, 2),
+                                  ('overfull="reflow",', 18, 2),
+                                  ('overfull="tex",', 18, 1), ('overfull="tex",', 20, 2)):
+        formula = "+".join([c * 20 for c in "1234"] + ["5" * count])
+        sample = yu.replace("folio=", setting + ' display_breaks="tex", folio=')
+        sample = sample.replace("BODY", "導入。\n\n$$ " + formula + " $$\n\n末尾。")
+        (root / "article.yu").write_text(sample, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "edge.pdf")
+        display = rows(root, "edge.pdf")[1:-1]
+        if len(display) != lines or "".join(row[2] for row in display) != formula:
+            raise ValueError((setting, count, display))
+        if lines == 1:
+            data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "edge.pdf")
+            page = ET.fromstring(data).find("page")
+            xs = [float(x) for ch in page.iter("char") if ch.get("c").isdigit()
+                  for x in ch.get("quad").split()[::2]]
+            shift = 25 * 72 / 25.4 - min(xs)
+            margin = float(page.get("width")) - max(xs)
+            em = 10 * 72 / 72.27
+            if not setting and count == 18:
+                if not 0 < shift <= em or abs(margin - em) > .05:
+                    raise ValueError((setting, shift, margin))
+            elif abs(shift) > .05 or margin <= 0 or (margin < em) != bool(setting):
+                raise ValueError((setting, shift, margin))
 
 
 def check_wide_tabular(root, tool):
@@ -1898,19 +2268,23 @@ def check_js_formula_text(root, tool):
 \[
 \text{open set}\qquad\text{開集合}
 \]
+\[
+x\text{ の閉包}\qquad\text{条件 の下で }y
+\]
 以上。""")
     yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
     yu = yu.replace("BODY", r"""本文。
 $$ frac(d,3(1+x))"-neighborhood" $$
 次の行。
 $$ "open set" wide "開集合" $$
+$$ x" の閉包" wide "条件 の下で "y $$
 以上。""")
     a, _, result = typeset(root, tool, yu, tex)
     check_export_rows(root, a)
     def origins(pdf):
         xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
         return [(c.get("c"), float(c.get("x"))) for c in ET.fromstring(xml).iter("char")
-                if c.get("c") in "nht開合"]
+                if c.get("c") in "nht開合の閉包条件下で"]
     ref = origins("original.pdf")
     for doc in ("native.pdf", "export.pdf"):
         actual = origins(doc)
@@ -2761,6 +3135,20 @@ def check_japanese_emphasis(root, tool):
             raise ValueError((pdf, expected, got))
 
 
+def check_emphasis_break(root, tool):
+    # The explicit correction for the italic d fits inside the second
+    # line of prose. At the end of the first it would move the whole
+    # English word onto the next line.
+    prefix = "この条件が成立する場合に対象とする圏が常に"
+    body = prefix + r"\emph{groupoid}であると仮定する。" + "\n\n" + r"圏が\emph{groupoid}である。"
+    tex = TEX.replace("@", "0").replace("BODY", body)
+    yu = YU.replace("@", "0").replace("BODY", body.replace("{", "[").replace("}", "]"))
+    rows_tex, _, _ = typeset(root, tool, yu, tex)
+    if not rows_tex[0][2].endswith("groupoid"):
+        raise ValueError(rows_tex)
+    check_export_rows(root, rows_tex)
+
+
 def check_section_sign(root, tool):
     # The Latin sign and a literal Japanese section mark share Unicode
     # but use different fonts, advances, and inter-script glue.
@@ -2784,6 +3172,65 @@ See \section_sign;4 and \section_sign;a. Keep §6.""")
         got = positions(pdf)
         if len(wanted) != 7 or len(got) != 7 or any(abs(x - y) > .08 for x, y in zip(wanted, got)):
             raise ValueError((pdf, wanted, got))
+
+
+def check_js_text_arrows(root, tool):
+    # jsclasses puts xkanjiskip on both sides of a Japanese arrow
+    # between Latin parentheses. The same shape in math stays a relation.
+    signs = "←↑→↓↔↖↗↘↙⇐⇒⇔"
+    body = "\n\n".join("(x)" + c + "(y)" for c in signs)
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", r"""\usepackage{amsmath}
+\usepackage[haranoaji,noalphabet]{pxchfon}
+\begin{document}\pagestyle{empty}""")
+    tex = tex.replace("BODY", body + "\n\n" + r"同値⇒条件 $P\Rightarrow Q$ と $P\implies Q$。")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", body + "\n\n" + "同値⇒条件 $ P => Q $ と $ P implies Q $。")
+    original, _, exported = typeset(root, tool, yu, tex)
+    for part in [*["(x)" + c + "(y)" for c in signs], "同値⇒条件", r"\Rightarrow", r"\implies"]:
+        if part not in exported:
+            raise ValueError((part, exported[-800:]))
+    check_export_rows(root, original)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [(c.get("c"), float(c.get("x"))) for c in ET.fromstring(data).iter("char")
+                if c.get("c") in signs + "y"]
+
+    expected = positions("original.pdf")
+    if len(expected) != 2 * len(signs) + 3:
+        raise ValueError(expected)
+    for pdf in ("native.pdf", "export.pdf"):
+        for (c, x), (d, u) in zip(expected, positions(pdf), strict=True):
+            if c != d or abs(x - u) > .08:
+                raise ValueError((pdf, c, x, d, u))
+
+
+def check_ja_dash(root, tool):
+    tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
+\section*{A–B}
+1–2 and 3--4 and 5--6.
+
+See \S7–8 and §9.""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""\section_title[A\ja_dash;B]
+
+1\ja_dash;2 and 3--4 and 5–6.
+
+See \section_sign;7\ja_dash;8 and §9.""")
+    a, _, result = typeset(root, tool, yu, tex)
+    for part in (r"\section*{A–B}", "1–2 and 3--4 and 5--6.", r"\S7–8 and §9."):
+        if part not in result:
+            raise ValueError(result[-600:])
+    check_export_rows(root, a)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [float(c.get("x")) for c in ET.fromstring(data).iter("char") if c.get("c") in "B24689"]
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = positions(pdf)
+        if len(expected) != 6 or len(actual) != 6 or any(abs(x - y) > .12 for x, y in zip(expected, actual)):
+            raise ValueError((pdf, expected, actual))
 
 
 def check_lua_description(root, tool):
@@ -3261,11 +3708,27 @@ def main():
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
     with TemporaryDirectory() as folder:
+        check_proof_title_shape(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_theorem_head_spacing(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_heading_with_custom_item(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_heading_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_atom_spacing(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_set_space(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_implications(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_theorem_math_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:
@@ -3273,6 +3736,9 @@ def main():
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
     with TemporaryDirectory() as folder:
         check_rule_page(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_labelled_break(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_depth_before_newpage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_reserved_lines(Path(folder), str(Path(tool).resolve()))
@@ -3288,7 +3754,13 @@ def main():
         check_lua_description(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_text_arrows(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ja_dash(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_emphasis_break(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -3357,11 +3829,15 @@ def main():
     with TemporaryDirectory() as folder:
         check_bibliography_gap(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_display_edge(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_wide_tabular(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_heading_after_display(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_bibliography(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_bibliography_page_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_nocite(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -3390,9 +3866,11 @@ def main():
         check_typewriter_kern(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_opening_statement(Path(folder), str(Path(tool).resolve()))
-    for date in ["", "12月", "December"]:
+    for date in ["", "12月", "December", "2026年12月27日"]:
         with TemporaryDirectory() as folder:
             check_one_author(Path(folder), str(Path(tool).resolve()), date)
+    with TemporaryDirectory() as folder:
+        check_one_author(Path(folder), str(Path(tool).resolve()), "2026年12月27日", cover=True)
     with TemporaryDirectory() as folder:
         check_bibliography_margin(Path(folder), str(Path(tool).resolve()))
     for size, scale in [(11, 1.095), (12, 1.2)]:
@@ -3405,6 +3883,8 @@ def main():
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
     with TemporaryDirectory() as folder:
         check_js_colons(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_script_measure(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_overlined_set(Path(folder), str(Path(tool).resolve()))
     print("jsarticle mixed lines, page breaks, theorem lists, displays, arrays and fences OK")

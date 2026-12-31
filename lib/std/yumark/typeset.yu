@@ -2352,6 +2352,7 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
     else:
         my id = drawing::store: "mlink " + mark + " " + key
         box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+my implication_gap(f: metrics, level) = std::int::div(5 * math_quad(f, level) + 9, 18)
 my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
@@ -2369,11 +2370,13 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mn" -> raw
             "mo" -> raw
             "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
+            "mo lspace='0.555556em' rspace='0.555556em'" -> "mo"
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
             "mrow class='sans'" -> "mrow"
             "mrow class='infer'" -> "mrow"
             "mo class='varnothing'" -> "mo"
+            "mo class='dots'" -> "mo"
             "mtable class='premises'" -> "mtable"
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
@@ -2450,6 +2453,16 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
                 my id = drawing::store: "shift " + at draw.id (half(width-draw.width)) offset
                 box {id:id,width:width,up:height,down:metric(f,size,index+2),slot:slot}
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:text,cols:0,rows:0}
+        else if raw == "mo lspace='0.555556em' rspace='0.555556em'":
+            // \iff, \implies and \impliedby are relations with two
+            // explicit \; skips. Only the implicit glue goes away in
+            // scripts, or when the arrow touches a fence.
+            if not (text == any ["⟺","⟹","⟸"]): builtin::abort "expected an implication arrow"
+            my arrow = if f.tex: tex_relation f level "mo" text else: token f level "mo" text
+            my gap = implication_gap f level
+            my id = drawing::store: "shift " + at arrow.id gap 0
+            my b = box {id:id,width:arrow.width+2*gap,up:arrow.up,down:arrow.down,slot:(-1)}
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"rel",mark:text,cols:0,rows:0}
         else if raw == "mo lspace='0.111111em' rspace='0.333333em'":
             // Unlike ordinary relation glue the skips in \colon survive
             // even in scripts, at the start, or next to a closing fence.
@@ -2618,7 +2631,13 @@ my blank_case(p: frame, row: frame, ancestors: list surrounding) =
 my can_break(parent: frame, wrap, ancestors: list surrounding, implicit) =
     wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
 my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implicit) =
-    if not can_break(parent, wrap, ancestors, implicit): "" else if is_arrow p: "rel" else if p.tag == "mo" or p.mark == "note": normalize_atom parent.atom p.atom else: ""
+    if not can_break(parent, wrap, ancestors, implicit): ""
+    else if is_arrow p: "rel"
+    // A scripted relation still has elastic glue on its left. Keep
+    // the script box intact when the surrounding line is justified.
+    else if p.level == 1 and p.atom == "rel" and p.tag == any ["msub","msup","msubsup"]: "rel"
+    else if p.tag == "mo" or p.mark == "note": normalize_atom parent.atom p.atom
+    else: ""
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
     frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
@@ -2705,10 +2724,10 @@ my sans_pair(f: metrics, p: frame, words: list str, i, inherit) =
             my italic = metric f size: glyph_index(f,a.slot)+3
             my k = box {id:a.id,width:maximum(0,a.width-italic+kern),up:a.up,down:a.down,slot:a.slot}
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
-// amsmath's \extrap@ adds a thin space after \cdots before punctuation,
-// a right delimiter or the closing inline dollar. In a script the next
-// TeX token can instead be a closing brace, which adds nothing.
-my cdots_tail(words: list str, start, level) =
+// amsmath adds a thin space before a right delimiter or closing inline
+// dollar for \dots, and also before punctuation for \cdots. In a script
+// the next TeX token can instead be a closing brace, which adds nothing.
+my dots_tail(words: list str, start, level, punct) =
     my count = builtin::length words
     my $at = start
     for i in start..<count:
@@ -2717,10 +2736,26 @@ my cdots_tail(words: list str, start, level) =
     if not ($at < count): level == 1
     else:
         my (found, tag, text) = builtin::str_partition words[$at] ">"
-        found and (tag == "mo" or tag.starts_with "mo ") and text == any [",",";",".",")","]","}","⟩","⌉","⌋"]
+        found and (tag == "mo" or tag.starts_with "mo ") and
+            (text == any [")","]","}","⟩","⌉","⌋"] or (punct and text == any [",",";","."]))
+// Upper-first scripts arrive as msub(msup(base, upper), lower).
+my script_base(words: list str, i: int, count: int) =
+    if i+1 < count and words[i] == "msub>" and words[i+1] == "msup>": i+2 else: i+1
+my integral_after(words: list str, i) =
+    my count = builtin::length words
+    my base = if i < count and words[i] == any ["msub>","msup>","msubsup>"]: script_base words i count else: i
+    base < count and words[base] == any ["mo>∫","mo>∮","mo>∬","mo>∭","mo>⨌"]
 my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
     if not f.tex: p
-    else if p.mark == "⋯" and p.atom == "inner" and cdots_tail words (i+2) p.level:
+    // \dotsi starts one thin space to the left of ordinary \cdots.
+    else if p.mark == "⋯" and words[i] == "mo class='dots'>⋯" and integral_after words (i+2):
+        my a = p.a
+        my thin = std::int::div(math_quad f p.level + 3, 6)
+        my id = drawing::store: "shift " + at a.id (0-thin) 0
+        my k = box {id:id,width:a.width-thin,up:a.up,down:a.down,slot:(-1)}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    else if p.atom == "inner" and (p.mark == "⋯" or words[i] == "mo class='dots'>…")
+        and dots_tail words (i+2) p.level (p.mark == "⋯"):
         my a = p.a
         my thin = std::int::div(math_quad f p.level + 3, 6)
         my k = box {id:a.id,width:a.width+thin,up:a.up,down:a.down,slot:a.slot}
@@ -2797,6 +2832,7 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                     &scripts = $scripts-1
                     next
                 if fixed and $scripts > 0: next
+                if inline and w.starts_with "mo class='dots'>": next
                 if w == "/mrow>":
                     if $elastic and j+3 < count and words[j+1] == close and words[j+2] == "/mo>" and words[j+3] == "/mrow>": &right = j+1
                     last
@@ -2819,6 +2855,7 @@ my set_delimiter(word: str) =
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
+my prefix_limits(word: str) = word.starts_with "mo form='prefix' movablelimits='true'>"
 my operator_row(words: list str, i: int, count: int) =
     i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
 // Scripts inherit the class of their base. A row inside a subscript
@@ -2831,15 +2868,12 @@ my group_close(word: str, inline: bool) = case word:
     "mo>(" -> if inline: "mo>)" else: ""
     "mo>[" -> if inline: "mo>]" else: ""
     _ -> ""
-// Upper-first scripts arrive as msub(msup(base, upper), lower).
-my script_base(words: list str, i: int, count: int) =
-    if i+1 < count and words[i] == "msub>" and words[i+1] == "msup>": i+2 else: i+1
 // The inner pair of F((n-1)t,2t) is part of the same inline list.
 // Its two medium skips can shrink or stretch just as in F(n-1).
 // Only flatten ordinary, matched delimiters around short material.
 // Record script moves in reading order during this scan. Each entry
 // is (position, script tag to reopen), with zero for a skipped tag.
-my flexible_group(words: list str, i: int, count: int, inline: bool) =
+my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: bool) =
     my $right = 0
     my $moves: list (int,int) = []
     my close = if i+8 < count and words[i+2] == "/mo>": group_close words[i+1] inline else: ""
@@ -2848,7 +2882,9 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
         my $depth = 1
         my $scripts = 0
         my $bases: list (int,int) = []
-        my $elastic = false
+        // An outer script also needs the closing glyph as its base.
+        // An inner subscript must not increase the outer script drop.
+        my $flatten = inline and scripted
         for j in (i+3)..<count:
             my w = words[j]
             my script = $scripts > 0
@@ -2862,7 +2898,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
             if w == "/mrow>":
                 &depth = $depth-1
                 if $depth == 0:
-                    if $elastic and words[j-1] == "/mo>" and words[j-2] == close: &right = j-2
+                    if $flatten and words[j-1] == "/mo>" and words[j-2] == close: &right = j-2
                     last
                 // In F((r-c)^2) only the ')' after c owns the script.
                 // Check its mate before exposing the base. The following
@@ -2878,8 +2914,21 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                     _ -> ()
                 next
             if w.starts_with "mi>" or w.starts_with "mi mathvariant=" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
+            // An explicit text space has no height. It cannot enlarge
+            // the enclosing delimiters or freeze the surrounding list.
+            if inline and (w == "mtext> " or w == "/mtext>"): next
+            if inline and w.starts_with "mo class='dots'>": next
+            // Inline named limits set ordinary side scripts. In
+            // {sup_{T_M} |g(T)-f(T)|, 1} the entire T_M stays in the
+            // script, but the minus remains a legal line break.
+            if inline and w == any ["munder>","mover>","munderover>"] and j+1 < count and prefix_limits words[j+1]:
+                &scripts = $scripts+1
+                next
             if w == "msub>" or w == "msup>" or w == "msubsup>":
-                if script: last
+                if script:
+                    if not inline: last
+                    &scripts = $scripts+1
+                    next
                 if w == "msup>" and words[j-1] == "msub>": next
                 my row = script_base words j count
                 if inline and row+3 < count and words[row] == "mrow>" and words[row+2] == "/mo>" and not (group_close words[row+1] true == ""):
@@ -2888,24 +2937,32 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                     if row == j+2: &moves = $moves + [(j+1,0)]
                 else: &scripts = 1
                 next
-            if w == "/msub>" or w == "/msup>" or w == "/msubsup>":
+            if w == any ["/msub>","/msup>","/msubsup>","/munder>","/mover>","/munderover>"]:
                 &scripts = $scripts-1
                 next
-            if set_delimiter w or prefix_name w: next
+            if set_delimiter w or prefix_name w or (inline and prefix_limits w): next
             // A colon in the body of a set is a relation. Leave colons
             // in a nested expression under their original parent.
             if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
-                if inline: &elastic = true
+                if inline: &flatten = true
                 next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
-            if not script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
+            if not script and (atom == "bin" or (inline and atom == "rel")): &flatten = true
     ($right,$moves)
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
     word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
+// A literal | in |\operatorname{dis}_R X| is ordinary. The operator
+// therefore gets its left thin space. The body in abs(...) or lr(...)
+// begins with its own row, so its opening delimiter stays a fence.
+my bar_before_operator(words: list str, i, count) =
+    if not (i+2 < count): false
+    else:
+        my at = if words[i+2] == any ["msub>","msup>","msubsup>"]: script_base words (i+2) count else: i+2
+        at < count and words[at].starts_with "mo form='prefix' movablelimits="
 my bar_with_script(words: list str, i: int, count: int, bar: str) =
     i+1 < count and words[i+1] == bar and
         (words[i] == "msub>" or words[i] == "msup>" or words[i] == "msubsup>")
@@ -3021,10 +3078,19 @@ my reopen_script(f: metrics, p: frame, word: str) =
     my _ = em_at f level
     start tag level tight
 
+// Move an explicit \; from the arrow box into an adjacent line-breaking
+// space. Keep the same ink and total width when the line stays unbroken.
+my release_skip(p: frame, size, left) =
+    my a = p.a
+    my id = if left: drawing::store: "shift " + at a.id (0-size) 0
+        else: a.id
+    my b = box {id:id,width:a.width-size,up:a.up,down:a.down,slot:(-1)}
+    frame {tag:p.tag,level:p.level,tight:p.tight,a:b,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:p.cols,rows:p.rows}
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
     my $space = 0
+    my $arrow_tail = 0
     my $heavy = 0
     my $sans_depth = 0
     my $top = start "mrow" level false
@@ -3115,7 +3181,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // set to keep its number beside the formula. The
                 // exponent in max{1,k/(n-k)}^2 attaches to the brace.
                 my (end,moves) = if pair > 0 or not paired: (pair,[])
-                    else: flexible_group words start count (level == 1)
+                    else: flexible_group words start count (level == 1) scripted
                 if end > 0:
                     if pair == 0: &group_end = end
                     &moves = if row: moves else: moves + [(end,i)]
@@ -3157,7 +3223,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // before considering the next norm on the same line.
         my ordinary_bar = f.tex and (word == "mo>|" or word == "mo>‖")
             and parent.tag == "mrow" and parent.mark == ""
-            and scripted_bar words i count
+            and (scripted_bar words i count or bar_before_operator words i count)
         my atom = if closing: parent
             // An ordinary bar inside [...] must not request taller
             // brackets the way an explicitly sized delimiter does.
@@ -3257,6 +3323,13 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my after = kind == "rel" or kind == "bin"
         my before = if inline and not after: break_kind prev p wrap $parents $implicit else: ""
         my joined = (before == "rel" or before == "bin") and not (prev.atom == "open")
+        // amsmath's two explicit thick spaces stretch with the implicit
+        // relation glue. The right one disappears at a cut after \iff.
+        // Keep it inside the box until we know a following atom exists.
+        my pad = if inline and p.atom == "rel" and word.starts_with "mo lspace='0.555556em'":
+            implication_gap f level
+        else: 0
+        my lead = if joined or after: pad else: 0
         // TeX displays can use both medium spaces to fit the line.
         // The outgoing space stays attached to its operator on wrapping.
         my trailing = prev.atom == "bin" and level == 0 and adjust and not after and can_break(prev,wrap,$parents,$implicit)
@@ -3264,13 +3337,18 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my following = if joined: before else if (inline or trailing) and p.tag == "mrow": "ord" else if inline or trailing: normalize_atom prev.atom p.atom else: kind
             my gap = math_gap f level prev.atom following
             my edge = if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
-            &parts = $parts + break_info height prev edge $whole $space
-            &whole = prefix_box $whole $space prev
-            &space = gap
+            my tail = if after: $arrow_tail else: 0
+            my part = if tail > 0: release_skip prev tail false else: prev
+            &parts = $parts + break_info height part edge $whole $space
+            &whole = prefix_box $whole $space part
+            &space = gap+lead+tail
             resume_row level prev
         else: prev
         if f.tex and not $tall and tall_atom p: &tall = true
-        my reduced = reduce_frame f pending p $cells $tall
+        my item = if lead > 0: release_skip p lead true else: p
+        my reduced = reduce_frame f pending item $cells $tall
+        if (pad > 0 or $arrow_tail > 0) and can_break(reduced, wrap, $parents, $implicit):
+            &arrow_tail = pad
         if adjust and $space == two_quads and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
             &space = two_quads + math_gap f level (after_space f prev.atom) reduced.atom
         if p.tag == "mtd":
@@ -3794,6 +3872,12 @@ impl RenderInline paper citation:
         my p = span {font:current(),kind:"ref",content:"",target:x}
         phrase {items:located_one f.site p,}
     }
+
+// amsthm adds its own period after the title group unless the last
+// character already ends a sentence. Keep it out of the upright span.
+pub proof_period(title: str) =
+    if title.ends_with "." or title.ends_with "!" or title.ends_with "?": ""
+    else: "."
 
 // Keep semantic boundaries until the LaTeX writer. Typeset prose,
 // punctuation and a square at the end are not proof delimiters.
@@ -4941,6 +5025,8 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
         "text" ->
             if not web and part.target.family == "section-sign" and part.content == "§":
                 print_job::line "section-sign"
+            else if not web and part.target.family == "ja-dash" and part.content == "–":
+                print_job::line "ja-dash"
             else: write_text part.content
         "citation" ->
             // A trailing separator cannot occur in bib or bib_at. The

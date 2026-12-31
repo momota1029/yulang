@@ -1,7 +1,7 @@
 //! Presentation for a rejected form. Keep the existing cause and byte
 //! range available to clients. A specific explanation needs evidence
 //! from the check that rejected the program.
-use super::{Cause, Diagnostic, K, Node, SyntaxDetail, unsupported};
+use super::{Cause, Diagnostic, K, Node, SyntaxDetail, error, unsupported};
 use yu_syntax::ExpectedSyntax;
 
 // §5.3.
@@ -30,7 +30,32 @@ fn indented_example(header: &str, body: &str) -> String {
     format!("{example}    {indent}    {body}")
 }
 
+fn type_arguments(count: usize) -> String {
+    match count {
+        0 => "no type arguments".into(),
+        1 => "1 type argument".into(),
+        n => format!("{n} type arguments"),
+    }
+}
+
 impl Diagnostic {
+    /// A value type needs every argument of its head (spec 4.2).
+    pub(super) fn type_arity(site: &Node, takes: usize, written: usize) -> Self {
+        let head: String = site
+            .children_with_tokens()
+            .take_while(|part| part.kind() != K::TypeApplyArgument)
+            .map(|part| part.to_string())
+            .collect();
+        Self {
+            syntax_detail: Some(Box::new(SyntaxDetail::TypeArguments {
+                head: head.trim().into(),
+                takes,
+                written,
+            })),
+            ..error(site, Cause::Arity)
+        }
+    }
+
     /// The named constructor is known at both the declaration check and
     /// the point where a generic console operation selects Display.
     pub(super) fn missing_display(site: &Node, owner: &str) -> Self {
@@ -102,7 +127,7 @@ impl Diagnostic {
                 format!("conflicting operator fixity for `{name}`")
             }
             None if self.range.is_empty() => "incomplete syntax".into(),
-            None => "unexpected syntax".into(),
+            None | Some(SyntaxDetail::TypeArguments { .. }) => "unexpected syntax".into(),
         })
     }
 
@@ -117,6 +142,25 @@ impl Diagnostic {
                 "Give one operator in the cycle explicit binding powers or refer to an infix outside the cycle.".into()),
             Cause::ShallowStringLine { .. } => return Some(
                 "Indent each nonblank line at least as far as the closing quotes, or move the closing quotes to the left.".into()),
+            Cause::Arity => {
+                let SyntaxDetail::TypeArguments {
+                    head,
+                    takes,
+                    written,
+                } = self.syntax_detail.as_deref()?
+                else {
+                    return None;
+                };
+                return Some(format!(
+                    "`{head}` takes {}, but {} written here.",
+                    type_arguments(*takes),
+                    match written {
+                        0 => "none are".into(),
+                        1 => "1 is".into(),
+                        n => format!("{n} are"),
+                    }
+                ));
+            }
             Cause::RefutableParameter => return Some(
                 "This pattern can fail. Use a case expression with an arm for the remaining values.".into()),
             Cause::MissingYumarkBody { header, .. } => {

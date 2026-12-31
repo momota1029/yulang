@@ -4,6 +4,7 @@
 //! A failed arithmetic check still abandons the entire traversal.
 use super::*;
 mod choice;
+mod sum;
 use choice::Choice;
 
 pub(super) struct Block {
@@ -12,7 +13,8 @@ pub(super) struct Block {
     sink: Sink,
 }
 
-type Steps = SmallVec<[Step; 4]>;
+const MAX_STEPS: usize = 4;
+type Steps = SmallVec<[Step; MAX_STEPS]>;
 
 enum Body {
     Linear(Steps),
@@ -107,6 +109,16 @@ impl Block {
         state: &mut [i64],
         mapped: &mut [i64],
     ) -> Option<Outcome> {
+        self.consume(rows.iter().copied(), values, state, mapped)
+    }
+
+    pub(super) fn consume(
+        &self,
+        rows: impl ExactSizeIterator<Item = [i64; 2]>,
+        values: &[i64],
+        state: &mut [i64],
+        mapped: &mut [i64],
+    ) -> Option<Outcome> {
         let mut bank = [0; 256];
         bank[..values.len()].copy_from_slice(values);
         let [x, y] = self.pair.map(usize::from);
@@ -129,7 +141,7 @@ impl Sink {
     #[inline]
     fn run(
         &self,
-        rows: &[[i64; 2]],
+        rows: impl ExactSizeIterator<Item = [i64; 2]>,
         state: &mut [i64],
         mapped: &mut [i64],
         bank: &mut Bank,
@@ -139,7 +151,7 @@ impl Sink {
             &Sink::One(dst) => {
                 let [acc] = state else { return None };
                 bank[dst as usize] = *acc;
-                for &pair in rows {
+                for pair in rows {
                     row(bank, pair)?;
                 }
                 *acc = bank[dst as usize];
@@ -149,14 +161,14 @@ impl Sink {
                 let [a, b] = dst.map(usize::from);
                 let [c, d] = src.map(usize::from);
                 [bank[a], bank[b]] = [*l, *r];
-                for &pair in rows {
+                for pair in rows {
                     row(bank, pair)?;
                     [bank[a], bank[b]] = [bank[c], bank[d]];
                 }
                 [*l, *r] = [bank[a], bank[b]];
             }
             Sink::Map(ids) => {
-                for (&pair, out) in rows.iter().zip(mapped.chunks_exact_mut(ids.len())) {
+                for (pair, out) in rows.zip(mapped.chunks_exact_mut(ids.len())) {
                     row(bank, pair)?;
                     for (dst, &id) in out.iter_mut().zip(ids) {
                         *dst = bank[id as usize];
@@ -170,7 +182,7 @@ impl Sink {
 
 impl Step {
     fn bind(code: &[(u16, Code)], slot: &impl Fn(Id) -> Option<u8>) -> Option<Steps> {
-        if code.len() > 4 {
+        if code.len() > MAX_STEPS {
             return None;
         }
         let mut steps = Steps::new();
