@@ -125,6 +125,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && let Some(rows) = source.integer_pairs()
         {
             let mut rest = rows;
+            if layout.empty(&result) {
+                let n = rows.len().min(builder::CAPACITY);
+                result =
+                    builder::Builder::fresh(&layout, &result, &rows[..n], k, *v, order, budget)?;
+                rest = &rows[n..];
+            }
             while !rest.is_empty() {
                 let mut tree = builder::Builder::new(&layout, &result);
                 rest = tree.insert_pairs(rest, k, *v, order, budget)?;

@@ -160,3 +160,41 @@ fn a_full_batch_preserves_the_old_root_across_publication_and_rollback() {
     assert_eq!(tree.metrics(&checkpoint).unwrap().1, n as i64);
     assert!(tree.empty(&seed));
 }
+
+#[test]
+fn fresh_pairs_match_persistent_shapes_and_recheck_depth() {
+    let tree = Layout {
+        empty: &tag("empty"),
+        node: &tag("node"),
+    };
+    let empty = V::tagged(tree.empty.clone(), None);
+    let rows: Vec<_> = (0i64..432).map(|i| [i - 45, (i * 29) % 97 - 53]).collect();
+    for order in [Less, Greater] {
+        let mut reference = empty.clone();
+        for &[v, k] in &rows {
+            reference = insert(&tree, &reference, order, k, v);
+        }
+        let result = Builder::fresh(&tree, &empty, &rows, 1, 0, order, PATH).unwrap();
+        assert_eq!(shape(&result), shape(&reference));
+        assert!(Builder::fresh(&tree, &empty, &rows, 1, 0, order, 5).is_none());
+    }
+}
+
+#[test]
+fn fresh_pairs_continue_with_a_shared_tree_at_the_limit() {
+    let tree = Layout {
+        empty: &tag("empty"),
+        node: &tag("node"),
+    };
+    let empty = V::tagged(tree.empty.clone(), None);
+    let rows: Vec<_> = (0..CAPACITY as i64).map(|i| [i, i + 1]).collect();
+    let root = Builder::fresh(&tree, &empty, &rows, 0, 1, Less, PATH).unwrap();
+    let mut next = Builder::new(&tree, &root);
+    let rest = next
+        .insert_pairs(&[[0, 33], [-1, 21]], 0, 1, Less, PATH)
+        .unwrap();
+    assert!(rest.is_empty());
+    let updated = next.finish();
+    assert_eq!(tree.metrics(&root).unwrap().1, CAPACITY as i64);
+    assert_eq!(tree.metrics(&updated).unwrap().1, CAPACITY as i64 + 1);
+}
