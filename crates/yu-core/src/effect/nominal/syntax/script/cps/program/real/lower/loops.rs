@@ -59,7 +59,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         .unwrap_or(Action::Check);
     // The very first cell read must be the accumulator. Check before
     // allocating a builder for a traversal that cannot bind it.
-    if let Instr::Load(_, r) = p.code[pc]
+    if let Some(&Instr::Load(_, r)) = p.code.get(pc)
         && action != Action::Update(r)
     {
         return None;
@@ -69,10 +69,11 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         _ => &[],
     };
     let index = u8::from(action != Action::First);
-    let mut b = Builder::new(p, index as usize + 1, Some(up), TRACE);
-    b.locals.clear();
-    b.locals.resize(first, Name::Empty);
-    b.locals.push(Name::Value(index));
+    // The loop item follows the outer frame, not the function arguments.
+    let mut locals = Vec::with_capacity(first + 1);
+    locals.resize(first, Name::Empty);
+    locals.push(Name::Value(index));
+    let mut b = Builder::with_locals(p, index as usize + 1, Some(up), TRACE, locals);
     b.check = Some(Site {
         first,
         end,

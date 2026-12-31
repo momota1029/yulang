@@ -111,6 +111,7 @@ struct Machine<'a, const TRACE: bool> {
     pair: Option<Rc<value::Components>>,
     words: Vec<direct::Word>,
     numeric_stack: numeric::Stack,
+    local_loops: lanes::LocalCache,
     lanes: Option<Box<lanes::Engine>>,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     projections: walk::Projections,
@@ -165,6 +166,7 @@ fn execute_with<'a, const TRACE: bool>(
         pair: None,
         words: Vec::new(),
         numeric_stack: numeric::Stack::default(),
+        local_loops: lanes::LocalCache::default(),
         lanes: None,
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         projections: Default::default(),

@@ -53,3 +53,40 @@ say: fixed (run 9)"#;
         assert_eq!((r.ssa_rollbacks, r.ssa_steps), (1, 65));
     }
 }
+
+#[test]
+fn repeated_sites_keep_distinct_updates_after_program_cache_eviction() {
+    use std::fmt::Write;
+    let mut src = String::new();
+    for k in 0..12 {
+        writeln!(
+            src,
+            r#"my add{k} (x:int) =
+    my $xs = (0..<1024).map \_ -> (1-1)
+    &xs[0] = x
+    my saved = $xs
+    my $s = {k}
+    for i in 0..<8:
+        &xs[i] = $xs[i]+i
+        &s += $xs[i]
+    $s+saved[0]"#
+        )
+        .unwrap();
+    }
+    src.push_str("my $total = 0\nfor j in 0..<4:\n");
+    for k in 0..12 {
+        writeln!(src, "    &total += add{k} j").unwrap();
+    }
+    src.push_str("say $total");
+    // Each of 48 calls sums 0..7, its own site constant, and the seed twice.
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    for _ in 0..2 {
+        let (out, r) = p.evaluate_ssa(65536).unwrap();
+        assert_eq!(out, b"1752\n");
+        assert_eq!(r.local_steps, 48 * 8);
+        assert_eq!(out, p.observe(65536).unwrap().0);
+    }
+}

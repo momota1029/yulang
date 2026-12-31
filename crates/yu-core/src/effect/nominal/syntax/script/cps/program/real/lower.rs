@@ -100,6 +100,16 @@ impl<'a> Builder<'a> {
         let locals = std::iter::once(Name::Empty)
             .chain((0..arity).map(|i| Name::Value(i as u8)))
             .collect();
+        Self::with_locals(p, arity, up, count_calls, locals)
+    }
+
+    fn with_locals(
+        p: &'a Program,
+        arity: usize,
+        up: Option<&'a [V]>,
+        count_calls: bool,
+        locals: Vec<Name>,
+    ) -> Self {
         Self {
             p,
             up,

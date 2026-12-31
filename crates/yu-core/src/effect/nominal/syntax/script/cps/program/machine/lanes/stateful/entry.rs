@@ -17,6 +17,14 @@ enum Choice {
     Local(Arc<Plan>),
 }
 
+// A resident runner belongs to this machine only. Never put its index
+// into the program cache or hold a cache lock while binding its inputs.
+enum Entry {
+    Cold,
+    Preferred(Choice),
+    Resident(usize),
+}
+
 impl RangeCache {
     fn get(&self, pc: usize) -> Option<Choice> {
         let sites = self.sites.try_lock().ok()?;
@@ -69,13 +77,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return None;
         }
+        if let Some(i) =
+            self.local_loops.sites.iter().position(|(pc, runner)| {
+                *pc == self.pc && runner.as_ref().is_some_and(|r| r.accepted)
+            })
+        {
+            return Some(self.enter_range(sequence, position, item, exit, Entry::Resident(i)));
+        }
         let choice = self.p.ranges.get(self.pc)?;
         if let Choice::Local(plan) = &choice
             && !plan.accepts(self)
         {
             return None;
         }
-        Some(self.enter_range(sequence, position, item, exit, Some(choice)))
+        Some(self.enter_range(sequence, position, item, exit, Entry::Preferred(choice)))
     }
 
     pub(in super::super::super) fn local_range(
@@ -85,7 +100,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         item: u32,
         exit: usize,
     ) -> Run<()> {
-        self.enter_range(sequence, position, item, exit, None)
+        self.enter_range(sequence, position, item, exit, Entry::Cold)
     }
 
     fn enter_range(
@@ -94,7 +109,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         position: u32,
         item: u32,
         exit: usize,
-        choice: Option<Choice>,
+        entry: Entry,
     ) -> Run<()> {
         let pc = self.pc;
         let pos = self.base + position as usize;
@@ -105,7 +120,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         };
         let ordinary = !TRACE && !self.debugging;
-        let preferred = matches!(choice, Some(Choice::Whole));
+        let preferred = matches!(entry, Entry::Preferred(Choice::Whole));
         let try_whole = |m: &mut Self| {
             if !ordinary {
                 return None;
@@ -127,14 +142,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some(mut window) = Window::new(span, 0) else {
             return Ok(());
         };
-        let prepared = if let Some(Choice::Local(plan)) = choice {
-            Some(plan)
-        } else {
-            None
+        let mut cache = std::mem::take(&mut self.local_loops);
+        let fresh = matches!(entry, Entry::Cold | Entry::Preferred(Choice::Whole));
+        let runner = match entry {
+            Entry::Resident(i) => cache.sites[i].1.as_mut(),
+            Entry::Preferred(Choice::Local(plan)) => cache.runner(self, item, exit - 2, Some(plan)),
+            _ => cache.runner(self, item, exit - 2, None),
         };
-        let fresh = prepared.is_none();
-        let mut engine = self.lanes.take().unwrap_or_default();
-        let runner = engine.local.runner(self, item, exit - 2, prepared);
         // Committing even one local item would prevent SSA from running
         // a closed handler across the send and the remaining suffix.
         let first = preferred
@@ -148,26 +162,29 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && !preferred
             && let Some(result) = try_whole(self)
         {
-            self.lanes = Some(engine);
+            self.local_loops = cache;
             return result;
         }
         let result = runner.and_then(|r| {
             let progress = self.run_local(r, &mut window)?;
             if ordinary
-                && fresh
+                && !r.accepted
                 && window.reaches_end
                 && window.len >= 2
                 && progress.0 != 0
                 && matches!(r.request, Request::None)
                 && r.plan.table.is_none()
             {
-                self.p
-                    .ranges
-                    .remember(pc, Choice::Local(Arc::clone(&r.plan)));
+                r.accepted = true;
+                if fresh {
+                    self.p
+                        .ranges
+                        .remember(pc, Choice::Local(Arc::clone(&r.plan)));
+                }
             }
             Some(progress)
         });
-        self.lanes = Some(engine);
+        self.local_loops = cache;
         if !first
             && result.is_none_or(|(done, _)| done == 0)
             && let Some(outcome) = try_whole(self)

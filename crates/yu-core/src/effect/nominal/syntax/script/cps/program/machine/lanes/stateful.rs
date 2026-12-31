@@ -176,6 +176,7 @@ enum Request {
 struct Runner {
     plan: Arc<Plan>,
     request: Request,
+    accepted: bool,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     site: native::Site,
 }
@@ -185,6 +186,7 @@ impl Runner {
         Self {
             plan,
             request,
+            accepted: false,
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             site: native::Site::default(),
         }
@@ -192,7 +194,7 @@ impl Runner {
 }
 
 #[derive(Default)]
-pub(super) struct Cache {
+pub(in super::super) struct Cache {
     sites: Vec<(usize, Option<Runner>)>,
 }
 
@@ -215,6 +217,10 @@ impl Cache {
                     Some(plan) => Some(Runner::new(plan, Request::None)),
                     None => lower::build(m.p, pc + 2, item, end, &|key| m.representation(key)),
                 };
+                // A single loop need not reserve four full JIT sites.
+                if i == 0 {
+                    self.sites.reserve_exact(1);
+                }
                 self.sites.push((pc, runner));
                 i
             }
