@@ -1442,6 +1442,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.BoundSupport.senders
 #print axioms Yulang.UnifiedInference.BoundSupport.first_failure
 #print axioms Yulang.UnifiedInference.BoundSupport.annotations
+#print axioms Yulang.UnifiedInference.DecisionOrigin.Use.finish_eq
+#print axioms Yulang.UnifiedInference.DecisionOrigin.defer
+#print axioms Yulang.UnifiedInference.DecisionOrigin.accounting
 #print axioms Yulang.UnifiedInference.ProductCheck.project
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact

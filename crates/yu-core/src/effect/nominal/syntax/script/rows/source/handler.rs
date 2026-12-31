@@ -1602,7 +1602,7 @@ pub(super) fn solve_body(
             solved.tuple_reads.push(slot.input);
             solved.position_input(slot.result);
         }
-        match cut.solve(&mut solved) {
+        match cut.solve(&mut solved, g) {
             Some(true) => {
                 // Even a matching initializer gives no field or companion
                 // on any (CompanionInputs.any_iff). Do not defer these

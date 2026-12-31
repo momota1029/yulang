@@ -42,7 +42,8 @@ fn closure(
 }
 
 impl Graph {
-    pub(super) fn separated(&self, base: &Graph) -> Option<Vec<bool>> {
+    pub(super) fn separated(&self, origin: &CutOrigin<'_>) -> Option<Vec<bool>> {
+        let base = origin.base();
         // The former continuation must be eligible to reuse this
         // alignment. With no product input only a light cut qualifies.
         if self.defaults.is_empty()
@@ -80,7 +81,8 @@ impl Graph {
                 targets[d.to] = true;
             }
         }
-        if base.operators.iter().any(|&(i, ..)| targets[i]) {
+        if matches!(origin, CutOrigin::Saved(_)) && base.operators.iter().any(|&(i, ..)| targets[i])
+        {
             return None;
         }
         if self.elements.is_empty() && self.operators.is_empty() && self.comparisons.is_empty() {

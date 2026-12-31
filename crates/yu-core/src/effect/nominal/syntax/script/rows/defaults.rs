@@ -294,6 +294,10 @@ impl Graph {
     }
 
     pub fn solve(&mut self) -> Option<bool> {
+        self.solve_from(None)
+    }
+
+    pub(super) fn solve_from(&mut self, parent: Option<&mut Graph>) -> Option<bool> {
         // The dot resolver must handle every opened numeric projection.
         // No auxiliary solve may silently drop these demands.
         if !self.positions.is_empty() {
@@ -305,7 +309,11 @@ impl Graph {
         }
         let mut ready = self.prepare_literals();
         if self.pending_calls.is_empty() {
-            return self.solve_defaults(ready.as_mut());
+            // A literal split invalidates the projection. A closed
+            // model leaves the original alternative stream in place.
+            let parent =
+                parent.filter(|_| matches!(ready, None | Some(graph::ShapeWork::Closed(_))));
+            return self.solve_defaults(ready.as_mut(), parent);
         }
         debug_assert!(ready.is_none());
         let mut pending = std::mem::take(&mut self.pending_calls);
@@ -313,13 +321,13 @@ impl Graph {
             for call in pending {
                 self.resolve_call(call, false);
             }
-            return self.solve_defaults(None);
+            return self.solve_defaults(None, None);
         }
         while !pending.is_empty() {
             // Solve the formal and actual independently. Adding the
             // ordinary argument edge first could rule out omission.
             let mut probe = self.decision_probe();
-            if !probe.solve_defaults(None)? {
+            if !probe.solve_defaults(None, Some(self))? {
                 self.product_error = probe.product_error;
                 self.reference_operator_error = probe.reference_operator_error;
                 self.failed_bound = probe.failed_bound;
@@ -360,10 +368,14 @@ impl Graph {
             }
             pending = later;
         }
-        self.solve_defaults(None)
+        self.solve_defaults(None, None)
     }
 
-    fn solve_defaults(&mut self, ready: Option<&mut graph::ShapeWork>) -> Option<bool> {
+    fn solve_defaults(
+        &mut self,
+        ready: Option<&mut graph::ShapeWork>,
+        parent: Option<&mut Graph>,
+    ) -> Option<bool> {
         self.default_thunks
             .extend(self.defaults.iter().filter(|d| d.thunk).map(|d| d.to));
         if !self.has_structured_bounds() {
@@ -377,7 +389,6 @@ impl Graph {
         }
         // First project the constraints with the conditional edges cut.
         // Width computes the remaining sources of possible absence.
-        let mut open = self.snapshot();
         // A prepared model covers the cut. Only a continuation
         // would need a prefix of the original equations.
         let deferred = ready.is_some();
@@ -390,7 +401,27 @@ impl Graph {
         // Only the cut sees the original graph. Its continuation may
         // add edges and uses at most the common ordered prefix.
         let mut copied = prefix.clone();
-        if !open.solve_cut_from(ready.or(copied.as_mut()), &mut aligned, Some(self))? {
+        let plan = ready.or(copied.as_mut());
+        let mut open;
+        let outcome;
+        if let Some(parent) = parent.filter(|_| {
+            self.defaults
+                .iter()
+                .all(|d| !d.thunk && d.missing.is_none())
+        }) {
+            // The decision itself can own the cut. Only a continuation
+            // or a failure still needs the pristine projection.
+            outcome =
+                self.solve_cut_from(plan, &mut aligned, Some(graph::CutOrigin::Decision(parent)));
+            if outcome == Some(true) && self.defaults.is_empty() {
+                return outcome;
+            }
+            open = std::mem::replace(self, parent.decision_probe());
+        } else {
+            open = self.snapshot();
+            outcome = open.solve_cut_from(plan, &mut aligned, Some(graph::CutOrigin::Saved(self)));
+        }
+        if !outcome? {
             self.product_error = open.product_error;
             self.reference_operator_error = open.reference_operator_error;
             self.failed_bound = open.failed_bound;

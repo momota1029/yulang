@@ -17,6 +17,7 @@ mod default_members;
 mod default_probe;
 mod default_reads;
 mod default_shapes;
+pub(super) use default_shapes::CutOrigin;
 mod direct;
 pub(super) use direct::CallTarget;
 mod flags;

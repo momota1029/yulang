@@ -36,9 +36,20 @@ impl ReceiverCut {
         Some(ShapeWork::Closed(model))
     }
 
-    pub(in super::super::super) fn solve(self, g: &mut Graph) -> Option<bool> {
+    pub(in super::super::super) fn solve(self, g: &mut Graph, parent: &mut Graph) -> Option<bool> {
         let Some(mut plan) = self.into_plan(g) else {
-            return g.solve();
+            // position_input always adds a port. Pending reads would
+            // append edges before literal preparation. Calls and writes
+            // can rewrite the stream even without a literal plan.
+            let pristine = g.decision_only
+                && !g.defaults.is_empty()
+                && g.ports.len() == parent.ports.len()
+                && g.pending_reads.is_empty()
+                && g.pending_calls.is_empty()
+                && g.indexed_writes.is_empty()
+                && g.casts.is_none()
+                && g.families.is_none();
+            return g.solve_from(pristine.then_some(parent));
         };
         // SolveHandoff.handoff. No calls, defaults or pending reads.
         // prepare_literals would either return this model or defer
@@ -181,7 +192,7 @@ mod tests {
         let cut = ReceiverCut::default();
         assert!(g.receiver_support(&cut).is_none());
         let mut reference = g.decision_probe();
-        assert_eq!(cut.solve(&mut probe), reference.solve());
+        assert_eq!(cut.solve(&mut probe, &mut g), reference.solve());
         assert_eq!(probe.pending, reference.pending);
         assert_eq!(probe.elements.len(), reference.elements.len());
     }
