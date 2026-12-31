@@ -1,0 +1,14 @@
+use std::data::map::*
+my lt (a:int) (b:int) = a > b
+my trim xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my xs = (0..<17).map: \i -> (i+1, i*i)
+my window = trim (trim xs)
+my table = from_list lt window
+my old = insert (empty lt) 100 101
+my changed = window.fold old: \m (k,v) -> insert m v v
+say: to_list table
+say: to_list old
+say: to_list changed
+say: (window[0], xs[16])

@@ -330,6 +330,41 @@ my walk xs n a b =
 失敗時の再実行を含む畳み込み全体を扱う。Rust の命令の読み替え、値の表現と深さの検査は
 この仮定との対応を[別途検査する](../verification/2026-12-31-map-lookups/README.md)。
 
+### 整数の組を生成して辞書に入れる
+
+[整数の組を返す map](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered/lower/pairs.rs)
+では、保護のない単項の呼び出しを調べる。入力は整数の列で、長さは 8 以上、2²¹ 以下。
+検査できる整数演算と組の構築、復帰だけからなるとき、全要素の結果を 2 個ずつの
+符号付き 64 ビット整数として連続した領域に記録する。各演算を順に検査し、途中で失敗したら
+結果をすべて捨て、最初の入力から通常の処理を実行する。消費者を実行する時点で、
+たとえ一部しか使わなくても列全体の計算が終わっている。観測、デバッグ、境界の通過中には
+この変換を行わない。
+
+[格納形式](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/packed.rs)
+は通常の組の列として観測でき、切り出した範囲の端は行の単位で数える。添字で組を
+読む際、続く命令がその結果だけを同じ場所で二項に展開する場合は、[二つの値を直接渡す](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/results.rs)。
+両項を読んでから入力の場所を上書きする。対象は範囲内の小さい整数の添字に限る。
+範囲外の添字、組を残す処理、観測とデバッグには通常の命令を使う。
+[挿入する畳み込み](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered/fold.rs)
+が組の各項から直接キーと値を読むとき、見えている範囲だけを借りる。項の順序は問わず、
+同じ項を二度使ってもよい。挿入前に演算が一つでも残れば従来の手順を使う。
+
+空の木から始める場合、[作業中の節](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered/fold/builder.rs)
+のキーと値も整数のままにできる。枝は空か 16 ビットの節番号で、最初の 32,768 行までを
+この形で受け取る。1 行の挿入で増える節は高々一つである。以降は非空の木で使う
+部分木の共有に切り替える。どちらも挿入順、深さの上限、重複キーの置換、平衡の取り方は
+単独の操作と共通で、外に返す木の表現も変わらない。祖先の高さと件数を維持できるのは
+既存のキーを置換するときで、削除の際には祖先の平衡と件数を再計算する。
+
+[Pairs.lean](../verification/2026-12-31-map-construction/Pairs.lean) の `produced` と
+`publish` は、検査に成功する各項の呼び出しが同じ整数の組を純粋に返すという仮定から、
+全件の生成、区間の切り出し、効果を含みうる左畳み込み、失敗時の再実行を扱う。
+添字からの直接の受け渡しには [RegisterCalls.lean](../../lean/Yulang/RegisterCalls.lean)
+の `tuple_window` を使う。組を作って展開すれば元の値が順に得られ、結果の場所が
+専用であるとき、同じ継続に同じ値が渡る。命令の検査がこれらの仮定を満たすことと、
+節番号から木を復元する処理は
+[別に検査する](../verification/2026-12-31-map-construction/README.md)。
+
 ## 再帰する値と関数引数
 
 [再帰する分岐の変換](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/lower.rs)

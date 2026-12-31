@@ -1,0 +1,6 @@
+use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my xs = (0..<43).map: \i -> (i+1, std::int::mod i 13)
+my result = xs.fold (empty lt): \m (v,k) -> insert m k v
+say: to_list result
+say: xs[1]

@@ -1,0 +1,4 @@
+my make i =
+    my checked = std::int::div 1 (15-i)
+    (i, i+1)
+say: (0..<16).map make

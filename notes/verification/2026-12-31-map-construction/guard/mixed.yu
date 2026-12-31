@@ -1,0 +1,11 @@
+use std::data::map::*
+my lt (a:int) (b:int) = a > b
+my entries = (0..<173).map: \i -> (std::int::mod (i*37) 97, i+1)
+my original = from_list lt entries
+my change (m,h) i =
+    my key = std::int::mod (i*41+7) 149
+    my next = if std::int::mod (i*11) 5 < 2: remove m key else: insert m key (i+2)
+    (next, std::int::mod (h*31 + size next) 1000003)
+my digest m = std::data::map::fold m 0: \h (k,v) -> std::int::mod (h*31+k*3+v) 1000003
+my (updated,h) = (0..<2048).fold (original,0) change
+say: (size original, digest original, size updated, digest updated, h)
