@@ -159,7 +159,7 @@ impl Graph {
     // The formal port, not just the particular value that arrived,
     // determines which instance of a shared callback must be entered.
     pub(in super::super) fn argument_site(&mut self, callee: Id, argument: &Node) {
-        if let Some(arrow) = self.ports[callee].arrow {
+        if let Some(arrow) = self.arrow_at(callee) {
             self.representation_site(arrow.input, argument);
         }
     }

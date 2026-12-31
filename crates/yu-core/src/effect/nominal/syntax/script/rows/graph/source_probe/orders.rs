@@ -15,7 +15,7 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) 
         };
         let mut args = Vec::new();
         let mut curr = root;
-        while let Some(arrow) = g.ports[curr].arrow {
+        while let Some(arrow) = g.arrow_at(curr) {
             args.push(arrow.input);
             curr = arrow.output;
         }

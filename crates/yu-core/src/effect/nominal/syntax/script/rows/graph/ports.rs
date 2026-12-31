@@ -1,6 +1,6 @@
 //! Each graph owns its ports. A snapshot may take the empty allocation
 //! left by an earlier snapshot in the same group of declarations.
-use super::{Port, Predecessors};
+use super::{Arrow, Id, Port, Predecessors};
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -10,10 +10,18 @@ use std::rc::Rc;
 // Deeper nesting still works and never grows the number of idle buffers.
 type Spares<T> = Rc<Cell<[Vec<T>; 2]>>;
 
-#[derive(Default)]
 pub(super) struct Ports<T> {
     values: Vec<T>,
     spare: Option<Spares<T>>,
+}
+
+impl<T> Default for Ports<T> {
+    fn default() -> Self {
+        Self {
+            values: Vec::new(),
+            spare: None,
+        }
+    }
 }
 
 impl<T> Ports<T> {
@@ -65,6 +73,14 @@ impl Clone for Ports<Predecessors> {
     }
 }
 
+impl Clone for Ports<(Id, Arrow)> {
+    fn clone(&self) -> Self {
+        let mut copy = self.empty_buffer();
+        copy.values.extend_from_slice(&self.values);
+        copy
+    }
+}
+
 impl<T> Drop for Ports<T> {
     fn drop(&mut self) {
         let Some(slot) = &self.spare else { return };
@@ -104,6 +120,45 @@ impl<T> DerefMut for Ports<T> {
 #[cfg(test)]
 mod tests {
     use super::super::{Base, Bound, Buffers, Graph};
+
+    #[test]
+    fn arrow_seeds_follow_each_snapshot_across_out_of_order_declarations() {
+        use super::super::{Arrow, shape::Shape};
+        let mut buffers = Buffers::default();
+        for mask in 0..64 {
+            buffers.use_for(Graph::default(), |g| {
+                assert!(g.arrows.is_empty());
+                for _ in 0..10 {
+                    g.port();
+                    g.row();
+                }
+                let declaration = |i| Arrow { input: 6 + i % 2, output: 8 + i % 2, latent: i };
+                for i in [5, 3, 1, 4, 0, 2] {
+                    if mask & (1 << i) != 0 {
+                        g.install_arrow(i, declaration(i));
+                    }
+                }
+                let mut fork = g.snapshot();
+                for i in 0..6 {
+                    if mask & (1 << i) == 0 {
+                        fork.install_arrow(i, declaration(i));
+                    }
+                }
+                for (graph, bits) in [(&*g, mask), (&fork, 63)] {
+                    let shapes = graph.initial_shapes();
+                    for i in 0..10 {
+                        if bits & (1 << i) == 0 {
+                            assert!(graph.arrow_at(i).is_none() && shapes.unstructured(i));
+                        } else {
+                            let Arrow {input, output, latent} = graph.arrow_at(i).unwrap();
+                            assert_eq!((input, output, latent), (6 + i % 2, 8 + i % 2, i));
+                            assert!(matches!(shapes.head(i), Shape::Arrow(x, y) if (x, y) == (input, output)));
+                        }
+                    }
+                }
+            });
+        }
+    }
 
     #[test]
     fn snapshots_keep_order_and_own_both_inline_and_spilled_edges() {

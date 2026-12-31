@@ -43,7 +43,7 @@ impl Graph {
         }
         let functions: HashMap<_, _> = params
             .iter()
-            .filter_map(|(name, &i)| Some((self.ports[i].arrow?.latent, name)))
+            .filter_map(|(name, &i)| Some((self.arrow_at(i)?.latent, name)))
             .collect();
         if functions.len() < 2 {
             #[cfg(test)]
@@ -237,7 +237,7 @@ impl Graph {
     fn register_parameters(&mut self, mut root: Id, lambda: bool) {
         #[cfg(test)]
         let (start, n, mut visited) = (root, self.parameters.len(), Vec::new());
-        while let Some(a) = self.ports[root].arrow {
+        while let Some(a) = self.arrow_at(root) {
             #[cfg(test)]
             visited.push(root);
             let known = self.ports[a.input].arrow.is_some();
@@ -275,7 +275,7 @@ impl Graph {
             }
             #[cfg(test)]
             visited.push(i);
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 #[cfg(test)]
                 actual.push(a);
                 emit(a);
@@ -361,7 +361,7 @@ impl Graph {
         self.interface([root], |i, pos| {
             #[cfg(test)]
             visited.push((i, pos));
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 if pos {
                     outputs.push(a.latent);
                     if let Some(&action) = self.computations.get(&a.input) {

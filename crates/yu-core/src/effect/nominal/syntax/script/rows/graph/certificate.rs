@@ -65,7 +65,7 @@ impl Graph {
         let Ty::Input(value, None) = &**input else {
             return None;
         };
-        let a = self.ports[root].arrow?;
+        let a = self.arrow_at(root)?;
         let (item, element): (_, &Ty) = match &**output {
             Ty::List(item, element, None, _) if self.lists.get(&a.output) == Some(item) => {
                 (item, element)

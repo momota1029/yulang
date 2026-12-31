@@ -70,7 +70,7 @@ impl Graph {
             let mut visited = PortSet::default();
             for &id in &self.members {
                 let mut cursor = id;
-                while let Some(a) = self.ports[cursor].arrow {
+                while let Some(a) = self.arrow_at(cursor) {
                     if !visited.insert(cursor) {
                         break;
                     }

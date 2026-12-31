@@ -29,7 +29,7 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) 
         let mut current = root;
         let mut r = Residual::default();
         for label in sample.first..=2 {
-            let arrow = g.ports[current].arrow.expect("remaining parameter");
+            let arrow = g.arrow_at(current).expect("remaining parameter");
             let input = arrow.input;
             assert_eq!(g.enum_sites.get(&input), Some(&false));
             let payload = g.option_payload(input).expect("opt input");

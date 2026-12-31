@@ -23,7 +23,7 @@ impl Graph {
         let mut seeds = Vec::new();
         let mut port = root;
         while let Ty::Arrow(input, _, tail) = ty {
-            let a = self.ports[port].arrow?;
+            let a = self.arrow_at(port)?;
             if !matches!(input.as_ref(), Ty::Input(i,None) if *i == a.input) {
                 return None;
             }

@@ -76,7 +76,7 @@ impl Graph {
                 if self.leaf(p) {
                     todo.push(p);
                 }
-                if let Some(a) = self.ports[p].arrow {
+                if let Some(a) = self.arrow_at(p) {
                     todo.push(row(a.latent));
                 }
             });

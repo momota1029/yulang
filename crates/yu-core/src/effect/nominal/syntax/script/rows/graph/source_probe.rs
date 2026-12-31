@@ -223,7 +223,7 @@ fn measure(
     let mut header = Vec::new();
     let mut units = Vec::new();
     for param in &f.params {
-        let a = g.ports[v].arrow.unwrap();
+        let a = g.arrow_at(v).unwrap();
         let name = match param {
             Param::Unit => {
                 units.push(a.input);

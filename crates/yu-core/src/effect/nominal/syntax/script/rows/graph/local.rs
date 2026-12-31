@@ -14,7 +14,7 @@ impl Graph {
         outer.extend_from_slice(&self.pure_rows);
         let exposed = |roots: &[Id], sinks: &mut Vec<Id>| {
             self.interface(roots.iter().copied(), |i, _| {
-                if let Some(a) = self.ports[i].arrow {
+                if let Some(a) = self.arrow_at(i) {
                     sinks.push(a.latent);
                     if let Some(r) = self.computations.get(&a.input) {
                         sinks.extend_from_slice(self.paths(r));
@@ -150,7 +150,7 @@ impl Graph {
         // Monomorphic during the recursion of the group (§4.7).
         let mut shared = vec![false; if signed { self.ports.len() } else { 0 }];
         self.mark_interface(self.members.iter().copied(), |id, pos| {
-            if let Some(a) = self.ports[id].arrow {
+            if let Some(a) = self.arrow_at(id) {
                 for site in self.family_sites(a, pos) {
                     for (end, positive) in [
                         (site.payload, site.action.is_none()),
@@ -207,7 +207,7 @@ impl Graph {
             self.interface([result], |i, pos| {
                 if pos {
                     returns.push(i);
-                    if let Some(a) = self.ports[i].arrow {
+                    if let Some(a) = self.arrow_at(i) {
                         self.captured_ports(a.latent, &mut work);
                     }
                 } else {
@@ -358,7 +358,7 @@ impl Graph {
             if self.signed.contains(&id) {
                 return true;
             }
-            match self.ports[id].arrow {
+            match self.arrow_at(id) {
                 Some(a) if self.environment.contains(&a.input) => id = a.output,
                 _ => return false,
             }

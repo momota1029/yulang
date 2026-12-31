@@ -39,10 +39,10 @@ struct Report {
 
 impl Before {
     pub(super) fn finish(self, g: &Graph, source: Id, result: Id, item: Id) {
-        let seed = g.ports[result].arrow.unwrap();
-        let step = g.ports[seed.output].arrow.unwrap();
-        let first = g.ports[step.input].arrow.unwrap();
-        let last = g.ports[first.output].arrow.unwrap();
+        let seed = g.arrow_at(result).unwrap();
+        let step = g.arrow_at(seed.output).unwrap();
+        let first = g.arrow_at(step.input).unwrap();
+        let last = g.arrow_at(first.output).unwrap();
         let [(receiver, None, read)] = &g.elements[self.lookups..] else {
             panic!("a fold must request one item")
         };

@@ -116,7 +116,7 @@ impl Graph {
             // A branch returning an open parameter alongside a product
             // keeps both sources. Include all arrow inputs conservatively.
             if product_join
-                && let Some(a) = p.arrow
+                && let Some(a) = p.arrow_in(&self.arrows)
                 && shapes.product(a.input).is_some()
                 && !self.products.contains_key(&a.input)
             {

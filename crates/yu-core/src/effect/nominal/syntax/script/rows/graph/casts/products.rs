@@ -25,7 +25,7 @@ impl Graph {
         // its result port was materialized only at the later call.
         let mut relays = PortMap::<ProductLinks>::default();
         for (&id, given) in &self.casts.as_ref().unwrap().forwarded {
-            if let Some(wanted) = self.ports[id].arrow
+            if let Some(wanted) = self.arrow_at(id)
                 && given.input != wanted.input
             {
                 relays.entry(given.input).or_default().push(wanted.input);

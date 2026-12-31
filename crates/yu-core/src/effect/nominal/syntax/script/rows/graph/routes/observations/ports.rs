@@ -13,13 +13,13 @@ pub(in super::super) fn registration(
         // it, and the input of every arrow whose shape was consulted.
         let mut read = BTreeSet::from([root]);
         for &i in stages {
-            let a = graph.ports[i].arrow.unwrap();
+            let a = graph.arrow_at(i).unwrap();
             read.extend([i, a.input, a.output]);
         }
         let mut arrows = Vec::new();
         let mut computations = Vec::new();
         for i in read {
-            if let Some(a) = graph.ports[i].arrow {
+            if let Some(a) = graph.arrow_at(i) {
                 arrows.push((i, arrow(a)));
             }
             if graph.computations.contains_key(&i) {
@@ -95,7 +95,7 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
     let mut before = Vec::new();
     let mut bounds = Vec::new();
     for (i, port) in g.ports.iter().enumerate() {
-        if let Some(a) = port.arrow {
+        if let Some(a) = port.arrow_in(&g.arrows) {
             arrows.push((i, arrow(a)));
         }
         if let Some(fs) = g.products.get(&i) {

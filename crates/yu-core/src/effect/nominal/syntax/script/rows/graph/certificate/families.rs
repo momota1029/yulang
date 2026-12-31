@@ -81,8 +81,8 @@ impl Graph {
         {
             return None;
         }
-        let a = self.ports[root].arrow?;
-        let b = self.ports[a.output].arrow?;
+        let a = self.arrow_at(root)?;
+        let b = self.arrow_at(a.output)?;
         let Ty::Arrow(x, row, tail) = ty else {
             return None;
         };

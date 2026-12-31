@@ -75,7 +75,7 @@ impl Graph {
     // The first positional edge can be delayed by C-style omission.
     // Keep the syntax only, and require the edge to exist after solving.
     pub fn call_site(&mut self, f: Id, value: Id, tail: &Node) {
-        if let Some(arrow) = self.ports[f].arrow {
+        if let Some(arrow) = self.arrow_at(f) {
             self.origins
                 .edit()
                 .calls_at

@@ -48,7 +48,7 @@ impl Graph {
     // A lexical capture retains the latent permission of the
     // original callback. Only a call in the local body emits its row.
     pub(in super::super) fn capture_callback(&mut self, outer: &Graph, value: Id, input: Id) {
-        let Some(arrow) = outer.ports[value].arrow else {
+        let Some(arrow) = outer.arrow_at(value) else {
             return;
         };
         if let Some(mut grant) = outer.contract(arrow.latent).cloned() {
@@ -103,7 +103,7 @@ impl Graph {
         }
         let mut actions = HashMap::new();
         let mut pending = Vec::new();
-        for a in self.ports.iter().filter_map(|p| p.arrow) {
+        for a in self.ports.iter().filter_map(|p| p.arrow_in(&self.arrows)) {
             if let Some(&r) = self.computations.get(&a.input) {
                 actions.insert(a.latent, r);
             } else if self.receiver_links(a.latent).is_some() {
@@ -170,7 +170,7 @@ impl Graph {
         let mut aliases = Vec::new();
         self.interface(self.members.iter().copied(), |i, pos| {
             if pos
-                && let Some(a) = self.ports[i].arrow
+                && let Some(a) = self.arrow_at(i)
                 && self.forwarded.contains_key(&a.latent)
                 && self.ports[a.input].arrow.is_some()
             {
@@ -184,7 +184,7 @@ impl Graph {
             .ports
             .iter()
             .filter_map(|p| {
-                let a = p.arrow?;
+                let a = p.arrow_in(&self.arrows)?;
                 Some((a.latent, a.input))
             })
             .collect();
@@ -200,13 +200,13 @@ impl Graph {
                 continue;
             };
             let mut visited = HashSet::new();
-            while let Some(dest) = self.ports[target].arrow {
+            while let Some(dest) = self.arrow_at(target) {
                 if !visited.insert(target) {
                     break;
                 }
                 let Some(inputs) = sources
                     .iter()
-                    .map(|&i| self.ports[i].arrow)
+                    .map(|&i| self.arrow_at(i))
                     .collect::<Option<Vec<_>>>()
                 else {
                     break;
@@ -264,7 +264,7 @@ impl Graph {
             if let Some(order) = &mut visit {
                 order.push(2 * i + usize::from(!positive));
             }
-            if !positive && let Some(a) = self.ports[i].arrow {
+            if !positive && let Some(a) = self.arrow_at(i) {
                 slots.insert(a.latent);
             }
         });

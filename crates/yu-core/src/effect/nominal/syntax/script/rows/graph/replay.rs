@@ -213,7 +213,7 @@ impl Graph {
         let mut helpers = Vec::new();
         if has_helpers {
             self.interface(self.members.iter().copied(), |i, pos| {
-                if pos && let Some(a) = self.ports[i].arrow {
+                if pos && let Some(a) = self.arrow_at(i) {
                     helpers.push(a.latent);
                 }
             });

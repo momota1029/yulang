@@ -431,6 +431,7 @@ impl Graph {
         }
         self.product_bounds = bounds;
         self.pending = original;
+        debug_assert!(self.arrows.iter().all(|&(i, _)| i < ports));
         self.ports.truncate(ports);
         #[cfg(test)]
         {

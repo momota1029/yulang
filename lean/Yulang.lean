@@ -234,6 +234,7 @@ import Yulang.OperandDemand
 import Yulang.LocalBlock
 import Yulang.SequenceSupport
 import Yulang.LeafExtension
+import Yulang.ConstructorIndex
 import Yulang.UpperExtension
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree

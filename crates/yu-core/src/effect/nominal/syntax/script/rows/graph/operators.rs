@@ -81,7 +81,7 @@ impl Graph {
         self.ports.iter().enumerate().all(|(i, p)| {
             p.before.is_empty()
                 && p.accepts_lower()
-                && p.arrow.is_none_or(|a| {
+                && p.arrow_in(&self.arrows).is_none_or(|a| {
                     a.input < i && a.output < i && p.upper.is_none() && p.lower == Bound::NEVER
                 })
         }) && self.pending.iter().all(|&(s, t)| {

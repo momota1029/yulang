@@ -204,7 +204,7 @@ impl Graph {
         if self.applied_target(target).is_some() {
             return true;
         }
-        if let Some(a) = self.ports[target].arrow {
+        if let Some(a) = self.arrow_at(target) {
             return self.convertible(a.input, depth) || self.convertible(a.output, depth);
         }
         self.fields(target)
@@ -269,7 +269,7 @@ impl Graph {
         let known = self.casts.as_ref().and_then(|c| c.methods.get(&method));
         let formal = match known {
             Some(&Callee::Known { input, output }) => Some((input, output)),
-            _ => self.ports[method].arrow.map(|a| (a.input, Some(a.output))),
+            _ => self.arrow_at(method).map(|a| (a.input, Some(a.output))),
         };
         match formal {
             Some((input, output)) => self.select_formal(f, input, output),
@@ -304,7 +304,7 @@ impl Graph {
     }
 
     fn select_result(&mut self, f: Id, method: Option<Id>) {
-        if let Some(a) = self.ports[f].arrow {
+        if let Some(a) = self.arrow_at(f) {
             match method {
                 Some(method) => self.select_method(a.output, method),
                 None => self.release_method(a.output),
@@ -360,7 +360,7 @@ impl Graph {
         for id in selections.chain(self.pending_calls.iter().map(|call| call.result)) {
             let mut stage = Some(id);
             while let Some(f) = stage.filter(|&f| found.insert(f)) {
-                stage = self.ports[f].arrow.map(|a| a.output);
+                stage = self.arrow_at(f).map(|a| a.output);
             }
         }
         found
@@ -568,8 +568,8 @@ impl Graph {
         if !self.convertible(target, DEPTH) {
             return value;
         }
-        if let Some(a) = self.ports[target].arrow {
-            let known = self.ports[value].arrow.map(|a| a.input);
+        if let Some(a) = self.arrow_at(target) {
+            let known = self.arrow_at(value).map(|a| a.input);
             let input = self.leave(a.input, known);
             let output = self.port();
             let domain = self.arrow(input, output, a.latent);
@@ -618,8 +618,8 @@ impl Graph {
             };
             return self.supplied(target, known, None).unwrap_or(target);
         }
-        if let Some(a) = self.ports[target].arrow {
-            let known = known.and_then(|id| self.ports[id].arrow);
+        if let Some(a) = self.arrow_at(target) {
+            let known = known.and_then(|id| self.arrow_at(id));
             let input = self.port();
             let checked = self.enter(input, a.input);
             self.flow(checked, a.input);

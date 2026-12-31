@@ -140,7 +140,7 @@ impl Graph {
             })
             .collect();
         let arm = self.products[&root][&field];
-        let current = self.ports[arm].arrow.unwrap();
+        let current = self.arrow_at(arm).unwrap();
         let mut old_public = vec![2 * source];
         let mut new_public = vec![2 * current.input];
         self.observe_result(output, current.output, &mut old_public, &mut new_public);

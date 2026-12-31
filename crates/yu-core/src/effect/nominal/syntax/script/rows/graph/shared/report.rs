@@ -38,7 +38,7 @@ pub(super) fn capture(g: &Graph, emitted: &Ports) {
             if g.required.contains_key(&i) {
                 r.required.push(i);
             }
-            if let Some(a) = p.arrow {
+            if let Some(a) = p.arrow_in(&g.arrows) {
                 r.other.extend([(i, a.input), (i, a.output)]);
             }
             if let Some(&item) = g.lists.get(&i) {

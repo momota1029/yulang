@@ -77,7 +77,7 @@ impl Graph {
             values[source] = true;
         }
         self.mark_interface(self.members.iter().copied(), |i, pos| {
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 if !pos {
                     tails[a.latent] = true;
                 } else if let Some(&r) = self.computations.get(&a.input) {
@@ -951,7 +951,7 @@ impl Boundary {
         if depth > 128 {
             return None;
         }
-        if let Some(a) = g.ports[i].arrow {
+        if let Some(a) = g.arrow_at(i) {
             self.spread_scans.arrow();
             let sites = g.family_sites(a, pos);
             let packets = g.latent_packets(&sites);
@@ -997,7 +997,7 @@ impl Boundary {
             // type has no free contents variable. Preserve its latent row.
             if !pos
                 && head.owner == Nominal::Reference
-                && let Some(a) = g.ports[*item].arrow
+                && let Some(a) = g.arrow_at(*item)
                 && let Some(upper) = g.ports[a.output].upper
                 && upper != Bound::NEVER
                 && g.receiver_bound(a.output) == upper
@@ -1381,7 +1381,7 @@ impl Reader<'_> {
         let p = &g.ports[i];
         let ty = if pos && p.top {
             Ty::Top
-        } else if let Some(a) = p.arrow {
+        } else if let Some(a) = p.arrow_in(&g.arrows) {
             let mut arguments = Box::default();
             let result = if pos {
                 if let Some(&action) = g.computations.get(&a.input) {

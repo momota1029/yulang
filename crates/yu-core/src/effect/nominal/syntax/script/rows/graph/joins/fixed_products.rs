@@ -108,7 +108,7 @@ impl Graph {
         // ordinary collection centers and pattern binders.
         self.list_join_centers(&mut joins, false);
         let Some(mut shapes) = shape::JoinProbe::for_joins(
-            self.ports.iter().map(|p| p.arrow),
+            self.initial_arrows(),
             &self.products,
             &self.lists,
             &self.variants,

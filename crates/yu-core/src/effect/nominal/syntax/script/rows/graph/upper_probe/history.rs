@@ -165,7 +165,7 @@ fn shapes(g: &Graph) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            if let Some(a) = p.arrow {
+            if let Some(a) = p.arrow_in(&g.arrows) {
                 format!(".arrow {} {}", a.input, a.output)
             } else if let Some((_, item)) = g.variants.get(&i) {
                 format!(".variant {item}")
@@ -281,7 +281,7 @@ impl Opening {
         let mut output = scheme.instantiate(g);
         let after = g.ports.len();
         let mut inputs = Vec::new();
-        while let Some(arrow) = g.ports[output].arrow {
+        while let Some(arrow) = g.arrow_at(output) {
             inputs.push((arrow.input, g.ports[arrow.input].upper));
             output = arrow.output;
             assert!(inputs.len() < after - before);

@@ -44,7 +44,7 @@ impl Graph {
             {
                 continue;
             }
-            if let Some(arrow) = self.ports[id].arrow
+            if let Some(arrow) = self.arrow_at(id)
                 && self.ports[arrow.input].before.is_empty()
             {
                 hidden.insert(arrow.input);
@@ -55,7 +55,7 @@ impl Graph {
                 for from in &p.before {
                     hidden.remove(from);
                 }
-                if let Some(a) = p.arrow {
+                if let Some(a) = p.arrow_in(&self.arrows) {
                     hidden.remove(&a.output);
                 }
             }

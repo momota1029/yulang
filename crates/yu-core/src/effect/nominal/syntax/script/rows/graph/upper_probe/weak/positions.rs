@@ -15,7 +15,7 @@ pub(in super::super) fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
         input,
         output,
         latent,
-    }) = p.arrow
+    }) = p.arrow_in(&g.arrows)
     {
         format!(".arrow {input} {output} {latent}")
     } else if let Some(&j) = g.lists.get(&i) {
@@ -128,17 +128,23 @@ pub(super) fn cyclic() {
     g.lists.insert(list, r);
     g.ports[r].before.extend([s, s]);
     g.ports[s].before.extend([tmp, r]);
-    g.ports[tmp].arrow = Some(Arrow {
-        input: hidden,
-        output: s,
-        latent: 0,
-    });
+    g.install_arrow(
+        tmp,
+        Arrow {
+            input: hidden,
+            output: s,
+            latent: 0,
+        },
+    );
     g.product_bounds.insert(s, vec![p]);
-    g.ports[h].arrow = Some(Arrow {
-        input: p,
-        output: k,
-        latent: 0,
-    });
+    g.install_arrow(
+        h,
+        Arrow {
+            input: p,
+            output: k,
+            latent: 0,
+        },
+    );
     let requests = [
         (h, Formatting::Debug),
         (list, Formatting::Display),
@@ -173,13 +179,14 @@ fn check_weak_displays_mixed_polarities() {
             let mut roots = Vec::new();
             for i in 0..n {
                 match pick(6) {
-                    0 => {
-                        g.ports[i].arrow = Some(Arrow {
+                    0 => g.install_arrow(
+                        i,
+                        Arrow {
                             input: pick(n),
                             output: pick(n),
                             latent: 0,
-                        })
-                    }
+                        },
+                    ),
                     1 => {
                         g.lists.insert(i, pick(n));
                     }

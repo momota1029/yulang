@@ -204,7 +204,7 @@ impl Graph {
             self.members.iter().chain(&self.projections).copied(),
             |i, _| {
                 block(i);
-                if let Some(a) = self.ports[i].arrow {
+                if let Some(a) = self.arrow_at(i) {
                     block(offset + a.latent);
                 }
             },

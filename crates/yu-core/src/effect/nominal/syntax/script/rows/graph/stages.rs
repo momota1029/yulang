@@ -19,7 +19,7 @@ impl Graph {
             .ports
             .iter()
             .filter_map(|p| {
-                let a = p.arrow?;
+                let a = p.arrow_in(&self.arrows)?;
                 Some((a.latent, (*self.computations.get(&a.input)?, a.output)))
             })
             .collect();
@@ -46,7 +46,7 @@ impl Graph {
                 if !self.leaf(output) {
                     self.interface([output], |i, pos| {
                         if pos
-                            && let Some(a) = self.ports[i].arrow
+                            && let Some(a) = self.arrow_at(i)
                             && a.latent != id
                         {
                             later.entry(a.latent).or_default().push((action, a.latent));

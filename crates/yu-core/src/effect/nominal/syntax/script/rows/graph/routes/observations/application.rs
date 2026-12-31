@@ -22,7 +22,7 @@ pub(in super::super::super) fn start(
             entry: format!(
                 "⟨{f}, {x}, {}, {now}, {}, {}, {}, {}⟩",
                 option(arg),
-                option(g.ports[f].arrow.map(arrow)),
+                option(g.arrow_at(f).map(arrow)),
                 g.ports.len(),
                 g.rows.len(),
                 g.casts.is_some()
@@ -66,7 +66,7 @@ impl Source {
 impl Before {
     pub(in super::super::super) fn finish(self, g: &Graph, result: Id) {
         let Source { f, entry } = self.source;
-        let stored = arrow(g.ports[f].arrow.unwrap());
+        let stored = arrow(g.arrow_at(f).unwrap());
         assert_eq!(stored, self.actual);
         let needs = g.ports[f].needs_arrow;
         let checked = self.checked;

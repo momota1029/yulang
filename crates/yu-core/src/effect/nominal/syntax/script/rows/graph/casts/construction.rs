@@ -102,7 +102,7 @@ impl Graph {
         if self.casts.is_none() {
             return value;
         }
-        let Some(arg) = self.ports[f].arrow else {
+        let Some(arg) = self.arrow_at(f) else {
             return value;
         };
         if self.invariant_input(arg.input) {

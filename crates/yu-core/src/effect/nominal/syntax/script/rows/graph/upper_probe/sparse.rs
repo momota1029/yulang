@@ -87,19 +87,25 @@ fn fixture() -> Trace {
     g.products
         .insert(1, [(Field::Index(0), 2), (Field::Index(1), 3)].into());
     g.required.entry(1).or_default().insert(Field::Index(0));
-    g.ports[0].arrow = Some(Arrow {
-        input: 1,
-        output: 4,
-        latent: 0,
-    });
+    g.install_arrow(
+        0,
+        Arrow {
+            input: 1,
+            output: 4,
+            latent: 0,
+        },
+    );
     g.lists.insert(4, 5);
     g.ports[5].before = smallvec::smallvec![6, 6];
     g.ports[6].before = smallvec::smallvec![5, 7];
-    g.ports[7].arrow = Some(Arrow {
-        input: 9,
-        output: 0,
-        latent: 0,
-    });
+    g.install_arrow(
+        7,
+        Arrow {
+            input: 9,
+            output: 0,
+            latent: 0,
+        },
+    );
     g.product_bounds.insert(6, vec![1, 8]);
     g.mark_interface([0, 5, 0, 4], |_, _| {});
     let t = SAMPLES.with_borrow_mut(|s| s.as_mut().unwrap().pop().unwrap());

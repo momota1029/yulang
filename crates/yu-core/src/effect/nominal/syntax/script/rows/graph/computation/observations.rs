@@ -216,7 +216,7 @@ pub(in super::super) fn defaults(g: &Graph, ports: &[Id], base: Id) {
             .iter()
             .enumerate()
             .filter_map(|(i, p)| {
-                let a = p.arrow?;
+                let a = p.arrow_in(&g.arrows)?;
                 Some((i, (a.input, a.output, a.latent)))
             })
             .collect();

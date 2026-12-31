@@ -34,7 +34,7 @@ impl Graph {
         let [Atom::Return(id, Transport::Call, excluded, None)] = row.result.as_slice() else {
             return None;
         };
-        let a = self.ports[root].arrow?;
+        let a = self.arrow_at(root)?;
         let bit = Bound::scalar(Base::Bool);
         if !vars.is_empty()
             || *bound != Bound::scalar(Base::Int)

@@ -1048,7 +1048,7 @@ impl Graph {
                     work.extend(origins[s].iter().map(|&from| (from, t)));
                 }
             };
-            if let (Some(lower), Some(upper)) = (self.ports[origin].arrow, self.ports[i].arrow) {
+            if let (Some(lower), Some(upper)) = (self.arrow_at(origin), self.arrow_at(i)) {
                 connect(upper.input, lower.input);
                 connect(lower.output, upper.output);
             }

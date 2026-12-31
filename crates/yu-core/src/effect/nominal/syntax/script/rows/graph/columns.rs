@@ -399,7 +399,7 @@ impl Inputs<'_> {
                     depth + 1,
                 );
             }
-        } else if let Some(arrow) = g.ports[id].arrow {
+        } else if let Some(arrow) = g.arrow_at(id) {
             if let Origin::Binding(name) = source {
                 self.add(g, arrow.output, Origin::Reply(name), false, depth + 1);
             }
@@ -510,13 +510,13 @@ impl Graph {
         env: &HashMap<String, Id>,
         names: impl Iterator<Item = &'a str>,
     ) {
-        let Some(arrow) = self.ports[function].arrow else {
+        let Some(arrow) = self.arrow_at(function) else {
             return;
         };
         let (input, item, target) = match arity {
             1 => (arrow.output, arrow.input, Target::Captured),
             2 => {
-                let Some(next) = self.ports[arrow.output].arrow else {
+                let Some(next) = self.arrow_at(arrow.output) else {
                     return;
                 };
                 (arrow.input, next.input, Target::CapturedStep)
@@ -548,15 +548,15 @@ impl Graph {
             return;
         }
         for _ in 0..earlier.len() + usize::from(f.receiver.is_some()) {
-            let Some(a) = self.ports[stage].arrow else {
+            let Some(a) = self.arrow_at(stage) else {
                 return;
             };
             stage = a.output;
         }
-        let Some(a) = self.ports[stage].arrow else {
+        let Some(a) = self.arrow_at(stage) else {
             return;
         };
-        let Some(b) = self.ports[a.output].arrow else {
+        let Some(b) = self.arrow_at(a.output) else {
             return;
         };
         // On the last arrow, every preceding parameter is a capture
@@ -1353,7 +1353,7 @@ impl Graph {
                     .map(|&i| {
                         let v = *xs.get(&Field::Index(i))?;
                         shape(if record.stores_input(i) {
-                            self.ports[v].arrow?.output
+                            self.arrow_at(v)?.output
                         } else if record.invariant_parameter(i) {
                             *self.lists.get(&v)?
                         } else {

@@ -78,7 +78,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
             continue;
         }
         visible.insert(p);
-        if let Some(a) = g.ports[p].arrow {
+        if let Some(a) = g.arrow_at(p) {
             todo.extend([a.input, a.output]);
             visible.insert(offset + a.latent);
         }

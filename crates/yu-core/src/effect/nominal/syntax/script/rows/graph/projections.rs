@@ -667,7 +667,7 @@ impl Graph {
         for d in &self.defaults {
             slots[d.to] = d.to;
             if d.thunk
-                && let Some(a) = self.ports[d.to].arrow
+                && let Some(a) = self.arrow_at(d.to)
             {
                 slots[a.output] = a.output;
             }

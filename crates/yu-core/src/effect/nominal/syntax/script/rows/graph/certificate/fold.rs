@@ -8,11 +8,11 @@ impl Graph {
         let ([(source, None, item)], [fold]) = (self.elements.as_slice(), elements) else {
             return None;
         };
-        let receiver = self.ports[root].arrow?;
-        let partial = self.ports[receiver.output].arrow?;
-        let final_call = self.ports[partial.output].arrow?;
-        let first = self.ports[final_call.input].arrow?;
-        let second = self.ports[first.output].arrow?;
+        let receiver = self.arrow_at(root)?;
+        let partial = self.arrow_at(receiver.output)?;
+        let final_call = self.arrow_at(partial.output)?;
+        let first = self.arrow_at(final_call.input)?;
+        let second = self.arrow_at(first.output)?;
         if *source != receiver.input
             || fold.inputs != [*source]
             || fold.item != *item

@@ -108,7 +108,7 @@ impl Ports {
             if !seen.insert(i) {
                 continue;
             }
-            let shape = if let Some(a) = g.ports[i].arrow {
+            let shape = if let Some(a) = g.arrow_at(i) {
                 let actions: Box<[Id]> = g
                     .computations
                     .get(&a.input)
@@ -270,8 +270,7 @@ impl Graph {
             }
             if weak.contains(&self.value_root(origin)) {
                 self.weak_names.insert(target);
-            } else if let (Some(a), Some(b)) = (self.ports[target].arrow, self.ports[origin].arrow)
-            {
+            } else if let (Some(a), Some(b)) = (self.arrow_at(target), self.arrow_at(origin)) {
                 paths.extend([(a.input, b.input), (a.output, b.output)]);
             } else if let (Some(a), Some(b)) =
                 (self.products.get(&target), self.products.get(&origin))

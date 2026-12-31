@@ -153,7 +153,7 @@ impl Graph {
 
     pub(in super::super) fn end_lambda(&mut self, output: Id, node: &Node) {
         let scope = self.closures.scopes.pop().unwrap();
-        let latent = self.ports[output].arrow.unwrap().latent;
+        let latent = self.arrow_at(output).unwrap().latent;
         self.closures.bodies.insert(latent, (node.clone(), scope));
     }
 
@@ -205,7 +205,7 @@ impl Graph {
         }
         let inputs: HashMap<_, _> = params
             .iter()
-            .filter_map(|(name, &i)| Some((self.ports[i].arrow?.latent, name)))
+            .filter_map(|(name, &i)| Some((self.arrow_at(i)?.latent, name)))
             .collect();
         let mut found = Vec::new();
         for (&to, &name) in &inputs {

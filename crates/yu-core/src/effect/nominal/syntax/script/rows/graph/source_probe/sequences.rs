@@ -28,7 +28,7 @@ fn reopen(scheme: &Scheme) -> Ends {
     let mut g = Graph::default();
     let mut result = scheme.instantiate(&mut g);
     let mut args = Vec::new();
-    while let Some(arrow) = g.ports[result].arrow {
+    while let Some(arrow) = g.arrow_at(result) {
         args.push(arrow.input);
         result = arrow.output;
     }

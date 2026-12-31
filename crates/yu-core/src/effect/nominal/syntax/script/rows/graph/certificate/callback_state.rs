@@ -9,7 +9,7 @@ impl Graph {
         params: &HashMap<String, Id>,
         actual: &[CallbackRoute],
     ) -> Option<Box<str>> {
-        let port = |name: &String| Some(self.ports[*params.get(name)?].arrow?.latent);
+        let port = |name: &String| Some(self.arrow_at(*params.get(name)?)?.latent);
         let mut ports: Vec<_> = params.keys().filter_map(port).collect();
         ports.sort_unstable();
         let mut edges: Vec<_> = self
@@ -46,8 +46,8 @@ impl Graph {
         if !first.result.is_empty() || last.result.len() != 2 {
             return None;
         }
-        let a = self.ports[root].arrow?;
-        let b = self.ports[a.output].arrow?;
+        let a = self.arrow_at(root)?;
+        let b = self.arrow_at(a.output)?;
         let callback_first = matches!(left.as_ref(), Ty::Arrow(..));
         let (f, x, cb_row, arg_row) = if callback_first {
             (left, a.input, first, last)
@@ -68,7 +68,7 @@ impl Graph {
             || !latent.arguments.is_empty()
             || !uses.is_empty()
             || !matches!(domain.as_ref(),Ty::Output(v,b) if v.is_empty() && *b==Bound::UNIT)
-            || self.ports[x].arrow?.latent != *cb
+            || self.arrow_at(x)?.latent != *cb
             || *cb == *arg
             || self.grants.get(cb).cloned().unwrap_or_default() != *mask
             || self.computations.get(&computation) != Some(arg)

@@ -16,8 +16,8 @@ impl Graph {
         let [(slot, _), ..] = key.rows.as_slice() else {
             return None;
         };
-        let first = self.ports[root].arrow?;
-        let last = self.ports[first.output].arrow?;
+        let first = self.arrow_at(root)?;
+        let last = self.arrow_at(first.output)?;
         let Ty::Arrow(_, initial, out) = ty else {
             return None;
         };

@@ -13,7 +13,7 @@ fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, 
             }
         }
     } else if mode == 0 {
-        if let Some(arrow) = g.ports[i].arrow {
+        if let Some(arrow) = g.arrow_at(i) {
             push(arrow.input, 1);
             push(arrow.output, 0);
         } else if let Some(&child) = g.lists.get(&i) {
@@ -28,7 +28,7 @@ fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, 
             push(g.value_root(i), 2);
         }
     } else {
-        if let Some(arrow) = g.ports[i].arrow {
+        if let Some(arrow) = g.arrow_at(i) {
             push(arrow.input, 0);
             push(arrow.output, 1);
         } else if let Some(&child) = g.lists.get(&i) {

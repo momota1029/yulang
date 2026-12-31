@@ -15,10 +15,10 @@ impl Graph {
             return None;
         };
         let arg = selector.port;
-        let first = self.ports[root].arrow?;
-        let last = self.ports[first.output].arrow?;
-        let xs = self.ports[first.input].arrow?;
-        let key = self.ports[last.input].arrow?;
+        let first = self.arrow_at(root)?;
+        let last = self.arrow_at(first.output)?;
+        let xs = self.arrow_at(first.input)?;
+        let key = self.arrow_at(last.input)?;
         let input = demand.key.as_ref()?;
         if input.declaration != selector.declaration {
             return None;

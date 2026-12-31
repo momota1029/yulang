@@ -1391,6 +1391,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.LeafExtension.observation
 #print axioms Yulang.UnifiedInference.LeafExtension.distinction
 #print axioms Yulang.UnifiedInference.LeafExtension.nested
+#print axioms Yulang.UnifiedInference.ConstructorIndex.initial
+#print axioms Yulang.UnifiedInference.ConstructorIndex.extend
+#print axioms Yulang.UnifiedInference.ConstructorIndex.enumeration
+#print axioms Yulang.UnifiedInference.ConstructorIndex.pointwise
+#print axioms Yulang.UnifiedInference.ConstructorIndex.seed
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

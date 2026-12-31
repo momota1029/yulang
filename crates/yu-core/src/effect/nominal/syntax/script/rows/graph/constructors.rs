@@ -109,7 +109,7 @@ impl Graph {
             let mut at = root;
             let mut args = Vec::new();
             for input in &header.inputs {
-                let arrow = self.ports[at].arrow?;
+                let arrow = self.arrow_at(at)?;
                 if let Some(term) = input
                     && !term.concrete()
                 {
@@ -203,7 +203,7 @@ impl Graph {
                 };
                 let value = if let Some(layout) = &head.layout {
                     if layout.stores_input(i) {
-                        self.ports[arg].arrow?.output
+                        self.arrow_at(arg)?.output
                     } else if layout.invariant_parameter(i) {
                         *self.lists.get(&arg)?
                     } else {

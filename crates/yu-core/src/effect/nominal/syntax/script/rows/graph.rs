@@ -59,7 +59,8 @@ pub(super) struct Arrow {
 #[derive(Clone, Default)]
 struct Port {
     result: lists::ResultKind,
-    arrow: Option<Arrow>,
+    // One-based slot in this graph's declaration order.
+    arrow: Option<std::num::NonZeroUsize>,
     needs_arrow: bool,
     // A suspended block takes its format directly at a standalone use.
     // An arrow of the same shape alone is insufficient evidence.
@@ -101,6 +102,10 @@ struct Port {
 }
 
 impl Port {
+    fn arrow_in(&self, declarations: &[(Id, Arrow)]) -> Option<Arrow> {
+        Some(declarations[self.arrow?.get() - 1].1)
+    }
+
     // Both dictionary selection and the scalar shape check must wait for
     // the same producers, even when a sibling has supplied a literal.
     fn waiting(&self, open: bool) -> bool {
@@ -196,21 +201,27 @@ pub(super) struct InfixCall {
 #[derive(Default)]
 pub(super) struct Buffers {
     ports: ports::Ports<Port>,
+    arrows: ports::Ports<(Id, Arrow)>,
     rows: ports::Ports<Predecessors>,
     pending: VecDeque<(Id, Id)>,
 }
 
 impl Buffers {
     pub(super) fn use_for<T>(&mut self, mut g: Graph, check: impl FnOnce(&mut Graph) -> T) -> T {
-        debug_assert!(g.ports.is_empty() && g.rows.is_empty() && g.pending.is_empty());
+        debug_assert!(
+            g.ports.is_empty() && g.arrows.is_empty() && g.rows.is_empty() && g.pending.is_empty()
+        );
         g.ports = std::mem::take(&mut self.ports);
+        g.arrows = std::mem::take(&mut self.arrows);
         g.rows = std::mem::take(&mut self.rows);
         g.pending = std::mem::take(&mut self.pending);
         let result = check(&mut g);
         g.ports.clear();
+        g.arrows.clear();
         g.rows.clear();
         g.pending.clear();
         self.ports = g.ports;
+        self.arrows = g.arrows;
         self.rows = g.rows;
         self.pending = g.pending;
         result
@@ -276,6 +287,7 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
+    arrows: ports::Ports<(Id, Arrow)>,
     has_top: bool,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
@@ -503,7 +515,7 @@ impl Graph {
     // Keep that requirement even if the field is supplied. Neither
     // the fallback's result nor its effects flow to the caller here.
     pub(super) fn check_default(&mut self, link: &Choice<Ty>, from: Id) {
-        let (value, demand) = match (&link.to, self.ports[from].arrow) {
+        let (value, demand) = match (&link.to, self.arrow_at(from)) {
             (Ty::Arrow(_, _, out), Some(a)) if link.thunk => (a.output, out.as_ref()),
             _ => (from, &link.to),
         };
@@ -524,7 +536,7 @@ impl Graph {
 
     fn include_default(&mut self, open: &Graph, d: &Choice<Id>, reads: &[bool]) {
         let thunks = if d.thunk {
-            self.ports[d.from].arrow.zip(self.ports[d.to].arrow)
+            self.arrow_at(d.from).zip(self.arrow_at(d.to))
         } else {
             None
         };
@@ -567,10 +579,7 @@ impl Graph {
     // A helper can call this method through an instantiated dictionary.
     // Use the solved call sites, including implicit bracket selections.
     pub(super) fn method_calls(&self) -> attached::Calls {
-        if self.keyed_sites.is_empty()
-            && self.methods.is_empty()
-            && !self.ports.iter().any(|p| p.arrow.is_some())
-        {
+        if self.keyed_sites.is_empty() && self.methods.is_empty() && self.arrows.is_empty() {
             attached::Calls::Leaf
         } else {
             attached::Calls::MayReenter
@@ -606,7 +615,7 @@ impl Graph {
                     },
                 );
             }
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 work.extend([(a.input, !pos), (a.output, pos)]);
             } else if let Some(&child) = self.lists.get(&i) {
                 work.push((child, pos));
@@ -967,9 +976,21 @@ impl Graph {
     }
 
     fn install_arrow(&mut self, i: Id, a: Arrow) {
-        debug_assert!(self.ports[i].arrow.is_none());
+        assert!(self.ports[i].arrow.is_none());
         self.ports[a.input].sequence.mark_domain();
-        self.ports[i].arrow = Some(a);
+        self.arrows.push((i, a));
+        self.ports[i].arrow = std::num::NonZeroUsize::new(self.arrows.len());
+    }
+
+    fn arrow_at(&self, i: Id) -> Option<Arrow> {
+        self.ports[i].arrow_in(&self.arrows)
+    }
+
+    fn initial_arrows(&self) -> shape::Arrows<'_> {
+        shape::Arrows {
+            len: self.ports.len(),
+            entries: &self.arrows,
+        }
     }
 
     pub(super) fn mark_block_document(&mut self, value: Id) {
@@ -981,11 +1002,11 @@ impl Graph {
     }
 
     pub(super) fn arrow_output(&self, i: Id) -> Option<Id> {
-        Some(self.ports[i].arrow?.output)
+        Some(self.arrow_at(i)?.output)
     }
 
     pub(super) fn arrow_input(&self, i: Id) -> Option<Id> {
-        Some(self.ports[i].arrow?.input)
+        Some(self.arrow_at(i)?.input)
     }
     pub(super) fn request_format(&mut self, receiver: Id, role: Formatting, explicit: bool) {
         self.displays.push((receiver, role));
@@ -1085,7 +1106,7 @@ impl Graph {
     }
 
     fn materialize(&mut self, i: Id) -> Arrow {
-        if let Some(a) = self.ports[i].arrow {
+        if let Some(a) = self.arrow_at(i) {
             return a;
         }
         let a = Arrow {
@@ -1139,10 +1160,10 @@ impl Graph {
     // Record independently opened product demands at the actual
     // source stage, after any argument omission/packing is decided.
     pub fn call_from_source(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id, site: &Node) -> Id {
-        if let Some(arrow) = self.ports[f].arrow {
+        if let Some(arrow) = self.arrow_at(f) {
             self.note_source_product_domain(arrow.input, site);
             if self.ports[arrow.input].arrow.is_some()
-                && let Some(supplied) = self.ports[x].arrow
+                && let Some(supplied) = self.arrow_at(x)
             {
                 // Contravariance already carries the supplied
                 // callback's domain to the expected callback input.
@@ -1162,8 +1183,8 @@ impl Graph {
         // A staged fold may have received its seed in an earlier
         // graph. Its shape can first appear on the callback domain,
         // once the application and its back edge have both been solved.
-        if let Some(cb) = self.ports[x].arrow
-            && let Some(next) = self.ports[cb.output].arrow
+        if let Some(cb) = self.arrow_at(x)
+            && let Some(next) = self.arrow_at(cb.output)
         {
             self.column_site(site, cb.input, Some(next.input), None);
         }
@@ -1304,8 +1325,8 @@ impl Graph {
     }
 
     fn initial_shapes(&self) -> shape::Classes {
-        let shapes = shape::Classes::new(
-            self.ports.iter().map(|p| p.arrow),
+        let shapes = shape::Classes::seeded(
+            self.initial_arrows(),
             &self.products,
             &self.lists,
             &self.variants,
@@ -1715,16 +1736,13 @@ impl Graph {
         if self.has_structured_bounds() || !self.spreads.is_empty() {
             return false;
         }
-        let mut arrows = false;
-        for (i, p) in self.ports.iter().enumerate() {
-            if let Some(a) = p.arrow {
-                if a.input >= i || a.output >= i || p.upper.is_some() || p.lower != Bound::NEVER {
-                    return false;
-                }
-                arrows = true;
+        for &(i, a) in self.arrows.iter() {
+            let p = &self.ports[i];
+            if a.input >= i || a.output >= i || p.upper.is_some() || p.lower != Bound::NEVER {
+                return false;
             }
         }
-        !arrows
+        self.arrows.is_empty()
             || (self.containers.is_empty()
                 && self
                     .pending
@@ -1918,8 +1936,8 @@ impl Graph {
                             }
                         }
                     }
-                    let a = self.ports[s].arrow?;
-                    let b = self.ports[t].arrow?;
+                    let a = self.arrow_at(s)?;
+                    let b = self.arrow_at(t)?;
                     self.flow(b.input, a.input);
                     self.flow(a.output, b.output);
                     self.forward(a.latent, b.latent);
@@ -1977,7 +1995,7 @@ impl Graph {
         // directly instead of probing three maps per bounded scalar.
         // Keep the original edge order for the diagnostic walk.
         let bounded = |p: &Port| p.lower != Bound::default() || p.upper.is_some();
-        let (scratch, witness) = if self.ports.iter().any(|p| p.arrow.is_some() && bounded(p))
+        let (scratch, witness) = if self.arrows.iter().any(|&(i, _)| bounded(&self.ports[i]))
             || self
                 .products
                 .keys()
@@ -2030,7 +2048,7 @@ impl Graph {
         if head.owner == Nominal::Reference {
             // Reopening a projected run field creates two ports. They
             // represent the same cell across reads and writes (§4.6).
-            let a = self.ports[item].arrow.expect("reference shape");
+            let a = self.arrow_at(item).expect("reference shape");
             self.flow(a.input, a.output);
             self.flow(a.output, a.input);
         }
@@ -2144,8 +2162,8 @@ impl Graph {
         #[cfg(test)]
         let base = self.rows.len();
         for &port in &ports {
-            if let Some(thunk) = self.ports[port].arrow
-                && let Some(a) = self.ports[thunk.output].arrow
+            if let Some(thunk) = self.arrow_at(port)
+                && let Some(a) = self.arrow_at(thunk.output)
             {
                 let strict = self.row();
                 self.forward(strict, a.latent);
@@ -2166,7 +2184,7 @@ impl Graph {
         if !self.defaults.is_empty() {
             let mut internal = Vec::new();
             self.interface(self.defaults.iter().map(|d| d.to), |i, pos| {
-                if pos && let Some(a) = self.ports[i].arrow {
+                if pos && let Some(a) = self.arrow_at(i) {
                     internal.push(a.latent);
                 }
             });
@@ -2426,7 +2444,7 @@ mod alignment_tests {
 
         let mut prefix = g.default_prefix().unwrap();
         assert_eq!(g.prepare_shapes(Some(&mut prefix)), Some(true));
-        let actual = g.ports[g.products[&alias][&key]].arrow.unwrap();
+        let actual = g.arrow_at(g.products[&alias][&key]).unwrap();
         assert_ne!(actual.input, input);
         assert_eq!(g.lists[&actual.input], item);
         assert_eq!(g.ports[actual.output].before.as_slice(), [output]);

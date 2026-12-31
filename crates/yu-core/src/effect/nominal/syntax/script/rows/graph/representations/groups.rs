@@ -32,7 +32,7 @@ impl Graph {
         // Stored products use the value port as their address. Their
         // individual method slots are resolved at projection, not by
         // dispatching on the enclosing record.
-        let formal = self.ports[root].arrow.map_or(root, |a| a.input);
+        let formal = self.arrow_at(root).map_or(root, |a| a.input);
         for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
             if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {
                 let slots = self.role_slots.get_or_insert_default();

@@ -34,6 +34,13 @@ pub(super) struct Classes<V = (Head, Id)> {
 // can point into the graph, even while its pending edges are filtered.
 pub(super) type JoinProbe<'a> = Classes<&'a (Head, Id)>;
 
+/// ConstructorIndex.seed. Every port occurs at most once in entries.
+/// A fresh model never has to read unrelated bounds or predecessors.
+pub(super) struct Arrows<'a> {
+    pub len: usize,
+    pub entries: &'a [(Id, Arrow)],
+}
+
 // State after the common initial equations, before the first child
 // equation. Even a new default edge precedes every generated child.
 #[derive(Clone)]
@@ -70,13 +77,39 @@ impl Prefix {
 }
 
 impl Classes {
+    #[cfg(test)]
     pub fn new(
         shapes: impl Iterator<Item = Option<Arrow>>,
         products: &PortMap<product::FieldPorts>,
         lists: &PortMap<Id>,
         variants: &PortMap<(Head, Id)>,
     ) -> Self {
-        Self::build(shapes, products, lists, variants, Clone::clone)
+        let mut len = 0;
+        let entries = shapes
+            .filter_map(|head| {
+                let i = len;
+                len += 1;
+                head.map(|a| (i, a))
+            })
+            .collect::<Vec<_>>();
+        Self::seeded(
+            Arrows {
+                len,
+                entries: &entries,
+            },
+            products,
+            lists,
+            variants,
+        )
+    }
+
+    pub(super) fn seeded(
+        arrows: Arrows<'_>,
+        products: &PortMap<product::FieldPorts>,
+        lists: &PortMap<Id>,
+        variants: &PortMap<(Head, Id)>,
+    ) -> Self {
+        Self::build(arrows, products, lists, variants, Clone::clone)
     }
 
     pub fn prefix(mut self, edges: &VecDeque<(Id, Id)>) -> Option<Prefix> {
@@ -94,7 +127,7 @@ impl<'a> JoinProbe<'a> {
     // Preserve the child queue and spread order. The caller must check
     // acyclicity before committing any change to the original equations.
     pub(super) fn for_joins(
-        shapes: impl Iterator<Item = Option<Arrow>>,
+        arrows: Arrows<'_>,
         products: &PortMap<product::FieldPorts>,
         lists: &PortMap<Id>,
         variants: &'a PortMap<(Head, Id)>,
@@ -102,7 +135,7 @@ impl<'a> JoinProbe<'a> {
         joins: &[bool],
         spreads: &BTreeMap<Id, product::Spread<Id>>,
     ) -> Option<Self> {
-        let mut probe = Self::build(shapes, products, lists, variants, |v| v);
+        let mut probe = Self::build(arrows, products, lists, variants, |v| v);
         let mut generated = VecDeque::new();
         for &(s, t) in edges {
             if !joins[t] {
@@ -116,15 +149,17 @@ impl<'a> JoinProbe<'a> {
 
 impl<V: Borrow<(Head, Id)>> Classes<V> {
     fn build<'a>(
-        shapes: impl Iterator<Item = Option<Arrow>>,
+        arrows: Arrows<'_>,
         products: &PortMap<product::FieldPorts>,
         lists: &PortMap<Id>,
         variants: &'a PortMap<(Head, Id)>,
         store: impl Fn(&'a (Head, Id)) -> V,
     ) -> Self {
-        let mut shape: Vec<_> = shapes
-            .map(|a| a.map_or(Shape::Unknown, |a| Shape::Arrow(a.input, a.output)))
-            .collect();
+        let mut shape = vec![Shape::Unknown; arrows.len];
+        for &(i, a) in arrows.entries {
+            debug_assert!(matches!(shape[i], Shape::Unknown));
+            shape[i] = Shape::Arrow(a.input, a.output);
+        }
         let mut install = |i: Id, head| {
             shape[i] = match shape[i] {
                 Shape::Unknown => head,

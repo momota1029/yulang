@@ -22,7 +22,7 @@ impl Graph {
                 if self.leaf(p) {
                     ports.push(p);
                 }
-                if let Some(a) = self.ports[p].arrow {
+                if let Some(a) = self.arrow_at(p) {
                     ports.push(base + a.latent);
                 }
             });

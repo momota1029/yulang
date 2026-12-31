@@ -1093,7 +1093,7 @@ impl Graph {
                 .any(|(head, _)| self.option_head(head));
         self.list_join_centers(&mut joins, option_lists);
         let Some(mut shapes) = shape::JoinProbe::for_joins(
-            self.ports.iter().map(|p| p.arrow),
+            self.initial_arrows(),
             &self.products,
             &self.lists,
             &self.variants,
@@ -1519,7 +1519,7 @@ fn borrowed_join_heads_match_owned_closure_on_aliases_and_cycles() {
             &g.spreads,
         );
         let probe = shape::JoinProbe::for_joins(
-            g.ports.iter().map(|p| p.arrow),
+            g.initial_arrows(),
             &g.products,
             &g.lists,
             &g.variants,

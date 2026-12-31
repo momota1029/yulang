@@ -32,9 +32,9 @@ impl Graph {
         let [Atom::Return(id, Transport::Call, excluded, None)] = row.result.as_slice() else {
             return None;
         };
-        let xs = self.ports[root].arrow?;
-        let second = self.ports[xs.output].arrow?;
-        let cb = self.ports[second.input].arrow?;
+        let xs = self.arrow_at(root)?;
+        let second = self.arrow_at(xs.output)?;
+        let cb = self.arrow_at(second.input)?;
         if fold.key.is_some()
             || id != action
             || fold.inputs != [xs.input]
