@@ -125,6 +125,7 @@ impl Storage for [memory::Column<'_>] {
             Some(Indexed::One(which, i, x)) => {
                 self[which as usize].write(bank[i as usize], bank[x as usize])
             }
+            Some(Indexed::Many(stores)) => memory::commit_many(self, bank, stores.as_slice()),
             Some(Indexed::Range(fill)) => fill.commit(bank, self),
             None => Some(()),
         }

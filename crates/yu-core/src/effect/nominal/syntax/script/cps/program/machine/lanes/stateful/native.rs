@@ -497,8 +497,71 @@ impl Body<'_> {
             // the publication of the next iteration's scalar values.
             f.ins()
                 .store(MemFlagsData::new(), slots[x as usize]?, at, 0);
+        } else if let Some(Indexed::Many(stores)) = exit.indexed {
+            // A later guard may return to the iteration header. Emit
+            // every guard before the first store, even on repeated indices.
+            let mut pending = SmallVec::<[(_, _); MAX_STORES]>::new();
+            for &(id, i, x) in stores.as_slice() {
+                let index = slots[i as usize]?;
+                let column = self.checked(f, id, index)?;
+                if column.mode != Access::Write {
+                    return None;
+                }
+                pending.push((address(f, column.data, index), slots[x as usize]?));
+            }
+            for (at, value) in pending {
+                f.ins().store(MemFlagsData::new(), value, at, 0);
+            }
         }
         f.ins().jump(self.head, &args);
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_fourth_destination_keeps_the_completed_prefix_only() {
+        let vector = |i| Vector {
+            place: Place::Cell(Src::Local(i)),
+            kind: Kind::Int,
+            written: true,
+        };
+        let mut writes = Stores::default();
+        for id in 0..4 {
+            writes.push((id, ITEM, 2)).unwrap();
+        }
+        let plan = Plan {
+            inner: None,
+            table: None,
+            inputs: vec![],
+            vectors: (0..4).map(vector).collect(),
+            literals: vec![(2, 77)],
+            code: vec![Op::Commit(0)],
+            exits: vec![Exit {
+                writes: SmallVec::new(),
+                indexed: Some(Indexed::Many(writes)),
+                rows: Box::new([]),
+                calls: 0,
+            }],
+        };
+        let code = Executable::new::<false>(&plan).unwrap();
+        let mut window = Window {
+            first: 0,
+            len: 2,
+            finite: true,
+            slots: [0; BANK_WORDS],
+        };
+        let mut words = [[1, 2]; 4];
+        let mut columns: Memory<'_> = words
+            .iter_mut()
+            .enumerate()
+            .map(|(i, xs)| memory::Column::Write(&mut xs[..if i == 3 { 1 } else { 2 }]))
+            .collect();
+        assert_eq!(code.run(&mut window, &mut columns, 0), Some(1));
+        drop(columns);
+        assert_eq!(words, [[77, 2]; 4]);
     }
 }

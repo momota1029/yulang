@@ -11,10 +11,9 @@ const MAX_BRANCHES: usize = 12;
 #[derive(Clone, Copy)]
 enum Name {
     Number(Slot, Kind),
-    Array(Slot, Kind),
-    // Only a load of the cell after its single pending store has this
-    // version. Copies preserve the version at their original load.
-    Updated(Kind),
+    // Column, element kind and number of stores visible at the load.
+    // Copies keep the same prefix even across later stores.
+    Array(Slot, Kind, u8),
     Table,
     Row(rows::Fields),
     Unused,
@@ -39,7 +38,7 @@ struct Path {
     // may overwrite a pre-existing register or extend the live prefix.
     locals: SmallVec<[Name; 8]>,
     stores: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
-    indexed: Option<(Slot, Slot, Slot)>,
+    indexed: Stores,
     rows: rows::Writes,
     // Reads that dominate this path. Branches inherit the prefix,
     // never a sibling's reads. Slots are single-assignment until Commit.
@@ -97,7 +96,7 @@ pub(super) fn build(
     let path = Path {
         locals: smallvec::smallvec![Name::Number(ITEM, Kind::Int)],
         stores: SmallVec::new(),
-        indexed: None,
+        indexed: Stores::default(),
         rows: SmallVec::new(),
         reads: [None; MAX_ARRAYS],
         facts: [0; 2],
@@ -132,7 +131,7 @@ impl Builder<'_> {
             return Some(Name::Number(input.slot, input.kind));
         }
         if let Some(i) = self.plan.vectors.iter().position(|v| v.place == place) {
-            return Some(Name::Array(i as Slot, self.plan.vectors[i].kind));
+            return Some(Name::Array(i as Slot, self.plan.vectors[i].kind, 0));
         }
         if self.plan.table.is_some_and(|t| t.place == place) {
             return Some(Name::Table);
@@ -156,7 +155,7 @@ impl Builder<'_> {
                     kind,
                     written: false,
                 });
-                Some(Name::Array(id, kind))
+                Some(Name::Array(id, kind, 0))
             }
             _ => None,
         }
@@ -221,28 +220,37 @@ impl Builder<'_> {
                     path.stores.push((dst, src));
                 }
             }
-            (Name::Array(id, k), [PathItem::Index(at)]) if t == k && path.indexed.is_none() => {
+            (Name::Array(id, k, _), [PathItem::Index(at)]) if t == k => {
                 let index = self.read(path, *at)?.at(Kind::Int)?;
-                path.indexed = Some((id, index, src));
+                path.indexed.push((id, index, src))?;
             }
             _ => return None,
         }
         Some(())
     }
 
-    // Forward.read and Forward.same. The store checks its own index at
-    // Commit. A failed check discards all speculative results of this item.
-    fn updated(&mut self, path: &mut Path, index: Slot) -> Option<Slot> {
-        let (id, at, value) = path.indexed?;
-        if at == index {
-            return Some(value);
+    // Ordered.read and Ordered.latest. The most recent exact match
+    // supplies a checked base at Commit. Later indices may still alias it.
+    fn updated(&mut self, path: &mut Path, id: Slot, index: Slot, visible: u8) -> Option<Slot> {
+        let stores = path.indexed;
+        let writes = stores.as_slice().get(..visible as usize)?;
+        let (mut prior, rest) = match writes
+            .iter()
+            .rposition(|&(col, at, _)| col == id && at == index)
+        {
+            Some(i) => (writes[i].2, &writes[i + 1..]),
+            None => (self.lookup(path, id, index, 1)?, writes),
+        };
+        for &(col, at, value) in rest {
+            if col == id {
+                let out = self.slot()?;
+                self.plan
+                    .code
+                    .push(Op::Forward(out, index, at, value, prior));
+                prior = out;
+            }
         }
-        let prior = self.lookup(path, id, index, 1)?;
-        let out = self.slot()?;
-        self.plan
-            .code
-            .push(Op::Forward(out, index, at, value, prior));
-        Some(out)
+        Some(prior)
     }
 
     // Lookup always reads the input version. Never cache a forwarded
@@ -318,9 +326,17 @@ impl Builder<'_> {
             .map(|&(_, x)| x != 0)
     }
 
-    fn commit(&mut self, path: Path, indexed: Option<Indexed>) -> Option<()> {
+    fn commit(&mut self, path: Path, fill: Option<Fill>) -> Option<()> {
         // A store on a path ending in Stop never needs a writable column.
-        if let Some(Indexed::One(id, ..)) = indexed {
+        let writes = path.indexed.as_slice();
+        let indexed = match (fill, writes) {
+            (Some(fill), []) => Some(Indexed::Range(fill)),
+            (Some(_), _) => return None,
+            (None, []) => None,
+            (None, &[(id, i, x)]) => Some(Indexed::One(id, i, x)),
+            (None, _) => Some(Indexed::Many(path.indexed)),
+        };
+        for &(id, _, _) in writes {
             self.plan.vectors[id as usize].written = true;
         }
         let exit = Exit {
@@ -356,9 +372,7 @@ impl Builder<'_> {
                                 .map_or(slot, |&(_, src)| src);
                             Name::Number(from, t)
                         }
-                        Name::Array(id, kind) if path.indexed.is_some_and(|w| w.0 == id) => {
-                            Name::Updated(kind)
-                        }
+                        Name::Array(id, kind, _) => Name::Array(id, kind, path.indexed.len),
                         array => array,
                     };
                     (dst, value)
@@ -387,13 +401,10 @@ impl Builder<'_> {
                     let receiver = self.read(&path, x)?;
                     let index = self.read(&path, i)?.at(Kind::Int)?;
                     match receiver {
-                        Name::Array(id, kind) => (
+                        Name::Array(id, kind, visible) => (
                             dst,
-                            Name::Number(self.lookup(&mut path, id, index, 1)?, kind),
+                            Name::Number(self.updated(&mut path, id, index, visible)?, kind),
                         ),
-                        Name::Updated(kind) => {
-                            (dst, Name::Number(self.updated(&mut path, index)?, kind))
-                        }
                         Name::Table => {
                             let width = self.p.layouts[self.plan.table?.layout].keys.len();
                             let start = self.lookup(&mut path, 0, index, width)?;
@@ -513,11 +524,10 @@ impl Builder<'_> {
                     let Some(fill) = self.fill(&path, pc - 1) else {
                         break;
                     };
-                    return self.commit(path, Some(Indexed::Range(fill)));
+                    return self.commit(path, Some(fill));
                 }
                 Instr::Leave(Src::Unit) => {
-                    let one = path.indexed.map(|(id, i, x)| Indexed::One(id, i, x));
-                    return self.commit(path, one);
+                    return self.commit(path, None);
                 }
                 // In particular, a Send goes back through Step, Enter
                 // and the original visibility and continuation protocol.

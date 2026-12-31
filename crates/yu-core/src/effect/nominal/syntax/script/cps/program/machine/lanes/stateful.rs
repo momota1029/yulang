@@ -109,7 +109,31 @@ struct Exit {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Indexed {
     One(Slot, Slot, Slot),
+    Many(Stores),
     Range(Fill),
+}
+
+// Ordered stores are part of the plan (and its native cache key).
+// Keep the common single store independent of the batch commit path.
+const MAX_STORES: usize = 4;
+type Store = (Slot, Slot, Slot); // column, index, value
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Stores {
+    entries: [Store; MAX_STORES],
+    len: u8,
+}
+
+impl Stores {
+    fn push(&mut self, store: Store) -> Option<()> {
+        *self.entries.get_mut(self.len as usize)? = store;
+        self.len += 1;
+        Some(())
+    }
+
+    fn as_slice(&self) -> &[Store] {
+        &self.entries[..self.len as usize]
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
