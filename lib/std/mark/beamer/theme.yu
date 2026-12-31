@@ -95,7 +95,7 @@ my face(style:design,bold:bool) =
     my latin = if bold and f == "heros": "bold" else if bold and not (f == "ipa"): f+"-bold" else: f
     my j = style.fonts.japanese
     if j == "mincho" or j == "medium" or j == "full" or j == "ptex": j+"-"+latin else: latin
-our on_slide(content:rows) =
+pub on_slide(content:rows) =
     my style = change standard {size:14,heavy:true,ink:ink(22,54,82)}
     my heading = span {font:style,kind:"paragraph",content:"",target:cite "" ""}
     slide_rows (rows {items:[heading],}) content
@@ -1296,7 +1296,7 @@ my compose_sections(default_align:str,make,doc:rows,linked:bool) = {
         else: &out = $out+[p]
     rows {items:$out,}
 }
-our compose_frames(default_align:str,make,doc:rows) =
+pub compose_frames(default_align:str,make,doc:rows) =
     compose_sections default_align make doc false
 // Delay counters until reflow. A pause and a frame break have different
 // numbering semantics, even if both produce two physical pages.

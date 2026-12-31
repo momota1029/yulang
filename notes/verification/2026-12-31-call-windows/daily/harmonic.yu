@@ -1,0 +1,3 @@
+use std::time::*
+my f n = (1..n).fold 0/1 \s i -> s+1/i
+say: 1.0*(f 300)

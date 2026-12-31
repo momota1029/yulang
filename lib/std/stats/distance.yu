@@ -32,7 +32,7 @@ my width(x: list float, y: list float) =
     p
 
 // Rescale on every new maximum to avoid squaring a large or tiny input.
-our l2(x: list float, y: list float) =
+pub l2(x: list float, y: list float) =
     my step (scale,ss) j =
         my d = magnitude(x[j]-y[j])
         if d > scale: (d,1.0+ss*square(scale/d))
@@ -107,7 +107,7 @@ pub with_metric(f, rows: list (list float)) =
     my (n,_) = matrix_dimensions rows
     distance_space {size:n, metric:\i j -> f rows[i] rows[j]}
 
-our points rows = with_metric l2 rows
+pub points rows = with_metric l2 rows
 
 // Keep the inferred callback in a closure, as in with_metric. Building
 // the source neither materializes indices nor probes the given function.
@@ -137,11 +137,11 @@ pub condensed_distances space: list float =
         for j in (i+1)..<n: &out = $out+[valid_distance(space.distance_of [i,j])]
     $out
 
-our slot(n: int, i: int, j: int) =
+pub slot(n: int, i: int, j: int) =
     if i < j: builtin::int_div(i*(2*n-i-1),2)+j-i-1
     else: builtin::int_div(j*(2*n-j-1),2)+i-j-1
 
-our distance_reader space =
+pub distance_reader space =
     my d i j =
         if i == j: 0.0
         else if i < j: valid_distance: space.distance_of [i,j]

@@ -201,9 +201,18 @@ MANIFOLD_CASES = {
 }
 
 
+# Public parts for custom figures: they draw an axis or format a label, not a dataset.
+PARTS = {
+    "axis_grid", "caption_size", "cell_color", "cell_label", "compact_number",
+    "indexed_grid", "lower_index", "tick_labels", "tick_text", "y_grid",
+}
+
+
 def methods(binary):
     src = LIBRARY.read_text()
     actual = set(re.findall(r"^pub (?!role )(\w+)", src, re.MULTILINE))
+    assert PARTS <= actual, PARTS - actual
+    actual -= PARTS
     wrappers = set(re.findall(r"^    pub data\.(\w+)", src, re.MULTILINE))
     assert set(CASES) == actual == wrappers, (actual ^ set(CASES), wrappers ^ actual)
     pca = LIBRARY.with_name("pcatools.yu").read_text()

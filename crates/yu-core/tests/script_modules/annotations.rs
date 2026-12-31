@@ -573,6 +573,37 @@ fn direct_value_arguments_share_callable_kind_witnesses() {
 }
 
 #[test]
+fn unused_struct_kind_witness_follows_the_resolved_declaration() {
+    let phantom = "struct spare 'h 'b {v:'b}";
+    let with_row = "struct spare 'h 'b {v:'b,f:()->['h] int}";
+    for (local, imported, bad_name, good_name) in [
+        (phantom, with_row, "spare", "cell"),
+        (with_row, phantom, "cell", "spare"),
+    ] {
+        let child = format!("pub {imported}");
+        let source = |name| {
+            format!(
+                "use mod s::{{spare as cell}}\n{local}\nour hold(x:{name} 'e int,f:()->['e] int)=7\nsay 3"
+            )
+        };
+        let bad = source(bad_name);
+        let issue = refused(&bad, Some(&child));
+        let first = bad.find("'e").unwrap();
+        let second = bad.rfind("'e").unwrap();
+        assert_eq!(
+            issue.cause,
+            Cause::InconsistentKinds {
+                expected: "Row".into(),
+                actual: "Type".into(),
+                first: first..first + 2,
+            }
+        );
+        assert_eq!(issue.range, second..second + 2);
+        prints(&source(good_name), Some(&child), "3\n");
+    }
+}
+
+#[test]
 fn direct_value_arguments_result_and_qualified_aliases() {
     let source = "struct box 'a {v:'a}\nour f(x:()->['e] int):box 'e=7";
     let sites: Vec<_> = source.match_indices("'e").map(|(i, _)| i..i + 2).collect();

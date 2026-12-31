@@ -27,6 +27,10 @@ enum Kind {
     Real,
 }
 
+// One visit includes the exit test. Exhaustion abandons the entire
+// private traversal, including already computed handler responses.
+const INNER_VISITS: usize = 1024;
+
 // Definitions are numbered once. If/Else/End delimit two edges into
 // a common continuation. Its parameters immediately follow End.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,6 +48,13 @@ enum Op {
     Else(usize),
     End,
     Phi(Id, Id, Id),
+    // A closed tail call. The parameters immediately follow the header,
+    // and all next arguments immediately precede the back edge.
+    Header(usize),
+    Parameter(Id),
+    Repeat(Id, bool, Id),
+    Argument(Id),
+    Back(Id),
     // A terminal arm ends before the join. Only previous requests
     // resumed, and only the visited delimiters have been installed.
     Stop {

@@ -367,6 +367,15 @@ fn signed_quotients_and_remainders_guard_traps_inside_the_machine_loop() {
             });
             assert_eq!(by(d, &nums).unwrap(), expected);
         }
+        assert!(by(0, &[9, 7]).is_none());
+        for d in [i64::MIN, -2, 1, i64::MAX] {
+            let nums = [i64::MIN, -1, 0, 1, i64::MAX];
+            let expected = nums.map(|x| match op {
+                Quotient => x / d,
+                Remainder => x % d,
+            });
+            assert_eq!(by(d, &nums).unwrap(), expected);
+        }
         assert!(by(-1, &[9, 7, i64::MIN, 4]).is_none());
         assert!(
             map(

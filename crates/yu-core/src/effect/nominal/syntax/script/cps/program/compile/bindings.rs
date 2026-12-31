@@ -912,6 +912,7 @@ impl<'a> Compiler<'a> {
             strict: None,
             numeric: false,
             real: Default::default(),
+            rebuild: Default::default(),
             depth: Depth::Closed,
             group: 0,
             erased: 0,

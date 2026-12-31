@@ -13,6 +13,6 @@ my caption_panel(family, prefix, title: _ -> [typography, label] _, body: _ -> [
 
 // Apply alignment while collecting both fragments. An already rendered
 // table or caption keeps the paragraph style from its construction.
-our illustrated(family, prefix, title: _ -> [typography, label] _, body: _ -> [typography] _) =
+pub illustrated(family, prefix, title: _ -> [typography, label] _, body: _ -> [typography] _) =
     my center = para {align:"center", indent:0, before:6}
     paragraph(caption_panel family prefix title body, center)

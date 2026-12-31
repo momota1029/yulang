@@ -205,16 +205,14 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     // cannot pair across the omitted segment.
     pub(in super::super::super) fn ssa_callable(&self, key: usize, mut v: &V) -> Option<()> {
         while let V::Crossed(pair, _) = v {
-            let t = pair.0;
-            if !self.p.permissions[t.grant].allows(self.p.parents[key]) {
-                let Crossing::Guard(id) = t.edge else {
-                    return None;
-                };
+            let run = pair.0;
+            if !self.p.permissions[run.first.grant].allows(self.p.parents[key]) {
                 let i = self.nearest(key)?;
                 if !self.unrestricted(key)
-                    || !self.marks[i + 1..].iter().any(
-                        |m| matches!(*m, Mark::Activate(start,n) if (start..start+n).contains(&id)),
-                    )
+                    || !self.marks[i + 1..].iter().any(|m| {
+                        matches!(*m, Mark::Activate(start, n)
+                            if run.first.covered(run.len, run.stride, start, n))
+                    })
                 {
                     return None;
                 }

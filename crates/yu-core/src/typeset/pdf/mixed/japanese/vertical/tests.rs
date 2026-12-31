@@ -1,10 +1,8 @@
-use super::super::super::{book::ParagraphPenalties, cuts::Goals, tests::row};
+use super::super::super::{Flex, Glue, book::ParagraphPenalties, cuts::Goals, tests::row};
 use super::super::Layout;
 use super::{NonZeroU32, Paragraph, Shaped};
 
-// A column has room for four lines. Feed the same group markers as the
-// manuscript, including two paragraphs that can wrap independently.
-fn ends(columns: usize, lines: &[usize], markers: &[(usize, &str)]) -> Vec<usize> {
+fn article(columns: usize) -> Layout {
     let mut layout = Layout::default();
     let page = concat!(
         "js-v1 class=article em=10 zw=9.25 cv=16 leading=16 indent=9.25 ",
@@ -16,6 +14,13 @@ fn ends(columns: usize, lines: &[usize], markers: &[(usize, &str)]) -> Vec<usize
     layout
         .record(0, &format!("{page} columns={columns}"))
         .unwrap();
+    layout
+}
+
+// A column has room for four lines. Feed the same group markers as the
+// manuscript, including two paragraphs that can wrap independently.
+fn ends(columns: usize, lines: &[usize], markers: &[(usize, &str)]) -> Vec<usize> {
+    let mut layout = article(columns);
     for &(index, marker) in markers {
         layout.record(index, marker).unwrap();
     }
@@ -51,6 +56,72 @@ fn ends(columns: usize, lines: &[usize], markers: &[(usize, &str)]) -> Vec<usize
         .into_iter()
         .map(|r| r.end)
         .collect()
+}
+
+#[test]
+fn a_proof_box_after_a_deep_display_can_start_the_next_page() {
+    let mut layout = article(1);
+    let mut ps = [(); 3].map(|_| Paragraph {
+        line_pitch: NonZeroU32::new(16_000),
+        ..Paragraph::default()
+    });
+    ps[1].composition.role = super::Display;
+    ps[1].composition.ams_first = true;
+    let fixed = Flex {
+        order: 0,
+        weight: 1,
+        limit: Some(0),
+    };
+    let mark = Glue {
+        width: 778,
+        stretch: fixed,
+        shrink: fixed,
+        keep: true,
+    };
+    let p = &mut ps[2];
+    layout.record(2, "qed-row").unwrap();
+    p.glue(
+        Glue {
+            width: 1000,
+            stretch: Flex {
+                limit: None,
+                ..fixed
+            },
+            ..mark
+        },
+        None,
+    );
+    layout.line_mark(2, p.text.len(), "qed 399").unwrap();
+    p.glue(mark, None);
+    layout.line_mark(2, p.text.len(), "end").unwrap();
+    p.composition = layout.blocks.remove(&2).unwrap();
+    let mut dims = [(1000., 0, 0); 2];
+    p.measure_proof_boxes(&mut dims, 0.01);
+    assert_eq!(dims, [(1000., 0, 0), (1000., 6750, 0)]);
+
+    let style = layout.style.unwrap();
+    let first_page = |capacity| {
+        let mut rows = [row(8000, 2000), row(14000, 13000), row(dims[1].1, 0)];
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+        }
+        let shaped = [(); 3].map(|_| Shaped::default());
+        style
+            .pages(
+                &mut rows,
+                &ps,
+                &shaped,
+                capacity,
+                ParagraphPenalties::LATEX,
+                &Goals::default(),
+            )
+            .unwrap()[0]
+            .end
+    };
+    // The two display skips can shrink by 8pt. The final line needs
+    // 13pt depth + 1pt lineskip + 6.75pt height instead of a 16pt pitch.
+    assert_eq!(first_page(59_749), 2);
+    assert_eq!(first_page(59_750), 3);
 }
 
 #[test]

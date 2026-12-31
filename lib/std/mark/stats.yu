@@ -59,7 +59,7 @@ my tick_step(target: float) =
     my multiple = if $v < 1.14: 1 else if $v < 2.32: 2 else if $v < 5.7: 5 else: 10
     (multiple,$power,positive($factor*multiple))
 
-our lower_index(value: float) =
+pub lower_index(value: float) =
     if not finite value or magnitude(value) > 9.0e15: builtin::abort "plot: unresolved tick range"
     my $lo = 0
     my $hi = 1
@@ -73,7 +73,7 @@ our lower_index(value: float) =
         else: &lo = mid
     if value < 0.0: -$hi else: $lo
 
-our tick_text(a: int, e: int) =
+pub tick_text(a: int, e: int) =
     my v = if a < 0: -a else: a
     my sign = if a < 0: "−" else: ""
     my s = v.show
@@ -89,7 +89,7 @@ our tick_text(a: int, e: int) =
 
 // Three significant digits for labels. Scale only the mantissa so
 // neither very large nor subnormal measurements need a power-of-ten factor.
-our compact_number(value:float) =
+pub compact_number(value:float) =
     if value == 0.0: "0"
     else:
         my $m = magnitude value
@@ -119,7 +119,7 @@ my ticks(lo: float, hi: float, divisions: int) =
         else: (positions+[at],labels+[tick_text (i*multiple) power])
     (first..(first+divisions+3)).fold ([],[]) append_tick
 
-our caption_size(space: float, label: str) =
+pub caption_size(space: float, label: str) =
     minimum [830.0,space/(1.0+0.62*label.len)]
 
 my panel(left: float, h: float, (x0,x1), (y0,y1)) =
@@ -127,7 +127,7 @@ my panel(left: float, h: float, (x0,x1), (y0,y1)) =
 
 my frame x y = panel 3400 height x y
 
-our tick_labels(g: plane, (values,labels)) =
+pub tick_labels(g: plane, (values,labels)) =
     paint baseline: line(g.origin,pt(g.corner.x,g.origin.y))
     for i in 0..<builtin::length values:
         my p = at_data g values[i] g.low.y
@@ -139,7 +139,7 @@ our tick_labels(g: plane, (values,labels)) =
 
 my x_axis(g: plane) = tick_labels g (ticks g.low.x g.high.x 6)
 
-our y_grid(g: plane) =
+pub y_grid(g: plane) =
     my (values,labels) = ticks g.low.y g.high.y 5
     for i in 0..<builtin::length values:
         my p = at_data g g.low.x values[i]
@@ -147,13 +147,13 @@ our y_grid(g: plane) =
         my font = caption_size 3550 labels[i]
         text_at(size=font, align="end", ink=navy, offset(p,-345,0), labels[i])
 
-our axis_grid(g: plane) =
+pub axis_grid(g: plane) =
     y_grid g
     x_axis g
 
 // Only label integer observation indices. Include the endpoints when
 // there is enough space without colliding with the adjacent labels.
-our indexed_grid(g: plane, first: int, last_value: int) =
+pub indexed_grid(g: plane, first: int, last_value: int) =
     y_grid g
     my n = last_value-first+1
     if n < 9:
@@ -506,7 +506,7 @@ pub bar_plot(labels: list str, values: list float) =
 
 // Use both signed text and colour. Reserve columns and rows in label
 // order, including the diagonal, without guessing a clustering order.
-our cell_color(value: float) =
+pub cell_color(value: float) =
     my v = magnitude value
     if v < 0.1: ink 241 246 246
     else if value < 0.0:
@@ -520,7 +520,7 @@ our cell_color(value: float) =
         else if v < 0.85: ink 22 115 121
         else: ink 8 75 87
 
-our cell_label(v: float) =
+pub cell_label(v: float) =
     my n = lower_index: magnitude(v)*100.0+0.5
     tick_text (if v < 0.0: -n else: n) (-2)
 

@@ -294,3 +294,56 @@ fn use_mod_declares_the_module_but_keeps_the_opened_names() {
     p.write("main.yu", "mod outer;\nsay outer::leaf::n\n");
     p.fails(&["run", "main.yu"], "Unknown(\"leaf\")");
 }
+
+#[test]
+fn every_kind_of_public_declaration_leaves_its_band() {
+    let p = Project::new();
+    p.write("realm.toml", "[realm]\nname = \"work\"\n");
+    let rules = |keyword: &str| {
+        format!(
+            "{keyword}infix (~) 5.0.0 5.0.1 = \\a -> \\b -> a + b
+{keyword}struct point {{ x:int }}
+{keyword}enum side = left | right
+{keyword}type meters = int
+{keyword}act ask:
+    our get: () -> int
+{keyword}error bad:
+    x
+{keyword}mod inner:
+    pub n = 4
+"
+        )
+    };
+    for (import, body, expected, missing) in [
+        ("point", "say (point {x:1,}).x", "1", "point"),
+        (
+            "side",
+            "say (case side::left:\n    side::left -> 2\n    _ -> 0)",
+            "2",
+            "side",
+        ),
+        ("meters", "my d: meters = 3\nsay d", "3", "meters"),
+        (
+            "ask",
+            "say (catch ask::get():\n    ask::get(), k -> k 5\n    v -> v)",
+            "5",
+            "ask",
+        ),
+        ("bad", "say (bad::wrap: 6)", "ok 6", "bad"),
+        ("bad as worse", "say (worse::wrap: 7)", "ok 7", "bad"),
+        ("inner::n", "say n", "4", "inner"),
+        ("(~)", "say (4 ~ 4)", "8", "~"),
+    ] {
+        p.write("main.yu", &format!("use realm/rules::{import}\n{body}\n"));
+        p.write("rules.yu", &rules("pub "));
+        assert_eq!(
+            p.ok(&["run", "main.yu"]),
+            format!("{expected}\n"),
+            "{import}"
+        );
+        for keyword in ["our ", "", "my "] {
+            p.write("rules.yu", &rules(keyword));
+            p.fails(&["run", "main.yu"], missing);
+        }
+    }
+}

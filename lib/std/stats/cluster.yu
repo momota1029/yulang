@@ -313,7 +313,7 @@ pub diana_groups k rows = diana_distance_groups k (points rows)
 
 // Validate each child exactly once. A reverse pass then assigns the
 // two contiguous ranges of every subtree without recursive calls.
-our tree_layout(t:cluster_tree) =
+pub tree_layout(t:cluster_tree) =
     my n = t.size
     if n < 2 or not (builtin::length t.left == n-1 and builtin::length t.right == n-1
             and builtin::length t.heights == n-1 and builtin::length t.merged_sizes == n-1):

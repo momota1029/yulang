@@ -17,7 +17,11 @@ mod rows;
 const MAX_ARRAYS: usize = 4;
 const ITEM: Slot = 0;
 const PRIMITIVES: Slot = 1;
-type Bank = [i64; real::SLOTS];
+// The compiler still admits only real::SLOTS live words. Cover the full
+// byte operand space plus the tail of a row in the interpreter so each
+// arithmetic operand and field copy is in bounds by construction.
+const BANK_WORDS: usize = Slot::MAX as usize + MAX_ARRAYS;
+type Bank = [i64; BANK_WORDS];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -34,28 +38,28 @@ impl Place {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Repr {
     Word(Kind),
     Vector(Kind),
     Table(usize),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Input {
     place: Place,
     kind: Kind,
     slot: Slot,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Vector {
     place: Place,
     kind: Kind,
     written: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Predicate {
     WordEqual,
     WordLess,
@@ -65,7 +69,7 @@ enum Predicate {
 
 // A comparison may immediately feed its negation and a forward
 // branch. Both results still have named destinations on either arm.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Comparison {
     dst: Slot,
     test: Predicate,
@@ -75,7 +79,7 @@ struct Comparison {
     inverse: Option<NonZeroU8>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
     Binary(Slot, Kind, Arithmetic, Slot, Slot),
     Division(Slot, IntegerDivision, Slot, Slot),
@@ -91,6 +95,7 @@ enum Op {
 
 // All right-hand sides are already computed, but assignments including
 // swaps still refer to the input bank. Publish them simultaneously.
+#[derive(Clone, PartialEq, Eq)]
 struct Exit {
     writes: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
     indexed: Option<Indexed>,
@@ -98,13 +103,13 @@ struct Exit {
     calls: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Indexed {
     One(Slot, Slot, Slot),
     Range(Fill),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Fill {
     first: Slot,
     end: Slot,
@@ -121,6 +126,7 @@ impl Plan {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
 struct Plan {
     inner: Option<Slot>,
     table: Option<rows::Table>,
@@ -202,7 +208,7 @@ impl Window {
             len,
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             finite: span.end.is_some(),
-            slots: [0; real::SLOTS],
+            slots: [0; BANK_WORDS],
         })
     }
 }
@@ -325,7 +331,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if cells.iter().any(|&(i, ..)| i == index) || !plan.vectors.is_empty() {
                 return None;
             }
-            let done = table.run(self.p, self.regs.get_mut(index)?, plan, window)?;
+            let done = table.run(self.p, self.regs.get_mut(index)?, plan, window, self.report)?;
+            // Tables are disabled under TRACE. Include their interpreted
+            // prefix when reporting the native share via evaluate_ssa.
+            self.report.local_steps += done;
             #[cfg(test)]
             {
                 self.report.table_steps += done;

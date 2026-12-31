@@ -2357,6 +2357,9 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.suffix
 #print axioms Yulang.RegisterLoops.indexed
 #print axioms Yulang.RegisterLoops.literal_fields
+#print axioms Yulang.RowCommits.staged
+#print axioms Yulang.RowCommits.offset
+#print axioms Yulang.RowCommits.named
 #print axioms Yulang.RegisterLoops.resume
 #print axioms Yulang.RegisterLoops.rollback
 #print axioms Yulang.RegisterLoops.speculate_exact
@@ -3204,6 +3207,14 @@ run_cmd do
 #print axioms Yulang.CheckedFloat.convert
 #print axioms Yulang.CheckedFloat.resume
 #print axioms Yulang.CheckedFloat.pair
+#print axioms Yulang.CallbackRuns.outer
+#print axioms Yulang.CallbackRuns.argument
+#print axioms Yulang.CallbackRuns.fixed
+#print axioms Yulang.CallbackRuns.covered
+#print axioms Yulang.CallbackRuns.leave
+#print axioms Yulang.CallbackRuns.repay
+#print axioms Yulang.CallbackRuns.reverse_offset
+#print axioms Yulang.CallOperands.snapshot
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix

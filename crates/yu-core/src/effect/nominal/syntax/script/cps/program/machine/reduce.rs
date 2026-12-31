@@ -100,10 +100,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         || cfg!(all(feature = "jit", target_pointer_width = "64")))))
             && !TRACE
             && (!MAP || self.regs[dst].len().ok() == Some(0))
-            && let Some(done) = self.recursive_items::<MAP>(id, up, sequence, value)
+            && self
+                .recursive_items::<MAP>(id, up, sequence, value, dst, exit)
+                .is_some()
         {
-            self.regs[dst] = done;
-            self.pc = exit;
             return Ok(());
         }
         if matches!(value, Word::Unit) {

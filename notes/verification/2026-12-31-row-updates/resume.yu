@@ -1,0 +1,8 @@
+act ask:
+    our get: () -> int
+struct point {x: int, y: int}
+my build () =
+    my p = point {y: {say 1; ask::get()}, x: {say 2; 5}}
+    p.x*10+p.y
+say: catch build ():
+    ask::get(), k -> k 3 + k 4

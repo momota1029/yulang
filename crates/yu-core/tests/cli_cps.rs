@@ -29,6 +29,38 @@ fn run_allows_a_hundred_thousand_pending_calls_and_honors_a_smaller_limit() {
 }
 
 #[test]
+fn unused_struct_formal_has_value_kind_before_running_the_body() {
+    let base = "struct spare 'h 'a {v:'a}\n";
+    for flags in [
+        &[][..],
+        #[cfg(feature = "cps-experiment")]
+        &["--experimental-cps"][..],
+    ] {
+        for (actual, good) in [("'e", false), ("(list int)", true)] {
+            let src = format!("{base}our hold(x:spare {actual} int,f:()->['e] int)=7\nsay 3");
+            let out = cli(&[&["run"][..], flags, &["-e", &src]].concat());
+            if good {
+                assert!(out.status.success(), "{out:?}");
+                assert_eq!(out.stdout, b"3\n");
+            } else {
+                let at = src.find("'e").unwrap();
+                let second = src.rfind("'e").unwrap();
+                let diagnosis = format!(
+                    "{second}..{}: InconsistentKinds {{ expected: \"Row\", actual: \"Type\", first: {at}..{} }}",
+                    second + 2,
+                    at + 2
+                );
+                assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+                assert!(
+                    String::from_utf8_lossy(&out.stderr).contains(&diagnosis),
+                    "{out:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn non_label_sigils_start_case_and_catch_subjects() {
     let src = include_str!("fixtures/sigil-scrutinees.yu");
     let out = cli(&["run", "-e", src]);

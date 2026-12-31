@@ -103,36 +103,45 @@ pub(super) fn direct_value_arguments<'a>(
     d: &'a Driver<'_>,
     ty: &'a Node,
 ) -> impl Iterator<Item = Node> + 'a {
-    let layout = (|| {
-        let count = written_arity(d, ty)?;
-        let id = match Constructor::at(d, ty)? {
-            Constructor::Structure(id) => id,
-            // The ordinary list reader is also a syntactic recognizer.
-            // A flat script can declare that spelling itself. In a
-            // linked script only its resolved declaration may witness
-            // a parameter, never a same-spelled layout in another module.
-            Constructor::List
-                if d.link.is_none_or(|link| link.flat)
-                    && !ty.children().any(|n| n.kind() == K::TypePathTail) =>
-            {
-                let name = identifier(ty).ok()?;
-                if !d.shapes.contains_key(&name) {
-                    return None;
-                }
-                d.attached.layouts.get(name.as_str())?.id
-            }
-            _ => return None,
-        };
-        let (_, layout) = d.attached.layout_by_id(id)?;
-        (layout.arity == count && layout.fields.is_some()).then_some(layout)
-    })();
-    layout.into_iter().flat_map(move |layout| {
-        arguments(ty).enumerate().filter_map(move |(i, arg)| {
-            layout
-                .has_direct_value_parameter(i)
-                .then(|| product::transparent_type_group(&arg, false).unwrap_or(arg))
+    structure_application(d, ty)
+        .filter(|(_, layout)| layout.fields.is_some())
+        .into_iter()
+        .flat_map(move |(_, layout)| {
+            arguments(ty).enumerate().filter_map(move |(i, arg)| {
+                layout
+                    .has_direct_value_parameter(i)
+                    .then(|| product::transparent_type_group(&arg, false).unwrap_or(arg))
+            })
         })
-    })
+}
+
+// Return only a complete application of the resolved declaration. Name
+// preflight uses its stored fields; kind witnesses may also use its syntax.
+fn structure_application<'a>(
+    d: &'a Driver<'_>,
+    ty: &Node,
+) -> Option<(&'a str, &'a attached::Layout)> {
+    let count = written_arity(d, ty)?;
+    let id = match Constructor::at(d, ty)? {
+        Constructor::Structure(id) => id,
+        // The ordinary list reader is also a syntactic recognizer.
+        // A flat script can declare that spelling itself. In a
+        // linked script only its resolved declaration may witness
+        // a parameter, never a same-spelled layout in another module.
+        Constructor::List
+            if d.link.is_none_or(|link| link.flat)
+                && !ty.children().any(|n| n.kind() == K::TypePathTail) =>
+        {
+            let name = identifier(ty).ok()?;
+            if !d.shapes.contains_key(&name) {
+                return None;
+            }
+            d.attached.layouts.get(name.as_str())?.id
+        }
+        _ => return None,
+    };
+    let (name, layout) = d.attached.layout_by_id(id)?;
+    (layout.arity == count).then_some((name.as_ref(), layout.as_ref()))
 }
 
 // §4.2. At a written value site the head must have received all its

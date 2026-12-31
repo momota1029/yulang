@@ -22,7 +22,7 @@ my guide = pen(width=44, dash=150, gap=115, rule)
 my accent = pen(width=76, orange)
 
 my pct x = tick_text (lower_index: 10.0*x+0.5) (-1) + "\u{25}"
-our axis_name name x = name+"  ("+pct(x)+")"
+pub axis_name name x = name+"  ("+pct(x)+")"
 
 pub screeplot fit = scree_panel nil fit
 
@@ -379,7 +379,7 @@ my symbol_at index p r =
                  vertex 1.25 0.4,vertex 0.4 0.4,vertex 0.4 1.25,vertex (-0.4) 1.25,
                  vertex (-0.4) 0.4,vertex (-1.25) 0.4,vertex (-1.25) (-0.4),vertex (-0.4) (-0.4)]
 
-our marker symbol tone p r =
+pub marker symbol tone p r =
     if symbol < 6:
         paint pen(width=0.17*r,fill=just tone,white): symbol_at symbol p r
     else:

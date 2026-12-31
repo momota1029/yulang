@@ -1,0 +1,8 @@
+use std::time::*
+my text = "the quick brown fox jumps over the lazy dog ".repeat 200
+my f (s: str) =
+    my b = std::text::str::to_bytes s
+    (0..<b.len).fold 0 \c i ->
+        my x = std::text::bytes::index_raw b i
+        if x == 97 or x == 101 or x == 105 or x == 111 or x == 117: c+1 else: c
+say: f text

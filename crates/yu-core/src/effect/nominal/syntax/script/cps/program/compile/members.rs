@@ -6,11 +6,13 @@ use super::*;
 use crate::effect::nominal::syntax::script::attached::DebugPlan;
 use bindings::{Definition, Param};
 use rustc_hash::FxHashSet;
+use smallvec::SmallVec;
 
 struct Constructor {
     layout: usize,
     casts: Vec<Option<Shape>>,
     entry: Option<u32>,
+    positions: Option<FxHashMap<Arc<str>, usize>>,
 }
 
 #[derive(Default)]
@@ -128,6 +130,7 @@ impl<'a> Compiler<'a> {
                     layout: structure,
                     casts: Vec::with_capacity(shape.ordered.len()),
                     entry: None,
+                    positions: None,
                 });
         self.function_code(id, &params, None, None, 0, |c| {
             let dst = c.top;
@@ -161,22 +164,48 @@ impl<'a> Compiler<'a> {
         Ok(id)
     }
 
-    // The record is consumed by one known constructor. Exact layout
-    // order preserves both source evaluation order and field conversions.
-    // Spreads, omitted fields, repetitions and extras keep the ordinary call.
+    // record_fields has already emitted every expression in source
+    // order. Gather only the references, in the same declaration order
+    // used by the ordinary constructor's projections and conversions.
     pub(super) fn constructor_fields(
         &mut self,
         id: u32,
         fields: &[(Option<Arc<str>>, Src)],
-    ) -> Option<u32> {
-        let plan = self.members.named.get(&id)?;
+    ) -> Option<(u32, SmallVec<[Src; 4]>)> {
+        let plan = self.members.named.get_mut(&id)?;
         let keys = &self.p.layouts[plan.layout].keys;
-        if fields.len() != keys.len()
-            || !fields
-                .iter()
-                .zip(keys.iter())
-                .all(|((name, _), key)| name.as_ref() == Some(key))
-        {
+        if fields.len() != keys.len() {
+            return None;
+        }
+        let mut values = SmallVec::from_elem(Src::Unit, fields.len());
+        let mut seen = 0u64;
+        let mut permuted = false;
+        for (i, (name, src)) in fields.iter().enumerate() {
+            let name = name.as_ref()?;
+            let position = if name == &keys[i] {
+                i
+            } else {
+                permuted = true;
+                // Only build the reverse index for a permuted call.
+                let positions = plan.positions.get_or_insert_with(|| {
+                    keys.iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, k)| (k, i))
+                        .collect()
+                });
+                *positions.get(name)?
+            };
+            // Named entries have at most 64 fields. Repeats, spreads
+            // and unknown keys retain the original record operation.
+            let bit = 1u64 << position;
+            if seen & bit != 0 {
+                return None;
+            }
+            seen |= bit;
+            values[position] = *src;
+        }
+        if permuted && fields.iter().any(|(_, src)| matches!(src, Src::Take(_))) {
             return None;
         }
         let entry = if let Some(entry) = plan.entry {
@@ -191,7 +220,7 @@ impl<'a> Compiler<'a> {
             entry
         };
         self.dependency(entry);
-        Some(entry)
+        Some((entry, values))
     }
 
     // Emit only the requested entries, outside the caller's lexical

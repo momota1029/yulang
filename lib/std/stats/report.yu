@@ -34,7 +34,7 @@ pub glm_table level fit =
     if not fit.converged: builtin::abort "stats: GLM has not converged"
     coefficient_estimates fit.coefficients fit.stderr (-qnorm 0 1 (confidence_tail level)) (snorm 0 1)
 
-our coefficient_estimates(b: list float, se: list float, critical: float, survival: float -> float) =
+pub coefficient_estimates(b: list float, se: list float, critical: float, survival: float -> float) =
     my n = same_length b se
     my each a i =
         my z = b[i]/positive se[i]

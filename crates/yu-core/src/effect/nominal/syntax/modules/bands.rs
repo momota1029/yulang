@@ -312,9 +312,10 @@ impl Loader<'_> {
 }
 
 impl Link {
+    /// §2.2. Bundled programs have no band root. They form one band of
+    /// their own, so their `our` names stay inside the standard library.
     pub(super) fn crosses_band(&self, from: usize, reader: usize) -> bool {
-        let source = self.scopes[from].band;
-        source.is_some() && source != self.scopes[reader].band
+        self.scopes[from].band != self.scopes[reader].band
     }
 
     pub(super) fn band_namespace(

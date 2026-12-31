@@ -157,7 +157,10 @@ my c = shapes::cache { size: 1, }    // エラー
   `use` で入れた名前の可視性は §2.4、`cast` は[章6.5](06-roles.md) に従う。
 - `with:` の method や `act` の operation は、囲んでいる companion module へ出る。ここでは `our` を使う。
 - module の外へ出す top-level の helper は `pub` を使う。
-- 現状の実装は、`our` と `pub` の差を**アクセス判定だけ**ではほとんど区別していない。上の対応が意図で、実装を合わせる側に倒す。
+- **標準ライブラリは、全体で一つの `band` として扱う**（確定、2026-12-31 のユーザー決定）。
+  利用者のプログラムで使われうる名前には `pub` を付ける。`our` は、計算の途中の状態を受け渡す関数など、標準ライブラリの内部でしか意味を持たない名前に限る。
+  標準ライブラリの `our` は、標準ライブラリの module どうしでだけ使え、利用者のプログラムからは見えない。
+- 実装もこの対応に従い、`our` の名前は別の `band` から見えない（2026-12-31 に、宣言の種類ごとと標準ライブラリについてテストで確認）。
 
 出典: ユーザー回答（Rust との対応）、`main:web/docs/ja/guide/pitfalls.md`「`our` と `pub` の違い」、`main:notes/design/yulang-language-report.md` §5.2
 `pub(crate)` の「crate」に当たる単位は `band`（確定, 2026-11-04）。

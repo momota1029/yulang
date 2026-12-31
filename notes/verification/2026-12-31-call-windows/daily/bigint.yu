@@ -1,0 +1,6 @@
+use std::time::*
+my fact n = (1..n).fold 1 \a i -> a*i
+my fib n =
+    my (a,_) = (0..<n).fold (0,1) \(a,b) _ -> (b,a+b)
+    a
+say: (fact 500).show.len + (fib 5000).show.len

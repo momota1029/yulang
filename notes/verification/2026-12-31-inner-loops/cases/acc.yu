@@ -1,0 +1,3 @@
+my gcd(a,b) = if b == 0: a else: gcd(b, std::int::mod a b)
+my run n = (1..n).fold 1 \s i -> s+gcd(s,i)
+say: run 4096

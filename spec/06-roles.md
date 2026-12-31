@@ -443,7 +443,8 @@ cast(x: int): user_id = user_id { raw: x }
   `use mod ids::*` と、`mod ids;` のあとの `use ids::*` がこれに当たる。名前を選ぶ `use mod ids::{user_id}` や、
   `mod ids;` だけでは有効にならない。`cast` には名前がないので、名前で選んで入れることはできない。
   外へ出るのは `our` か `pub` を付けた `cast` だけで、何も付けない `cast` は書いた module の外から開けない。
-  （要確認: 2026-12-30 に、`struct` などの宣言は可視性を省くと `our` になると決まった（[章2.2](02-declarations.md)）。`cast` もそろえるかは決まっていない。）
+  可視性を省くと `our` になる `struct` などの規則（[章2.2](02-declarations.md)）は、`cast` には当てはめない（確定、2026-12-31 のユーザー決定）。
+  暗黙の変換は、書いた人が明示したときだけ外へ出る。
 
 ```yuami
 // ids.yu

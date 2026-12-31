@@ -154,7 +154,7 @@ my block (d: table_design) index =
     if $where < 0: builtin::abort "stats: interaction needs two selected input columns"
     d.blocks[$where]
 
-our interaction_design (left: int) (right: int) (d: table_design) (rows: list (list float)) =
+pub interaction_design (left: int) (right: int) (d: table_design) (rows: list (list float)) =
     if left == right: builtin::abort "stats: interaction needs distinct columns"
     my x = block d left
     my y = block d right

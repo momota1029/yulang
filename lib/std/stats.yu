@@ -33,7 +33,7 @@ my sample_size(xs: list float) =
 
 // Neumaier summation retains low-order terms even when the next term
 // has a larger magnitude than the running total.
-our accumulate (s,c) (x: float) =
+pub accumulate (s,c) (x: float) =
     my t = s+x
     my e = if magnitude s > magnitude x: (s-t)+x else: (x-t)+s
     (t,c+e)
@@ -196,7 +196,7 @@ my weight_scale(ws: list float) =
     my total = sum ratios
     {values:ratios.map(\w -> w/total), wide:$least/scale < weight_precision}
 
-our normalized_weights(ws: list float) = (weight_scale ws).values
+pub normalized_weights(ws: list float) = (weight_scale ws).values
 
 my products(xs: list float, ys: list float) =
     my n = same_length xs ys

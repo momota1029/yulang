@@ -126,7 +126,7 @@ pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float
     check_columns n p ptr rows xs
     compressed_matrix {rows:n,cols:p,col_ptr:[..ptr],row_index:[..rows],values:[..xs]}
 
-our check_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float) =
+pub check_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float) =
     extents n p
     my count = same_length rows xs
     if not (builtin::length ptr == p+1 and ptr[0] == 0 and ptr[p] == count):
@@ -145,7 +145,7 @@ our check_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float)
 -- 圧縮列形式の行列でゼロ以外の要素を数える。
 pub nnzero(m: compressed_matrix) = builtin::length m.values
 
-our lower_bound(xs: array int, lo: int, hi: int, key: int) =
+pub lower_bound(xs: array int, lo: int, hi: int, key: int) =
     my $a = lo
     my $b = hi
     for _ in 0..<(hi-lo):
@@ -358,14 +358,14 @@ my row_totals means term (m:compressed_matrix): list float =
 
 // Rows may be much longer than the stored values. A reducer receives
 // their logical size and the nonzero values, in original order.
-our reduce_cols f (m: compressed_matrix) =
+pub reduce_cols f (m: compressed_matrix) =
     (0..<m.cols).fold []: \a j ->
         my xs = (m.col_ptr[j]..<m.col_ptr[j+1]).fold []: \out k -> out+[m.values[k]]
         a+[f m.rows xs]
 
-our total n (xs: list float) = sum xs
+pub total n (xs: list float) = sum xs
 
-our average(n: int, xs: list float) =
+pub average(n: int, xs: list float) =
     if n == 0: builtin::abort "bioc: empty sample"
     my s = sum xs
     if finite s: s/n
@@ -383,22 +383,22 @@ my sparse_spread(n: int, xs: list float) =
         my ss = sum: ys.map: \y -> square(y-m)
         (size,(ss+(n-(builtin::length ys))*(square m))/(n-1))
 
-our sample_variance n xs =
+pub sample_variance n xs =
     if n == builtin::length xs: variance xs
     else:
         my (s,v) = sparse_spread n xs
         s*(s*v)
 
-our sample_sd n xs =
+pub sample_sd n xs =
     if n == builtin::length xs: sd xs
     else:
         my (s,v) = sparse_spread n xs
         s*(root v)
 
 my include_zero n xs = if n > builtin::length xs: xs+[0.0] else: xs
-our low n xs = minimum: include_zero n xs
-our high n xs = maximum: include_zero n xs
-our limits n xs = [low n xs, high n xs]
+pub low n xs = minimum: include_zero n xs
+pub high n xs = maximum: include_zero n xs
+pub limits n xs = [low n xs, high n xs]
 
 // Type 7 interpolation. Insert the repeated value as a virtual run.
 // After taking absolute deviations the run moves to |median|.
@@ -417,13 +417,13 @@ my with_repeats ps value n xs =
     my at = with_run value n xs
     ps.map: \p -> quantile_at p n at
 
-our percentiles ps n xs = with_repeats ps 0.0 n xs
-our middle n xs = (percentiles [0.5] n xs)[0]
-our quartile_range n xs =
+pub percentiles ps n xs = with_repeats ps 0.0 n xs
+pub middle n xs = (percentiles [0.5] n xs)[0]
+pub quartile_range n xs =
     my qs = percentiles [0.25,0.75] n xs
     qs[1]-qs[0]
 
-our median_deviation n xs =
+pub median_deviation n xs =
     my m = middle n xs
     my ds = xs.map: \x -> magnitude(x-m)
     1.4826*(with_repeats [0.5] (magnitude m) n ds)[0]
@@ -484,7 +484,7 @@ pub sparse_row_counts(x:float, m:compressed_matrix) =
     my result:list int = $counts
     result
 
-our log_total n xs =
+pub log_total n xs =
     my peak = high n xs
     my count = n-(builtin::length xs)
     my zeros = if count == 0: 0.0 else: count*exponential(-peak)
@@ -533,7 +533,7 @@ pub sparse_col_frequency_medians counts m = indexed_columns (indexed_frequency_m
 pub sparse_row_frequency_mads counts m = sparse_col_frequency_mads counts (sparse_transpose m)
 pub sparse_col_frequency_mads counts m = scale_mads: indexed_columns (indexed_frequency_median true) counts m
 
-our kth k n xs =
+pub kth k n xs =
     check_rank k n
     with_run 0.0 n xs k
 
@@ -551,7 +551,7 @@ pub sparse_col_collapse ids (m:compressed_matrix) =
 
 // BiocMissing.zero_block_ranks. Count implicit observed zeros, excluding
 // any missing positions. Insert their block before rounding half ranks.
-our implicit_ranks n (values:list float) =
+pub implicit_ranks n (values:list float) =
     my count = n-(builtin::length values)
     my lower = values.fold 0: \k x -> if x < 0.0: k+1 else: k
     my zero = 0.5*(2*lower+count+1)
@@ -595,7 +595,7 @@ our gather_columns (n:int) (p:int) width read =
 
 // Evaluate each requested cell just once. Keep only its nonzero pairs
 // until the per-column lengths are known.
-our compress(n: int, p: int, read) =
+pub compress(n: int, p: int, read) =
     extents n p
     my column j =
         my step entries i =

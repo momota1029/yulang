@@ -60,7 +60,7 @@ my tails(lower: bool, log_mass: float) =
 
 // log(x^a exp(-x) / Gamma(a)). Near a large shape, cancel the
 // leading terms of Stirling analytically, before rounding them.
-our gamma_scale(a: float, x: float) =
+pub gamma_scale(a: float, x: float) =
     if a < 12.0 or x < a*0.5 or x > a*1.5:
         a*ln(x)-x-log_gamma a
     else:
@@ -73,7 +73,7 @@ our gamma_scale(a: float, x: float) =
         a*remainder+0.5*ln(a)-log_sqrt_tau-correction a
 
 // Series for P at small x, modified Lentz iteration for Q elsewhere.
-our gamma_tails(shape: float, x: float) =
+pub gamma_tails(shape: float, x: float) =
     my a = positive shape
     if not (x == x): builtin::abort "stats: NaN observation"
     if not (x > 0.0): (0.0,1.0)
@@ -128,7 +128,7 @@ my beta_fraction(a: float, b: float, x: float) =
     $h
 
 // Supply x and its complement separately when both are known (t and F).
-our beta_tails(a: float, b: float, x: float, y: float) =
+pub beta_tails(a: float, b: float, x: float, y: float) =
     my norm = log_beta a b
     if not (x == x): builtin::abort "stats: NaN observation"
     if not (x > 0.0): (0.0,1.0)
@@ -154,7 +154,7 @@ my ordinary_beta(a: float, b: float, x: float, y: float, norm: float) =
 my score_polynomial(cs: list float, z: float) =
     cs.fold 0.0: \s c -> s*z+c
 
-our standard_score(p: float) =
+pub standard_score(p: float) =
     my delta = p-0.5
     if magnitude delta > 0.25:
         my u = if p < 0.5: p else: 1.0-p
@@ -213,7 +213,7 @@ my score_far = [
 
 // DLMF 5.11 and 5.15. Form log(x)-psi(x) without subtracting
 // nearly equal values at large shape. Keep the 1/(2x) term last.
-our psi_gap(x: float) =
+pub psi_gap(x: float) =
     my $a = positive x
     my $correction = 0.0
     for _ in 0..<12:
@@ -249,6 +249,6 @@ pub trigamma(x: float) =
     $shift+w+w*derivative_tail w
 
 // x*psi'(x)-1 without cancellation for the beta likelihood.
-our trigamma_gap(x: float) =
+pub trigamma_gap(x: float) =
     if x < 12.0: x*trigamma(x)-1.0
     else: derivative_tail (1.0/x)

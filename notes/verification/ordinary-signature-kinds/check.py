@@ -6,7 +6,12 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+SPARE = "struct spare 'h 'b {v:'b}\n"
+
 BAD = [
+    (SPARE + "our hold(x:spare 'e int,f:()->['e] int)=7", "Type", "Row"),
+    (SPARE + "our hold(f:()->['e] int,x:spare (('e)) int)=7", "Row", "Type"),
+    (SPARE + "struct box 'b {v:'b}\nour hold(x:spare (box 'e) int,f:()->['e] int)=7", "Type", "Row"),
     ("our f(x:'e,y:()->['e] int)=7", "Type", "Row"),
     ("our f(y:()->['e] int,x:'e)=7", "Row", "Type"),
     ("our f(x:('e,()->['e] int))=7", "Type", "Row"),
@@ -33,6 +38,8 @@ BAD = [
 ]
 
 GOOD = [
+    SPARE + "our hold(x:spare (list int) int,f:()->['e] int)=7",
+    "struct spare 'h 'b {v:'b,f:()->['h] int}\nour hold(x:spare 'e int,f:()->['e] int)=7",
     "our f(x:'a,y:()->['e] int)=7",
     "our f(x:{a:int,a:'e},y:()->['e] int)=7",
     "our f(x:{a:int,a:()->['e] int},y:'e)=7",

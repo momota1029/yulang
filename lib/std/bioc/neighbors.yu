@@ -308,7 +308,7 @@ pub count_query_neighbors_each radii queries data =
 
 // The radius includes the boundary. Skip a self match by position
 // before evaluating the metric (BiocNeighbors.range_membership).
-our range_fold (ref:neighbor_index) radius skip row initial f =
+pub range_fold (ref:neighbor_index) radius skip row initial f =
     my $state = initial
     my touches gap = not (radius < gap)
     my spatial = builtin::length ref.tree > 0

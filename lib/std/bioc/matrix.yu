@@ -116,13 +116,13 @@ pub col_order_stats k values = summarize_cols (order_stat k) values
 pub row_collapse ids values = dense_picks true ids values
 pub col_collapse ids values = dense_picks false ids values
 
-our has_value x xs = (equal_count x xs) > 0
-our all_values x xs = (equal_count x xs) == builtin::length xs
+pub has_value x xs = (equal_count x xs) > 0
+pub all_values x xs = (equal_count x xs) == builtin::length xs
 
 our check_rank (k:int) n =
     if k < 0 or not (k < n): builtin::abort "bioc: order statistic out of bounds"
 
-our order_stat k xs =
+pub order_stat k xs =
     check_rank k (builtin::length xs)
     (sorted xs)[k]
 
@@ -138,14 +138,14 @@ my dense_picks by_row ids values =
     my (n,p) = matrix_dimensions [..values]
     picks by_row n p ids: \i j -> values[i][j]
 
-our endpoints xs = [minimum xs,maximum xs]
-our scaled_mad xs = 1.4826*mad xs
+pub endpoints xs = [minimum xs,maximum xs]
+pub scaled_mad xs = 1.4826*mad xs
 
-our equal_count(x: float, xs: list float) =
+pub equal_count(x: float, xs: list float) =
     check_values [x]
     xs.fold 0: \s y -> if x == y: s+1 else: s
 
-our log_sum_exp(xs: list float) =
+pub log_sum_exp(xs: list float) =
     my high = maximum xs
     my shifted = xs.map: \x -> exponential(x-high)
     high + ln(sum shifted)

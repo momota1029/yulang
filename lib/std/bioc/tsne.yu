@@ -324,7 +324,7 @@ pub tsne_seeded plan seed (dimensions:int) steps (p:tsne_affinities) =
     my data:array float = [..draws.values.map: \z -> 0.0001*z]
     begin plan (just draws.seed) steps dimensions data p
 
-our default_plan (steps:int) n =
+pub default_plan (steps:int) n =
     my warmup = if steps < 1000: builtin::int_div steps 4 else: 250
     my rate = if n > 2400: n/48.0 else: 50.0
     tsne_options(learning_rate=rate,warmup)

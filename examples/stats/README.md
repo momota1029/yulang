@@ -203,6 +203,7 @@ say: sample.aligned fit.fitted
 - [曲線の面積と期待値](integration.md) ― `integration`
 - [ヒストグラム、箱ひげ図、Q–Q 図の計算値](plot_data.md) ― `plot_data`
 - [YuMark の統計図と PDF 原稿](../yumark_statistics/README.md) ― `std::mark::stats`
+- [自作の統計量に使う部品](helpers.md) ― `numeric`、`order`、`counts`、`special` ほか
 
 ## Python や R の処理を探す
 

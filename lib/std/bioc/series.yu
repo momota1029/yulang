@@ -138,7 +138,7 @@ my restore (x:float) (power:int) =
         else: last
     $a
 
-our product n (xs:list float) =
+pub product n (xs:list float) =
     if (builtin::length xs) < n: 0.0
     else:
         my step (p,k) x =

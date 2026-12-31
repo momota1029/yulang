@@ -69,7 +69,7 @@ our write_block state text =
 // Yulang prints the exact decimal value of a float. Keep at most 19
 // significant digits so even a subnormal fits on one short line. The
 // discarded suffix is smaller than half an ulp of the original binary64.
-our real_text(x: float) =
+pub real_text(x: float) =
     my raw = "%{x}"
     if raw.len < 25: raw
     else:

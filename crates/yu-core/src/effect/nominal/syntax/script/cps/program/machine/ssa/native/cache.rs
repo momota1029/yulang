@@ -85,12 +85,7 @@ impl Executable {
             .collect::<Option<Layouts>>()?;
         // Compile outside the borrow. Do not evict working code on failure.
         let start = Instant::now();
-        let mut bytes = 0;
-        let function = Function::new(|module| {
-            let (id, size) = compile(module, plan, inputs, &layouts)?;
-            bytes = size;
-            Some(id)
-        })?;
+        let (function, bytes) = Function::with_size(|f| compile(f, plan, inputs, &layouts))?;
         report.ssa_native_build_nanos += start.elapsed().as_nanos();
         report.ssa_native_builds += 1;
         report.ssa_native_code_bytes += bytes;

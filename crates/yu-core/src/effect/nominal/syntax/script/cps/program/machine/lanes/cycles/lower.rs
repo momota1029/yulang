@@ -3,12 +3,10 @@
 //! exclusively to this attempt and failure abandons it entirely.
 use super::*;
 use cranelift_codegen::ir::{
-    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
-    condcodes::IntCC, immediates::Ieee64, types::I64,
+    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg, condcodes::IntCC,
+    immediates::Ieee64, types::I64,
 };
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::JITModule;
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_frontend::FunctionBuilder;
 use native::emit;
 mod calls;
 mod range;
@@ -23,30 +21,30 @@ struct Cursor {
 }
 
 pub(super) fn compile(
-    module: &mut JITModule,
+    f: &mut FunctionBuilder,
     p: &Program,
     constants: &[V],
     site: &Site,
-) -> Option<FuncId> {
+) -> Option<&'static str> {
     let target = Target {
         id: site.id,
         kinds: site.kinds.iter().copied().map(Tag::Scalar).collect(),
         nested: site.nested,
     };
-    generate(module, p, constants, &target)
+    generate(f, p, constants, &target)
 }
 
 pub(super) fn list(
-    module: &mut JITModule,
+    f: &mut FunctionBuilder,
     p: &Program,
     constants: &[V],
     id: u32,
     list: usize,
     nested: bool,
-) -> Option<FuncId> {
+) -> Option<&'static str> {
     let mut kinds = SmallVec::from_elem(INT, p.functions[id as usize].arity);
     *kinds.get_mut(list)? = Tag::List;
-    generate(module, p, constants, &Target { id, kinds, nested })
+    generate(f, p, constants, &Target { id, kinds, nested })
 }
 
 struct Target {
@@ -79,21 +77,18 @@ impl Tag {
     }
 }
 
-fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target) -> Option<FuncId> {
-    let target = module.target_config();
-    if target.pointer_type() != I64 || !(1..=MAX_ARGS).contains(&site.kinds.len()) {
+fn generate(
+    f: &mut FunctionBuilder,
+    p: &Program,
+    constants: &[V],
+    site: &Target,
+) -> Option<&'static str> {
+    if !(1..=MAX_ARGS).contains(&site.kinds.len()) {
         return None;
     }
-    let mut ctx = module.make_context();
-    let sig = &mut ctx.func.signature;
+    let sig = &mut f.func.signature;
     sig.params.push(AbiParam::new(I64));
     sig.returns.push(AbiParam::new(I64));
-    let id = module
-        .declare_function("yu_cycle", Linkage::Local, sig)
-        .ok()?;
-    ctx.func.name = UserFuncName::user(0, id.as_u32());
-    let mut context = FunctionBuilderContext::new();
-    let mut f = FunctionBuilder::new(&mut ctx.func, &mut context);
     let entry = f.create_block();
     let head = f.create_block();
     let fail = f.create_block();
@@ -103,7 +98,7 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
     let remaining = f.append_block_param(head, I64);
     let mut initial = vec![BlockArg::from(f.ins().iconst(I64, 1 << 20))];
     let (stack, top) = if site.nested {
-        let (stack, top) = Stack::new(&mut f, bank, head, &mut initial);
+        let (stack, top) = Stack::new(f, bank, head, &mut initial);
         (Some(stack), Some(top))
     } else {
         (None, None)
@@ -124,7 +119,7 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
     } else {
         fail
     };
-    emit::reject(&mut f, limit, exhausted);
+    emit::reject(f, limit, exhausted);
     let mut tree = Tree {
         p,
         constants,
@@ -140,7 +135,7 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
         edges: 0,
     };
     tree.path(
-        &mut f,
+        f,
         p.functions[site.id as usize].pc,
         params.clone(),
         Cursor { remaining, top },
@@ -151,7 +146,7 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
         return None;
     }
     if let Some(stack) = tree.stack {
-        stack.finish(&mut f, bank)?;
+        stack.finish(f, bank)?;
     }
     if limit != fail {
         f.switch_to_block(limit);
@@ -166,11 +161,7 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
     }
     let resume = f.ins().iconst(I64, 0);
     f.ins().return_(&[resume]);
-    f.seal_all_blocks();
-    f.finalize(target);
-    module.define_function(id, &mut ctx).ok()?;
-    module.finalize_definitions().ok()?;
-    Some(id)
+    Some("yu_cycle")
 }
 
 #[derive(Clone, Copy)]

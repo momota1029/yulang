@@ -1093,6 +1093,7 @@ impl Driver<'_> {
 // Keep declaration order for field checks and conversions. Several
 // bare occurrences of a parameter contribute to the same lower bound.
 pub(super) struct Shape {
+    unused_formals: std::cell::OnceCell<Vec<bool>>,
     vars: HashMap<String, usize>,
     pub positional: bool,
     pub named_struct: bool,
@@ -1125,6 +1126,30 @@ impl Shape {
 
     pub fn variables(&self) -> impl Iterator<Item = (&String, usize)> {
         self.vars.iter().map(|(key, &i)| (key, i))
+    }
+
+    // §4.2 defaults an unused formal to Type. Inspect field *types*, not
+    // storage columns: a formal under an arrow, row or type constructor
+    // is used even when no field stores it directly. Keep this declaration
+    // evidence with the syntax shape, not the serialized storage layout.
+    pub(super) fn unused_struct_formal(&self, slot: usize) -> bool {
+        if !self.named_struct && !self.tuple_struct {
+            return false;
+        }
+        let unused = self.unused_formals.get_or_init(|| {
+            let mut unused = vec![true; self.vars.len()];
+            for ty in self.types.values() {
+                for token in ty.descendants_with_tokens().filter_map(|e| e.into_token()) {
+                    if token.kind() == K::SigilIdentifier
+                        && let Some(&i) = self.vars.get(token.text())
+                    {
+                        unused[i] = false;
+                    }
+                }
+            }
+            unused
+        });
+        unused.get(slot) == Some(&true)
     }
 
     // Positional storage names are internal. Only a tuple struct exposes
@@ -1264,6 +1289,7 @@ impl Shape {
             positional,
             named_struct: !positional && node.kind() == K::StructDeclaration,
             tuple_struct: positional && node.kind() == K::StructDeclaration,
+            unused_formals: Default::default(),
             ordered,
             types,
             collections,

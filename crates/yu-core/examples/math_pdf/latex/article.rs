@@ -271,6 +271,7 @@ pub(super) fn layout_marker(
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
         "noindent" => *noindent = true,
+        "heading-break" => out.push_str("\\leavevmode\n"),
         _ if name.starts_with("enlarge-page ") => {
             let change = yu_core::typeset::pdf::mixed::book::PageAdjustment::parse(
                 &name["enlarge-page ".len()..],

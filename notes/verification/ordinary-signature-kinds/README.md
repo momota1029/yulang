@@ -45,3 +45,32 @@ types do not inherit those requirements from their spelling. A partially
 applied higher constructor is not a value witness.
 Separate callable scopes and independently quantified structure fields
 remain independent. Module-level standalone value bindings and positional local value-binding leaves are not newly checked; a simple local value annotation is checked on its own, not merged with the RHS lambda signature.
+
+## Unused structure formals
+
+In `struct spare 'h 'a {v:'a}`, no field type mentions `'h`. Section 4.2
+therefore fixes that formal's kind to `Type`. The following unused
+function must still be rejected at the second `'e`:
+
+```yuami
+struct spare 'h 'a {v:'a}
+our hold(x:spare 'e int, f:()->['e] int)=7
+say 3
+```
+
+Replacing the first `'e` with `(list int)` makes the example print `3`.
+A parameter mentioned inside an arrow, row, or other field type is not
+classified as unused. In particular, `struct wrap 'h 'a {v:'h 'a}` can
+still take the higher-kinded `list` as its first argument. The check uses
+the resolved structure declaration, even for a renamed import. It follows
+existing value and row observations inside the unused slot, without
+changing stored-field layout, general alias elaboration or enum handling.
+
+In the §6 kernel, [nominal interval admission](../../../lean/Yulang/CommonRecursiveNominalIntervalAdmission.lean)
+uses each resolved parameter's kind: a value parameter cannot admit a row
+argument. `admit_exact` characterizes well-formed endpoints;
+`compile_exact` requires both endpoints to be well formed as well as the
+declared constraints to hold. These theorems start from resolved endpoints;
+they do not prove that the surface checker computes the registry or tracks
+source variables correctly. The tests above check the source obligation,
+not a new Lean theorem.

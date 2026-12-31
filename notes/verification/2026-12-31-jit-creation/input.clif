@@ -1,0 +1,159 @@
+function u0:0(i64, i64, i64, i64) -> i64 system_v {
+block0(v0: i64, v1: i64, v2: i64, v3: i64):
+    v4 = load.i64 v3
+    v5 = load.i64 v3+8
+    v6 = iconst.i64 0
+    v7 = iconst.i64 37
+    v8 = iconst.i64 100
+    v9 = iconst.i64 61
+    v10 = iconst.i64 1
+    v11 = iconst.i64 50
+    jump block1(v6)  ; v6 = 0
+
+block1(v12: i64):
+    v13 = icmp ult v12, v2
+    brif v13, block2, block3
+
+block2:
+    v14 = iadd.i64 v1, v12
+    v15, v16 = smul_overflow v14, v7  ; v7 = 37
+    brif v16, block3, block4
+
+block4:
+    v17 = iconst.i64 0
+    v18 = icmp.i64 eq v8, v17  ; v8 = 100, v17 = 0
+    v19 = iconst.i64 -9223372036854775808
+    v20 = icmp.i64 eq v15, v19  ; v19 = -9223372036854775808
+    v21 = iconst.i64 -1
+    v22 = icmp.i64 eq v8, v21  ; v8 = 100, v21 = -1
+    v23 = band v20, v22
+    v24 = bor v18, v23
+    brif v24, block3, block5
+
+block5:
+    v25 = srem.i64 v15, v8  ; v8 = 100
+    v26, v27 = smul_overflow.i64 v14, v9  ; v9 = 61
+    brif v27, block3, block6
+
+block6:
+    v28, v29 = sadd_overflow.i64 v26, v10  ; v10 = 1
+    brif v29, block3, block7
+
+block7:
+    v30 = iconst.i64 0
+    v31 = icmp.i64 eq v8, v30  ; v8 = 100, v30 = 0
+    v32 = iconst.i64 -9223372036854775808
+    v33 = icmp.i64 eq v28, v32  ; v32 = -9223372036854775808
+    v34 = iconst.i64 -1
+    v35 = icmp.i64 eq v8, v34  ; v8 = 100, v34 = -1
+    v36 = band v33, v35
+    v37 = bor v31, v36
+    brif v37, block3, block8
+
+block8:
+    v38 = srem.i64 v28, v8  ; v8 = 100
+    v39 = iconst.i64 0
+    v40 = icmp.i64 eq v11, v39  ; v11 = 50, v39 = 0
+    v41 = iconst.i64 -9223372036854775808
+    v42 = icmp.i64 eq v14, v41  ; v41 = -9223372036854775808
+    v43 = iconst.i64 -1
+    v44 = icmp.i64 eq v11, v43  ; v11 = 50, v43 = -1
+    v45 = band v42, v44
+    v46 = bor v40, v45
+    brif v46, block3, block9
+
+block9:
+    v47 = srem.i64 v14, v11  ; v11 = 50
+    v48 = icmp.i64 uge v25, v5
+    brif v48, block3, block10
+
+block10:
+    v49 = iconst.i64 24
+    v50 = imul.i64 v25, v49  ; v49 = 24
+    v51 = iadd.i64 v4, v50
+    v52 = load.i64 v51
+    v53 = load.i64 v51+8
+    v54 = load.i64 v51+16
+    v55 = icmp.i64 uge v38, v5
+    brif v55, block3, block11
+
+block11:
+    v56 = iconst.i64 24
+    v57 = imul.i64 v38, v56  ; v56 = 24
+    v58 = iadd.i64 v4, v57
+    v59 = load.i64 v58
+    v60 = load.i64 v58+8
+    v61 = load.i64 v58+16
+    v62, v63 = ssub_overflow.i64 v47, v10  ; v10 = 1
+    brif v63, block3, block12
+
+block12:
+    v64 = icmp.i64 slt v62, v53
+    v65 = uextend.i64 v64
+    v66 = iconst.i64 0
+    v67 = icmp ne v65, v66  ; v66 = 0
+    brif v67, block13, block14
+
+block13:
+    v68 = icmp.i64 eq v25, v38
+    v69 = uextend.i64 v68
+    v70 = iconst.i64 1
+    v71 = bxor v69, v70  ; v70 = 1
+    v72 = iconst.i64 0
+    v73 = icmp ne v71, v72  ; v72 = 0
+    brif v73, block15, block16
+
+block15:
+    v74, v75 = ssub_overflow.i64 v53, v47
+    brif v75, block3, block17
+
+block17:
+    v76, v77 = sadd_overflow.i64 v54, v10  ; v10 = 1
+    brif v77, block3, block18
+
+block18:
+    v78, v79 = sadd_overflow.i64 v60, v47
+    brif v79, block3, block19
+
+block19:
+    v80, v81 = sadd_overflow.i64 v61, v10  ; v10 = 1
+    brif v81, block3, block20
+
+block20:
+    v82 = iconst.i64 1
+    v83 = iadd.i64 v12, v82  ; v82 = 1
+    v84 = icmp.i64 uge v25, v5
+    brif v84, block3, block21
+
+block21:
+    v85 = iconst.i64 24
+    v86 = imul.i64 v25, v85  ; v85 = 24
+    v87 = iadd.i64 v4, v86
+    v88 = icmp.i64 uge v38, v5
+    brif v88, block3, block22
+
+block22:
+    v89 = iconst.i64 24
+    v90 = imul.i64 v38, v89  ; v89 = 24
+    v91 = iadd.i64 v4, v90
+    store.i64 v25, v87
+    store.i64 v74, v87+8
+    store.i64 v76, v87+16
+    store.i64 v38, v91
+    store.i64 v78, v91+8
+    store.i64 v80, v91+16
+    jump block1(v83)
+
+block16:
+    v92 = iconst.i64 1
+    v93 = iadd.i64 v12, v92  ; v92 = 1
+    jump block1(v93)
+
+block14:
+    v94 = iconst.i64 1
+    v95 = iadd.i64 v12, v94  ; v94 = 1
+    jump block1(v95)
+
+block3:
+    return v12
+}

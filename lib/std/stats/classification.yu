@@ -75,7 +75,7 @@ pub log_softmax(scores: list float) =
 
 pub softmax scores = (log_softmax scores).map exponential
 
-our best_class(scores: list float) =
+pub best_class(scores: list float) =
     check_values scores
     my n = builtin::length scores
     if n == 0: builtin::abort "stats: empty score vector"

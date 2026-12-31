@@ -10,6 +10,9 @@ mod sequences;
 #[path = "ssa/callbacks.rs"]
 mod callbacks;
 
+#[path = "ssa/inner.rs"]
+mod inner;
+
 #[path = "ssa/float.rs"]
 mod float;
 

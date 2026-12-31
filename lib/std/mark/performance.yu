@@ -80,7 +80,7 @@ impl SoundInput transition:
     type source = sound_source
     our a.sound_source = sound_source {name:"",custom:nil,moving:just a}
 
-our as_sound input = input.sound_source
+pub as_sound input = input.sound_source
 
 -- 譜面に音色と音量、左右の定位、1拍の分割数を指定し、一つの声部を持つ演奏を作る。
 pub track({division=2,gain=50,pan=0}, sound, part:score) =
@@ -178,7 +178,7 @@ my combine(serial:bool, pieces:list performance) =
     performance {division,cells:$cells,tracks:$tracks,tempos:$tempos,marks:$marks}
 
 // Playback and score views use identical padded lanes.
-our on_grid(song:performance, v:voice) =
+pub on_grid(song:performance, v:voice) =
     my events = v.part.events.map: \e ->
         attack {start:v.start+e.start,stop:v.start+e.stop,tones:e.tones,accent:e.accent}
     score {cells:song.cells,events}

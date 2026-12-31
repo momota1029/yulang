@@ -12,7 +12,7 @@ my checked_dot(x: vec float, y: vec float) =
     if not finite s: builtin::abort "stats: dot product overflow"
     s
 
-our inner(x: list float, y: list float) = checked_dot(vec x, vec y)
+pub inner(x: list float, y: list float) = checked_dot(vec x, vec y)
 
 pub matvec(rows: list (list float), y: list float) =
     my (n,p) = matrix_dimensions rows
@@ -78,7 +78,7 @@ pub cholesky(x: list (list float)) =
     my row i = (0..<n).fold [] (\a j -> a+[scales[i]*$lower[i*n+j]])
     (0..<n).fold empty (\a i -> a+[row i])
 
-our forward_substitute(lower: list (list float), b: list float): list float =
+pub forward_substitute(lower: list (list float), b: list float): list float =
     my n = same_length lower b
     check_values b
     my $x = zeros n
@@ -124,7 +124,7 @@ pub solve_spd rows b = (factor_spd rows).solve b
 pub inverse_spd rows = (factor_spd rows).inverse
 pub logdet_spd rows = (factor_spd rows).logdet
 
-our difference(x: list float, y: list float): list float =
+pub difference(x: list float, y: list float): list float =
     my n = same_length x y
     (0..<n).fold [] (\a i -> a+[x[i]-y[i]])
 

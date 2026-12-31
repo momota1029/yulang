@@ -1508,5 +1508,10 @@ fn direct_record_constructors_respect_the_function_arity_limit() {
             "struct slots {{{fields}}}\nmy make base = slots {{{values}}}\nmy data = make 5\nsay (data.x0,data.x{last})"
         );
         check(&src, &format!("(5, {})\n", 5 + last));
+        let reversed = values.split(',').rev().collect::<Vec<_>>().join(",");
+        check(
+            &src.replace(&values, &reversed),
+            &format!("(5, {})\n", 5 + last),
+        );
     }
 }

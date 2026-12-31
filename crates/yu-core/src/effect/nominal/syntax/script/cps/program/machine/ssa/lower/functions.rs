@@ -212,7 +212,11 @@ impl<const T: bool> Builder<'_, '_, T> {
             installs: parent.installs,
         };
         k.slots.extend(args);
-        let result = self.return_value(&mut k, f.pc, d + 1)?;
+        let result = if let Some(inner) = inner::Tail::recognize(self.p, fun.id, mode) {
+            self.inner_call(&mut k, inner)?
+        } else {
+            self.return_value(&mut k, f.pc, d + 1)?
+        };
         parent.versions = k.versions;
         self.item = saved;
         self.stack.pop();

@@ -107,7 +107,7 @@ my symmetric_quantile(survival: float -> float, p: float) =
         my value = inverse: \x -> survival x > target
         if u < 0.5: -value else: value
 
-our quantile_positive both p =
+pub quantile_positive both p =
     my u = interior p
     inverse: \x ->
         my (lower,upper) = both x
@@ -174,7 +174,7 @@ pub qgamma a rate p =
     else: quantile_positive(gamma_both a rate,p)
 
 // Upper quantile without rounding a small tail probability away.
-our gamma_upper_quantile a rate p =
+pub gamma_upper_quantile a rate p =
     my u = interior p
     if concentrated a: small_width_qgamma a (positive rate) u (standard_score u) true
     else: inverse: \x -> sgamma a rate x > u
@@ -222,7 +222,7 @@ pub pf d1 d2 x = f_both(d1,d2,x).0
 pub sf d1 d2 x = f_both(d1,d2,x).1
 pub qf d1 d2 p = quantile_positive(f_both d1 d2,p)
 
-our f_upper_quantile d1 d2 p =
+pub f_upper_quantile d1 d2 p =
     my u = interior p
     inverse: \x -> sf d1 d2 x > u
 
@@ -332,13 +332,13 @@ pub srayleigh scale x =
     if z < 0.0: 1.0 else: exponential(-0.5*z*z)
 pub qrayleigh scale p = positive scale * root(-2.0*log1p(-interior p))
 
-our log_ratio(x: float, s: float) =
+pub log_ratio(x: float, s: float) =
     my z = x/s
     if z > 0.5 and z < 1.5: log1p: (x-s)/s
     else if z == 0.0 or not finite z: ln x - ln s
     else: ln z
 
-our scale_exp(s: float, t: float) =
+pub scale_exp(s: float, t: float) =
     if t > 700.0 or t < -700.0: exponential: ln s + t
     else: s*exponential t
 

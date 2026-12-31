@@ -497,7 +497,7 @@ pub frame_strings j d =
 
 // Promotion is confined to calculations that require binary64. Group
 // keys, joins, sorting and ordinary projections use the original arrays.
-our frame_numbers(c: frame_column): array float =
+pub frame_numbers(c: frame_column): array float =
     if c.kind == float_type: c.float_data
     else if c.kind == int_type:
         my xs = c.int_data
@@ -683,7 +683,7 @@ my pick(pad: 'a, xs: array 'a, ids: list int) =
     my take i = if i < 0: pad else: xs[i]
     [..ids.map take]
 
-our gather_field(ids: list int, c: frame_column) =
+pub gather_field(ids: list int, c: frame_column) =
     my mask = pick false c.present ids
     if c.kind == int_type:
         frame_column {name:c.name,kind:c.kind,present:mask,
@@ -714,8 +714,8 @@ pub changed k c = compare_rows c: lag k c
 
 // Both cells must be present, including for a zero offset. Subtract in
 // the series element type so adjacent large integers remain distinct.
-our subtract_rows c prior = c.zip_present prior: \x y -> x-y
-our compare_rows c prior = zip_bool c prior: \x y -> not (x == y)
+pub subtract_rows c prior = c.zip_present prior: \x y -> x-y
+pub compare_rows c prior = zip_bool c prior: \x y -> not (x == y)
 
 our offset_length(k: int, x) =
     if k < 0: builtin::abort "stats: negative row offset"
@@ -731,7 +731,7 @@ my shift_in_order k forward x =
     if k == 0: x
     else: x.offset_take: (0..<n).map source
 
-our true_positions(mask: list bool) =
+pub true_positions(mask: list bool) =
     my keep ids i = if mask[i]: ids+[i] else: ids
     (0..<builtin::length mask).fold [] keep
 
@@ -801,7 +801,7 @@ pub with_frame_column(c: frame_column, d: data_frame) =
         &columns[j] = c
         data_frame {nrows:d.nrows,columns:$columns}
 
-our renamed_field(name: str, c: frame_column) =
+pub renamed_field(name: str, c: frame_column) =
     frame_column {name:name,kind:c.kind,present:c.present,
         int_data:c.int_data,float_data:c.float_data,bool_data:c.bool_data,str_data:c.str_data}
 
@@ -811,13 +811,13 @@ pub rename_frame_column(j: int, name: str, d: data_frame) =
     &columns[j] = renamed_field name c
     dataframe $columns
 
-our append_field(a: frame_column, b: frame_column) =
+pub append_field(a: frame_column, b: frame_column) =
     if not (a.kind == b.kind): builtin::abort "stats: column types differ for %{a.name} and %{b.name}"
     frame_column {name:a.name,kind:a.kind,present:[..a.present,..b.present],
         int_data:[..a.int_data,..b.int_data],float_data:[..a.float_data,..b.float_data],
         bool_data:[..a.bool_data,..b.bool_data],str_data:[..a.str_data,..b.str_data]}
 
-our frame_positions(names: list str, d: data_frame) =
+pub frame_positions(names: list str, d: data_frame) =
     my ids = match_keys d.names names
     for j in 0..<builtin::length ids:
         if ids[j] < 0: builtin::abort "stats: unknown column %{names[j]}"

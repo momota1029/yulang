@@ -158,9 +158,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         args: [V; N],
         tail: bool,
     ) -> Run<()> {
-        if args.iter().any(V::mobile) {
-            // The original function may install guards that would be
-            // lost by skipping even an identity forwarding stage.
+        // A function-valued input with an open grant needs no protection.
+        // Forwarders may install other grants before reaching the target.
+        if args.iter().enumerate().any(|(i, x)| {
+            x.mobile()
+                && (function != target
+                    || !matches!(
+                        self.p.permissions[self.p.functions[function as usize].grants + i],
+                        Permission::Glob
+                    ))
+        }) {
             let start = self.regs.len();
             self.regs.push(V::Unit);
             self.regs.extend(args);
@@ -315,11 +322,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     return self.send(dest, id as usize, v, self.boundaries - boundary);
                 }
                 V::Crossed(pair, _) => {
-                    let (edge, inner) = Rc::unwrap_or_clone(pair);
+                    let (run, inner) = Rc::unwrap_or_clone(pair);
                     for x in &mut self.regs[start + 1..] {
-                        *x = std::mem::replace(x, V::Unit).transported(edge.inverse());
+                        run.incoming(x);
                     }
-                    self.push(Mark::Cross(edge, 1, 1));
+                    self.push(Mark::Cross(run.first, run.len, run.stride));
                     f = inner;
                 }
                 V::Partial(part) => {
@@ -579,9 +586,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Mark::Cross(edge, n, stride) => {
                     let take = count.min(n);
                     if value.mobile() {
-                        for i in 0..take {
-                            value = value.transported(edge.at(i * stride));
-                        }
+                        value = value.transported(value::GuardRun {
+                            first: edge,
+                            len: take,
+                            stride,
+                        });
                     }
                     if take < n {
                         self.push(Mark::Cross(edge.at(take * stride), n - take, stride));

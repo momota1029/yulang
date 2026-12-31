@@ -259,6 +259,67 @@ def check_inline_math_widths(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_scripted_pairs(root, tool):
+    # Both sides of the minus in a parenthesized base can stretch or
+    # shrink. Operators in the actual script must stay in the script box.
+    pairs = [
+        ("F((r-c)_+^2)", "F((r-c)_+^2)"),
+        ("F((r-c)^2_+)", "F((r-c)^2_+)"),
+        ("F((r-c)^(n+1))", "F((r-c)^{n+1})"),
+        ("F([a+(r-c)^2]^2)", "F([a+(r-c)^2]^2)"),
+        ("F((r-c)_i+(a-b)^2)", "F((r-c)_i+(a-b)^2)"),
+        ("F((r-c)^2)_i", "F((r-c)^2)_i"),
+        ("x_(r-c)", "x_{r-c}"),
+        ("exp(-K(r-c)_+^2 slash 2)", r"\exp(-K(r-c)_+^2/2)"),
+        ("|r-c|", "|r-c|"),
+        ("|r-c| |x-y|", "|r-c| |x-y|"),
+        ("|r-c|W^2", "|r-c|W^2"),
+    ]
+
+    def body(index):
+        return "\n\n".join(f"ここで関数$ {pair[index]} $の値が条件を満たすことを確かめる。"
+                           for pair in pairs)
+
+    typeset(root, tool, YU.replace("@", "0").replace("BODY", body(0)),
+            TEX.replace("@", "0").replace("BODY", body(1)))
+
+    def positions(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((unicodedata.normalize("NFKC", ch.get("c")), float(ch.get("y")), float(ch.get("x")))
+                      for ch in ET.fromstring(xml).iter("char") if not ch.get("c").isspace())
+
+    expected = positions("original.pdf")
+    actual = positions("native.pdf")
+    if sum(c == "r" for c, _, _ in expected) != len(pairs):
+        raise ValueError(expected)
+    for (c, y, x), (d, v, u) in zip(expected, actual, strict=True):
+        if c != d or max(abs(x - u), abs(y - v)) > 0.05:
+            raise ValueError(((c, x, y), (d, u, v)))
+
+
+def check_heading_break(root, tool):
+    # The first list follows a labelled heading with a rich note. The
+    # second follows a proof heading. Both should start below the title.
+    tex = HEAD_LIST_TEX.replace(r"\label{min}", r"\label{min}\leavevmode")
+    tex = tex.replace("\\begin{lemma}\n", "\\begin{proof}\\leavevmode\n")
+    tex = tex.replace("\\end{lemma}\n\\paragraph", "\\end{proof}\n\\paragraph")
+    yu = HEAD_LIST_YU.replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(')
+    yu = yu.replace("\\lemma:\n", "\\proof:\n")
+    yu = yu.replace("    \\enumerate(", "    \\heading_break()\n\n    \\enumerate(")
+    expected, _, export = typeset(root, tool, yu, tex)
+    if export.count(r"\leavevmode") != 2:
+        raise ValueError(export)
+    for heading in (r"\begin{lemma}[最小性と支配]\label{min}", r"\begin{proof}"):
+        if heading + "\n  \\leavevmode\n  \\begin{enumerate}" not in export:
+            raise ValueError(export)
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+    got = rows(root, "export.pdf")
+    for (p, y, t), (q, z, s) in zip(expected, got, strict=True):
+        if p != q or t != s or abs(y-z) > .12:
+            raise ValueError((expected, got))
+
+
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
     label = r"(\alph*)"
@@ -2378,12 +2439,22 @@ def check_norm_spacing(root, tool):
         (r"\sum_i\|x_i\|^2", "sum_i || x_i ||^2"),
         (r"\sum_i\lVert x_i\rVert^2", "sum_i lr(|| x_i ||)^2"),
         (r"\mathbb E[\|T\|^2;\,b\|T\|>u]", "bb(E)[|| T ||^2;thin b || T ||>u]"),
+        # Compare widths between the same two Japanese glyphs. The two
+        # PDF backends encode the norm bars with different Unicode values.
+        (r"\|r-c\|", "||r-c||"),
+        (r"\operatorname{Ent}(x)", 'op("Ent")(x)'),
+        (r"x\operatorname{Ent}(y)", r"x \Ent;(y)"),
+        (r"\max_i|\operatorname{Ent}(x)-\operatorname{Ent}(y)|",
+         r'limits("max")_i|\Ent;(x)-\Ent;(y)|'),
+        (r"\log\bigl(2x\bigr)", 'op("log") big(paren.l) 2x big(paren.r)'),
+        (r"\log\bigl(-x\bigr)", 'op("log") big(paren.l) -x big(paren.r)'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
     tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}
 \newcommand{\nK}[1]{\|#1\|_{K,E}}
 \begin{document}""")
     yu = YU.replace("width=83", "width=160").replace("@", "0").replace("jsarticle(", r"""my nK arg = '$|| \arg; ||_(K,E)$
+my Ent = '$op("Ent")$
 jsarticle(""")
     def lines(seq):
         return "\n\n".join("始$ " + s + " $終" for s in seq)
@@ -2997,7 +3068,11 @@ def main():
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
     with TemporaryDirectory() as folder:
+        check_heading_break(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:

@@ -104,13 +104,13 @@ my draw_boxes(a: [drawing] _, n) = catch a:
 my options = print_job::options()
 // Only a host job supplies a destination. Plain program arguments
 // may also reach options, but cannot select an editor export.
-our editor_latex = case options:
+pub editor_latex = case options:
     ["--latex"] -> not (output_path() == "")
     _ -> false
-our audio_only = case options:
+pub audio_only = case options:
     ["--wav"] -> not (output_path() == "")
     _ -> false
-our paper_inputs = case options:
+pub paper_inputs = case options:
     ["--html","--paper"] -> true
     _ -> false
 my web = case options:
@@ -119,7 +119,7 @@ my web = case options:
 my flow = case options:
     ["--flow",.._] -> true
     _ -> false
-our print_flow = flow
+pub print_flow = flow
 my text_pool = case options:
     ["--flow","--mtext",pool,.._] -> pool.split "\n"
     _ -> []
@@ -368,7 +368,9 @@ my token(f: metrics, level, tag: str, s: str) =
         if f.tex: tex_italic s else: math_italic s
     else: s
     my $out = empty
-    my upright = tag == "mn" and text.len > 1 and f.tex and is_ams f.alphabet and tex_word text
+    // jsclasses and the AMS articles share OT1 operator letters.
+    // Their pair kern affects both the glyph positions and the line break.
+    my upright = tag == "mn" and text.len > 1 and f.tex and (is_ams f.alphabet or f.alphabet == "") and tex_word text
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
@@ -399,7 +401,7 @@ my token(f: metrics, level, tag: str, s: str) =
             my italic = metric f size: data[f.offset+18]+4*alt+3
             box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
         my old = $out
-        my kern = if i > 0 and tag == "mn" and f.tex and is_ams f.alphabet:
+        my kern = if i > 0 and upright:
             roman_kern f level size text i ch
         else: 0
         &out = if i == 0: next else: beside old kern next
@@ -1003,6 +1005,9 @@ my ends_binary(words: list str, next_at: int) =
     else:
         my token = words[next_at]
         if token == "/mrow>": true
+        else if token.starts_with "mo minsize=":
+            my (_,_,text) = builtin::str_partition token ">"
+            atom_class text == "close"
         else if token.starts_with "mo>":
             my (_,_,text) = builtin::str_partition token ">"
             my atom = tex_atom: operator_glyph text
@@ -2321,7 +2326,11 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if fixed > 0:
             my b = fixed_delimiter f level text fixed
-            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"fixed",cols:0,rows:0}
+            // As in the LaTeX writer, \bigl and \bigr retain their
+            // opening/closing classes. A fixed vertical bar is ordinary.
+            my side = atom_class text
+            my kind = if f.tex and (side == "open" or side == "close"): side else: "ord"
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"fixed",cols:0,rows:0}
         else if tag == "link" or tag == "link-page":
             my b = caption_reference f level text (tag == "link-page")
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
@@ -2663,31 +2672,40 @@ my set_delimiter(word: str) =
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
+my operator_row(words: list str, i: int, count: int) =
+    i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
+my group_close(word: str, inline: bool) = case word:
+    "mo>{" -> "mo>}"
+    "mo stretchy='false'>{" -> "mo stretchy='false'>}"
+    "mo>(" -> if inline: "mo>)" else: ""
+    "mo>[" -> if inline: "mo>]" else: ""
+    _ -> ""
+// Upper-first scripts arrive as msub(msup(base, upper), lower).
+my script_base(words: list str, i: int, count: int) =
+    if i+1 < count and words[i] == "msub>" and words[i+1] == "msup>": i+2 else: i+1
 // The inner pair of F((n-1)t,2t) is part of the same inline list.
 // Its two medium skips can shrink or stretch just as in F(n-1).
 // Only flatten ordinary, matched delimiters around short material.
+// Record script moves in reading order during this scan. Each entry
+// is (position, script tag to reopen), with zero for a skipped tag.
 my flexible_group(words: list str, i: int, count: int, inline: bool) =
     my $right = 0
-    my close = if i+8 < count and words[i+2] == "/mo>":
-        case words[i+1]:
-            "mo>{" -> "mo>}"
-            "mo stretchy='false'>{" -> "mo stretchy='false'>}"
-            "mo>(" -> if inline: "mo>)" else: ""
-            "mo>[" -> if inline: "mo>]" else: ""
-            _ -> ""
-    else: ""
+    my $moves: list (int,int) = []
+    my close = if i+8 < count and words[i+2] == "/mo>": group_close words[i+1] inline else: ""
     my set = close == "mo>}" or close == "mo stretchy='false'>}"
     if not (close == ""):
         my $depth = 1
-        my $script = false
+        my $scripts = 0
+        my $bases: list (int,int) = []
         my $elastic = false
         for j in (i+3)..<count:
             my w = words[j]
+            my script = $scripts > 0
             if w == "mrow>":
                 // A named operator can have one enclosing row from the
                 // author's macro. Do not open arbitrary grouped expressions.
-                my named = j+3 < count and prefix_name words[j+1] and words[j+2] == "/mo>" and words[j+3] == "/mrow>"
-                if not $script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
+                my named = operator_row words j count
+                if not script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
                 &depth = $depth+1
                 next
             if w == "/mrow>":
@@ -2695,27 +2713,45 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                 if $depth == 0:
                     if $elastic and words[j-1] == "/mo>" and words[j-2] == close: &right = j-2
                     last
+                // In F((r-c)^2) only the ')' after c owns the script.
+                // Check its mate before exposing the base. The following
+                // argument (including e.g. n+1) stays in script style.
+                case $bases:
+                    [(depth,at),..rest] ->
+                        if depth == $depth:
+                            my row = script_base words at count
+                            if not (words[j-1] == "/mo>" and words[j-2] == group_close words[row+1] true): last
+                            &moves = $moves + [(j-2,at),(j,0)]
+                            &scripts = row-at
+                            &bases = rest
+                    _ -> ()
                 next
             if w.starts_with "mi>" or w.starts_with "mi mathvariant=" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
             if w == "msub>" or w == "msup>" or w == "msubsup>":
-                if $script: last
-                &script = true
+                if script: last
+                if w == "msup>" and words[j-1] == "msub>": next
+                my row = script_base words j count
+                if inline and row+3 < count and words[row] == "mrow>" and words[row+2] == "/mo>" and not (group_close words[row+1] true == ""):
+                    &bases = [($depth,j)] + $bases
+                    &moves = $moves + [(j,0)]
+                    if row == j+2: &moves = $moves + [(j+1,0)]
+                else: &scripts = 1
                 next
             if w == "/msub>" or w == "/msup>" or w == "/msubsup>":
-                &script = false
+                &scripts = $scripts-1
                 next
             if set_delimiter w or prefix_name w: next
             // A colon in the body of a set is a relation. Leave colons
             // in a nested expression under their original parent.
-            if set and w == "mo>:" and not $script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
+            if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
                 if inline: &elastic = true
                 next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
-            if not $script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
-    $right
+            if not script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
+    ($right,$moves)
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
     word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
@@ -2746,13 +2782,13 @@ my scripted_bar(words: list str, i: int, count: int) =
 // A function adds a row around the pair. A fixed delimiter and its
 // argument can each add a row around the body. Unwrap only matching
 // spans. A nested pair or tall material needs ordinary fence sizing.
-my flexible_norm(words: list str, i: int, count: int) =
+my flexible_norm(words: list str, i: int, count: int, bare: bool) =
     my $right = 0
-    my outer = i+1 < count and words[i+1] == "mrow>"
-    my left = if outer: i+2 else: i+1
+    my outer = not bare and i+1 < count and words[i+1] == "mrow>"
+    my left = if bare: i else if outer: i+2 else: i+1
     my inner = if not (left+2 < count and words[left+2] == "mrow>"): 0
         else if left+3 < count and words[left+3] == "mrow>": 2 else: 1
-    if left+7 < count and words[i] == "mrow>" and norm_bar words[left] and words[left+1] == "/mo>":
+    if left+7 < count and (bare or words[i] == "mrow>") and norm_bar words[left] and words[left+1] == "/mo>":
         my begin = left+2+inner
         my $elastic = false
         my $script = false
@@ -2761,7 +2797,7 @@ my flexible_norm(words: list str, i: int, count: int) =
             if not $script and w == (if inner > 0: "/mrow>" else: words[left]):
                 if inner == 2 and not (j+1 < count and words[j+1] == "/mrow>"): last
                 my end = j+inner
-                if $elastic and end+2 < count and words[end] == words[left] and words[end+1] == "/mo>" and words[end+2] == "/mrow>":
+                if $elastic and end+1 < count and words[end] == words[left] and words[end+1] == "/mo>" and (bare or (end+2 < count and words[end+2] == "/mrow>")):
                     if not outer or (end+3 < count and words[end+3] == "/mrow>"): &right = end
                 last
             if norm_bar w: last
@@ -2838,10 +2874,11 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0
+    my $bare_bars = false
     my $outer_row = false
     my $inner_rows = 0
     my $group_end = 0
-    my $script = ""
+    my $moves: list (int,int) = []
     my words = m.mathml.split "<"
     my count = builtin::length words
     // An initial <mrow> has the same level and style as the empty
@@ -2859,15 +2896,22 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my group_child = i < $group_end and builtin::length $parents == (if $implicit: 0 else: 1)
         if group_child and (word == "mrow>" or word == "/mrow>"): next
         if $right > 0:
-            if i < $left or i == $right+2 or ($outer_row and i == $right+3): next
+            if i < $left or (not $bare_bars and i == $right+2) or ($outer_row and i == $right+3): next
             if $inner_rows > 0:
                 if i > $left+1 and i < $left+2 + $inner_rows: next
                 if i < $right and not (i + $inner_rows < $right): next
-            if i == $right and not ($script == ""):
-                my prior = $top
-                &parents = [surrounding {outer:prior,tall:$tall}] + $parents
-                &tall = false
-                &top = reopen_script f prior $script
+            if builtin::length $moves > 0:
+                my (pos,at) = $moves[0]
+                if i == pos:
+                    &moves = case $moves:
+                        [_,..rest] -> rest
+                        _ -> []
+                    if at == 0: next
+                    for j in at..<(script_base words at count):
+                        my prior = $top
+                        &parents = [surrounding {outer:prior,tall:$tall}] + $parents
+                        &tall = false
+                        &top = reopen_script f prior words[j]
         // amsmath permits a cut immediately before the congruence
         // suffix. The initial kern disappears when that cut is taken.
         if word == "mrow>" and i+1 < count and can_break($top, wrap, $parents, $implicit):
@@ -2887,9 +2931,20 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if adjust and i > $right and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1):
             my row = word == "mrow>"
             my scripted = word == "msub>" or word == "msup>" or word == "msubsup>"
-            if row or scripted:
-                my start = if row: i else: i+1
-                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,0)
+            // Bare bars are siblings of the other atoms in the line.
+            // Keep the row and the atom immediately following the pair,
+            // which can itself start the next pair in |a-b| |c-d|.
+            if level == 1 and norm_bar word:
+                my (end,_,argument) = flexible_norm words i count true
+                if end > 0:
+                    &left = i
+                    &right = end
+                    &bare_bars = true
+                    &outer_row = false
+                    &inner_rows = argument
+            else if row or scripted:
+                my start = if row: i else: script_base words i count
+                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count false else: (0,false,0)
                 // TeX attaches the exponent in (a+b)^2 to the closing
                 // parenthesis. The interior keeps both flexible spaces,
                 // and a line of prose may break after the plus sign.
@@ -2898,15 +2953,16 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // A display can give up medium glue inside a short
                 // set to keep its number beside the formula. The
                 // exponent in max{1,k/(n-k)}^2 attaches to the brace.
-                my end = if pair > 0 or not paired: pair
+                my (end,moves) = if pair > 0 or not paired: (pair,[])
                     else: flexible_group words start count (level == 1)
                 if end > 0:
                     if pair == 0: &group_end = end
+                    &moves = if row: moves else: moves + [(end,i)]
                     &left = if bar_end > 0 and extra: start+2 else: start+1
                     &right = end
+                    &bare_bars = false
                     &outer_row = bar_end > 0 and extra
                     &inner_rows = if pair > 0 and bar_end == 0: 1 else: argument
-                    &script = if row: "" else: word
                     next
         my units = case word:
             "mspace width='0.166667em'/>" -> 3
@@ -2957,6 +3013,12 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"rel",mark:atom.mark,cols:atom.cols,rows:atom.rows}
         else if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"ord",mark:atom.mark,cols:atom.cols,rows:atom.rows}
+        // A math value containing just op("Ent") adds one transparent
+        // row. Preserve the operator's thin space after an ordinary atom.
+        // A longer expression ending in an operator stays grouped.
+        else if f.tex and closing and atom.atom == "op" and i >= 3 and operator_row words (i-3) count
+            and builtin::length $parents > 0 and $parents[0].outer.tag == "mrow":
+            frame {tag:"mo",level:atom.level,tight:atom.tight,a:atom.a,b:empty,c:empty,atom:"op",mark:"",cols:0,rows:0}
         else: atom
         if p.tag == "mpadded":
             // Only the mark survives reducing the child into its frame.
@@ -3170,7 +3232,7 @@ pub struct phrase {items:list span}
 pub struct rows {items:list span}
 pub paragraph(a: [typography] _, p: para): rows = with_style a: change current() {paragraph:p,}
 my inlines(f: paper, items) = phrase {items:located f.site items,}
-our is_list_item kind = kind == "list-start" or kind == "list-item"
+pub is_list_item kind = kind == "list-start" or kind == "list-item"
 my paragraphs(f: paper, items) = case items:
     [p,..rest] ->
         my separate = p.kind == "paragraph" or is_list_item p.kind
@@ -3445,7 +3507,7 @@ my field(s: str) = {
 // A presentation can inspect all of its frames (for example, to
 // count slides before the appendix) after the chosen style is in scope.
 my struct prepared_document {body:paper -> [typography] rows}
-our compose_pages(body:paper -> [typography] rows) = prepared_document {body:body,}
+pub compose_pages(body:paper -> [typography] rows) = prepared_document {body:body,}
 impl Render paper prepared_document:
     type effects = [typography]
     our f.render d = d.body f
@@ -3574,25 +3636,25 @@ impl RenderInline paper citation:
 
 // Keep semantic boundaries until the LaTeX writer. Typeset prose,
 // punctuation and a square at the end are not proof delimiters.
-our latex_proof = latex_named_proof ""
-our latex_named_proof name title mark (body: rows) =
+pub latex_proof = latex_named_proof ""
+pub latex_named_proof name title mark (body: rows) =
     my head = span {font:current(),kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") name}
     rows {items:[head] + body.items + [plain standard "proof-end" ""],}
 // A counter alias changes the name of a reference without starting a
 // second sequence. Keep the two identities together in the heading tag
 // until numbering or reference resolution asks for its own component.
-our statement_family(series: str, alias: str) =
+pub statement_family(series: str, alias: str) =
     if alias == "": series
     else:
         my (bad,_,_) = builtin::str_partition alias "@"
         my (space,_,_) = builtin::str_partition alias " "
         if bad or space: builtin::abort "invalid theorem counter alias"
         series+"@"+field alias
-our latex_statement family caption ref style title (body: rows) =
+pub latex_statement family caption ref style title (body: rows) =
     my head = span {font:current(),kind:"theorem-start",content:caption,target:cite family ref}
     my note = span {font:standard,kind:"theorem-info",content:title,target:cite style ""}
     rows {items:[head,note] + body.items + [plain standard "theorem-end" ""],}
-our latex_note (note: phrase) =
+pub latex_note (note: phrase) =
     phrase {items:[plain standard "note-start" ""] + note.items + [plain standard "note-end" ""],}
 
 // Supply an ordinary, already rendered block. The heading has its own
@@ -3629,11 +3691,11 @@ my division family level name title =
         plain s "whole" "",plain s "keep" ""],}
 pub chapter name title = division "chapter" 1 name title
 pub subsection name title = division "section" 1 name title
-our article_heading level name title = division "section" level name title
+pub article_heading level name title = division "section" level name title
 // A caption containing only a formula arrives as a display block.
 // Give it a paragraph and convert its first formula to inline math,
 // without losing any surrounding source locations.
-our caption_body(body: rows) =
+pub caption_body(body: rows) =
     case body.items:
         [p,..rest] ->
             if p.kind == "paragraph": body
@@ -3650,7 +3712,7 @@ our caption_body(body: rows) =
 
 // An unnumbered caption keeps the class's caption style without a counter,
 // a separator or a reference. Keep its owner for the LaTeX writer.
-our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
+pub plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
     if not (ref == ""): builtin::abort "an unnumbered caption has no figure or table number"
     case body.items:
         [p,..rest] ->
@@ -3665,13 +3727,13 @@ our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
 
 // A heading may contain an arbitrary inline phrase. Its numbering and
 // keep-with-next controls surround the whole phrase, including equations.
-our heading_anchor(h: span, numbered: bool, toc: bool, toc_title: str) =
+pub heading_anchor(h: span, numbered: bool, toc: bool, toc_title: str) =
     if numbered: h
     else:
         my kind = if toc or not (toc_title == ""): "listed-section" else: "section"
         span {font:h.font,kind:kind,content:toc_title,target:h.target}
 
-our composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text: phrase) =
+pub composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text: phrase) =
     case head.items:
         [p,h,w,k] ->
             my title = heading_anchor h numbered toc toc_title
@@ -3679,7 +3741,7 @@ our composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text
         _ -> head
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
-our section_outline(depth: int, sample: str, name: str) =
+pub section_outline(depth: int, sample: str, name: str) =
     if depth < 0 or depth > 3: builtin::abort "contents depth must be 1, 2 or 3"
     my kind = if sample == "": "auto-outline" else: "outline"
     my text = if sample == "": "8" else: sample
@@ -3804,7 +3866,7 @@ pub sketch(width, height, pen, segments: list (int, int, int, int)) = {
     panel "sketch" $out
 }
 // A panel, like a sketch, claims one box ID in the print stream.
-our drawing_panel data = panel "drawing" data
+pub drawing_panel data = panel "drawing" data
 pub grid(cells: list (list str)) = {
     if builtin::length cells == 0: builtin::abort "empty table"
     my n = builtin::length cells[0]
@@ -4035,12 +4097,12 @@ my database_work format (item:reference_entry) = case item.text.split "\t":
                 pages:cell_text pages,publisher:cell_text publisher,edition:cell_text edition,
                 note:cell_text note,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,eid,mid_note,lower}
     _ -> builtin::abort "expected a bibliography database"
-our styled_database_bibliography style format books bysame =
+pub styled_database_bibliography style format books bysame =
     my db = books.catalogue
     my list = catalogue_rows work_mark (database_work format) db.items db.path style
     if not (style == "amsplain") or bysame == "": list
     else: rows {items:[plain current() "work-bysame" (column bysame)] + list.items}
-our database_bibliography format books =
+pub database_bibliography format books =
     my ordinary b =
         my (text,order) = format b
         (text,order,"")
@@ -5668,15 +5730,15 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             else: text
             print_job::line: "|" + (content.split "\n").join "\n|"
 
-our latex_source_with manuscript base metadata =
+pub latex_source_with manuscript base metadata =
     latex_header metadata
     my doc = with_style((paper {site:"",}).render manuscript, base)
     latex_rows doc metadata base.size 0.0 false
-our latex_source manuscript = latex_source_with manuscript standard ""
+pub latex_source manuscript = latex_source_with manuscript standard ""
 // Source sites travel with the credit, so a selection in a footnote
 // still points to its argument in the title block. Do not reorder text
 // in HTML or the editable LaTeX export.
-our article_tail slot (body:rows) =
+pub article_tail slot (body:rows) =
     if flow and not editor_latex:
         rows {items:[plain standard "tail-start" slot] + body.items + [plain standard "tail-stop" ""],}
     else: body
@@ -5800,9 +5862,9 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         if words: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0
-our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
+pub article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_with kind path manuscript base format_block defaults leading false false ""
-our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
+pub article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =
     article_output output_path() manuscript base format_block defaults 0

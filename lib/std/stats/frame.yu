@@ -94,7 +94,7 @@ pub format_delimited(separator: str, table: list (list str)) =
 
 // A typed table can supply one row at a time without building a second
 // table of strings. Both paths quote and validate the same way.
-our render_delimited(separator: str, n: int, row: int -> list str) =
+pub render_delimited(separator: str, n: int, row: int -> list str) =
     my bytes = std::text::str::to_bytes separator
     if not (bytes.len == 1) or separator == "\"" or separator == "\r" or separator == "\n":
         builtin::abort "stats: expected a single ASCII field separator"

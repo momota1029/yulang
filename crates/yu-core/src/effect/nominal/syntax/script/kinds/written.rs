@@ -174,10 +174,19 @@ impl WrittenKinds {
                 }
                 if args.next().is_none() && standard_list_head(d, &ty) {
                     pending.push(arg);
-                } else {
-                    for actual in direct_value_arguments(d, &ty) {
-                        if actual.first_child().is_none() {
-                            self.record(&actual, Sort::Value);
+                } else if let Some((name, layout)) = structure_application(d, &ty) {
+                    let shape = d.shapes.get(name);
+                    for (slot, arg) in arguments(&ty).enumerate() {
+                        if layout.has_direct_value_parameter(slot) {
+                            let actual =
+                                product::transparent_type_group(&arg, false).unwrap_or(arg);
+                            if actual.first_child().is_none() {
+                                self.record(&actual, Sort::Value);
+                            }
+                        } else if shape.is_some_and(|s| s.unused_struct_formal(slot)) {
+                            // §4.2 fixes the actual's kind to Type. Inspect it as
+                            // a value annotation, not every argument it contains.
+                            pending.push(arg);
                         }
                     }
                 }

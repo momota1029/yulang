@@ -5,7 +5,7 @@ use std::stats::*
 
 // BiocSeries.emit_order. Keep the state between draws, leaving the
 // result to map in its defined left-to-right traversal order.
-our draw_sequence (seed:int) (n:int) generate =
+pub draw_sequence (seed:int) (n:int) generate =
     my $state = seed
     my step i =
         my (s,value) = generate $state i
@@ -21,7 +21,7 @@ pub runif(seed: int, n: int) =
         (s,unit_value s)
     draw_sequence seed n step
 
-our validate(seed: int, n: int) =
+pub validate(seed: int, n: int) =
     if seed < 1 or seed > 2147483646: builtin::abort "stats: seed outside 1..2147483646"
     if n < 0: builtin::abort "stats: negative draw count"
 
@@ -53,7 +53,7 @@ my check_population(n: int) =
     if n < 1 or n > 2147483646: builtin::abort "stats: invalid population size"
 
 // Rejection avoids modulo bias when n does not divide the state count.
-our draw(seed: int, n: int) =
+pub draw(seed: int, n: int) =
     check_population n
     my limit = 2147483646-builtin::int_mod(2147483646,n)
     my $s = advance seed
@@ -183,7 +183,7 @@ pub basic_interval(level: float, estimate: float, estimates: list float) =
 
 // Randomized tests for statistics with a null center of zero. Compare
 // absolute magnitudes, count near ties and include the observed allocation.
-our monte_carlo(seed: int, repetitions: int, observed: float, generate) =
+pub monte_carlo(seed: int, repetitions: int, observed: float, generate) =
     validate seed repetitions
     if repetitions == 0: builtin::abort "stats: need a permutation"
     if not finite observed: builtin::abort "stats: invalid observed statistic"

@@ -185,7 +185,7 @@ my numeric_block(names: list str, table: list (list str)) =
         &masks = $masks+[col.present]
     {columns:$columns, masks:$masks}
 
-our assemble(ids: list int, columns: list (list float)) =
+pub assemble(ids: list int, columns: list (list float)) =
     my row i = columns.map: \xs -> xs[i]
     ids.map row
 

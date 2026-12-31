@@ -18,16 +18,16 @@ pub delimited(separator: str, text: str) =
         check_table table
         table
 
-our strip_bom(text: str) =
+pub strip_bom(text: str) =
     my bom = builtin::bytes_to_utf8_lossy [239,187,191]
     if text.starts_with bom: std::text::str::index_range_raw text 1 text.len
     else: text
 
-our delimited_rows separator (body: str) =
+pub delimited_rows separator (body: str) =
     if body.contains "\"": quoted_rows separator body
     else: simple_rows separator body
 
-our check_table(table: list (list str)) =
+pub check_table(table: list (list str)) =
     my n = builtin::length table
     if n == 0: builtin::abort "stats: missing column names"
     my names = table[0]
@@ -132,7 +132,7 @@ my quoted_rows(separator: str, text: str) =
     if $inside: builtin::abort "stats: unterminated quoted field"
     join_runs $rows
 
-our column_index(name: str, table: list (list str)) =
+pub column_index(name: str, table: list (list str)) =
     if builtin::length table == 0: builtin::abort "stats: missing column names"
     my names = table[0]
     my $pos = -1
@@ -143,7 +143,7 @@ our column_index(name: str, table: list (list str)) =
 
 // Positions refer to the original header. Validate the whole table once
 // before keeping the corresponding header cells for subsequent tables.
-our indexed_names(indices: list int, table: list (list str)) =
+pub indexed_names(indices: list int, table: list (list str)) =
     check_table table
     my width = builtin::length table[0]
     for i in indices:
@@ -166,7 +166,7 @@ pub column(name: str, table: list (list str)) =
         my take a i = a+[table[i][pos]]
         (1..<builtin::length table).fold [] take
 
-our is_missing(s: str) = s == "" or s == "NA"
+pub is_missing(s: str) = s == "" or s == "NA"
 
 // Blank and NA cells are missing. Zero is only a placeholder at those
 // positions. Malformed values are errors even in partially missing rows.
@@ -283,7 +283,7 @@ our decimal_text(s: str, name: str, i: int) =
 
 // Keep the sign separate until the conversion to binary64. Negating an
 // integer significand would collapse both zero spellings to the same 0.
-our parse_number s name index =
+pub parse_number s name index =
     my (negative,significand,e,scale) = decimal_parts s name index
     my value: float = if e < 0: significand/scale else: significand*scale
     if not finite value: builtin::abort "stats: invalid number in %{name} at row %{index+1}"
@@ -291,7 +291,7 @@ our parse_number s name index =
 
 // Test divisibility on the original integer ratio, before binary64
 // rounding could hide a fractional count or change a large identifier.
-our parse_integer s name index =
+pub parse_integer s name index =
     my (negative,significand,e,scale) = decimal_parts s name index
     my coefficient = if negative: -significand else: significand
     if e < 0:
@@ -308,7 +308,7 @@ my integer_cells name table =
     my (xs,mask) = (0..<builtin::length fields).fold ([],[]) append
     {values:xs,present:mask}
 
-our count_cells name table = validate_count_column name: integer_cells name table
+pub count_cells name table = validate_count_column name: integer_cells name table
 
 our validate_count_column name col =
     for i in 0..<builtin::length col.values:

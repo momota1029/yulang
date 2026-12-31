@@ -30,7 +30,7 @@ our check_data(m:delayed_matrix) =
     if m.rows < 1 or m.cols < 1: builtin::abort "bioc: empty cluster data"
     m
 
-our point_row(m:delayed_matrix, i:int):array float =
+pub point_row(m:delayed_matrix, i:int):array float =
     [..(0..<m.cols).map: \j -> checked_value: m.read i j]
 
 our check_centers(p:int, centers:array (array float)) =

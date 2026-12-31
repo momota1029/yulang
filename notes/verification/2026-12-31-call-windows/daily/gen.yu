@@ -1,0 +1,9 @@
+use std::time::*
+act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give (i*3)
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (), std::int::mod (s+v*v) 1000003)
+    _ -> s
+say: total(numbers 10000, 0)

@@ -4,14 +4,13 @@ use super::super::native::{Function, address, emit};
 use super::*;
 
 mod fill;
+pub(super) mod table;
 use cranelift_codegen::ir::{
-    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
+    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg,
     condcodes::IntCC,
     types::{F64, I64},
 };
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::JITModule;
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_frontend::FunctionBuilder;
 
 #[derive(Default)]
 pub(super) struct Site {
@@ -82,6 +81,7 @@ enum Access {
     ReadInt,
     Write,
     WriteItem,
+    Rows(usize),
 }
 
 struct Executable {
@@ -113,7 +113,7 @@ impl Executable {
             }
             *mode = Access::WriteItem;
         }
-        let function = Function::new(|module| compile::<TRACE>(module, plan, &access))?;
+        let function = Function::new(|f| compile::<TRACE>(f, plan, &access))?;
         Some(Self { function, access })
     }
 
@@ -138,6 +138,11 @@ impl Executable {
                     }
                     (xs.as_mut_ptr(), xs.len(), 0)
                 }
+                (Access::Rows(width), memory::Column::Write(xs))
+                    if (1..=MAX_ARRAYS).contains(&width) && xs.len() % width == 0 =>
+                {
+                    (xs.as_mut_ptr(), xs.len() / width, 0)
+                }
                 (Access::ReadInt, memory::Column::Range { range, owner: None }) => {
                     (std::ptr::null_mut(), range.len, range.first)
                 }
@@ -151,6 +156,8 @@ impl Executable {
         // prefix length. It checks all bank and table offsets and emits
         // stores only for writable entries. WriteItem uses first+pos
         // with pos < count, bounded above by this live slice's length.
+        // Rows checks the index against the number of complete rows
+        // before scaling to a byte offset within the same mutable slice.
         // Other accesses check their own live column. Only ReadInt
         // accepts null, branching to addition instead of the load.
         // Binding excluded aliases and detached snapshots. The code
@@ -161,24 +168,13 @@ impl Executable {
 }
 
 fn compile<const TRACE: bool>(
-    module: &mut JITModule,
+    f: &mut FunctionBuilder,
     plan: &Plan,
     access: &[Access],
-) -> Option<FuncId> {
-    let target = module.target_config();
-    if target.pointer_type() != I64 {
-        return None;
-    }
-    let mut ctx = module.make_context();
-    let sig = &mut ctx.func.signature;
+) -> Option<&'static str> {
+    let sig = &mut f.func.signature;
     sig.params.extend([I64; 4].map(AbiParam::new));
     sig.returns.push(AbiParam::new(I64));
-    let id = module
-        .declare_function("yu_local", Linkage::Local, sig)
-        .ok()?;
-    ctx.func.name = UserFuncName::user(0, id.as_u32());
-    let mut context = FunctionBuilderContext::new();
-    let mut f = FunctionBuilder::new(&mut ctx.func, &mut context);
     let entry = f.create_block();
     let head = f.create_block();
     let body = f.create_block();
@@ -262,10 +258,10 @@ fn compile<const TRACE: bool>(
         columns: &columns,
         carried: &carried,
     };
-    loop_body.emit(&mut f, plan, slots)?;
+    loop_body.emit(f, plan, slots)?;
     if let Some((id, store)) = shared {
         f.switch_to_block(store);
-        let at = address(&mut f, columns[id as usize].data, slots[ITEM as usize]?);
+        let at = address(f, columns[id as usize].data, slots[ITEM as usize]?);
         let value = f.block_params(store)[0];
         f.ins().store(MemFlagsData::new(), value, at, 0);
         let mut args = Vec::with_capacity(carried.len() + 1);
@@ -289,11 +285,7 @@ fn compile<const TRACE: bool>(
         );
     }
     f.ins().return_(&[pos]);
-    f.seal_all_blocks();
-    f.finalize(target);
-    module.define_function(id, &mut ctx).ok()?;
-    module.finalize_definitions().ok()?;
-    Some(id)
+    Some("yu_local")
 }
 
 type Registers = [Option<Reg>; real::SLOTS];
@@ -417,7 +409,20 @@ impl Body<'_> {
                     }
                 }
                 Op::Lookup(dst, id, i) => {
-                    slots[dst as usize] = Some(self.load(f, id, reg(i)?)?);
+                    let index = reg(i)?;
+                    if let Access::Rows(width) = self.columns.get(id as usize)?.mode {
+                        let at = self.row_address(f, index, width)?;
+                        for (i, dst) in slots
+                            .get_mut(dst as usize..)?
+                            .get_mut(..width)?
+                            .iter_mut()
+                            .enumerate()
+                        {
+                            *dst = Some(f.ins().load(I64, MemFlagsData::new(), at, (i * 8) as i32));
+                        }
+                    } else {
+                        slots[dst as usize] = Some(self.load(f, id, index)?);
+                    }
                 }
                 Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {
@@ -471,6 +476,9 @@ impl Body<'_> {
                 slots[src as usize]?
             };
             args.push(value.into());
+        }
+        if !exit.rows.is_empty() {
+            self.store_rows(f, slots, exit)?;
         }
         if let Some((_, store)) = self.shared {
             f.ins().jump(store, &args);

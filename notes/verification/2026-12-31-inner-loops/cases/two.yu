@@ -1,0 +1,8 @@
+my go(n, a, b) = if n > 0: go(n-1, b, a+b) else: a
+my run m =
+    my $s = 0
+    for i in 0..<m:
+        my t = go(std::int::mod i 9, i, 1)
+        if i > 30: &s += go(std::int::mod t 7, t, 2)
+    $s
+say: run 4096

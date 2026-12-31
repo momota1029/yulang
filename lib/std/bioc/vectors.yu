@@ -124,7 +124,7 @@ my layout n length_at equal value_at =
     integer_rle {values:$vs, lengths:$ls, ends:$ends, size:$size}
 
 // First position greater than the key (or equal for the lower bound).
-our integer_bound(upper: bool, key: int, sorted: list int) =
+pub integer_bound(upper: bool, key: int, sorted: list int) =
     my n = builtin::length sorted
     my $lo = 0
     my $hi = n

@@ -1,0 +1,6 @@
+use std::time::*
+my f n =
+    my $s = ""
+    for i in 0..<n: &s = $s+(i.show)+";"
+    ($s).len
+say: f 3000

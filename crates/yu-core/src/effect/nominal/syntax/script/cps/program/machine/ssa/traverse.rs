@@ -68,6 +68,71 @@ impl<const T: bool> Machine<'_, T> {
         )
     }
 
+    // The direct integer traversal has already checked this callback.
+    // Keep its cheaper decoder until the same site earns native code.
+    // Only a pure range fold may return a private scalar to that caller.
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(in super::super) fn promote_range_fold(
+        &mut self,
+        first: i64,
+        len: usize,
+        direct: impl FnOnce() -> Option<V>,
+    ) -> Option<V> {
+        let Some((body, mut args)) = self.integer_fold_plan() else {
+            return direct();
+        };
+        let code =
+            if let Some(code) = native::Executable::lookup(&body.plan, args.inputs.len(), &[]) {
+                self.report.ssa_native_hits += 1;
+                Some(code)
+            } else if len >= native::THRESHOLD || body.heat.claim() {
+                native::Executable::build(&body.plan, args.inputs.len(), self.report, &[])
+            } else {
+                None
+            };
+        let Some(code) = code else {
+            let result = direct()?;
+            body.heat.record(len);
+            return Some(result);
+        };
+        if let Some(Outcome::Done) = code.run(first, len, &args.inputs, &mut args.state, &[]) {
+            self.report.ssa_steps += len;
+            self.report.ssa_native_steps += len;
+            return Some(V::Small(args.state[0]));
+        }
+        self.report.ssa_rollbacks += 1;
+        None
+    }
+
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    fn integer_fold_plan(&mut self) -> Option<(Arc<Template>, Bindings)> {
+        let Instr::Reduce(fun, acc) = *self.p.code.get(self.pc.checked_sub(1)?)? else {
+            return None;
+        };
+        let Instr::Step(_, _, Src::Local(pos), _) = self.p.code[self.pc] else {
+            return None;
+        };
+        if !matches!(self.regs.get(self.base + pos as usize), Some(V::Small(0))) {
+            return None;
+        }
+        let (body, args) = self.ssa_plan(Site::Fold {
+            fun,
+            acc,
+            column: None,
+        })?;
+        if self.depth.checked_sub(self.used)? < body.depth
+            || body.handler.is_some()
+            || body.installs != 0
+            || body.result != Some(0)
+            || body.plan.outputs.len() != 1
+            || body.plan.nodes[body.plan.outputs[0]].kind != Kind::Int
+            || !args.columns.is_empty()
+        {
+            return None;
+        }
+        Some((body, args))
+    }
+
     // Called only after the VM has entered and charged the initial frame.
     // Demand a self edge with a known charge and the same root throughout.
     pub(in super::super) fn ssa_recursion(&mut self, id: u32) -> Option<Run<()>> {

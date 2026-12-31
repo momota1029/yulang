@@ -496,6 +496,7 @@ pub(super) fn reflow<'a>(
         };
         dims.push((em, up.ceil() as u64, down.ceil() as u64));
     }
+    p.measure_proof_boxes(&mut dims, f64::from(geo.scale));
     if (p.end_label.is_some() || !p.multline.is_empty() || p.equation.is_some())
         && !matches!(
             p.runs.as_slice(),

@@ -77,7 +77,7 @@ impl Cache {
         if site.pending != 0 {
             site.pending = site.pending.saturating_sub(entries);
             if site.pending == 0 {
-                site.code = Code::new(|m| lower::compile(m, p, constants, site));
+                site.code = Code::new(|f| lower::compile(f, p, constants, site));
             }
         }
     }
@@ -97,7 +97,7 @@ impl Cache {
         if site.pending != 0 && site.kinds.iter().all(|k| *k == Kind::Int) {
             site.pending = 0;
             site.nested = true;
-            site.code = Code::new(|m| lower::compile(m, p, constants, site));
+            site.code = Code::new(|f| lower::compile(f, p, constants, site));
         }
         if !site.nested {
             return None;

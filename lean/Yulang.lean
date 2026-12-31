@@ -173,6 +173,7 @@ import Yulang.EffectfulCalls
 import Yulang.MultiEvidence
 import Yulang.RegisterCalls
 import Yulang.RegisterLoops
+import Yulang.RowCommits
 import Yulang.RoundedScans
 import Yulang.ResumerRegisters
 import Yulang.DeferredRegisters
@@ -401,6 +402,8 @@ import Yulang.RecursiveFrames
 import Yulang.NativeFrames
 import Yulang.NativeProjections
 import Yulang.CheckedFloat
+import Yulang.CallbackRuns
+import Yulang.CallOperands
 import Yulang.NativeRequests
 import Yulang.WindowTrace
 import Yulang.ImpactTrace

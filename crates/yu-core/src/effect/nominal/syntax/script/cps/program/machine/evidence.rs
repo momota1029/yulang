@@ -5,20 +5,6 @@ use super::*;
 mod guards;
 mod induction;
 
-impl Transport {
-    pub(super) fn at(self, i: usize) -> Self {
-        if let Crossing::Guard(id) = self.edge {
-            Self {
-                edge: Crossing::Guard(id + i),
-                ..self
-            }
-        } else {
-            debug_assert_eq!(i, 0);
-            self
-        }
-    }
-}
-
 impl Mark {
     fn rebase(mut self, from: Origin, to: Origin) -> Self {
         match &mut self {

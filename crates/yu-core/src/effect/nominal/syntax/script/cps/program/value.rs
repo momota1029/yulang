@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 mod block;
+mod boundary;
 pub(super) use block::Block;
 pub(super) mod dense;
 mod packed;
@@ -57,7 +58,7 @@ pub(super) enum V {
     Ready(Rc<V>),
     Reference(usize),
     Label(usize),
-    Crossed(Rc<(Transport, V)>, Boundary),
+    Crossed(Rc<(GuardRun, V)>, Boundary),
 }
 
 #[derive(Clone)]
@@ -162,7 +163,7 @@ pub(super) enum Boundary {
 #[derive(Clone, Copy)]
 enum Movement<'a> {
     Receive(Transport, Option<&'a TagPermissions>),
-    Pass(Transport),
+    Pass(GuardRun),
     Leave(usize, usize),
 }
 
@@ -200,6 +201,14 @@ pub(super) struct Partial {
 pub(super) struct Transport {
     pub edge: Crossing,
     pub grant: usize,
+}
+
+// Keep the run in the shared allocation, leaving register size unchanged.
+#[derive(Clone, Copy)]
+pub(super) struct GuardRun {
+    pub first: Transport,
+    pub len: usize,
+    pub stride: usize,
 }
 
 impl Transport {
@@ -490,39 +499,12 @@ impl V {
         self.cross(Movement::Receive(t, (!tags.is_empty()).then_some(tags)))
     }
 
-    pub fn transported(self, t: Transport) -> Self {
+    pub fn transported(self, t: GuardRun) -> Self {
         self.cross(Movement::Pass(t))
     }
 
     pub(super) fn released(self, first: usize, end: usize) -> Self {
         self.cross(Movement::Leave(first, end))
-    }
-
-    // A parameter returned as a value leaves the receiving scope. A
-    // crossing on a callback result still has to balance the crossing
-    // on its argument, even if that result is a partial application.
-    // Peel chains iteratively. Keep the environments of nested closures
-    // opaque: they refer to the scope in which the closure was built.
-    fn leave_parameters(mut self, ids: std::ops::Range<usize>) -> Self {
-        let mut prefix = smallvec::SmallVec::<[(Transport, Boundary); 2]>::new();
-        while let Self::Crossed(pair, source) = self {
-            if matches!(source, Boundary::Parameter)
-                && let Crossing::Guard(i) = pair.0.edge
-                && ids.contains(&i)
-            {
-                self = Rc::unwrap_or_clone(pair).1;
-            } else if matches!(pair.1, Self::Crossed(..)) {
-                prefix.push((pair.0, source));
-                self = Rc::unwrap_or_clone(pair).1;
-            } else {
-                self = Self::Crossed(pair, source);
-                break;
-            }
-        }
-        for (edge, source) in prefix.into_iter().rev() {
-            self = Self::Crossed(Rc::new((edge, self)), source);
-        }
-        self
     }
 
     fn cross(self, how: Movement<'_>) -> Self {
@@ -624,16 +606,8 @@ impl V {
             }
             f => match how {
                 Movement::Leave(first, end) => f.leave_parameters(first..end),
-                Movement::Receive(t, _) | Movement::Pass(t) => match f {
-                    Self::Crossed(pair, _) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
-                    _ => {
-                        let source = match how {
-                            Movement::Receive(..) => Boundary::Parameter,
-                            _ => Boundary::Callback,
-                        };
-                        Self::Crossed(Rc::new((t, f)), source)
-                    }
-                },
+                Movement::Receive(t, _) => f.wrap(GuardRun::single(t), Boundary::Parameter),
+                Movement::Pass(t) => f.wrap(t, Boundary::Callback),
             },
         }
     }

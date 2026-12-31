@@ -160,7 +160,7 @@ impl Loop {
             };
             Some((i as Slot, kind))
         })?;
-        let code = Code::new(|module| lower::reduce(module, p, &m.constants, id, op, &kernel))?;
+        let code = Code::new(|f| lower::reduce(f, p, &m.constants, id, op, &kernel))?;
         Some(Self {
             cell,
             id,

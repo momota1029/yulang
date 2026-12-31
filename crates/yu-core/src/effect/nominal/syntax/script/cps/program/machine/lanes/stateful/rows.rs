@@ -4,7 +4,7 @@
 use super::*;
 use value::{Elements, Sequence};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Table {
     pub place: Place,
     pub layout: usize,
@@ -34,13 +34,14 @@ impl Table {
         v: &mut V,
         plan: &Plan,
         window: &mut Window,
+        report: &mut Report,
     ) -> Option<usize> {
         let layout = p.layouts.get(self.layout)?;
         match layout.keys.len() {
-            1 => run::<1>(layout, v, plan, window),
-            2 => run::<2>(layout, v, plan, window),
-            3 => run::<3>(layout, v, plan, window),
-            4 => run::<4>(layout, v, plan, window),
+            1 => run::<1>(layout, v, plan, window, report),
+            2 => run::<2>(layout, v, plan, window, report),
+            3 => run::<3>(layout, v, plan, window, report),
+            4 => run::<4>(layout, v, plan, window, report),
             _ => None,
         }
     }
@@ -53,6 +54,7 @@ fn run<const N: usize>(
     v: &mut V,
     plan: &Plan,
     window: &mut Window,
+    _report: &mut Report,
 ) -> Option<usize> {
     let V::List(0, owner) = v else { return None };
     let Sequence::Flat(xs, Elements::Plain) = &**owner else {
@@ -78,6 +80,9 @@ fn run<const N: usize>(
         }
         data.push(packed);
     }
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    let done = native::table::run(plan, window, &mut data, _report);
+    #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
     let done = portable::run::<false>(plan, window, &mut data, 0..window.len);
     if done != 0 && plan.exits.iter().any(|exit| !exit.rows.is_empty()) {
         let Sequence::Flat(xs, _) = Rc::make_mut(owner) else {
@@ -114,13 +119,29 @@ impl<const N: usize> portable::Storage for Vec<[i64; N]> {
 
     #[inline]
     fn commit(&mut self, bank: &mut Bank, exit: &Exit) -> Option<()> {
-        // Check every destination before changing any row. The table
-        // length is fixed and duplicate destinations keep the last write.
-        for &(key, _) in &exit.rows {
-            self.get(usize::try_from(bank[key as usize]).ok()?)?;
-        }
-        for &(key, values) in &exit.rows {
-            self[bank[key as usize] as usize] = std::array::from_fn(|i| bank[values[i] as usize]);
+        // RowCommits.staged. Read every destination before publishing
+        // any change. Keep the common small batches in registers.
+        let index = |key: Slot| usize::try_from(bank[key as usize]).ok();
+        let row = |fields: &Fields| std::array::from_fn(|i| bank[fields[i] as usize]);
+        match exit.rows.as_ref() {
+            [] => (),
+            [(i, fields)] => *self.get_mut(index(*i)?)? = row(fields),
+            [(i, x), (j, y)] => {
+                let (a, b) = (index(*i)?, index(*j)?);
+                if a >= self.len() || b >= self.len() {
+                    return None;
+                }
+                self[a] = row(x);
+                self[b] = row(y);
+            }
+            writes => {
+                for &(key, _) in writes {
+                    self.get(index(key)?)?;
+                }
+                for (key, fields) in writes {
+                    self[bank[*key as usize] as usize] = row(fields);
+                }
+            }
         }
         Some(())
     }

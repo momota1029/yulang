@@ -6,13 +6,13 @@ use std::mark::article::*
 // paragraph, and never changes the document's section numbering.
 my edge kind content = span {font:current(), kind:kind, content:content, target:cite "" ""}
 pub slide(title: _ -> [typography] phrase, body: _ -> [typography] rows) = slide_at 26 title body
-our slide_at(size: int, title: _ -> [typography] phrase, body: _ -> [typography] rows) =
+pub slide_at(size: int, title: _ -> [typography] phrase, body: _ -> [typography] rows) =
     my p = paper {site:"",}
     my style = change current() {size:size, heavy:true, ink:rgb {red:22,green:54,blue:82}}
     my heading = with_style(p.render_block fragment(title), style)
     slide_rows heading (fragment body)
 
-our slide_rows(heading: rows, content: rows) =
+pub slide_rows(heading: rows, content: rows) =
     rows {items:[edge "slide-start" ""] + heading.items + [edge "slide-title-end" ""] + content.items + [edge "slide-end" ""],}
 
 // A label points to the first page of its frame, including overlays.
@@ -31,7 +31,7 @@ my bounds(x: int, y: int, width: int, height: int, wrap: bool) =
 pub place({x, y, width, height, wrap=true}, body: _ -> [typography] rows) =
     panel_rows x y width height wrap (fragment body)
 
-our panel_rows(x: int, y: int, width: int, height: int, wrap: bool, content: rows) =
+pub panel_rows(x: int, y: int, width: int, height: int, wrap: bool, content: rows) =
     my start = edge "place-start": bounds x y width height wrap
     rows {items:[start] + content.items + [edge "place-end" ""],}
 

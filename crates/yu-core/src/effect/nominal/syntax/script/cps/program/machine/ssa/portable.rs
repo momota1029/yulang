@@ -27,6 +27,10 @@ enum Code {
     Read(u16, u16),
     Not(u16),
     If(u16, u16),
+    Unless(u16, u16),
+    Start,
+    Copy(u16),
+    Back(u16, u16, u16),
     Jump(u16),
     Phi(u16, u16, u16),
     Stop(u16, u16, u16),
@@ -52,6 +56,7 @@ pub(super) fn run(
     for &(i, j) in &prepared.inputs {
         values[i] = *inputs.get(j)?;
     }
+    let mut visits = 0;
     for iter in 0..len {
         values[prepared.index] = start + iter as i64;
         for &(i, j) in &prepared.carried {
@@ -77,6 +82,29 @@ pub(super) fn run(
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
                 Read(c, x) => views.get(c as usize)?.get(get(x))?,
                 Not(x) => get(x) ^ 1,
+                Start => {
+                    visits = INNER_VISITS;
+                    continue;
+                }
+                Copy(src) => get(src),
+                Back(first, width, target) => {
+                    // The next arguments occupy a disjoint, contiguous
+                    // window. Swaps must use the previous parameter values.
+                    if visits <= 1 {
+                        return None;
+                    }
+                    visits -= 1;
+                    let end = id as usize;
+                    values.copy_within(end - width as usize..end, first as usize);
+                    pc = target as usize;
+                    continue;
+                }
+                Unless(test, alternate) => {
+                    if get(test) != 0 {
+                        pc = alternate as usize;
+                    }
+                    continue;
+                }
                 If(test, alternate) => {
                     if get(test) == 0 {
                         pc = alternate as usize;
@@ -138,6 +166,20 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
                 continue;
             }
             Op::End => continue,
+            Op::Header(_) => Start,
+            Op::Parameter(x) | Op::Argument(x) => Copy(short(x)?),
+            Op::Repeat(x, true, back) => If(short(x)?, short(back + 1)?),
+            Op::Repeat(x, false, back) => Unless(short(x)?, short(back + 1)?),
+            Op::Back(header) => {
+                let Op::Header(width) = plan.nodes.get(header)?.op else {
+                    return None;
+                };
+                Back(
+                    short(header + 1)?,
+                    short(width)?,
+                    short(header + 1 + width)?,
+                )
+            }
             Op::Read(c, x) => Read(short(c)?, short(x)?),
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
@@ -171,7 +213,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
     }
     labels.push(short(code.len())?);
     for (_, op) in &mut code {
-        if let If(_, target) | Jump(target) = op {
+        if let If(_, target) | Unless(_, target) | Jump(target) | Back(_, _, target) = op {
             *target = labels[*target as usize];
         }
     }

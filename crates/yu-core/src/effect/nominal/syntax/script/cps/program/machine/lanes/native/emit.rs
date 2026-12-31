@@ -177,6 +177,24 @@ pub(in super::super::super) fn exact_float(f: &mut FunctionBuilder, fail: Block,
     f.ins().fcvt_from_sint(F64, x)
 }
 
+// RegisterLoops.miss. Only the I64 literal itself is a guarantee across
+// calls. A value loaded from a slot can change when we reuse this code.
+fn safe_divisor(f: &FunctionBuilder, y: Reg) -> bool {
+    use cranelift_codegen::ir::{InstructionData, Opcode};
+
+    let dfg = &f.func.dfg;
+    if dfg.value_type(y) == I64
+        && let Some(inst) = dfg.value_def(y).inst()
+        && let InstructionData::UnaryImm {
+            opcode: Opcode::Iconst,
+            imm,
+        } = dfg.insts[inst]
+    {
+        return !matches!(imm.bits(), 0 | -1);
+    }
+    false
+}
+
 pub(in super::super::super) fn divide(
     f: &mut FunctionBuilder,
     fail: Block,
@@ -184,14 +202,15 @@ pub(in super::super::super) fn divide(
     x: Reg,
     y: Reg,
 ) -> Reg {
-    // Signed division may trap even on a computation whose result
-    // would be discarded. Check both conditions before emitting it.
-    let zero = f.ins().icmp_imm_s(IntCC::Equal, y, 0);
-    let min = f.ins().icmp_imm_s(IntCC::Equal, x, i64::MIN);
-    let minus_one = f.ins().icmp_imm_s(IntCC::Equal, y, -1);
-    let overflow = f.ins().band(min, minus_one);
-    let bad = f.ins().bor(zero, overflow);
-    reject(f, fail, bad);
+    // Signed division may trap even when its result will be discarded.
+    if !safe_divisor(f, y) {
+        let zero = f.ins().icmp_imm_s(IntCC::Equal, y, 0);
+        let min = f.ins().icmp_imm_s(IntCC::Equal, x, i64::MIN);
+        let minus_one = f.ins().icmp_imm_s(IntCC::Equal, y, -1);
+        let overflow = f.ins().band(min, minus_one);
+        let bad = f.ins().bor(zero, overflow);
+        reject(f, fail, bad);
+    }
     match op {
         real::IntegerDivision::Quotient => f.ins().sdiv(x, y),
         real::IntegerDivision::Remainder => f.ins().srem(x, y),
