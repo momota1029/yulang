@@ -7,13 +7,11 @@ use super::super::lanes::{
 };
 use super::{Column, Id, Kind, Op, Outcome, Plan};
 use cranelift_codegen::ir::{
-    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
+    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg,
     condcodes::IntCC,
     types::{F64, I64},
 };
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::JITModule;
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_frontend::FunctionBuilder;
 
 mod cache;
 mod memory;
@@ -87,25 +85,14 @@ fn offset(slot: usize) -> Option<i32> {
 }
 
 fn compile(
-    module: &mut JITModule,
+    f: &mut FunctionBuilder,
     plan: &Plan,
     inputs: usize,
     layouts: &[memory::Layout],
-) -> Option<(FuncId, usize)> {
-    let target = module.target_config();
-    if target.pointer_type() != I64 {
-        return None;
-    }
-    let mut ctx = module.make_context();
-    let sig = &mut ctx.func.signature;
+) -> Option<&'static str> {
+    let sig = &mut f.func.signature;
     sig.params.extend([AbiParam::new(I64); 6]);
     sig.returns.push(AbiParam::new(I64));
-    let id = module
-        .declare_function("yu_ssa", Linkage::Local, sig)
-        .ok()?;
-    ctx.func.name = UserFuncName::user(0, id.as_u32());
-    let mut context = FunctionBuilderContext::new();
-    let mut f = FunctionBuilder::new(&mut ctx.func, &mut context);
     let entry = f.create_block();
     let header = f.create_block();
     let fail = f.create_block();
@@ -115,7 +102,7 @@ fn compile(
     let &[start, len, env, dst, stop, table] = f.block_params(entry) else {
         return None;
     };
-    let columns = memory::inputs(&mut f, table, layouts)?;
+    let columns = memory::inputs(f, table, layouts)?;
     let zero = f.ins().iconst(I64, 0);
     let mut args: Vec<BlockArg> = vec![zero.into()];
     let pos = f.append_block_param(header, I64);
@@ -143,7 +130,7 @@ fn compile(
     f.switch_to_block(header);
     let index = f.ins().iadd(start, pos);
     body(
-        &mut f,
+        f,
         plan,
         &mut values,
         &columns,
@@ -170,11 +157,7 @@ fn compile(
     f.ins().return_(&[one]);
     f.switch_to_block(fail);
     f.ins().return_(&[zero]);
-    f.seal_all_blocks();
-    f.finalize(target);
-    module.define_function(id, &mut ctx).ok()?;
-    module.finalize_definitions().ok()?;
-    Some((id, ctx.compiled_code()?.code_buffer().len()))
+    Some("yu_ssa")
 }
 
 struct Split {

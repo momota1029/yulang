@@ -3,12 +3,9 @@
 //! evaluation of the next call (RegisterLoops.resume).
 use super::*;
 use cranelift_codegen::ir::{
-    AbiParam, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg, condcodes::IntCC,
-    types::I64,
+    AbiParam, BlockArg, InstBuilder, MemFlagsData, Value as Reg, condcodes::IntCC, types::I64,
 };
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::JITModule;
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_frontend::FunctionBuilder;
 use lanes::native::{Function, emit};
 
 #[derive(Default)]
@@ -49,7 +46,7 @@ pub(super) fn run<const TRACE: bool>(
     }
     let site = Site {
         key,
-        function: Function::new(|module| compile(module, path)),
+        function: Function::new(|f| compile(f, path)),
     };
     let rest = site.call(path).unwrap_or_else(|| path.portable::<TRACE>());
     lanes
@@ -74,22 +71,14 @@ impl Site {
     }
 }
 
-fn compile(module: &mut JITModule, path: &Path) -> Option<FuncId> {
-    let target = module.target_config();
+fn compile(f: &mut FunctionBuilder, path: &Path) -> Option<&'static str> {
     let arity = path.args.len();
-    if target.pointer_type() != I64 || !(1..=4).contains(&arity) || path.ops.is_empty() {
+    if !(1..=4).contains(&arity) || path.ops.is_empty() {
         return None;
     }
-    let mut ctx = module.make_context();
-    let sig = &mut ctx.func.signature;
+    let sig = &mut f.func.signature;
     sig.params.push(AbiParam::new(I64));
     sig.returns.push(AbiParam::new(I64));
-    let id = module
-        .declare_function("yu_tail", Linkage::Local, sig)
-        .ok()?;
-    ctx.func.name = UserFuncName::user(0, id.as_u32());
-    let mut context = FunctionBuilderContext::new();
-    let mut f = FunctionBuilder::new(&mut ctx.func, &mut context);
     let entry = f.create_block();
     let head = f.create_block();
     let done = f.create_block();
@@ -112,28 +101,28 @@ fn compile(module: &mut JITModule, path: &Path) -> Option<FuncId> {
         slots[i as usize].unwrap_or_else(|| f.ins().iconst(I64, path.values[i as usize]))
     };
     for step in &path.ops {
-        let x = read(&mut f, &slots, step.x);
-        let y = read(&mut f, &slots, step.y);
+        let x = read(f, &slots, step.x);
+        let y = read(f, &slots, step.y);
         let result = match step.op {
-            Op::Divide(kind) => emit::divide(&mut f, done, kind, x, y),
+            Op::Divide(kind) => emit::divide(f, done, kind, x, y),
             Op::Guard(test, expected) => {
-                let value = emit::integer(&mut f, done, test, x, y)?;
+                let value = emit::integer(f, done, test, x, y)?;
                 let changed = f
                     .ins()
                     .icmp_imm_s(IntCC::NotEqual, value, i64::from(expected));
-                emit::reject(&mut f, done, changed);
+                emit::reject(f, done, changed);
                 continue;
             }
-            Op::Add => emit::integer(&mut f, done, Arithmetic::Add, x, y)?,
-            Op::Sub => emit::integer(&mut f, done, Arithmetic::Sub, x, y)?,
-            Op::Mul => emit::integer(&mut f, done, Arithmetic::Mul, x, y)?,
+            Op::Add => emit::integer(f, done, Arithmetic::Add, x, y)?,
+            Op::Sub => emit::integer(f, done, Arithmetic::Sub, x, y)?,
+            Op::Mul => emit::integer(f, done, Arithmetic::Mul, x, y)?,
         };
         slots[step.dst as usize] = Some(result);
     }
     // Passing all fields on the same edge gives simultaneous assignment.
     args[0] = f.ins().iadd_imm_s(count, 1).into();
     for (arg, &src) in args[1..].iter_mut().zip(&path.args) {
-        *arg = read(&mut f, &slots, src).into();
+        *arg = read(f, &slots, src).into();
     }
     f.ins().jump(head, &args);
     f.switch_to_block(done);
@@ -142,11 +131,7 @@ fn compile(module: &mut JITModule, path: &Path) -> Option<FuncId> {
             .store(MemFlagsData::new(), slot?, bank, (i * 8) as i32);
     }
     f.ins().return_(&[count]);
-    f.seal_all_blocks();
-    f.finalize(target);
-    module.define_function(id, &mut ctx).ok()?;
-    module.finalize_definitions().ok()?;
-    Some(id)
+    Some("yu_tail")
 }
 
 #[cfg(test)]

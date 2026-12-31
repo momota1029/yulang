@@ -80,7 +80,7 @@ fn checked_arithmetic_exits_at_the_last_complete_call() {
         let template = decode([4, 5, 6]);
         let site = Site {
             key: (key.0, key.1, 3),
-            function: Function::new(|module| compile(module, &template)),
+            function: Function::new(|f| compile(f, &template)),
         };
         for input in [
             [5, i64::MIN, -1],

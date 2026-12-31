@@ -104,13 +104,8 @@ fn kernel(t: &Arc<Template>, fixed: usize, report: &mut WalkNative) -> Option<Rc
         return None;
     }
     let start = Instant::now();
-    let mut bytes = 0;
     let mut arms = vec![Vec::new(); t.code.len()];
-    let function = Function::new(|module| {
-        let (id, size) = code::compile(module, t, fixed, &mut arms)?;
-        bytes = size;
-        Some(id)
-    })?;
+    let (function, bytes) = Function::with_size(|f| code::compile(f, t, fixed, &mut arms))?;
     report.builds += 1;
     report.build_nanos += start.elapsed().as_nanos();
     report.code_bytes += bytes;

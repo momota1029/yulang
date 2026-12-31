@@ -61,7 +61,7 @@ impl Site {
             return None;
         }
         let access = smallvec::smallvec![Access::Rows(self.width)];
-        let function = Function::new(|m| compile::<false>(m, plan, &access))?;
+        let function = Function::new(|f| compile::<false>(f, plan, &access))?;
         Some(Executable { function, access })
     }
 }

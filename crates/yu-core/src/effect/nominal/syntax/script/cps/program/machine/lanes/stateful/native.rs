@@ -6,13 +6,11 @@ use super::*;
 mod fill;
 pub(super) mod table;
 use cranelift_codegen::ir::{
-    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
+    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg,
     condcodes::IntCC,
     types::{F64, I64},
 };
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::JITModule;
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_frontend::FunctionBuilder;
 
 #[derive(Default)]
 pub(super) struct Site {
@@ -115,7 +113,7 @@ impl Executable {
             }
             *mode = Access::WriteItem;
         }
-        let function = Function::new(|module| compile::<TRACE>(module, plan, &access))?;
+        let function = Function::new(|f| compile::<TRACE>(f, plan, &access))?;
         Some(Self { function, access })
     }
 
@@ -170,24 +168,13 @@ impl Executable {
 }
 
 fn compile<const TRACE: bool>(
-    module: &mut JITModule,
+    f: &mut FunctionBuilder,
     plan: &Plan,
     access: &[Access],
-) -> Option<FuncId> {
-    let target = module.target_config();
-    if target.pointer_type() != I64 {
-        return None;
-    }
-    let mut ctx = module.make_context();
-    let sig = &mut ctx.func.signature;
+) -> Option<&'static str> {
+    let sig = &mut f.func.signature;
     sig.params.extend([I64; 4].map(AbiParam::new));
     sig.returns.push(AbiParam::new(I64));
-    let id = module
-        .declare_function("yu_local", Linkage::Local, sig)
-        .ok()?;
-    ctx.func.name = UserFuncName::user(0, id.as_u32());
-    let mut context = FunctionBuilderContext::new();
-    let mut f = FunctionBuilder::new(&mut ctx.func, &mut context);
     let entry = f.create_block();
     let head = f.create_block();
     let body = f.create_block();
@@ -271,10 +258,10 @@ fn compile<const TRACE: bool>(
         columns: &columns,
         carried: &carried,
     };
-    loop_body.emit(&mut f, plan, slots)?;
+    loop_body.emit(f, plan, slots)?;
     if let Some((id, store)) = shared {
         f.switch_to_block(store);
-        let at = address(&mut f, columns[id as usize].data, slots[ITEM as usize]?);
+        let at = address(f, columns[id as usize].data, slots[ITEM as usize]?);
         let value = f.block_params(store)[0];
         f.ins().store(MemFlagsData::new(), value, at, 0);
         let mut args = Vec::with_capacity(carried.len() + 1);
@@ -298,11 +285,7 @@ fn compile<const TRACE: bool>(
         );
     }
     f.ins().return_(&[pos]);
-    f.seal_all_blocks();
-    f.finalize(target);
-    module.define_function(id, &mut ctx).ok()?;
-    module.finalize_definitions().ok()?;
-    Some(id)
+    Some("yu_local")
 }
 
 type Registers = [Option<Reg>; real::SLOTS];

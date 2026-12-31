@@ -172,7 +172,7 @@ impl Cache {
             if site.pending != 0 {
                 return None;
             }
-            site.code = Code::new(|m| lower::list(m, p, constants, id, list, nested));
+            site.code = Code::new(|f| lower::list(f, p, constants, id, list, nested));
         }
         let ptr = site.code.as_ref()?.pointer()?;
         let bank = &mut self.1;
