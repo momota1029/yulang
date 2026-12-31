@@ -1188,19 +1188,34 @@ impl Driver<'_> {
                 && matches!(first.kind(), K::IdentifierPattern | K::ListPattern)
                 && self.annotation_open_list(&ty).is_some()
             {
-                // The list head is known even when its element center remains
-                // open. Do not pin a representation at this boundary.
-                arg = self.list_input(arg);
-                if !matches!(
-                    arg,
-                    Data::Sequence(_)
-                        | Data::List(_)
-                        | Data::Segments(_)
-                        | Data::Columns(_)
-                        | Data::Never(_)
-                ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
-                {
-                    return Err(mismatch(site));
+                // An open element center leaves the representation intact.
+                // Dense operands use their own invariant constructor, including
+                // the matrix row packet; a list cannot stand in for either.
+                let dense = match identifier(&ty).as_deref() {
+                    Ok("vec") => Some(false),
+                    Ok("mat") => Some(true),
+                    _ => None,
+                };
+                if let Some(matrix) = dense {
+                    if first.kind() != K::IdentifierPattern
+                        || !matches!(&arg, Data::Dense(v) if v.rows.is_some() == matrix)
+                            && !matches!(arg, Data::Never(_))
+                    {
+                        return Err(mismatch(site));
+                    }
+                } else {
+                    arg = self.list_input(arg);
+                    if !matches!(
+                        arg,
+                        Data::Sequence(_)
+                            | Data::List(_)
+                            | Data::Segments(_)
+                            | Data::Columns(_)
+                            | Data::Never(_)
+                    ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
+                    {
+                        return Err(mismatch(site));
+                    }
                 }
             } else if parameter
                 && first.kind() == K::IdentifierPattern

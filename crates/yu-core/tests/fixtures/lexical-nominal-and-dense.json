@@ -1,0 +1,285 @@
+[
+  {
+    "name": "field/list/valid",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items.v\nsay: read (bag {items:list {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "field/list/wrong center",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items.v\nsay: read (bag {items:list {v:\"wrong\"}})",
+    "span": "say: read (bag {items:list {v:\"wrong\"}})",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "field/list/plain list",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items.v\nsay: read (bag {items:[7]})",
+    "span": "say: read (bag {items:[7]})",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "formal/list/valid",
+    "source": "struct list 'a {v:'a}\nmy take(x:list 'a)=x.v\nsay: take (list {v:7})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "formal/list/plain list",
+    "source": "struct list 'a {v:'a}\nmy take(x:list 'a)=x.v\nsay: take ([7])",
+    "span": "say: take ([7])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "formal/list/ignored plain list",
+    "source": "struct list 'a {v:'a}\nmy take(x:list 'a)=7\nsay: take ([7])",
+    "span": "say: take ([7])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "field/array/valid",
+    "source": "struct array 'a {v:'a}\nstruct bag 'a {items:array 'a}\nmy read(b:bag int)=b.items.v\nsay: read (bag {items:array {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "field/array/wrong center",
+    "source": "struct array 'a {v:'a}\nstruct bag 'a {items:array 'a}\nmy read(b:bag int)=b.items.v\nsay: read (bag {items:array {v:\"wrong\"}})",
+    "span": "say: read (bag {items:array {v:\"wrong\"}})",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "formal/array/valid",
+    "source": "struct array 'a {v:'a}\nmy take(x:array 'a)=x.v\nsay: take (array {v:7})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "formal/vec/valid",
+    "source": "struct vec 'a {v:'a}\nmy take(x:vec 'a)=x.v\nsay: take (vec {v:7})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "formal/mat/valid",
+    "source": "struct mat 'a {v:'a}\nmy take(x:mat 'a)=x.v\nsay: take (mat {v:7})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "enum/list/plain list",
+    "source": "enum list 'a=one 'a\nmy take(x:list 'a)=7\nsay:take([7])",
+    "span": "([7])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "enum/array/plain list",
+    "source": "enum array 'a=one 'a\nmy take(x:array 'a)=7\nsay:take([7])",
+    "span": "([7])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "import/list/valid",
+    "source": "mod defs:\n    pub struct widget 'a {v:'a}\nuse defs::widget as list\nstruct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items.v\nsay:read(bag {items:list {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "import/array/valid",
+    "source": "mod defs:\n    pub struct widget 'a {v:'a}\nuse defs::widget as array\nstruct bag 'a {items:array 'a}\nmy read(b:bag int)=b.items.v\nsay:read(bag {items:array {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "import/vec/valid",
+    "source": "mod defs:\n    pub struct widget 'a {v:'a}\nuse defs::widget as vec\nstruct bag 'a {items:vec 'a}\nmy read(b:bag int)=b.items.v\nsay:read(bag {items:vec {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "import/mat/valid",
+    "source": "mod defs:\n    pub struct widget 'a {v:'a}\nuse defs::widget as mat\nstruct bag 'a {items:mat 'a}\nmy read(b:bag int)=b.items.v\nsay:read(bag {items:mat {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "sibling/ordinary declaration retained",
+    "source": "mod defs:\n    pub make (xs:list 'a)=xs\nmod caller:\n    struct list 'a {v:'a}\n    pub run()=defs::make [7]\nsay:caller::run()",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "defs::make",
+        "list 'a -> list 'a"
+      ],
+      [
+        "caller::run",
+        "() -> list int"
+      ]
+    ]
+  },
+  {
+    "name": "sibling/nominal declaration retained",
+    "source": "mod defs:\n    pub struct list 'a {v:'a}\n    pub struct bag 'a {items:list 'a}\n    pub read(b:bag int)=b.items.v\nsay:defs::read (defs::bag {items:defs::list {v:7}})",
+    "stdout": "7\n",
+    "types": [
+      [
+        "defs::read",
+        "defs::bag int -> int"
+      ]
+    ]
+  },
+  {
+    "name": "dense/vec/'a/valid",
+    "source": "our echo(x:vec 'a)=x\nsay: echo(vec [1,2])",
+    "stdout": "vec [1, 2]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/vec/'a/wrong head",
+    "source": "our echo(x:vec 'a)=x\nsay: echo(mat [[1]])",
+    "span": "say: echo(mat [[1]])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/vec/'a/plain list",
+    "source": "our echo(x:vec 'a)=x\nsay: echo([1])",
+    "span": "say: echo([1])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/vec/_/valid",
+    "source": "our echo(x:vec _)=x\nsay: echo(vec [1,2])",
+    "stdout": "vec [1, 2]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/vec/_/wrong head",
+    "source": "our echo(x:vec _)=x\nsay: echo(mat [[1]])",
+    "span": "say: echo(mat [[1]])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/vec/_/plain list",
+    "source": "our echo(x:vec _)=x\nsay: echo([1])",
+    "span": "say: echo([1])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/mat/'a/valid",
+    "source": "our echo(x:mat 'a)=x\nsay: echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/mat/'a/wrong head",
+    "source": "our echo(x:mat 'a)=x\nsay: echo(vec [1])",
+    "span": "say: echo(vec [1])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/mat/'a/plain list",
+    "source": "our echo(x:mat 'a)=x\nsay: echo([1])",
+    "span": "say: echo([1])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/mat/_/valid",
+    "source": "our echo(x:mat _)=x\nsay: echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/mat/_/wrong head",
+    "source": "our echo(x:mat _)=x\nsay: echo(vec [1])",
+    "span": "say: echo(vec [1])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/mat/_/plain list",
+    "source": "our echo(x:mat _)=x\nsay: echo([1])",
+    "span": "say: echo([1])",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/shared variable incompatible",
+    "source": "our lhs(x:vec 'a,y:vec 'a)=x\nmy ints:vec int=vec [1]\nmy floats:vec float=vec [1.0]\nsay:lhs(ints,floats)",
+    "span": "say:lhs(ints,floats)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/vec dot",
+    "source": "our twice(x:vec 'a)=dot x x\nsay:twice(vec [2,3])",
+    "stdout": "13\n",
+    "types": [
+      [
+        "twice",
+        "vec 'a -> ('a | int)"
+      ]
+    ]
+  },
+  {
+    "name": "arity/list/too few",
+    "source": "struct list 'a 'b {v:'a,w:'b}\nour f(x:list int)=7\nsay 3",
+    "span": "list int",
+    "error": "Arity"
+  },
+  {
+    "name": "arity/list/exact",
+    "source": "struct list 'a 'b {v:'a,w:'b}\nour f(x:list int int)=7\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "f",
+        "list(int, int) -> int"
+      ]
+    ]
+  },
+  {
+    "name": "arity/list/too many",
+    "source": "struct list {v:int}\nour f(x:list int)=7\nsay 3",
+    "span": "list int",
+    "error": "Arity"
+  },
+  {
+    "name": "arity/array/too few",
+    "source": "struct array 'a 'b {v:'a,w:'b}\nour f(x:array int)=7\nsay 3",
+    "span": "array int",
+    "error": "Arity"
+  },
+  {
+    "name": "arity/array/exact",
+    "source": "struct array 'a 'b {v:'a,w:'b}\nour f(x:array int int)=7\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "f",
+        "array(int, int) -> int"
+      ]
+    ]
+  },
+  {
+    "name": "arity/array/too many",
+    "source": "struct array {v:int}\nour f(x:array int)=7\nsay 3",
+    "span": "array int",
+    "error": "Arity"
+  }
+]

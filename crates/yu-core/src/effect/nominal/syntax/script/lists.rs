@@ -209,7 +209,8 @@ pub(super) fn list_head(
     if name == "list"
         || lib.standard_entry && (name == "array" || numeric && matches!(name, "vec" | "mat"))
     {
-        return has_tokens(ty, [K::Identifier]);
+        return has_tokens(ty, [K::Identifier])
+            && !ty.children().any(|part| part.kind() == K::TypePathTail);
     }
     name == "std" && linked::standard_type_path(lib, link, ty, ["data", "list", "list"], true)
 }
@@ -233,12 +234,35 @@ pub(super) fn list_argument(
 }
 
 impl Driver<'_> {
+    // The syntax recognizer also accepts a lexical declaration named
+    // list, array, vec or mat. Only the installed head has sequence
+    // semantics. Test the original annotation in its declaration scope.
+    fn sequence_head_shadowed(&self, ty: &Node) -> bool {
+        identifier(ty).is_ok_and(|name| {
+            let scope = self.types_at(ty);
+            matches!(name.as_str(), "list" | "array" | "vec" | "mat")
+                && (scope.declared_type(&name)
+                    || scope.aliases.contains_at(ty, &name)
+                    || self.bundled.annotation(&name, ty) != name
+                    || self.link.is_some_and(|link| {
+                        link.applied_structure_annotation(ty).is_some()
+                            || link.endpoint_structure(ty).is_some()
+                            || link.flat
+                                && matches!(link.source_of(ty), Some(None))
+                                && self.shapes.contains_key(&name)
+                    })
+                    || self.link.is_none() && self.shapes.contains_key(&name))
+        })
+    }
+
     pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
-        list_head(self.lib, self.link, ty, false)
+        list_head(self.lib, self.link, ty, false) && !self.sequence_head_shadowed(ty)
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
-        list_argument(self.lib, self.link, ty, true).ok_or_else(|| unsupported(ty))
+        list_argument(self.lib, self.link, ty, true)
+            .filter(|_| !self.sequence_head_shadowed(ty))
+            .ok_or_else(|| unsupported(ty))
     }
 
     // Resolve a parameterless list, array or option alias in the
@@ -248,7 +272,9 @@ impl Driver<'_> {
             return None;
         }
         let declared = self.types_at(ty).aliases.declared_at(ty)?;
-        if list_argument(self.lib, self.link, &declared, false).is_none() {
+        if list_argument(self.lib, self.link, &declared, false).is_none()
+            || self.sequence_head_shadowed(&declared)
+        {
             self.option_column_argument(&declared)?;
         }
         Some(declared)
@@ -264,7 +290,9 @@ impl Driver<'_> {
     }
 
     pub(super) fn structural_list_annotation(&self, ty: &Node) -> bool {
-        let Some(arg) = list_argument(self.lib, self.link, ty, false) else {
+        let Some(arg) = list_argument(self.lib, self.link, ty, false)
+            .filter(|_| !self.sequence_head_shadowed(ty))
+        else {
             return false;
         };
         let Ok(item) = one(&arg, K::TypeExpression).and_then(ungroup_element) else {

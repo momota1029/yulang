@@ -4,10 +4,10 @@ import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const [mode, path] = process.argv.slice(2);
+const [mode, path, fixture] = process.argv.slice(2);
 assert.ok(['cli', 'playground'].includes(mode) && path,
   'usage: node check-centers.mjs cli <yuami> | playground <checkout>');
-const cases = ['reference-sequence-heads', 'lexical-type-centers'].flatMap(name =>
+const cases = (fixture ? [fixture] : ['reference-sequence-heads', 'lexical-type-centers', 'lexical-nominal-and-dense']).flatMap(name =>
   JSON.parse(readFileSync(new URL(`../../../crates/yu-core/tests/fixtures/${name}.json`, import.meta.url), 'utf8')));
 const prefix = '// 型の照合 🦋\n';
 let Playground;
@@ -61,7 +61,7 @@ for (const c of cases) {
   }
 }
 // Editing a qualified head must not retain its old standard identity.
-if (Playground) {
+if (Playground && cases.some(c => c.name === 'qualified under list')) {
   const c = cases.find(c => c.name === 'qualified under list');
   const source = prefix + c.source;
   const qualifier = 'std::data::list::';

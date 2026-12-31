@@ -3862,7 +3862,7 @@ for (const errorType of ["(origin::bad int)", "absent"]) {
 }
 
 // Reference centers and generic nominal payloads distinguish resolved types from spellings.
-for (const c of ['reference-sequence-heads', 'lexical-type-centers'].flatMap(name =>
+for (const c of ['reference-sequence-heads', 'lexical-type-centers', 'lexical-nominal-and-dense'].flatMap(name =>
     JSON.parse(read(`../../../crates/yu-core/tests/fixtures/${name}.json`)))) {
     const source = "// 型の照合 🦋\n" + c.source;
     const result = run(source);

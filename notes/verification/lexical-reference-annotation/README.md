@@ -125,3 +125,24 @@ nominal centers. Run `cargo test -p yu-core --features syntax --test
 script_lexical_type_centers` and the CLI/Playground `check-centers.mjs`
 commands above. Rejection checks include diagnostic cause and byte span;
 positive checks include complete public types and emitted values.
+
+## Open nominal and dense formals
+
+An applied nominal type retains its declaration even if named
+`list`, `array`, `vec`, or `mat`. For example, a generic field in
+`struct bag 'a {items:list 'a}` may contain a locally declared
+`struct list 'a {v:'a}`, not an ordinary sequence.
+
+The checked open numeric annotation preserves the original vector or
+matrix operand, including the matrix's row packet. A vector and a
+matrix with unknown element centers cannot be supplied by an ordinary
+list or by each other. The shared-element graph still rejects
+incompatible fixed numeric centers. These are resolved nominal and
+sequence constructor checks of §6, not a proof of general Rust source
+correspondence. General callback annotations and all nominal enum
+payloads are not established by this correction.
+
+`lexical-nominal-and-dense.json` uses the actual declaration identity
+and matrix/vector distinction in type and execution checks. Focused
+CLI and Playground checks can select that fixture by name:
+`node notes/verification/lexical-reference-annotation/check-centers.mjs cli /path/to/yuami lexical-nominal-and-dense`.

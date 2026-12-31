@@ -1089,7 +1089,15 @@ impl Driver<'_> {
     pub(super) fn open_structure(&self, ty: &Node) -> Option<OpenStructure> {
         let mut parts = ty.children().peekable();
         let name = identifier(ty).ok()?;
-        let name = if let Some(first) = parts.next_if(|n| n.kind() == K::TypePathTail) {
+        let name = if let Some(owner) = self
+            .link
+            .and_then(|link| link.applied_structure_annotation(ty))
+        {
+            // An applied annotation belongs to the resolved declaration,
+            // not to a layout found through the written short name.
+            while parts.next_if(|n| n.kind() == K::TypePathTail).is_some() {}
+            owner.to_owned()
+        } else if let Some(first) = parts.next_if(|n| n.kind() == K::TypePathTail) {
             let (owner, leaf) = linked::member(
                 name,
                 first,

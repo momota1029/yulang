@@ -63,17 +63,7 @@ pub(super) fn arguments(ty: &Node) -> impl Iterator<Item = Node> {
 // Keep the ordinary signature preflight on the same unambiguous List
 // head as the written-kind witnesses, not a prefix of a nominal type.
 pub(super) fn standard_list_head(d: &Driver<'_>, ty: &Node) -> bool {
-    d.is_list_annotation(ty)
-        && !identifier(ty).is_ok_and(|name| {
-            matches!(name.as_str(), "list" | "array")
-                && (d.types_at(ty).declared_type(&name)
-                    || d.types_at(ty).aliases.contains_at(ty, &name)
-                    || d.declared_structure(ty).is_some()
-                    || d.link
-                        .is_some_and(|link| link.applied_structure_annotation(ty).is_some()))
-        })
-        && d.attached.aliases.applied_at(ty).is_none()
-        && Constructor::at(d, ty) == Some(Constructor::List)
+    d.is_list_annotation(ty) && Constructor::at(d, ty) == Some(Constructor::List)
 }
 
 // Only complete path applications, optionally serving as an arrow input.
@@ -123,23 +113,8 @@ fn structure_application<'a>(
     ty: &Node,
 ) -> Option<(&'a str, &'a attached::Layout)> {
     let count = written_arity(d, ty)?;
-    let id = match Constructor::at(d, ty)? {
-        Constructor::Structure(id) => id,
-        // The ordinary list reader is also a syntactic recognizer.
-        // A flat script can declare that spelling itself. In a
-        // linked script only its resolved declaration may witness
-        // a parameter, never a same-spelled layout in another module.
-        Constructor::List
-            if d.link.is_none_or(|link| link.flat)
-                && !ty.children().any(|n| n.kind() == K::TypePathTail) =>
-        {
-            let name = identifier(ty).ok()?;
-            if !d.shapes.contains_key(&name) {
-                return None;
-            }
-            d.attached.layouts.get(name.as_str())?.id
-        }
-        _ => return None,
+    let Constructor::Structure(id) = Constructor::at(d, ty)? else {
+        return None;
     };
     let (name, layout) = d.attached.layout_by_id(id)?;
     (layout.arity == count).then_some((name.as_ref(), layout.as_ref()))
