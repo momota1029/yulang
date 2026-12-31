@@ -2,12 +2,35 @@
 //! The live graph getting the selected edges is deliberately not borrowed.
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum Collection {
+    Range,
+    List,
+}
+
 pub(in super::super) struct ReceiverFacts<'g> {
     graph: &'g Graph,
     cones: Cones<Bound>,
 }
 
 impl Graph {
+    pub(in super::super) fn collection(&self, i: Id) -> Option<Collection> {
+        let p = &self.ports[i];
+        if self.has_top
+            || p.arrow.is_some()
+            || self.has_casts()
+            || self.variants.contains_key(&i)
+            || self.products.contains_key(&i)
+        {
+            return None;
+        }
+        // Shape requirements are never a positive range witness.
+        if self.lists.contains_key(&i) {
+            return (p.lower == Bound::NEVER).then_some(Collection::List);
+        }
+        (p.lower == Bound::RANGE).then_some(Collection::Range)
+    }
+
     pub(in super::super) fn receiver_facts(&self) -> ReceiverFacts<'_> {
         ReceiverFacts {
             graph: self,

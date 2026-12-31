@@ -7,6 +7,7 @@ mod companion_chain;
 mod fields;
 mod receivers;
 mod roles;
+mod supplied;
 mod tagged;
 
 enum Values {
@@ -1441,7 +1442,8 @@ pub(super) fn solve_body(
     let mut positions = Vec::new();
     let mut reads = Vec::new();
     let mut chain = companion_chain::Attempt::default();
-    // Both shortcuts commit a graph that has already passed the final solve.
+    let mut supplied = supplied::Attempt::default();
+    // Each shortcut commits a graph that has already passed the final solve.
     let mut finished = false;
     // No selection of the previous wave could add a member any more.
     let mut settled = false;
@@ -1522,7 +1524,8 @@ pub(super) fn solve_body(
         if reads.is_empty()
             && positions.is_empty()
             && g.pending_infix.is_empty()
-            && fields::through_inputs(d, g, &dots, schedule).is_some()
+            && (supplied.finish(d, g, &dots, schedule).is_some()
+                || fields::through_inputs(d, g, &dots, schedule).is_some())
         {
             finished = true;
             break;

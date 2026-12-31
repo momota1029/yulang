@@ -21,7 +21,7 @@ mod origins;
 mod ports;
 mod positions;
 mod receiver_facts;
-pub(super) use receiver_facts::ReceiverFacts;
+pub(super) use receiver_facts::{Collection, ReceiverFacts};
 mod sites;
 mod visits;
 mod weak_keys;

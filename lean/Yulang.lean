@@ -229,6 +229,8 @@ import Yulang.Readers
 import Yulang.OperatorFold
 import Yulang.ProductCheck
 import Yulang.ProductReplay
+import Yulang.SuppliedMethods
+import Yulang.OperandDemand
 import Yulang.UpperExtension
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree

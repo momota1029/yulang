@@ -2593,9 +2593,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
-        // A previous pass can already own the entire operand. Only reuse
-        // the syntax. Resolve its names, arguments and effects in this graph.
-        if let Some(chain) = self.d.chains.get(n)
+        // Resolve names, arguments and effects on every pass. Avoid a
+        // lookup and a permanently retained copy on the ordinary path.
+        let retain = self.d.retain_operands();
+        if retain
+            && let Some(chain) = self.d.chains.get(n)
             && let expression::Chain::Application { nodes, .. } = &*chain
         {
             return self.chain_parts(n, nodes, now, false);
@@ -2626,10 +2628,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             plan.restore(self.params, &mut env);
             return self.scoped(&env).chain_parts(n, operand, now, false);
         }
-        self.chain_parts(n, &nodes, now, true)
+        self.chain_parts(n, &nodes, now, retain)
     }
 
-    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, whole: bool) -> Option<Id> {
+    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, save: bool) -> Option<Id> {
         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
             let value = self.group(
                 condition::parse_in(self.d.lib, self.d.link, operand, n).ok()?,
@@ -2675,7 +2677,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 now,
             );
         }
-        if whole && !nodes.is_empty() {
+        if save && !nodes.is_empty() {
             self.d.chains.operand(n, nodes);
         }
         self.operand(nodes, now)
