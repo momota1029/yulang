@@ -1,8 +1,8 @@
-import Yulang.DemandSymbolic
+import Yulang.DemandSpineMethod
 import Yulang.DemandScope
 
 /-!
-# Open compilation and closed search with symbolic decisions
+# Open compilation and closed search with separated symbolic constraints
 
 The branch budget belongs to each attempted translation. It is separate
 from the let comparison policy and from the candidates for residual holes.
@@ -20,7 +20,7 @@ local notation "C" => Comp M
 variable (s : Op → Signature (model d K) K) (mode : Policy) (limit : Limits)
   (e : Expr Op K (Fin d)) (c : Comp (model d K))
 
-def plan : Plan C := compileWith s mode (method s mode limit) e [] c
+def plan : Plan C := compileWith s mode (Spine.method s mode limit) e [] c
 
 theorem plan_iff (Γ : List (Binding M Op K (Fin d))) :
     Plan.Holds (BindingLookup M V s Γ) (plan s mode limit e c) ↔

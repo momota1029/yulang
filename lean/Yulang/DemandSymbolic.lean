@@ -32,7 +32,7 @@ def constraints (s : Op → Signature M K) (mode : Policy) (ctx : Locals C)
     project s mode ctx body (goals.subst fun c => arrowCircuit c.1) left
   else none
 
-def within (limit : Nat) : Search Bool (Batch B) → Bool
+def within {α : Type} (limit : Nat) : Search Bool (Batch α) → Bool
   | .fail => true
   | .ok b => b.choices.isEmpty || b.clauses.length ≤ limit
   | .step _ => false
@@ -126,7 +126,7 @@ theorem unlimited (q : Circuit B) :
 
 /-- A single arrow fixes the parameter immediately in compileWith.
 Recompiling that body under an unknown would lose information. -/
-private def direct : Plan C → Bool
+def direct : Plan C → Bool
   | .done [(0, (.arrow .., _))] => true
   | _ => false
 

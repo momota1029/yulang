@@ -72,8 +72,12 @@ theorem symbolic (n : Nat) :
   unfold Symbolic.plan idFn
   rw [compileWith]
   unfold Method.consult
-  have h : (Symbolic.method sig .full ⟨0, some 0⟩).tryShared idFn []
-      (.require 0 (target first last (n+1), [])) = some false := decision n
+  have h : (Spine.method sig .full ⟨0, some 0⟩).tryShared idFn []
+      (.require 0 (target first last (n+1), [])) = some false := by
+    change Spine.tryBody sig .full ⟨0, some 0⟩ (.var 0) [] (need (target first last (n+1))) = _
+    have eq := compiled (n+1)
+    unfold check at eq
+    simp [Spine.tryBody, eq, Spine.one, refute]
   unfold idFn at h
   rw [h]
   rfl

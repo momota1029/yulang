@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [複数の入力を記号化し、衝突する要求だけを一緒に解く](2026-12-31-inference-components.md) — Draft。必須の上下限、独立に解ける必要十分条件、カリー化と選択を含む型検査の費用。
 - [共有する関数型を記号的な上下限から解く](2026-12-31-symbolic-bounds.md) — Draft。入力と出力の存在量化、二択を消す条件、相関のある要求の費用。
 - [残余制約を分けて解き、未決の型選択から再開する](2026-12-31-residual-search.md) — Draft。多相な束縛の分配、型の選択、探索再開の同値性と訪問数。
 - [使用位置の要求から多相な定義を検査する](2026-12-31-demand-inference.md) — Draft。結果型と残余制約、要求列の比較、let の検査数の下界と比較予算。
