@@ -1,7 +1,7 @@
 //! §6.2–4. An attached impl supplies the receiver implicitly. Check
 //! each member against the open signature before substituting the
 //! caller’s concrete arguments (ScriptMethodBody, Impl.Program.Projection).
-use super::super::{acts, children, declarations, roles};
+use super::super::{access::RoleAccess, acts, children, declarations, roles};
 use super::*;
 use std::collections::HashSet;
 
@@ -453,6 +453,7 @@ pub(super) const FOLD: u64 = 0;
 pub(super) const INDEX: u64 = 1;
 
 struct Role {
+    access: RoleAccess,
     parents: inherited::Parents,
     signature: Arc<Signature>,
     instances: Vec<UnaryInstance>,
@@ -485,6 +486,7 @@ impl Catalog {
         self.roles.insert(
             name.into(),
             Role {
+                access: RoleAccess::Members(Access::Open),
                 parents: Default::default(),
                 signature,
                 instances: Vec::new(),
@@ -510,14 +512,21 @@ impl Catalog {
             .then_some(signature)
     }
 
-    // §2.2. The members of this name that a use at `site` can select.
+    fn visible_role(&self, name: &str, site: &Node) -> Option<&Role> {
+        self.roles
+            .get(name)
+            .filter(|role| role.access.reaches(site, &self.bands))
+    }
+
+    // §2.2, §6.4. Both the role and its member must be visible at the
+    // spelling. Do not check a resolved dictionary again at its caller.
     fn visible(&self, method: &str, site: &Node) -> impl Iterator<Item = (&Role, &Contract)> {
         self.methods
             .get(method)
             .into_iter()
             .flatten()
             .filter_map(move |name| {
-                let role = self.roles.get(name)?;
+                let role = self.visible_role(name, site)?;
                 let contract = role.methods.get(method)?;
                 contract
                     .access
@@ -591,8 +600,7 @@ impl Catalog {
             && name == "index"
             && !self.has(name, site)
             && self
-                .roles
-                .get("Index")
+                .visible_role("Index", site)
                 .is_none_or(|role| role.methods.contains_key(name))
     }
 
@@ -797,6 +805,7 @@ impl Catalog {
         self.roles.insert(
             name,
             Role {
+                access: RoleAccess::at(node, &self.bands),
                 parents,
                 signature,
                 instances: Vec::new(),
@@ -876,8 +885,8 @@ impl Catalog {
     ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
         let declaration = if self.index_method(method, named) {
-            self.roles
-                .get("Index")
+            self.visible_role("Index", named)
+                .filter(|role| role.signature.id == INDEX)
                 .ok_or_else(|| error(site, Cause::Unknown("Index".into())))?
         } else {
             let mut found = self.visible(method, named).map(|(role, _)| role);

@@ -65,6 +65,7 @@ mod enums;
 mod imports;
 pub(super) mod infix;
 mod reexports;
+mod role_names;
 mod spellings;
 mod types;
 pub(super) use effects::{Names as EffectNames, Slot as EffectSlot};
@@ -125,6 +126,7 @@ pub(super) struct Link {
     // Some only after a full preorder traversal of exactly self.items.
     pub catch_arms: Option<Vec<Node>>,
     pub headers: Vec<Node>,
+    role_names: role_names::Restricted,
     result_imports: HashMap<usize, Imports>,
     cast_imports: Vec<conversions::Import>,
     construction_uses: std::cell::OnceCell<Box<conversions::Readers>>,
@@ -1778,6 +1780,9 @@ impl Loader<'_> {
                 }
                 K::ActDeclaration | K::ErrorDeclaration => self.effect(id, &node)?,
                 K::RoleDeclaration if parent.is_none() => {
+                    if self.link.scopes[id].band.is_some() {
+                        self.link.role_names.record(&node, id)?;
+                    }
                     self.link.headers.push(node);
                     continue;
                 }

@@ -1,0 +1,11 @@
+[
+  "type fields={a:int,b:never}\npub f ({a:0}:fields)=7\nsay 2",
+  "type fields={a:int,b?:never}\npub f ({a:0}:fields)=7\nsay 2",
+  "pub f((0,x):(int,list (never,absent::item)))=7\nsay 2",
+  "pub f((0,x):(int,list (never,int::missing)))=7\nsay 2",
+  "pub f((0,x):(int,list never int))=7\nsay 2",
+  "struct list 'a {value:'a}\npub f((0,x):(int,list never))=7\nsay 2",
+  "pub f((0,x):(int,list (list::missing never)))=7\nsay 2",
+  "pub f((0,x):(int,list (array::missing never)))=7\nsay 2",
+  "pub f((0,x):(int::missing,list (list never)))=7\nsay 2"
+]

@@ -1,0 +1,24 @@
+mod origin:
+    our error bad:
+        gone
+mod other:
+    our error bad:
+        gone
+mod facade:
+    our use origin::bad as exported
+use origin::bad as renamed
+use origin::bad
+my direct:result int origin::bad=origin::bad::wrap: 7
+my by_name:result int bad=bad::wrap: 8
+my by_alias:result int renamed=renamed::wrap: 9
+my by_path:std::prelude::result int facade::exported=renamed::wrap: 10
+my inferred:result int _=origin::bad::wrap: 11
+my failed:result int renamed=origin::bad::wrap: fail origin::bad::gone
+our keep(x:result int renamed):result int origin::bad=x
+say direct
+say by_name
+say by_alias
+say by_path
+say inferred
+say: case failed: ok _ -> 0, err _ -> 19
+say: keep (facade::exported::wrap: 12)

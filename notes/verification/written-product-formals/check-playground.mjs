@@ -32,22 +32,57 @@ for (const [text, stdout] of controls) {
   assert.equal(result.error, null, source);
   assert.equal(result.stdout, stdout, source);
 }
-const source = prefix + 'pub f((x,y):(int,int))=y\nsay 2';
-const at = Buffer.byteLength(source.slice(0, source.indexOf('x,y')));
-const p = new api.Playground();
-try {
-  const initial = JSON.parse(p.run(source));
-  assert.equal(initial.error, null);
-  assert.equal(initial.stdout, '2\n');
-  const invalid = JSON.parse(p.run_edit(at, at + 1, '0'));
-  assert.equal(invalid.error?.message, 'RefutableParameter');
-  assert.deepEqual(invalid.error, fresh(source.replace('x,y', '0,y')).error);
-  assert.equal(invalid.stdout, '');
-  const restored = JSON.parse(p.run_edit(at, at + 1, 'x'));
-  for (const field of ['error', 'stdout', 'roots', 'types']) {
-    assert.deepEqual(restored[field], initial[field], field);
+for (const [text, literal] of fixture('written-product-formal-lexical')) {
+  const source = prefix + text;
+  const result = fresh(source);
+  if (literal) {
+    const start = Buffer.byteLength(source.slice(0, source.lastIndexOf('true')));
+    assert.equal(result.error?.message, 'RefutableParameter', source);
+    assert.equal(result.error.start, start, source);
+    assert.equal(result.error.end, start + 4, source);
+    assert.equal(result.stdout, '', source);
+  } else {
+    assert.equal(result.error, null, source);
+    assert.equal(result.stdout, '2\n', source);
   }
-} finally {
-  p.free();
 }
-console.log(`PASS ${negatives.length} negative and ${controls.length} control Playground cases, plus edit/restore`);
+// Check the ordinary Playground result independently of CPS limitations.
+for (const [text, span, cause, output] of fixture('written-product-formal-deferred')) {
+  const source = prefix + text;
+  const result = fresh(source);
+  if (output !== null) {
+    assert.equal(result.error, null, source);
+    assert.equal(result.stdout, output, source);
+  } else {
+    const start = Buffer.byteLength(source.slice(0, source.indexOf(span)));
+    assert.equal(result.error?.message, cause, source);
+    assert.equal(result.error.start, start, source);
+    assert.equal(result.error.end, start + Buffer.byteLength(span), source);
+    assert.equal(result.stdout, '', source);
+  }
+}
+for (const [text, binder, invalidBinder] of [
+  ['pub f((x,y):(int,int))=y\nsay 2', 'x,y', '0,y'],
+  ['pub f((x,y):(int,list (list never)))=x\nsay 2', 'x,y', '0,y'],
+  ['pub f ({a:x}: {a:int})=x\nsay 2', 'x}', '0}'],
+]) {
+  const source = prefix + text;
+  const at = Buffer.byteLength(source.slice(0, source.indexOf(binder)));
+  const p = new api.Playground();
+  try {
+    const initial = JSON.parse(p.run(source));
+    assert.equal(initial.error, null);
+    assert.equal(initial.stdout, '2\n');
+    const invalid = JSON.parse(p.run_edit(at, at + 1, '0'));
+    assert.equal(invalid.error?.message, 'RefutableParameter');
+    assert.deepEqual(invalid.error, fresh(source.replace(binder, invalidBinder)).error);
+    assert.equal(invalid.stdout, '');
+    const restored = JSON.parse(p.run_edit(at, at + 1, 'x'));
+    for (const field of ['error', 'stdout', 'roots', 'types']) {
+      assert.deepEqual(restored[field], initial[field], field);
+    }
+  } finally {
+    p.free();
+  }
+}
+console.log(`PASS ${negatives.length} negative and ${controls.length} control Playground cases, plus lexical alias, existing subset limits, and edit/restore checks`);

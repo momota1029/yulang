@@ -74,3 +74,23 @@ declared constraints to hold. These theorems start from resolved endpoints;
 they do not prove that the surface checker computes the registry or tracks
 source variables correctly. The tests above check the source obligation,
 not a new Lean theorem.
+
+## Used structure parameters
+
+In `struct rowbox 'r {f:()->['r] int}`, the row in the stored function
+witnesses `Row` for the parameter. If another structure stores a
+`rowbox 's`, its parameter `'s` must therefore be a row as well.
+Conversely, storing a `list 's` requires `Type`. These facts follow
+the resolved structure, including through a renamed import. A
+`Type` actual can itself be compound: observing `box (rowbox 'e)` for
+`struct box 'b {v:'b}` witnesses `Row`, not `Type`, for `'e`.
+
+Only visible fields contribute witnesses, and only declared parameters
+carry them out of a field. An unused parameter still defaults to `Type`
+under §4.2; a parameter mentioned only in an opaque position is not
+unused. A cycle of nominal applications propagates a witnessed kind but
+does not create one. This check neither assigns a complete kind to every
+parameter nor changes higher-kinded or alias elaboration. As above, the
+§6 kernel takes resolved kinds as input, not this source analysis.
+
+Pass `--nominal` to the CLI probe to run just these used-parameter cases.

@@ -59,3 +59,66 @@ impl Access {
         }
     }
 }
+
+/// The importer collects user roles at band roots. A private root reaches
+/// its lexical children, but never a bundled default reading on their behalf.
+pub(super) enum RoleAccess {
+    Members(Access),
+    PrivateBand(usize),
+    // Unlinked single-file programs have no band entry; library code has
+    // none either, so use syntax-root identity rather than comparing None.
+    PrivateSource(Node),
+}
+
+impl RoleAccess {
+    pub fn at(header: &Node, bands: &Bands) -> Self {
+        if !tokens(header).any(|t| t.kind() == K::MyKw) {
+            return Self::Members(Access::declared(header, bands));
+        }
+        match bands.of(header) {
+            Some(owner) => Self::PrivateBand(owner),
+            None => {
+                Self::PrivateSource(header.ancestors().last().unwrap_or_else(|| header.clone()))
+            }
+        }
+    }
+
+    pub fn reaches(&self, site: &Node, bands: &Bands) -> bool {
+        match self {
+            Self::Members(access) => access.reaches(site, bands),
+            Self::PrivateBand(owner) => bands.of(site) == Some(*owner),
+            Self::PrivateSource(root) => site.ancestors().last().as_ref() == Some(root),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_role_excludes_library_reader_even_without_a_band_table() {
+        let lib = super::super::Prelude::standard().unwrap();
+        let reader = lib.parse("say 0\n".into()).unwrap();
+        let child_file = lib.parse("say 1\n".into()).unwrap();
+        for (keyword, library_access) in [("my", false), ("our", true)] {
+            let root = lib
+                .parse(format!("{keyword} role local 'a:\n    pub a.readout: int\n").into())
+                .unwrap();
+            let header = root
+                .children()
+                .find(|n| n.kind() == K::RoleDeclaration)
+                .unwrap();
+            let bands = Bands::default();
+            let access = RoleAccess::at(&header, &bands);
+            assert!(access.reaches(&header, &bands));
+            assert_eq!(access.reaches(&reader, &bands), library_access);
+            let mut linked = Bands::default();
+            linked.insert(root.clone(), 0);
+            linked.insert(child_file.clone(), 0);
+            let access = RoleAccess::at(&header, &linked);
+            assert!(access.reaches(&child_file, &linked));
+            assert_eq!(access.reaches(&reader, &linked), library_access);
+        }
+    }
+}

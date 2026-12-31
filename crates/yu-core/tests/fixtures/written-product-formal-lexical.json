@@ -1,0 +1,18 @@
+[
+  [
+    "mod owner:\n    enum choice = true | false\n    use choice::*\n    pub type fields={a:bool}\nuse owner::fields\npub f ({a:true}:fields)=7\nsay 2",
+    true
+  ],
+  [
+    "mod owner:\n    pub type fields={a:bool}\nuse owner::fields\nenum choice = true | false\nuse choice::*\npub f ({a:true}:fields)=7\nsay 2",
+    false
+  ],
+  [
+    "mod owner:\n    enum choice = true | false\n    use choice::*\n    pub type fields={a:bool}\npub f ({a:true}:owner::fields)=7\nsay 2",
+    true
+  ],
+  [
+    "mod owner:\n    pub type fields={a:bool}\nenum choice = true | false\nuse choice::*\npub f ({a:true}:owner::fields)=7\nsay 2",
+    false
+  ]
+]

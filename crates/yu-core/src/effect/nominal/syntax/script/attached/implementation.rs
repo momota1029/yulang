@@ -506,6 +506,7 @@ impl Catalog {
             self.roles.insert(
                 name.clone(),
                 Role {
+                    access: RoleAccess::Members(Access::Open),
                     parents: Default::default(),
                     methods: HashMap::from([("index".into(), Contract::default())]),
                     defaults: Vec::new(),

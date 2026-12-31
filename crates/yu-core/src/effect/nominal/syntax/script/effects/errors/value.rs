@@ -310,9 +310,9 @@ impl Driver<'_> {
         if let Some(tags) = super::super::super::symbols::annotation(ty) {
             return self.expect_symbol(value, &tags, site);
         }
-        let qualified_opt = self.qualified_opt_annotation(ty);
-        let (name, resolved, length) = if qualified_opt {
-            ("opt".to_owned(), self.lib.exports.owner("opt"), 3)
+        let qualified = self.qualified_standard_enum(ty);
+        let (name, resolved, length) = if let Some((owner, length)) = qualified {
+            (self.types.enum_name(owner).to_owned(), Some(owner), length)
         } else {
             let (resolved, length) = self.annotated_enum(ty).unzip();
             let name = identifier(ty)?;
@@ -321,11 +321,14 @@ impl Driver<'_> {
                 _ => (name, resolved, length.unwrap_or(0)),
             }
         };
-        let valid = if qualified_opt || resolved != self.types.owner(&name) {
-            self.all_tags(
-                &value,
-                |tag| matches!(tag, Tag::Enum(key) if Some(key.owner) == resolved),
-            )
+        let valid = if qualified.is_some() || resolved != self.types.owner(&name) {
+            // In addition to ordinary enum keys, error handlers produce
+            // dedicated tags for the installed result family.
+            self.all_tags(&value, |tag| match tag {
+                Tag::Enum(key) => Some(key.owner) == resolved,
+                Tag::Ok(_) | Tag::Err => qualified.is_some() && name == "result",
+                _ => false,
+            })
         } else {
             self.matches_type(&value, &name)
         };
@@ -366,10 +369,24 @@ impl Driver<'_> {
             };
             let index = match &tag {
                 Tag::Ok(source) => {
-                    if let Some(source) = source
-                        && !identifier(&args[1]).is_ok_and(|x| x == "_" || x == *source)
-                    {
-                        return Err(mismatch(site));
+                    // A successful wrap still has a particular error family (§5.7).
+                    // Resolve its written type at the annotation, not at the call
+                    // or by comparing its short spelling with the stored owner.
+                    if let Some(source) = source {
+                        let error = &args[1];
+                        let hole = error.first_child().is_none()
+                            && identifier(error).as_deref() == Ok("_");
+                        let same = d.written_error(error).is_some_and(|(owner, path)| {
+                            owner == source
+                                && error.children().count() == path
+                                && d.effects
+                                    .catalog
+                                    .error_head(owner)
+                                    .is_some_and(|(_, arity)| arity == 0)
+                        });
+                        if !hole && !same {
+                            return Err(mismatch(site));
+                        }
                     }
                     Some(0)
                 }

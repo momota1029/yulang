@@ -2266,3 +2266,146 @@ fn dormant_nominal_payload_alternatives_are_source_errors() {
         }
     }
 }
+
+#[test]
+fn wrapped_error_result_uses_the_declaration_identity() {
+    let source = include_str!("fixtures/wrapped-error-family.yu");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.yu");
+    let file = path.to_str().unwrap();
+    for (src, expected) in [
+        (source.to_owned(), true),
+        (
+            source.replace(
+                "result int origin::bad=origin::bad::wrap",
+                "result int other::bad=origin::bad::wrap",
+            ),
+            false,
+        ),
+        (
+            source.replace(
+                "result int origin::bad=origin::bad::wrap: 7",
+                "result int origin::bad=origin::bad::wrap: \"x\"",
+            ),
+            false,
+        ),
+        (
+            source.replace(
+                "result int origin::bad=origin::bad::wrap",
+                "result int (origin::bad int)=origin::bad::wrap",
+            ),
+            false,
+        ),
+        (
+            source.replace(
+                "result int origin::bad=origin::bad::wrap",
+                "result int absent=origin::bad::wrap",
+            ),
+            false,
+        ),
+    ] {
+        std::fs::write(&path, &src).unwrap();
+        for flags in [&["check", "--types-full"][..], &["run"][..]] {
+            let output = cli(&[flags, &[file]].concat());
+            assert_eq!(
+                output.status.success(),
+                expected,
+                "{src} {flags:?}: {output:?}"
+            );
+            if expected {
+                if flags[0] == "run" {
+                    assert_eq!(
+                        output.stdout,
+                        b"ok 7\nok 8\nok 9\nok 10\nok 11\n19\nok 12\n"
+                    );
+                }
+            } else {
+                assert!(output.stdout.is_empty(), "{output:?}");
+            }
+        }
+    }
+
+    // A source range in a separate module must use that module's names.
+    std::fs::write(
+        dir.path().join("nested.yu"),
+        "our error bad:\n    gone\nour inspect(x:result int bad):int=17\n",
+    )
+    .unwrap();
+    let entry = "error bad:\n    gone\nmod nested;\nsay: nested::inspect (nested::bad::wrap: 7)\n";
+    for (src, expected) in [
+        (entry.to_owned(), true),
+        (entry.replace("nested::bad::wrap", "bad::wrap"), false),
+    ] {
+        std::fs::write(&path, &src).unwrap();
+        for flags in [&["check"][..], &["run"][..]] {
+            let output = cli(&[flags, &[file]].concat());
+            assert_eq!(output.status.success(), expected, "{src}: {output:?}");
+            if expected && flags[0] == "run" {
+                assert_eq!(output.stdout, b"17\n");
+            } else if !expected {
+                assert!(output.stdout.is_empty(), "{output:?}");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "cps-experiment")]
+#[test]
+fn wrapped_error_result_root_identity_in_the_cps_subset() {
+    // The independent CPS compiler does not yet lower module declarations.
+    // Exercise the same success-tag check where both evaluators are defined.
+    let header = "error bad:\n    gone\nerror other:\n    gone\n";
+    let source = format!(
+        "{header}my direct:std::prelude::result int bad=bad::wrap: 7\n\
+         my hole:result int _=bad::wrap: 8\n\
+         my failed:result int bad=bad::wrap: fail bad::gone\n\
+         say direct\nsay hole\nsay: case failed: ok _ -> 0, err _ -> 19"
+    );
+    let output = cli(&["run", "--experimental-cps", "-e", &source]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"ok 7\nok 8\n19\n");
+    for (tail, diagnostic) in [
+        (
+            "my r:result int other=bad::wrap: 7\nsay r",
+            "type shape `bad` is not compatible with required shape `other`",
+        ),
+        (
+            "my r:result int bad=bad::wrap: \"x\"\nsay r",
+            "InconsistentTypes",
+        ),
+        (
+            "my r:result int (bad int)=bad::wrap: 7\nsay r",
+            "InconsistentTypes",
+        ),
+        (
+            "my r:result int absent=bad::wrap: 7\nsay r",
+            "Unknown(\"absent\")",
+        ),
+    ] {
+        let source = format!("{header}{tail}");
+        let output = cli(&["run", "--experimental-cps", "-e", &source]);
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{output:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(diagnostic),
+            "{source}: {output:?}"
+        );
+    }
+
+    // The corresponding module/use input is not a language rejection.
+    // It is still outside the separately implemented CPS subset.
+    let module = "mod o:\n    our error bad:\n        gone\n\
+                  use o::bad as q\nmy r:result int _=q::wrap: 7\nsay r";
+    let output = cli(&["run", "--experimental-cps", "-e", module]);
+    assert!(
+        !output.status.success() && output.stdout.is_empty(),
+        "{output:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("outside the experimental CPS subset (Unsupported(ModDeclaration))"),
+        "{output:?}"
+    );
+}

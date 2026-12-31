@@ -3837,6 +3837,30 @@ for (const cached of [false, true]) {
     assert.equal(output.stdout, "42\n");
     assert.equal(output.error.message, "division by zero");
 }
+// A wrap's success branch has the same nominal error family as its failure branch.
+const wrappedFamily = read("../../../crates/yu-core/tests/fixtures/wrapped-error-family.yu").toString("utf8");
+const wrappedOutput = "ok 7\nok 8\nok 9\nok 10\nok 11\n19\nok 12\n";
+const wrappedGood = run(wrappedFamily);
+assert.equal(wrappedGood.error, null);
+assert.equal(wrappedGood.stdout, wrappedOutput);
+const wrappedType = wrappedFamily.indexOf("result int origin::bad") + "result int ".length;
+const wrongWrapped = edit(wrappedType, wrappedType + "origin::bad".length, "other::bad");
+assert.equal(wrongWrapped.error.message, "InconsistentTypes");
+assert.equal(wrongWrapped.stdout, "");
+const freshWrapped = new Playground();
+try {
+    assert.deepEqual(wrongWrapped.error, JSON.parse(freshWrapped.run(wrappedFamily.replace("result int origin::bad", "result int other::bad"))).error);
+} finally {
+    freshWrapped.free();
+}
+// A failed edit must leave the same accepted error identity available.
+const wrappedValue = wrappedFamily.indexOf("origin::bad::wrap: 7") + "origin::bad::wrap: ".length;
+assert.equal(edit(wrappedValue, wrappedValue + 1, "6").stdout, wrappedOutput.replace("ok 7", "ok 6"));
+assert.equal(edit(wrappedValue, wrappedValue + 1, "7").stdout, wrappedOutput);
+for (const errorType of ["(origin::bad int)", "absent"]) {
+    assert.ok(run(wrappedFamily.replace("result int origin::bad", "result int " + errorType)).error);
+}
+
 // A known missing record field affects selection, not guard/body checking.
 const missingCaseField = "our pick()=case {}: {x:_} -> {say 9; 7}, _ -> 0\npick()";
 const missedRecord = run(missingCaseField);

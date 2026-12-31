@@ -3,6 +3,7 @@
 use super::super::branch::decision::pattern::{Atom, Pattern};
 use super::*;
 
+mod inhabited;
 mod presence;
 
 // Grouping is transparent, but a tuple component, record field, or
@@ -336,9 +337,16 @@ impl Driver<'_> {
     }
 
     fn check_total_form(&self, pat: &Node) -> Check<()> {
-        match self.first_refutation(pat) {
-            Ok(Some(at)) => Err(self.locate(&at, error(&at, Cause::RefutableParameter))),
-            Ok(None) | Err(()) => Ok(()),
+        let miss = match self.first_refutation(pat) {
+            Ok(result) => result,
+            // The ordinary syntactic check cannot see inside a record
+            // alias and treats a nested never conservatively. A written
+            // product sometimes supplies an explicit counterexample.
+            Err(()) => self.inhabited_product_refutation(pat),
+        };
+        match miss {
+            Some(at) => Err(self.locate(&at, error(&at, Cause::RefutableParameter))),
+            None => Ok(()),
         }
     }
 

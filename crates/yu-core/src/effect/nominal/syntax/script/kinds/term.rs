@@ -56,8 +56,8 @@ impl Constructor {
         if scope.aliases.unit(ty) {
             return Some(Self::Unit);
         }
-        if d.qualified_opt_annotation(ty) {
-            return d.lib.exports.owner("opt").map(Self::Enum);
+        if let Some((owner, _)) = d.qualified_standard_enum(ty) {
+            return Some(Self::Enum(owner));
         }
         for part in ty.children().filter(|p| p.kind() == K::TypePathTail) {
             key.push_str("::");

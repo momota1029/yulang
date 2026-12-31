@@ -6,6 +6,9 @@ const root=process.argv[2];
 const {initSync, Playground}=await import(pathToFileURL(root+'/web/playground/src/wasm/yu_playground.js'));
 initSync({module:readFileSync(root+'/web/playground/src/wasm/yu_playground_bg.wasm')});
 for(const [body,earlier,later] of [
+  ["struct pack 'p {v:list 'p}\nour hold(x:pack 'a,f:()->['e] int)=7",'Type','Row'],
+  ["struct box 'b {v:'b}\nstruct rowbox 'r {f:()->['r] int}\nour hold(x:box (rowbox 'e),v:'a)=7",'Row','Type'],
+  ["struct outer 'p {v:rowbox 'p}\nstruct rowbox 'r {f:()->['r] int}\nour hold(v:'a,x:outer 'e)=7",'Type','Row'],
   ["struct spare 'h 'b {v:'b}\nour hold(x:spare 'a int,f:()->['e] int)=7",'Type','Row'],
   ["struct spare 'h 'b {v:'b}\nour hold(f:()->['e] int,x:spare (('a)) int)=7",'Row','Type'],
   ["our f(x:'a,y:()->['e] int)=7",'Type','Row'],
