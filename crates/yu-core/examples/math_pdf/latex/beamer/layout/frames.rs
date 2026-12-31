@@ -195,11 +195,12 @@ impl Layout {
             )
             .unwrap();
         }
+        // The screen metadata stores rounded RGB bytes. Let Beamer keep
+        // its exact 0.7 blue (or seagull black) when the theme supplies it.
+        // Re-emitting 179/255 also invents a title style on the next import.
+        let theme_color = if style.seagull { [0; 3] } else { [51, 51, 179] };
         if let Some([r, g, b]) = style.color
-            && !(self.stock_frames()
-                && !style.boadilla
-                && !style.seagull
-                && [r, g, b] == [51, 51, 179])
+            && !((self.stock_frames() || style.boadilla) && [r, g, b] == theme_color)
         {
             write!(out,"\n\\definecolor{{frameTitle}}{{RGB}}{{{r},{g},{b}}}\n\\setbeamercolor{{frametitle}}{{fg=frameTitle}}\n\\setbeamercolor{{title}}{{fg=frameTitle}}").unwrap();
         }

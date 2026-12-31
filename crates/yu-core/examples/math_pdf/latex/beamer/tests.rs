@@ -606,6 +606,27 @@ fn stock_math_is_an_explicit_override_of_the_historical_classic_default() {
 }
 
 #[test]
+fn boadilla_inherits_the_presentation_color_until_the_title_overrides_it() {
+    let input = concat!(
+        "slide-start 3000 screen\n10 10 51 51 179 normal roman Boadilla default default sansmath\n|frame\n",
+        "text 1 \n\n|Study\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
+    );
+    for (theme, default_color, override_color) in [
+        ("default", "51 51 179", "0 0 0"),
+        ("seagull", "0 0 0", "51 51 179"),
+    ] {
+        let source = input.replace("Boadilla default", &format!("Boadilla {theme}"));
+        let tex = export(&source.replace("51 51 179", default_color)).unwrap();
+        assert!(tex.contains(r"\usetheme{Boadilla}"));
+        assert!(!tex.contains("frameTitle"), "{tex}");
+        let custom = export(&source.replace("51 51 179", override_color)).unwrap();
+        assert!(custom.contains(r"\setbeamercolor{frametitle}{fg=frameTitle}"));
+        assert!(custom.contains(&override_color.replace(' ', ",")));
+    }
+}
+
+#[test]
 fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     let input = concat!(
         "slide-format 1 \n\n|beamer-169\n|9 11 28 28\n",
