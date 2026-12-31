@@ -101,8 +101,26 @@ cargo check --offline --locked -j3 -p yu-playground --target wasm32-unknown-unkn
 JIT なしの対象 181 件が成功。計時に使った release ライブラリでも
 [実行テスト](../2026-12-31-series-folds/release.sh) 805 件が成功。
 整形、依存グラフ、ワークスペース、Wasm の検査も成功した。組版の Priced、
-letter に既存の未使用警告がある。Wasm の実行と全ワークスペースの全テストは未検査。
+letter に既存の未使用警告がある。全ワークスペースの全テストは未検査。
 
 [Lean の補題](Dense.lean)は上記の検査で eraseUnit は依存公理なし、
 saved は propext。同一のステップを仮定した状態と回数の一致、および書き込んだ版での
 同一添字の読み取りを扱う。Rust の変換全体の正しさは証明していない。
+
+## Wasm での出力の照合
+
+cb85de2bc0 で追加の照合を行った。wasm32-unknown-unknown、wasm-bindgen-cli
+0.2.130、Node.js 26.14.0 を使用。新しい出力先を指定すると、その下に専用の
+ビルド先を作る。第 2 引数には既存の専用ビルド先を指定できる。
+
+```bash
+bash notes/verification/2026-12-31-dense-requests/wasm.sh /tmp/yuami-dense-play
+```
+
+[入力生成とビルド](wasm.sh)では 13 本の要求、複数回再開する 5 本、
+配列の版 36 本を準備する。[レジスタ実行](wasm.rs)の初回と 2 回目の結果、
+[Playground](play.cjs) の run と rerun を各入力の期待値と照合した。
+54 本すべてで出力が一致し、最初の組の 13 本はそれぞれ両回とも SSA が
+2,048 反復を実行した。SSA の機械語での反復数は 0。ビルドと検査を個別に行った後、
+同じ Cargo ビルド先を使ってスクリプトを実行し、入力と結果の一致を確かめた。
+ブラウザ UI と Wasm での実行時間は調べていない。
