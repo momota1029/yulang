@@ -13,7 +13,7 @@ impl Driver<'_> {
         let mut g = Graph::with_casts(self, expr);
         let now = g.row();
         let this = g.port();
-        let mut params = HashMap::from([(receiver.to_owned(), this)]);
+        let mut params = LexicalPorts::from([(receiver, this)]);
         let arg = argument.map(|name| {
             let port = g.port();
             if name != "_" {

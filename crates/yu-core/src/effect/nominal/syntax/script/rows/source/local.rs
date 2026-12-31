@@ -251,7 +251,7 @@ impl Source<'_, '_> {
         &self,
         g: &mut Graph,
         scope: &mut Scope,
-        env: &HashMap<String, Id>,
+        env: &LexicalPorts,
         references: &[yu_syntax::SyntaxToken],
     ) -> Option<()> {
         for token in references {
@@ -277,7 +277,7 @@ impl Source<'_, '_> {
 
     pub(super) fn local_functions(
         &mut self,
-        env: &mut HashMap<String, Id>,
+        env: &mut LexicalPorts,
         group: &bindings::Group,
     ) -> Option<()> {
         let owners = Owners::new();
@@ -331,7 +331,7 @@ impl Source<'_, '_> {
                         .captured_columns(node, port, f.params.len(), env, f.lexical_names());
                 }
                 self.g.locals.insert(port, Rc::new(template));
-                env.insert(name.clone(), port);
+                env.insert(name, port);
                 if self.d.selections.is_some()
                     && let Some(head) = editor::Members::binding_pattern(&f.body)
                         .and_then(|pattern| pattern.first_child())
@@ -348,7 +348,7 @@ impl Source<'_, '_> {
 // one argument, even when two closures capture it under different names.
 pub(super) struct Scope {
     pub owner: usize,
-    params: HashMap<String, Id>,
+    params: LexicalPorts,
     names: HashMap<String, *const Definition>,
     pub enclosing: HashMap<*const Definition, Id>,
     pub(super) inputs: Vec<Id>,
@@ -360,7 +360,7 @@ impl Scope {
     fn new(owner: usize) -> Self {
         Self {
             owner,
-            params: HashMap::new(),
+            params: LexicalPorts::new(),
             names: HashMap::new(),
             enclosing: HashMap::new(),
             inputs: Vec::new(),
@@ -443,16 +443,16 @@ impl Scope {
         Some(input)
     }
 
-    pub fn extend(
-        &self,
-        params: &mut HashMap<String, Id>,
-        locals: &HashMap<*const Definition, Id>,
-    ) {
+    pub fn extend(&self, params: &mut LexicalPorts, locals: &HashMap<*const Definition, Id>) {
         for (name, f) in &self.names {
-            params.entry(name.clone()).or_insert(locals[f]);
+            if !params.contains_key(name) {
+                params.insert(name, locals[f]);
+            }
         }
-        for (name, &value) in &self.params {
-            params.entry(name.clone()).or_insert(value);
+        for (name, &value) in self.params.iter() {
+            if !params.contains_key(name) {
+                params.insert(name, value);
+            }
         }
     }
 
@@ -468,7 +468,7 @@ impl Scope {
         // Several names may denote one lifted input. Pick a stable direct
         // alias. A reference through another closure has no local name.
         let mut names = HashMap::<Id, &str>::new();
-        for (name, &port) in &self.params {
+        for (name, &port) in self.params.iter() {
             names
                 .entry(port)
                 .and_modify(|n| *n = (*n).min(name))

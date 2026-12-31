@@ -702,7 +702,7 @@ impl<'lib> Source<'_, 'lib> {
         result: Id,
         now: Id,
         position: Option<usize>,
-        context: Option<&HashMap<String, Id>>,
+        context: Option<&LexicalPorts>,
         mode: Values,
     ) -> Option<ArmResult> {
         let typed = !matches!(mode, Values::Catch);
@@ -910,7 +910,7 @@ impl<'lib> Source<'_, 'lib> {
                     record_completion &= one(&pattern::ungroup(node), K::IdentifierPattern).is_ok();
                 }
                 for name in &pat.binders {
-                    env.insert(name.clone(), bound);
+                    env.insert(&name, bound);
                 }
                 patterns.push((pat, arm.guard.is_some()));
             }
@@ -1121,7 +1121,7 @@ impl<'lib> Source<'_, 'lib> {
             self.g.flow(input, value);
             let stage = self.g.row();
             let function = self.g.arrow(input, tail, stage);
-            scope = HashMap::from([(q.state, state), (q.function, function)]);
+            scope = LexicalPorts::from([(q.state, state), (q.function, function)]);
             Some(&scope)
         } else if inline {
             Some(self.params)
@@ -1231,7 +1231,7 @@ impl<'lib> Source<'_, 'lib> {
             // Both views of k share their argument and return types.
             // Distinct use sites let dispatch sum a failed test with
             // the next alternative, even across a recursive call.
-            let bind = |g: &mut Graph, env: &mut HashMap<String, Id>| {
+            let bind = |g: &mut Graph, env: &mut LexicalPorts| {
                 reply.map(|reply| {
                     g.settle(reply);
                     let raw = if payload_port.is_some() || reply_port.is_some() {
@@ -1241,7 +1241,7 @@ impl<'lib> Source<'_, 'lib> {
                         g.include(action, raw);
                         raw
                     };
-                    env.insert(clause.k.clone(), g.arrow(reply, value, raw));
+                    env.insert(&clause.k, g.arrow(reply, value, raw));
                     raw
                 })
             };
@@ -1291,7 +1291,7 @@ impl<'lib> Source<'_, 'lib> {
 
     fn arm_scope<'a>(
         &'a mut self,
-        params: &'a HashMap<String, Id>,
+        params: &'a LexicalPorts,
         position: Option<usize>,
     ) -> Source<'a, 'lib> {
         let mut nested = self.scoped(params);
@@ -2202,7 +2202,7 @@ pub(super) fn solve_body(
                 marker: None,
                 d,
                 position: h.position,
-                params: &HashMap::new(),
+                params: &LexicalPorts::new(),
                 locals,
                 g,
                 dots: &mut pending,

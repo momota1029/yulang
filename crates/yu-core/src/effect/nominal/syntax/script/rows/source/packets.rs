@@ -16,7 +16,7 @@ pub(super) enum Mode {
 
 #[derive(Clone)]
 pub(super) struct Frame {
-    pub scope: HashMap<String, Id>,
+    pub scope: LexicalPorts,
     bound: Bindings,
     now: Id,
     position: Option<usize>,
@@ -29,7 +29,7 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    pub fn new(scope: HashMap<String, Id>, now: Id, position: Option<usize>, mode: Mode) -> Self {
+    pub fn new(scope: LexicalPorts, now: Id, position: Option<usize>, mode: Mode) -> Self {
         Self {
             scope,
             bound: Bindings::new(),
@@ -816,10 +816,10 @@ impl Source<'_, '_> {
         let mut names = into.bound.iter().collect::<Vec<_>>();
         names.sort_unstable();
         for name in names {
-            let port = into.scope.get_mut(name)?;
+            let port = *into.scope.get(name)?;
             let other = from.scope.get(name).copied()?;
-            if *port != other {
-                *port = self.g.join_values(*port, other);
+            if port != other {
+                into.scope.insert(name, self.g.join_values(port, other));
             }
         }
         Some(())

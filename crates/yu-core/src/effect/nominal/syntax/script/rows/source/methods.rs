@@ -286,7 +286,7 @@ impl Driver<'_> {
                 (parameters, children, receiver)
             }
         };
-        let mut params = HashMap::from([(body.receiver.clone(), receiver)]);
+        let mut params = LexicalPorts::from([(&body.receiver, receiver)]);
         if let Some(right) = &body.second {
             for name in [&body.argument, right] {
                 if name == "_" {
@@ -299,18 +299,18 @@ impl Driver<'_> {
                         .ok_or_else(|| unsupported(&body.expr))?,
                     _ => return Err(unsupported(&body.expr)),
                 };
-                params.insert(name.clone(), value);
+                params.insert(name, value);
             }
         }
         if body.receiver_input && body.argument != "_" {
-            params.insert(body.argument.clone(), receiver);
+            params.insert(&body.argument, receiver);
         }
         if let Some(argument) = &body.ordinary
             && body.argument != "_"
         {
             let value = products::method_argument(&mut g, argument, true)
                 .ok_or_else(|| unsupported(&body.expr))?;
-            params.insert(body.argument.clone(), value);
+            params.insert(&body.argument, value);
         }
         if let attached::Input::Key(key) | attached::Input::ScalarKey(_, key) = body.input
             && body.argument != "_"
@@ -352,7 +352,7 @@ impl Driver<'_> {
             } else {
                 key
             };
-            params.insert(body.argument.clone(), argument);
+            params.insert(&body.argument, argument);
         }
         let mut source = Source {
             marker: None,

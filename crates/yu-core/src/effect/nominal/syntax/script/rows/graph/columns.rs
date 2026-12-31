@@ -429,7 +429,7 @@ impl Inputs<'_> {
     }
 }
 
-fn unbind(env: &mut HashMap<String, Id>, pattern: &Node) {
+fn unbind(env: &mut LexicalPorts, pattern: &Node) {
     let Ok(names) = binders::names(pattern) else {
         env.clear();
         return;
@@ -454,7 +454,7 @@ pub(in super::super) struct Site {
     pub(in super::super) node: Node,
     pub(in super::super) input: Id,
     item: Option<Id>,
-    bindings: Option<Rc<HashMap<String, Id>>>,
+    bindings: Option<LexicalPorts>,
     target: Target,
 }
 
@@ -487,7 +487,7 @@ impl Graph {
         node: &Node,
         input: Id,
         item: Option<Id>,
-        bindings: Option<Rc<HashMap<String, Id>>>,
+        bindings: Option<LexicalPorts>,
     ) {
         self.column_sites.push(Site {
             node: node.clone(),
@@ -507,7 +507,7 @@ impl Graph {
         node: &Node,
         function: Id,
         arity: usize,
-        env: &HashMap<String, Id>,
+        env: &LexicalPorts,
         names: impl Iterator<Item = &'a str>,
     ) {
         let Some(arrow) = self.arrow_at(function) else {
@@ -523,21 +523,21 @@ impl Graph {
             }
             _ => return,
         };
-        let bindings: HashMap<_, _> = names
+        let bindings: LexicalPorts = names
             .filter_map(|name| Some((name.to_owned(), *env.get(name)?)))
             .collect();
         self.column_sites.push(Site {
             node: node.clone(),
             input,
             item: Some(item),
-            bindings: (!bindings.is_empty()).then(|| Rc::new(bindings)),
+            bindings: (!bindings.is_empty()).then_some(bindings),
             target,
         });
     }
 
     // The last two arguments of a step are the accumulator and
     // the item. Earlier arguments can already be in the closure.
-    pub fn column_domains(&mut self, f: &Definition, mut stage: Id, params: &HashMap<String, Id>) {
+    pub fn column_domains(&mut self, f: &Definition, mut stage: Id, params: &LexicalPorts) {
         let [earlier @ .., Param::Pattern { node, .. }, item] = f.params.as_slice() else {
             return;
         };
@@ -570,7 +570,7 @@ impl Graph {
                 node: node.clone(),
                 input: b.output,
                 item: Some(b.input),
-                bindings: (!env.is_empty()).then(|| Rc::new(env)),
+                bindings: (!env.is_empty()).then_some(env),
                 target: Target::Captured,
             });
         }
@@ -584,7 +584,7 @@ impl Graph {
                 node,
                 a.input,
                 Some(b.input),
-                (!env.is_empty()).then(|| Rc::new(env)),
+                (!env.is_empty()).then_some(env),
             );
         }
     }
@@ -595,7 +595,7 @@ impl Graph {
         supplied: usize,
         params: &[(Id, Id)],
         output: Id,
-        mut env: HashMap<String, Id>,
+        mut env: LexicalPorts,
     ) {
         // The call to a captured function need not pass it the fold
         // item. An unresolved unary parameter must stay open, even if
@@ -608,7 +608,7 @@ impl Graph {
                 lambda::Parameter::Pattern(pat) => unbind(&mut env, &pat),
             }
         }
-        let bindings = (!env.is_empty()).then(|| Rc::new(env));
+        let bindings = (!env.is_empty()).then_some(env);
         match params {
             [(item, _)] => self.column_sites.push(Site {
                 node: n.clone(),
@@ -654,13 +654,12 @@ impl Graph {
 
     // The only shape information shared across invocations is the
     // projection from a binding already in scope at allocation time.
-    pub fn column_cell(&mut self, head: &Node, input: Id, init: Id, env: &HashMap<String, Id>) {
+    pub fn column_cell(&mut self, head: &Node, input: Id, init: Id, env: &LexicalPorts) {
         self.reference_centers.push(Site {
             node: head.clone(),
             input,
             item: None,
-            bindings: (self.lists.contains_key(&init) && !env.is_empty())
-                .then(|| Rc::new(env.clone())),
+            bindings: (self.lists.contains_key(&init) && !env.is_empty()).then(|| env.clone()),
             target: Target::Cell,
         });
     }
@@ -765,10 +764,8 @@ impl Graph {
                     inputs.add(self, id, Origin::Item, !self.leaf(id), 0);
                 }
                 if let Some(bindings) = &bindings {
-                    let mut keys: Vec<_> = bindings.iter().collect();
-                    keys.sort_unstable_by_key(|(name, _)| *name);
-                    for (name, &id) in keys {
-                        inputs.add(self, id, Origin::Binding(name.clone()), false, 0);
+                    for (name, &id) in bindings.iter() {
+                        inputs.add(self, id, Origin::Binding(name.to_owned()), false, 0);
                     }
                 }
                 inputs
@@ -1307,12 +1304,12 @@ impl Graph {
         d: &Driver<'_>,
         out: Id,
         site: &Node,
-        leaves: HashMap<String, Id>,
+        leaves: LexicalPorts,
     ) -> Option<ColumnPlan> {
         let mut layout = Layout::applied(d, site);
         layout.inputs = leaves
-            .into_iter()
-            .map(|(k, i)| (i, Origin::Binding(k)))
+            .iter()
+            .map(|(k, &i)| (i, Origin::Binding(k.to_owned())))
             .collect();
         layout.plan(self, out, 0)
     }

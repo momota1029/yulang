@@ -6,11 +6,11 @@ use std::fmt::Write;
 impl Graph {
     pub(in super::super::super) fn transfers(
         &self,
-        params: &HashMap<String, Id>,
+        params: &LexicalPorts,
         actual: &[CallbackRoute],
     ) -> Option<Box<str>> {
-        let port = |name: &String| Some(self.arrow_at(*params.get(name)?)?.latent);
-        let mut ports: Vec<_> = params.keys().filter_map(port).collect();
+        let port = |id: &Id| Some(self.arrow_at(*id)?.latent);
+        let mut ports: Vec<_> = params.values().filter_map(port).collect();
         ports.sort_unstable();
         let mut edges: Vec<_> = self
             .forwarded
@@ -21,7 +21,7 @@ impl Graph {
         let mut moves = Vec::new();
         for route in actual {
             for src in &route.sources {
-                moves.push((port(&route.name)?, port(src)?));
+                moves.push((port(params.get(&route.name)?)?, port(params.get(src)?)?));
             }
         }
         Some(format!("⟨{edges:?},{ports:?},{moves:?}⟩").into_boxed_str())

@@ -28,6 +28,8 @@ use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
 mod graph;
+mod lexical_ports;
+use lexical_ports::LexicalPorts;
 mod incremental;
 mod requirements;
 mod retry;

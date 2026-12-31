@@ -70,7 +70,7 @@ pub(super) fn local(d: &Driver<'_>, g: &mut Graph, head: &Node, id: Id) {
     }
 }
 
-pub(super) fn binding(d: &Driver<'_>, g: &mut Graph, pattern: &Node, env: &HashMap<String, Id>) {
+pub(super) fn binding(d: &Driver<'_>, g: &mut Graph, pattern: &Node, env: &LexicalPorts) {
     if !matches!(d.selections, Some(Members::Inspect { .. })) {
         return;
     }

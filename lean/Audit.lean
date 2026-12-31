@@ -1409,6 +1409,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ForkedNames.trace
 #print axioms Yulang.UnifiedInference.ForkedNames.shared
 #print axioms Yulang.UnifiedInference.ForkedNames.sibling
+#print axioms Yulang.UnifiedInference.LexicalPorts.commute
+#print axioms Yulang.UnifiedInference.LexicalPorts.erase
+#print axioms Yulang.UnifiedInference.LexicalPorts.promote
+#print axioms Yulang.UnifiedInference.LexicalPorts.bisect
+#print axioms Yulang.UnifiedInference.LexicalPorts.edit
+#print axioms Yulang.UnifiedInference.LexicalPorts.depth
 #print axioms Yulang.UnifiedInference.SparseInputs.tag
 #print axioms Yulang.UnifiedInference.SparseInputs.initial
 #print axioms Yulang.UnifiedInference.SparseInputs.trace

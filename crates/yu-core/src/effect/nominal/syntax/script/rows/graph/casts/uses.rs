@@ -33,7 +33,7 @@ impl Graph {
     pub(in super::super::super) fn name_values(
         &mut self,
         pattern: &Node,
-        ports: &HashMap<String, Id>,
+        ports: &LexicalPorts,
         name: impl Fn(&str, &Node) -> Option<Name>,
     ) {
         let Some(trace) = self.trace() else { return };

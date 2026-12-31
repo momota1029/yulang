@@ -159,7 +159,7 @@ pub(in super::super) fn record(
     g: &Graph,
     d: &Driver<'_>,
     f: &Definition,
-    params: &HashMap<String, Id>,
+    params: &LexicalPorts,
     root: Id,
     scheme: &Scheme,
 ) {
@@ -207,7 +207,7 @@ fn measure(
     g: &Graph,
     d: &Driver<'_>,
     f: &Definition,
-    params: &HashMap<String, Id>,
+    params: &LexicalPorts,
     root: Id,
 ) -> (String, Vec<usize>, Vec<Id>) {
     assert!(f.local_loop.is_none() && f.receiver.is_none() && f.clauses.is_empty());
@@ -238,7 +238,7 @@ fn measure(
                 let id = node.first_child().unwrap();
                 assert_eq!(id.kind(), K::IdentifierPattern);
                 let name = identifier(&id).unwrap();
-                assert_eq!(params[&name], a.input);
+                assert_eq!(params.get(&name), Some(&a.input));
                 Some(name)
             }
             _ => panic!("not a strict input"),

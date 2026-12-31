@@ -43,7 +43,7 @@ pub(super) use handler::{ListCase, Reentry};
 #[derive(Clone, Copy)]
 pub(super) struct ConstructionUses<'a> {
     pub position: usize,
-    bindings: &'a HashMap<String, Id>,
+    bindings: &'a LexicalPorts,
     // A method may introduce the result list itself. Keep the
     // initializer's pending selections in the disposable solve.
     dots: &'a [handler::Dot],
@@ -170,7 +170,7 @@ impl Driver<'_> {
     ) -> Check<()> {
         let mut g = Graph::with_casts(self, item);
         let now = g.row();
-        let mut params = HashMap::new();
+        let mut params = LexicalPorts::new();
         let mut demand = None;
         if let Some((rule, input, output)) = cast {
             let mut vars = HashMap::new();
@@ -181,7 +181,7 @@ impl Driver<'_> {
             let result = g
                 .term_port(self, &rule.pattern.target, &mut vars, false, Some(boundary))
                 .ok_or_else(|| unsupported(output))?;
-            params.insert(rule.param.clone(), arg);
+            params.insert(&rule.param, arg);
             demand = Some(result);
         }
         let mut schedule = Schedule::default();
@@ -199,7 +199,7 @@ impl Driver<'_> {
             owner: 0,
             schedule: &mut schedule,
         };
-        let mut bindings = HashMap::new();
+        let mut bindings = LexicalPorts::new();
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
             source.initializer(pattern.as_ref(), &root, now).map(|id| {
@@ -329,21 +329,21 @@ impl Driver<'_> {
                     .is_none()
                     .then(|| g.split_bindings(&bindings))
                     .flatten();
-                for (name, port) in bindings {
+                for (name, &port) in bindings.iter() {
                     if g.is_arrow(port) && port == result {
-                        arrow_names.push(at.binding_key(&name));
+                        arrow_names.push(at.binding_key(name));
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
                     let view = split.as_mut().and_then(|parts| parts.remove(&port));
                     if let Some(mut s) =
                         self.stored
-                            .project(&mut g, port, item, &root, Some(&name), view)
+                            .project(&mut g, port, item, &root, Some(name), view)
                     {
                         s.stored = weak;
                         let s = Arc::new(s);
                         self.stored.note(&s);
-                        self.stored.values.insert(at.binding_key(&name), s);
+                        self.stored.values.insert(at.binding_key(name), s);
                         retained = true;
                     }
                 }
@@ -542,7 +542,7 @@ fn solve_component(
     let mut bodies = Vec::new();
     let mut checks = Vec::new();
     for &f in fs {
-        let mut params = HashMap::new();
+        let mut params = LexicalPorts::new();
         let mut defaults = Vec::new();
         let now = g.row();
         if let Some(row) = f.result.as_ref().and_then(annotation) {
@@ -635,7 +635,7 @@ fn solve_component(
                         out,
                     ));
                 }
-                params.insert(receiver.name.clone(), id);
+                params.insert(&receiver.name, id);
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }
             let mut scalar_stages = None;
@@ -933,7 +933,7 @@ fn solve_component(
 fn bind_parameter(
     d: &Driver<'_>,
     g: &mut Graph,
-    params: &mut HashMap<String, Id>,
+    params: &mut LexicalPorts,
     defaults: &mut Vec<products::Fallback>,
     param: &Param,
     stage: Id,
@@ -1003,8 +1003,8 @@ fn bind_parameter(
                 products::bind_aliases(g, params, aliases, input, None);
                 return Some(Ok(input));
             }
-            let name = identifier(&head).ok()?;
-            if matches!(name.as_str(), "true" | "false") || spellings(&head.green()).count() != 1 {
+            let name = identifier_text(&head).ok()?;
+            if matches!(name.as_ref(), "true" | "false") || spellings(&head.green()).count() != 1 {
                 return None;
             }
             let id = if let Some(ty) = written {
@@ -1043,18 +1043,10 @@ fn bind_parameter(
                 g.port()
             };
             if name != "_" {
-                use std::collections::hash_map::Entry;
-                match params.entry(name) {
-                    Entry::Vacant(p) => {
-                        p.insert(id);
-                    }
-                    Entry::Occupied(mut p) => {
-                        if !shadow && !allow_scalar_rebinding() {
-                            return None;
-                        }
-                        p.insert(id);
-                    }
+                if !shadow && params.contains_key(&name) && !allow_scalar_rebinding() {
+                    return None;
                 }
+                params.insert(name, id);
             }
             if !shadow && aliases.iter().any(|(name, _)| params.contains_key(name)) {
                 return None;
@@ -1681,7 +1673,7 @@ enum Reference<'a> {
 struct Source<'a, 'lib> {
     marker: Option<(Node, Id)>,
     d: &'a Driver<'lib>,
-    params: &'a HashMap<String, Id>,
+    params: &'a LexicalPorts,
     locals: &'a HashMap<*const Definition, Id>,
     g: &'a mut Graph,
     dots: &'a mut Vec<handler::Dot>,
@@ -1692,7 +1684,7 @@ struct Source<'a, 'lib> {
 }
 
 impl<'a, 'lib> Source<'a, 'lib> {
-    fn scoped<'b>(&'b mut self, params: &'b HashMap<String, Id>) -> Source<'b, 'lib> {
+    fn scoped<'b>(&'b mut self, params: &'b LexicalPorts) -> Source<'b, 'lib> {
         Source {
             marker: self.marker.clone(),
             d: self.d,
@@ -1874,7 +1866,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     } else {
                         let input = self.g.port();
                         if t.text() != "_" {
-                            env.insert(t.text().to_owned(), input);
+                            env.insert(t.text(), input);
                         }
                         input
                     }
@@ -2178,7 +2170,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     // a literal lambda does not evaluate its body. Unknown computations
     // in the evaluation prefix must not lend a later expression evidence
     // that the prefix completes.
-    fn known_prefix_value(&self, env: &HashMap<String, Id>, value: &Node) -> bool {
+    fn known_prefix_value(&self, env: &LexicalPorts, value: &Node) -> bool {
         self.member_value(env, value)
             || Self::strict_source_value(value, &|name| {
                 if matches!(name, "true" | "false") {
@@ -2245,12 +2237,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn local_value(
-        &mut self,
-        env: &mut HashMap<String, Id>,
-        item: &Node,
-        now: &mut Id,
-    ) -> Option<()> {
+    fn local_value(&mut self, env: &mut LexicalPorts, item: &Node, now: &mut Id) -> Option<()> {
         use super::super::super::children;
         let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
         let pattern = one(&header, K::Pattern).ok()?;
@@ -2260,7 +2247,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn local_parts(
         &mut self,
-        env: &mut HashMap<String, Id>,
+        env: &mut LexicalPorts,
         item: &Node,
         pattern: Node,
         rhs: Node,
@@ -2355,8 +2342,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             let declared = self.ascribe_binding(&pattern, id, &ty)?;
-            let name = identifier(&head).ok()?;
-            if matches!(name.as_str(), "true" | "false") {
+            let name = identifier_text(&head).ok()?;
+            if matches!(name.as_ref(), "true" | "false") {
                 return None;
             }
             if name != "_" {
@@ -2385,7 +2372,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             if name != "_" {
-                env.insert(name.to_owned(), id);
+                env.insert(name, id);
                 if let Some(bindings) = &mut self.g.simple_value_bindings {
                     bindings.push((item.text_range(), id));
                 }
@@ -2475,7 +2462,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     // A value that another file can read has uses outside this one.
-    fn declared_values(&mut self, item: &Node, pattern: &Node, ports: &HashMap<String, Id>) {
+    fn declared_values(&mut self, item: &Node, pattern: &Node, ports: &LexicalPorts) {
         let Some(at) = self
             .position
             .and_then(|i| self.d.link.map(|link| link.at(i)))
@@ -2492,7 +2479,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn local_values(&mut self, pattern: &Node, ports: &HashMap<String, Id>) {
+    fn local_values(&mut self, pattern: &Node, ports: &LexicalPorts) {
         self.g.name_values(pattern, ports, |_, head| {
             Some(ambiguity::Name::Local(head.clone()))
         });
@@ -2645,7 +2632,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     Step::Functions(group) => self.local_functions(&mut env, group)?,
                 }
             }
-            plan.restore(self.params, &mut env);
+            for key in plan.private() {
+                if let Some(&value) = self.params.get(key) {
+                    env.insert(key, value);
+                } else {
+                    env.remove(key);
+                }
+            }
             return self.scoped(&env).chain_parts(n, operand, now, false);
         }
         self.chain_parts(n, &nodes, now, retain)
@@ -2753,7 +2746,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Group::Prelude(op, first, second) => {
                 let (body, lazy) = self.d.lib.bodies.body(op)?;
                 let mut f = {
-                    let params = HashMap::new();
+                    let params = LexicalPorts::new();
                     let mut declaration = self.scoped(&params);
                     declaration.position = None;
                     declaration.in_arm = false;

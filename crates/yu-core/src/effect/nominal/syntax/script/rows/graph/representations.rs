@@ -399,7 +399,7 @@ impl Cache {
     pub(in super::super) fn bind(
         self: &Arc<Self>,
         body: &Node,
-        params: &HashMap<String, Id>,
+        params: &LexicalPorts,
         shared: &[Vec<usize>],
     ) -> Option<Box<Bindings>> {
         (!params.is_empty() || self.tracks_roles()).then(|| {
@@ -407,7 +407,7 @@ impl Cache {
                 cache: self.clone(),
                 body: offset(body),
                 shared: groups::bind(self.requests.as_deref(), shared),
-                inputs: params.iter().map(|(n, &i)| (n.clone(), i)).collect(),
+                inputs: params.iter().map(|(n, &i)| (n.to_owned(), i)).collect(),
             })
         })
     }

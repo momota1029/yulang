@@ -194,7 +194,7 @@ impl Graph {
     // another row does not imply that it receives the closure.
     pub(in super::super) fn fresh_callbacks(
         &self,
-        params: &HashMap<String, Id>,
+        params: &LexicalPorts,
         body: &Node,
     ) -> Box<[FreshCallback]> {
         if self.closures.bodies.is_empty()
@@ -226,7 +226,7 @@ impl Graph {
                         && let Some(captures) = self.capture_plan(scope, params)
                     {
                         found.push(FreshCallback {
-                            name: name.clone(),
+                            name: name.to_owned(),
                             start: node.text_range().start().into(),
                             local_binding: None,
                             captures,
@@ -238,11 +238,7 @@ impl Graph {
         found.sort_unstable_by(|a, b| (&a.name, a.start).cmp(&(&b.name, b.start)));
         found.into()
     }
-    fn capture_plan(
-        &self,
-        scope: &Scope,
-        params: &HashMap<String, Id>,
-    ) -> Option<Vec<(String, Capture)>> {
+    fn capture_plan(&self, scope: &Scope, params: &LexicalPorts) -> Option<Vec<(String, Capture)>> {
         let mut budget = TREE_LIMIT;
         let mut fields = Vec::with_capacity(scope.captures.len());
         for (name, &id) in &scope.captures {

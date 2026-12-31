@@ -322,7 +322,7 @@ impl Graph {
         d: &Driver<'_>,
         h: &Header,
         f: &Definition,
-        names: &mut HashMap<String, Id>,
+        names: &mut LexicalPorts,
         now: Id,
     ) -> Option<(Id, Id)> {
         let result = h.result.as_ref()?;

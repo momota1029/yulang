@@ -8,7 +8,7 @@ mod replay;
 impl Graph {
     pub(in super::super::super) fn split_bindings(
         &self,
-        bindings: &HashMap<String, Id>,
+        bindings: &LexicalPorts,
     ) -> Option<HashMap<Id, stored::ProjectionScheme>> {
         if bindings.len() < 2
             || self.elements.len() < 2

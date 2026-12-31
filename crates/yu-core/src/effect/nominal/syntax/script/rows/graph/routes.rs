@@ -27,10 +27,7 @@ impl Graph {
     // CallbackState.Transfer. Only a path which forwards a function
     // value can put its code in a different parameter slot. Equal
     // permissions and equal effect rows alone imply no such path.
-    pub(in super::super) fn callback_sources(
-        &self,
-        params: &HashMap<String, Id>,
-    ) -> Box<[CallbackRoute]> {
+    pub(in super::super) fn callback_sources(&self, params: &LexicalPorts) -> Box<[CallbackRoute]> {
         #[cfg(test)]
         let mut trace = observations::formals::Routes::default();
         if params.len() < 3
@@ -89,15 +86,15 @@ impl Graph {
                     #[cfg(test)]
                     trace.second(to, i);
                     if i != to {
-                        sources.push(functions[&i].clone());
+                        sources.push(functions[&i].to_owned());
                     }
                 },
             );
             sources.sort_unstable();
-            let mut adjacent: Vec<_> = edges.iter().map(|i| functions[i].clone()).collect();
+            let mut adjacent: Vec<_> = edges.iter().map(|i| functions[i].to_owned()).collect();
             adjacent.sort_unstable();
             routes.push(CallbackRoute {
-                name: functions[&to].clone(),
+                name: functions[&to].to_owned(),
                 direct: adjacent,
                 sources,
             });

@@ -260,7 +260,7 @@ fn a_live_target_outside_the_replayed_plans_cannot_supply_arguments() {
         },
     );
     assert!(!closed_calls(std::iter::empty(), &plans));
-    let formals = HashMap::from([("n".to_owned(), id)]);
+    let formals = LexicalPorts::from([("n", id)]);
     let binding = target.bind(&site, &formals, &[]).unwrap();
     plans.lambdas.insert(site, Arc::from(binding));
     assert!(closed_calls(std::iter::empty(), &plans));

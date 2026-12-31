@@ -232,13 +232,13 @@ impl Driver<'_> {
         let now = g.row();
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();
-        let mut params = HashMap::new();
+        let mut params = LexicalPorts::new();
         for (name, v) in env.names.iter() {
             let id = match v {
                 Data::Function(f) if let Some(s) = f.inferred.get() => s.instantiate(&mut g),
                 _ => g.constant(v).unwrap_or_else(|| g.port()),
             };
-            params.insert(name.to_owned(), id);
+            params.insert(name, id);
         }
         let locals = HashMap::new();
         let mut src = Source {
