@@ -73,7 +73,15 @@ pub(super) fn run(
     {
         return match rows {
             value::PairRows::Dense(xs) => block.run(xs, values, state, mapped),
-            value::PairRows::Series(w) => block.consume(w.iter(), values, state, mapped),
+            value::PairRows::Series(w) => {
+                if let [seed] = state.as_mut_slice()
+                    && let Some(total) = block.sum(w.fields(), len, values, *seed)
+                {
+                    *seed = total;
+                    return Some(Outcome::Done);
+                }
+                block.consume(w.iter(), values, state, mapped)
+            }
         };
     }
     let mut visits = 0;

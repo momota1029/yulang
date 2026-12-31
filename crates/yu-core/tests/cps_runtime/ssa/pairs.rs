@@ -283,3 +283,38 @@ say: (sum xs, sum ys, ys[256])";
     assert_eq!(out, b"(4294868992, 98733, (155, 0))\n");
     assert_eq!((r.ssa_native_steps, r.ssa_rollbacks), (2 * 32768 + 257, 0));
 }
+
+#[test]
+fn successive_reductions_use_the_visible_origin_and_new_seed_and_captures() {
+    let src = r"my trim rows = case rows:
+    [_, ..inside, _] -> inside
+    _ -> []
+my xs = (0..<257).map: \i -> (std::int::mod (23*i-6000) (-37),i-90)
+my sum rows seed weight =
+    rows.fold seed: \s (x,y) -> s+weight*x+y
+my dot s (x,y) = s-x*y
+my ys = trim (trim xs)
+my a = sum ys 13 5
+my b = xs.fold a dot
+say: (a,b,sum ys b (-3),sum xs b 11)";
+    let rows = (0..257_i64)
+        .map(|i| ((23 * i - 6000) % -37, i - 90))
+        .collect::<Vec<_>>();
+    let sum =
+        |xs: &[(i64, i64)], seed, weight| xs.iter().fold(seed, |s, &(x, y)| s + weight * x + y);
+    let inner = &rows[2..255];
+    let a = sum(inner, 13, 5);
+    let b = rows.iter().fold(a, |s, &(x, y)| s - x * y);
+    let expected = (a, b, sum(inner, b, -3), sum(&rows, b, 11));
+    let r = trial(src, &format!("{expected:?}\n"));
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (2 * 253 + 2 * 257, 0));
+}
+
+#[test]
+fn cancellation_after_overflow_must_still_retry_the_fold() {
+    let src = r"my xs = (0..<131).map: \i -> (i,i)
+my add s (x,y) = s+x-y
+say: xs.fold 9223372036854775800 add";
+    let r = trial(src, "9223372036854775800\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}

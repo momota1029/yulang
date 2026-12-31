@@ -36,11 +36,7 @@ impl V {
             && len < w.source.len - len
             && w.source.dense.get().is_none()
         {
-            let fields = w.source.fields.map(|f| Progression {
-                first: f.numerator(w.start),
-                ..f
-            });
-            return Some((Self::pair_series(fields, len), len));
+            return Some((Self::pair_series(w.fields(), len), len));
         }
         Some((self.clone(), len))
     }
@@ -121,6 +117,14 @@ impl Series {
 }
 
 impl<'a> Window<'a> {
+    // Move the numerator, never the divided value, to the visible origin.
+    pub(in super::super::super) fn fields(self) -> [Progression; 2] {
+        self.source.fields.map(|f| Progression {
+            first: f.numerator(self.start),
+            ..f
+        })
+    }
+
     pub(in super::super::super) fn slice(self, bounds: Range<usize>) -> Option<Self> {
         if bounds.end > self.len || bounds.start > bounds.end {
             return None;
@@ -136,7 +140,8 @@ impl<'a> Window<'a> {
 
     #[inline]
     pub(in super::super::super) fn iter(self) -> impl ExactSizeIterator<Item = [i64; 2]> + 'a {
-        (self.start..self.start + self.len).map(move |i| self.source.at(i))
+        let [mut a, mut b] = self.fields().map(Cursor::new);
+        (0..self.len).map(move |_| [a.take(), b.take()])
     }
 
     pub(in super::super::super) fn contiguous(self) -> Option<&'a [[i64; 2]]> {
@@ -148,6 +153,74 @@ impl<'a> Window<'a> {
             data.dense.set(rows).ok()?;
         }
         data.dense.get()?.get(self.start..self.start + self.len)
+    }
+}
+
+// Walk each numerator in sequence. For a remainder column keep a
+// nonnegative residue even when the signed numerator crosses zero.
+struct Cursor {
+    next: i64,
+    step: i64,
+    finish: Finish,
+}
+
+enum Finish {
+    Plain,
+    Quotient(i64),
+    Remainder {
+        residue: u64,
+        stride: u64,
+        modulus: u64,
+    },
+}
+
+impl Cursor {
+    fn new(field: Progression) -> Self {
+        use real::IntegerDivision::*;
+        let finish = match field.division {
+            None => Finish::Plain,
+            Some((Quotient, d)) => Finish::Quotient(d),
+            Some((Remainder, d)) => {
+                let modulus = d.unsigned_abs();
+                let reduce = |x: i64| i128::from(x).rem_euclid(i128::from(modulus)) as u64;
+                Finish::Remainder {
+                    residue: reduce(field.first),
+                    stride: reduce(field.step),
+                    modulus,
+                }
+            }
+        };
+        Self {
+            next: field.first,
+            step: field.step,
+            finish,
+        }
+    }
+
+    #[inline]
+    fn take(&mut self) -> i64 {
+        let n = self.next;
+        self.next = n.wrapping_add(self.step);
+        match &mut self.finish {
+            Finish::Plain => n,
+            Finish::Quotient(d) => n / *d,
+            Finish::Remainder {
+                residue,
+                stride,
+                modulus,
+            } => {
+                // Both terms are below |d| ≤ 2^63. One subtraction
+                // suffices and the unsigned sum cannot overflow.
+                let (r, m) = (*residue, *modulus);
+                let t = r + *stride;
+                *residue = if t < m { t } else { t - m };
+                if n < 0 && r != 0 {
+                    r.wrapping_sub(m) as i64
+                } else {
+                    r as i64
+                }
+            }
+        }
     }
 }
 
@@ -209,5 +282,46 @@ mod tests {
         }
         assert_eq!(inner.integer_pairs().unwrap(), &expected[52..68]);
         Ok(())
+    }
+
+    #[test]
+    fn sequential_remainders_match_random_access_across_zero_and_extreme_divisors() {
+        for (first, step, len) in [
+            (93, -31, 137),
+            (-257, 41, 232),
+            (0, 0, 97),
+            (i64::MIN, 1, 257),
+            (i64::MAX, -1, 131),
+            (i64::MAX, i64::MIN, 2),
+            (i64::MIN + 1, i64::MAX, 3),
+        ] {
+            for d in [i64::MIN, -317, -3, -1, 1, 2, 37, i64::MAX] {
+                if d == -1 && first == i64::MIN {
+                    continue;
+                }
+                let f = Progression {
+                    first,
+                    step,
+                    division: Some((Remainder, d)),
+                };
+                let g = Progression {
+                    division: Some((Quotient, d)),
+                    ..f
+                };
+                let v = V::pair_series([f, g], len);
+                let PairRows::Series(rows) = v.pair_rows().unwrap() else {
+                    panic!()
+                };
+                for start in [0, 1, len / 2, len] {
+                    let w = rows.slice(start..len).unwrap();
+                    assert_eq!(w.iter().len(), len - start);
+                    for (i, pair) in w.iter().enumerate() {
+                        let n = (first as i128 + step as i128 * (start + i) as i128) as i64;
+                        assert_eq!(pair, [n % d, n / d]);
+                        assert_eq!(Some(pair), w.get(i));
+                    }
+                }
+            }
+        }
     }
 }

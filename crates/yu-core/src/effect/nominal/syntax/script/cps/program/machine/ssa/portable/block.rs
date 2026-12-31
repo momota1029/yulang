@@ -4,6 +4,7 @@
 //! A failed arithmetic check still abandons the entire traversal.
 use super::*;
 mod choice;
+mod sum;
 use choice::Choice;
 
 pub(super) struct Block {
@@ -12,7 +13,8 @@ pub(super) struct Block {
     sink: Sink,
 }
 
-type Steps = SmallVec<[Step; 4]>;
+const MAX_STEPS: usize = 4;
+type Steps = SmallVec<[Step; MAX_STEPS]>;
 
 enum Body {
     Linear(Steps),
@@ -180,7 +182,7 @@ impl Sink {
 
 impl Step {
     fn bind(code: &[(u16, Code)], slot: &impl Fn(Id) -> Option<u8>) -> Option<Steps> {
-        if code.len() > 4 {
+        if code.len() > MAX_STEPS {
             return None;
         }
         let mut steps = Steps::new();
