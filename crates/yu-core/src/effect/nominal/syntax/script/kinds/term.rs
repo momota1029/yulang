@@ -56,7 +56,7 @@ impl Constructor {
         if scope.aliases.unit(ty) {
             return Some(Self::Unit);
         }
-        if let Some((owner, _)) = d.qualified_opt_annotation(ty) {
+        if let Some((owner, _)) = d.qualified_standard_enum(ty) {
             return Some(Self::Enum(owner));
         }
         for part in ty.children().filter(|p| p.kind() == K::TypePathTail) {

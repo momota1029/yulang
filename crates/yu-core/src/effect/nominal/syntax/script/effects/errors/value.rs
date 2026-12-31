@@ -310,9 +310,9 @@ impl Driver<'_> {
         if let Some(tags) = super::super::super::symbols::annotation(ty) {
             return self.expect_symbol(value, &tags, site);
         }
-        let qualified_opt = self.qualified_opt_annotation(ty);
-        let (name, resolved, length) = if let Some((owner, length)) = qualified_opt {
-            ("opt".to_owned(), Some(owner), length)
+        let qualified = self.qualified_standard_enum(ty);
+        let (name, resolved, length) = if let Some((owner, length)) = qualified {
+            (self.types.enum_name(owner).to_owned(), Some(owner), length)
         } else {
             let (resolved, length) = self.annotated_enum(ty).unzip();
             let name = identifier(ty)?;
@@ -321,11 +321,14 @@ impl Driver<'_> {
                 _ => (name, resolved, length.unwrap_or(0)),
             }
         };
-        let valid = if qualified_opt.is_some() || resolved != self.types.owner(&name) {
-            self.all_tags(
-                &value,
-                |tag| matches!(tag, Tag::Enum(key) if Some(key.owner) == resolved),
-            )
+        let valid = if qualified.is_some() || resolved != self.types.owner(&name) {
+            // In addition to ordinary enum keys, error handlers produce
+            // dedicated tags for the installed result family.
+            self.all_tags(&value, |tag| match tag {
+                Tag::Enum(key) => Some(key.owner) == resolved,
+                Tag::Ok(_) | Tag::Err => qualified.is_some() && name == "result",
+                _ => false,
+            })
         } else {
             self.matches_type(&value, &name)
         };

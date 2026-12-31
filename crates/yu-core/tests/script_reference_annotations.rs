@@ -973,6 +973,53 @@ fn the_qualified_option_belongs_to_the_installed_standard_prelude() {
 }
 
 #[test]
+fn qualified_result_uses_both_slots_of_the_installed_enum() {
+    let lib = Prelude::standard().unwrap();
+    let base = r#"pub keep(x:RESULT int str):RESULT int str=x
+keep (result::ok 7)
+keep (result::err "sad")"#;
+    let unqualified = base.replace("RESULT", "result");
+    let (original, types) = lib.inspect_script(unqualified.into()).unwrap();
+    let roots = original.run(&mut vec![], 64).unwrap();
+    assert_eq!(
+        types[0].1.as_deref(),
+        Some("result int str -> result int str")
+    );
+    assert_eq!(roots, ["result::ok 7", r#"result::err "sad""#]);
+    for path in ["std::prelude::result", "std::data::result::result"] {
+        let source = base.replace("RESULT", path);
+        let (script, qualified_types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(types, qualified_types);
+        assert_eq!(script.run(&mut vec![], 64).unwrap(), roots);
+        for bad in [
+            source.replace("ok 7", "ok false"),
+            source.replace(r#"err "sad""#, "err 7"),
+        ] {
+            let inspected = lib.inspect_script(bad.clone().into()).err().unwrap();
+            let compiled = lib.compile_script(bad.into()).err().unwrap();
+            assert_eq!(inspected.cause, Cause::InconsistentTypes);
+            assert_eq!(compiled, inspected);
+        }
+    }
+}
+
+#[test]
+fn custom_prelude_does_not_install_standard_result_paths() {
+    let text = include_str!("../../../lib/std/prelude.yu").replace("prefix(fail)", "prefix(raise)");
+    let custom = Prelude::load(text.into()).unwrap();
+    let base = "pub f(x:RESULT int str):RESULT int str=x\nf (result::ok 7)";
+    let script = custom
+        .compile_script(base.replace("RESULT", "result").into())
+        .unwrap();
+    assert_eq!(script.run(&mut vec![], 64).unwrap(), ["result::ok 7"]);
+    for path in ["std::prelude::result", "std::data::result::result"] {
+        let source = base.replace("RESULT", path);
+        assert!(custom.inspect_script(source.clone().into()).is_err());
+        assert!(custom.compile_script(source.into()).is_err());
+    }
+}
+
+#[test]
 fn named_imports_keep_the_standard_reference_constructor_and_annotation() {
     let lib = Prelude::standard().unwrap();
     for (imports, name) in [

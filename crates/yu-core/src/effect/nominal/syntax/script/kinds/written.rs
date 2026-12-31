@@ -295,11 +295,5 @@ fn direct_enum_owner(d: &Driver<'_>, ty: &Node) -> Option<usize> {
     // Standard companion paths may not have a name in the script's scope.
     // The existing shadow-aware path recognizer distinguishes those paths
     // from a user declaration of the module std.
-    if let Some((owner, _)) = d.qualified_opt_annotation(ty) {
-        Some(owner)
-    } else if d.standard_type_path(ty, ["data", "result", "result"], true) {
-        d.lib.exports.owner("result")
-    } else {
-        None
-    }
+    d.qualified_standard_enum(ty).map(|(owner, _)| owner)
 }
