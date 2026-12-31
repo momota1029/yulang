@@ -119,6 +119,7 @@ impl<'a> Columns<'a> {
         // In ASCII only CR LF can straddle a byte boundary.
         if let [byte] = sep.as_bytes()
             && !matches!(*byte, b'\r' | b'\n')
+            && text.len() <= 128
             && text.is_ascii()
         {
             self.byte = *byte;
@@ -134,9 +135,11 @@ impl<'a> Columns<'a> {
     fn get(&mut self, i: usize) -> Option<&'a str> {
         while i >= self.seen.len() {
             let rest = self.rest.take()?;
-            if let Some((field, tail)) = rest.split_once(char::from(self.byte)) {
-                self.seen.push(field);
-                self.rest = Some(tail);
+            // Like split_with, scan short ASCII fields directly.
+            // Both sides of each non-CR/LF delimiter are boundaries.
+            if let Some(at) = rest.as_bytes().iter().position(|&b| b == self.byte) {
+                self.seen.push(&rest[..at]);
+                self.rest = Some(&rest[at + 1..]);
             } else {
                 self.seen.push(rest);
             }
