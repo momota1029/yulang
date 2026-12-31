@@ -1,0 +1,219 @@
+--- crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
++++ crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
+@@ -338,2 +338,5 @@
+-            match op {
+-                Copy(dst, x) => self.write(dst, self.read(x)?),
++            // Share one inlined register write across single-result instructions.
++            // Operations that manage their own window or transfer control continue
++            // directly, after completing any additional work on their registers.
++            let (dst, value) = match op {
++                Copy(dst, x) => (dst, self.read(x)?),
+@@ -351,0 +355 @@
++                    continue;
+@@ -356,0 +361,13 @@
++                    continue;
++                }
++                Case(src, arm, miss) => {
++                    self.case(src, &self.p.cases[arm as usize], miss)?;
++                    continue;
++                }
++                ListCase(dst, src, test, miss) => {
++                    self.list_case(dst, src, test, miss)?;
++                    continue;
++                }
++                Jump(to) => {
++                    self.pc = to;
++                    continue;
+@@ -358,3 +374,0 @@
+-                Case(src, arm, miss) => self.case(src, &self.p.cases[arm as usize], miss)?,
+-                ListCase(dst, src, test, miss) => self.list_case(dst, src, test, miss)?,
+-                Jump(to) => self.pc = to,
+@@ -364,0 +379 @@
++                    continue;
+@@ -373,0 +389 @@
++                    continue;
+@@ -375 +391 @@
+-                Not(dst, x) => self.write(dst, V::Bit(!self.read_bit(x)?)),
++                Not(dst, x) => (dst, V::Bit(!self.read_bit(x)?)),
+@@ -423 +439 @@
+-                    self.write(dst, value::binary(op, left, right)?);
++                    (dst, value::binary(op, left, right)?)
+@@ -445 +461 @@
+-                    self.write(
++                    (
+@@ -455 +471 @@
+-                    );
++                    )
+@@ -463,4 +479 @@
+-                    self.write(dst, callee);
+-                }
+-                Sibling(dst, leader, id) => {
+-                    self.write(dst, self.read(leader)?.sibling(id)?);
++                    (dst, callee)
+@@ -467,0 +481 @@
++                Sibling(dst, leader, id) => (dst, self.read(leader)?.sibling(id)?),
+@@ -493,0 +508 @@
++                    continue;
+@@ -512 +527 @@
+-                    self.write(dst, result);
++                    (dst, result)
+@@ -565,0 +581 @@
++                    continue;
+@@ -574,0 +591,5 @@
++                    continue;
++                }
++                Enter(table, width) => {
++                    self.install(table, width, 0);
++                    continue;
+@@ -576 +596,0 @@
+-                Enter(table, width) => self.install(table, width, 0),
+@@ -581 +601 @@
+-                    self.write(dst, V::Label(*installation));
++                    (dst, V::Label(*installation))
+@@ -587,0 +608 @@
++                    continue;
+@@ -589,0 +611,13 @@
++                    continue;
++                }
++                Leave(x) => {
++                    self.leave(self.read(x)?)?;
++                    continue;
++                }
++                Forward(width, table, key) => {
++                    self.forward(width, table, key)?;
++                    continue;
++                }
++                Send(dst, key, x) => {
++                    self.send(dst, key, self.read(x)?, 0)?;
++                    continue;
+@@ -591,3 +624,0 @@
+-                Leave(x) => self.leave(self.read(x)?)?,
+-                Forward(width, table, key) => self.forward(width, table, key)?,
+-                Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,
+@@ -604,0 +636 @@
++                    continue;
+@@ -614,0 +647 @@
++                    continue;
+@@ -620 +653 @@
+-                    self.write(dst, v);
++                    (dst, v)
+@@ -622 +655 @@
+-                Width(dst, id) => self.write(dst, self.width(&self.p.widths[id as usize])?),
++                Width(dst, id) => (dst, self.width(&self.p.widths[id as usize])?),
+@@ -642 +675 @@
+-                    self.write(dst, widened);
++                    (dst, widened)
+@@ -648 +681 @@
+-                    self.write(dst, x);
++                    (dst, x)
+@@ -652,0 +686 @@
++                    continue;
+@@ -662 +696,5 @@
+-                    self.write(dst, v);
++                    (dst, v)
++                }
++                Unpack(dst, x, n) => {
++                    self.unpack(dst, x, n)?;
++                    continue;
+@@ -664 +701,0 @@
+-                Unpack(dst, x, n) => self.unpack(dst, x, n)?,
+@@ -672 +709 @@
+-                    self.write(dst, v);
++                    (dst, v)
+@@ -698 +735 @@
+-                    self.write(dst, value);
++                    (dst, value)
+@@ -702 +739 @@
+-                    self.write(dst, range);
++                    (dst, range)
+@@ -706 +743,5 @@
+-                    self.write(dst, range);
++                    (dst, range)
++                }
++                Replace(dst, x) => {
++                    self.regs[self.base + dst as usize] = self.read(x)?;
++                    continue;
+@@ -708 +748,0 @@
+-                Replace(dst, x) => self.regs[self.base + dst as usize] = self.read(x)?,
+@@ -715,0 +756,17 @@
++                    continue;
++                }
++                Reduce(fun, acc) => {
++                    self.traverse_numeric::<false>(fun, acc)?;
++                    continue;
++                }
++                Map(fun, acc) => {
++                    self.traverse_numeric::<true>(fun, acc)?;
++                    continue;
++                }
++                Batch(id) => {
++                    self.batch(&self.p.plans[id as usize])?;
++                    continue;
++                }
++                Bounds => {
++                    self.skip_silent_loop()?;
++                    continue;
+@@ -717,4 +773,0 @@
+-                Reduce(fun, acc) => self.traverse_numeric::<false>(fun, acc)?,
+-                Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
+-                Batch(id) => self.batch(&self.p.plans[id as usize])?,
+-                Bounds => self.skip_silent_loop()?,
+@@ -722,0 +776 @@
++                    continue;
+@@ -725 +779,5 @@
+-                    let V::Small(i) = self.read(i)? else {
++                    let i = match i {
++                        Src::Local(j) | Src::Take(j) => &self.regs[self.base + j as usize],
++                        _ => &self.read(i)?,
++                    };
++                    let V::Small(i) = *i else {
+@@ -728 +786,6 @@
+-                    let seq = self.read(seq)?;
++                    // The item is owned before writing the destination, even
++                    // if that write removes the sequence from the window.
++                    let seq = match seq {
++                        Src::Local(j) | Src::Take(j) => &self.regs[self.base + j as usize],
++                        _ => &self.read(seq)?,
++                    };
+@@ -741,0 +805 @@
++                    continue;
+@@ -750,0 +815 @@
++                    continue;
+@@ -757,0 +823 @@
++                    continue;
+@@ -778 +843,0 @@
+-                        self.write(dst, v);
+@@ -782,0 +848 @@
++                        (dst, v)
+@@ -784 +850 @@
+-                        self.write(dst, self.regs[i].clone());
++                        (dst, self.regs[i].clone())
+@@ -787 +853,4 @@
+-                Store(r, x, path) => self.store(r, x, path)?,
++                Store(r, x, path) => {
++                    self.store(r, x, path)?;
++                    continue;
++                }
+@@ -790 +859 @@
+-                    self.write(dst, patched);
++                    (dst, patched)
+@@ -794 +863,2 @@
+-            }
++            };
++            self.write(dst, value);
+--- crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/state.rs
++++ crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/state.rs
+@@ -34 +33,0 @@
+-        let value = self.read(x)?;
+@@ -35,0 +35,11 @@
++        // An integer-to-integer assignment has no width conversion. Read the
++        // source first, since it can refer to the very slot being replaced.
++        if steps.is_empty()
++            && let Src::Local(j) | Src::Take(j) = x
++            && let V::Small(n) = self.regs[self.base + j as usize]
++            && let V::Small(slot) = &mut self.regs[i]
++        {
++            *slot = n;
++            return Ok(());
++        }
++        let value = self.read(x)?;

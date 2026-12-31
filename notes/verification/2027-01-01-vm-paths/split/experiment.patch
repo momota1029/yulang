@@ -1,0 +1,353 @@
+--- crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
++++ crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
+@@ -16,0 +17 @@
++mod dispatch;
+@@ -340,13 +341 @@
+-                Publish(i, x) => {
+-                    let mut v = self.read(x)?;
+-                    if let Some(Some(target)) = self.p.initial.get(i as usize) {
+-                        if matches!(v, V::Reference(_)) {
+-                            let pos = self.cell(x)?;
+-                            let initial = std::mem::replace(&mut self.regs[pos], V::Unit);
+-                            self.regs[pos] = initial.widen(Some(target))?;
+-                        } else {
+-                            v = v.widen(Some(target))?;
+-                        }
+-                    }
+-                    self.globals[i as usize] = Some(v);
+-                }
++                Publish(i, x) => self.publish(i, x)?,
+@@ -366,9 +355 @@
+-                Recognize(dst, x, rule) => {
+-                    let text = self.read(x)?;
+-                    if let Some(captures) = self.p.rules[rule as usize].whole(text.text()?) {
+-                        self.write(dst, V::Bit(true));
+-                        self.regs.extend(captures.into_iter().map(V::capture));
+-                    } else {
+-                        self.write(dst, V::Bit(false))
+-                    }
+-                }
++                Recognize(dst, x, rule) => self.recognize(dst, x, rule)?,
+@@ -396,68 +377 @@
+-                    let mut right = self.consume(y)?;
+-                    let mut left = self.consume(x)?;
+-                    if matches!(op, Arithmetic::Eq)
+-                        && let Some(id) = self.comparison(&mut left, &mut right)
+-                    {
+-                        let start = self.regs.len();
+-                        self.regs.extend([V::Unit, left, right]);
+-                        self.enter(
+-                            dst,
+-                            V::Function(id),
+-                            id,
+-                            start,
+-                            self.boundaries,
+-                            CallMode::default(),
+-                        )?;
+-                        continue;
+-                    }
+-                    if matches!(op, Arithmetic::Add) {
+-                        if left.is_list() && right.is_list() {
+-                            self.append_lists(dst, left, right)?;
+-                            continue;
+-                        }
+-                        if left.text().is_ok() && right.text().is_ok() {
+-                            self.append_text(dst, left, right)?;
+-                            continue;
+-                        }
+-                    }
+-                    self.write(dst, value::binary(op, left, right)?);
+-                }
+-                Closure(dst, function, up) => {
+-                    if matches!(self.p.functions[function as usize].entry, Entry::Reply(_))
+-                        && let &[x] = up.slice(self.p)
+-                        && let V::Resume(k) = self.read(x)?
+-                    {
+-                        if TRACE {
+-                            self.report.delayed_resumes += 1;
+-                        }
+-                        self.write(dst, V::Suspended(function, k));
+-                        continue;
+-                    }
+-                    let owners = self.lexical_owners();
+-                    if up.count == 0 && owners.is_empty() {
+-                        self.write(dst, V::Function(function));
+-                        continue;
+-                    }
+-                    if TRACE {
+-                        self.report.closures += 1
+-                    }
+-                    let captures = self.gather(up)?;
+-                    self.write(
+-                        dst,
+-                        V::Closure(
+-                            function,
+-                            Rc::new(value::Closure {
+-                                owners,
+-                                captures,
+-                                guard: None,
+-                            }),
+-                        ),
+-                    );
+-                }
+-                SelectWidths(dst, source, slots) => {
+-                    let mut callee = self.read(source)?;
+-                    callee.select_widths(self.p, self.gather(slots)?)?;
+-                    if TRACE {
+-                        self.report.closures += 1;
+-                    }
+-                    self.write(dst, callee);
++                    self.general_binary(dst, op, x, y)?;
+@@ -464,0 +379,2 @@
++                Closure(dst, function, up) => self.make_closure(dst, function, up)?,
++                SelectWidths(dst, source, slots) => self.select_widths(dst, source, slots)?,
+@@ -583,6 +499 @@
+-                Addressed(dst, key, target, x) => {
+-                    let V::Label(label) = self.read(target)? else {
+-                        return Err(Invalid);
+-                    };
+-                    self.addressed(dst, key, label, self.read(x)?)?;
+-                }
++                Addressed(dst, key, target, x) => self.send_to(dst, key, target, x)?,
+@@ -594,28 +505,3 @@
+-                Throw(dst, x) => {
+-                    let V::Variant(data, _) = self.read(x)? else {
+-                        return Err(Invalid);
+-                    };
+-                    let (tag, payload) = Rc::unwrap_or_clone(data);
+-                    self.send(
+-                        dst,
+-                        tag.error.ok_or(Invalid)?,
+-                        payload.unwrap_or(V::Unit),
+-                        0,
+-                    )?;
+-                }
+-                Write(x, newline) => {
+-                    self.read(x)?.show(&mut self.output)?;
+-                    if newline {
+-                        self.output.push('\n')
+-                    }
+-                    if let Some(host) = &mut self.invocation {
+-                        host.write(&self.output)?;
+-                        self.output.clear();
+-                    }
+-                }
+-                Format(dst, x, fmt) => {
+-                    let v = self
+-                        .read(x)?
+-                        .display(fmt.map(|i| &self.p.formats[i as usize]))?;
+-                    self.write(dst, v);
+-                }
++                Throw(dst, x) => self.raise(dst, x)?,
++                Write(x, newline) => self.write_output(x, newline)?,
++                Format(dst, x, fmt) => self.format_value(dst, x, fmt)?,
+@@ -624,19 +510 @@
+-                    let tag = match self.read(source)? {
+-                        V::Minimum(Base::Int) => None,
+-                        V::Minimum(b) => Some(b),
+-                        V::Width(_, tag) => tag,
+-                        _ => return Err(Invalid),
+-                    };
+-                    let value = self.read(x)?;
+-                    let widened = match (tag, &value) {
+-                        (Some(b), V::Small(_)) => value.widen(Some(&Shape::Number(b)))?,
+-                        (Some(b), V::Scalar(v)) if v.kind() != b && v.kind().below(b) => {
+-                            value.widen(Some(&Shape::Number(b)))?
+-                        }
+-                        (
+-                            Some(Base::Float),
+-                            V::List(..) | V::Variant(..) | V::Node(_) | V::WideNode(_),
+-                        ) if comparison => V::CompareReal(Rc::new(value)),
+-                        _ => value,
+-                    };
+-                    self.write(dst, widened);
++                    self.widen_value(dst, x, source, comparison)?
+--- /dev/null
++++ crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/dispatch.rs
+@@ -0,0 +1,186 @@
++//! Complete a single instruction after the dispatch loop advances the PC.
++//! Keep larger operations out of the loop without making common operands
++//! pay for another source dispatch. A text-heavy program may run these
++//! frequently, so keep the normal calling convention.
++use super::*;
++
++impl<const TRACE: bool> Machine<'_, TRACE> {
++    #[inline(never)]
++    pub(super) fn publish(&mut self, i: u32, x: Src) -> Run<()> {
++        let mut v = self.read(x)?;
++        if let Some(Some(target)) = self.p.initial.get(i as usize) {
++            if matches!(v, V::Reference(_)) {
++                let pos = self.cell(x)?;
++                let initial = std::mem::replace(&mut self.regs[pos], V::Unit);
++                self.regs[pos] = initial.widen(Some(target))?;
++            } else {
++                v = v.widen(Some(target))?;
++            }
++        }
++        self.globals[i as usize] = Some(v);
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn recognize(&mut self, dst: u32, x: Src, rule: u32) -> Run<()> {
++        let text = self.read(x)?;
++        if let Some(captures) = self.p.rules[rule as usize].whole(text.text()?) {
++            self.write(dst, V::Bit(true));
++            self.regs.extend(captures.into_iter().map(V::capture));
++        } else {
++            self.write(dst, V::Bit(false))
++        }
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn select_widths(&mut self, dst: u32, source: Src, slots: Args) -> Run<()> {
++        let mut callee = self.read(source)?;
++        callee.select_widths(self.p, self.gather(slots)?)?;
++        if TRACE {
++            self.report.closures += 1;
++        }
++        self.write(dst, callee);
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn raise(&mut self, dst: u32, x: Src) -> Run<()> {
++        let V::Variant(data, _) = self.read(x)? else {
++            return Err(Invalid);
++        };
++        let (tag, payload) = Rc::unwrap_or_clone(data);
++        self.send(
++            dst,
++            tag.error.ok_or(Invalid)?,
++            payload.unwrap_or(V::Unit),
++            0,
++        )
++    }
++
++    #[inline(never)]
++    pub(super) fn write_output(&mut self, x: Src, newline: bool) -> Run<()> {
++        self.read(x)?.show(&mut self.output)?;
++        if newline {
++            self.output.push('\n')
++        }
++        if let Some(host) = &mut self.invocation {
++            host.write(&self.output)?;
++            self.output.clear();
++        }
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn format_value(&mut self, dst: u32, x: Src, fmt: Option<u32>) -> Run<()> {
++        let v = self
++            .read(x)?
++            .display(fmt.map(|i| &self.p.formats[i as usize]))?;
++        self.write(dst, v);
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn widen_value(
++        &mut self,
++        dst: u32,
++        x: Src,
++        source: Src,
++        comparison: bool,
++    ) -> Run<()> {
++        let tag = match self.read(source)? {
++            V::Minimum(Base::Int) => None,
++            V::Minimum(b) => Some(b),
++            V::Width(_, tag) => tag,
++            _ => return Err(Invalid),
++        };
++        let value = self.read(x)?;
++        let widened = match (tag, &value) {
++            (Some(b), V::Small(_)) => value.widen(Some(&Shape::Number(b)))?,
++            (Some(b), V::Scalar(v)) if v.kind() != b && v.kind().below(b) => {
++                value.widen(Some(&Shape::Number(b)))?
++            }
++            (Some(Base::Float), V::List(..) | V::Variant(..) | V::Node(_) | V::WideNode(_))
++                if comparison =>
++            {
++                V::CompareReal(Rc::new(value))
++            }
++            _ => value,
++        };
++        self.write(dst, widened);
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn general_binary(&mut self, dst: u32, op: Arithmetic, x: Src, y: Src) -> Run<()> {
++        let mut right = self.consume(y)?;
++        let mut left = self.consume(x)?;
++        if matches!(op, Arithmetic::Eq)
++            && let Some(id) = self.comparison(&mut left, &mut right)
++        {
++            let start = self.regs.len();
++            self.regs.extend([V::Unit, left, right]);
++            return self.enter(
++                dst,
++                V::Function(id),
++                id,
++                start,
++                self.boundaries,
++                CallMode::default(),
++            );
++        }
++        if matches!(op, Arithmetic::Add) {
++            if left.is_list() && right.is_list() {
++                return self.append_lists(dst, left, right);
++            }
++            if left.text().is_ok() && right.text().is_ok() {
++                return self.append_text(dst, left, right);
++            }
++        }
++        self.write(dst, value::binary(op, left, right)?);
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn make_closure(&mut self, dst: u32, function: u32, up: Args) -> Run<()> {
++        if matches!(self.p.functions[function as usize].entry, Entry::Reply(_))
++            && let &[x] = up.slice(self.p)
++            && let V::Resume(k) = self.read(x)?
++        {
++            if TRACE {
++                self.report.delayed_resumes += 1;
++            }
++            self.write(dst, V::Suspended(function, k));
++            return Ok(());
++        }
++        let owners = self.lexical_owners();
++        if up.count == 0 && owners.is_empty() {
++            self.write(dst, V::Function(function));
++            return Ok(());
++        }
++        if TRACE {
++            self.report.closures += 1
++        }
++        let captures = self.gather(up)?;
++        self.write(
++            dst,
++            V::Closure(
++                function,
++                Rc::new(value::Closure {
++                    owners,
++                    captures,
++                    guard: None,
++                }),
++            ),
++        );
++        Ok(())
++    }
++
++    #[inline(never)]
++    pub(super) fn send_to(&mut self, dst: u32, key: usize, target: Src, x: Src) -> Run<()> {
++        let V::Label(label) = self.read(target)? else {
++            return Err(Invalid);
++        };
++        self.addressed(dst, key, label, self.read(x)?)
++    }
++}

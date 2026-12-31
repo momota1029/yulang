@@ -1,0 +1,17 @@
+variant	selected	shared	common_different_rank	binary	found	pages
+after	3615	3442	1758	yuami	3615	1796
+after	3615	3442	1758	yuami-ordered	3615	857
+after	3615	3442	1758	run-cold-base	3576	1717
+after	3615	3442	1758	run-cold-full	3576	860
+normal	3616	3442	1758	yuami	3616	1787
+normal	3616	3442	1758	yuami-ordered	3616	864
+normal	3616	3442	1758	run-cold-base	3577	1705
+normal	3616	3442	1758	run-cold-full	3577	849
+before	3608	3438	1952	yuami	3608	1782
+before	3608	3438	1952	yuami-ordered	3608	869
+before	3608	3438	1952	run-cold-base	3569	1691
+before	3608	3438	1952	run-cold-full	3569	852
+latest	3609	3438	1952	yuami	3609	1779
+latest	3609	3438	1952	yuami-ordered	3609	856
+latest	3609	3438	1952	run-cold-base	3570	1698
+latest	3609	3438	1952	run-cold-full	3570	858

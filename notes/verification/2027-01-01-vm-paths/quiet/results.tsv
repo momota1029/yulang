@@ -1,0 +1,5 @@
+comparison	group	cases	wall	cpu	min	max	held_out
+plain-base-10	cli	6	0.9107	0.9466	0.7924	0.9964	0.9107
+plain-base-6	cli	6	0.9702	0.9667	0.9419	0.9817	0.9702
+plain-full-10	cli	6	0.9842	1.0295	0.8991	1.0504	0.9842
+plain-full-6	cli	6	1.0223	1.0255	0.9979	1.0557	1.0223
