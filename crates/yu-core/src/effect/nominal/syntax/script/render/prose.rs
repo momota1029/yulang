@@ -22,7 +22,7 @@ impl Driver<'_> {
         // The text slot may initially be empty. A format that cannot draw
         // text must still pass the ordinary compiler on its actual input.
         self.attached
-            .renderer("render_inline")
+            .renderer("render_inline", n)
             .ok_or_else(|| unsupported(n))?;
         // One loop body per manuscript, even when most gaps are empty.
         // At entry to gap i exactly i fixed blocks have been drawn.

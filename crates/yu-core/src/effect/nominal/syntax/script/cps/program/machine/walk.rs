@@ -59,7 +59,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let outcome = match exit {
             Exit::Return(value) => {
                 if let Some(Handler::Resume { key, .. }) = plan.handler {
-                    self.ssa_commit(key, requests, 0, state)?;
+                    self.ssa_commit(key, requests, 0, Some(state))?;
                 }
                 self.publish_walk(cells);
                 Some(self.returned(value))

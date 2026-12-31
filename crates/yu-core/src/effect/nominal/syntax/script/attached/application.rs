@@ -63,7 +63,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         if method == "render"
             && let Data::Manuscript(position) = key
-            && self.attached.manuscript_renderer().is_some()
+            && self.attached.manuscript_renderer(site).is_some()
         {
             return self.draw_manuscript(env, value, position, site);
         }
@@ -90,11 +90,14 @@ impl Driver<'_> {
                         None,
                     ),
                 };
-                let label = delegate.as_ref().map_or(method, |d| &d.method);
+                let (label, named) = delegate
+                    .as_ref()
+                    .map_or((method, site), |d| (&d.method, &d.site));
                 key = key.represented();
                 let tag = self.collection_element(&key, site);
                 let (entry, rule, role, base) =
-                    self.attached.select_with(owner, label, &key, site, tag)?;
+                    self.attached
+                        .select_with(owner, (label, named), &key, site, tag)?;
                 let child = if let Some(facts) = &mut self.cps {
                     let site = delegate.as_ref().map_or(site, |d| &d.site);
                     let old = std::mem::replace(&mut facts.active, parent);
@@ -244,7 +247,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let (signature, _) = self
             .attached
-            .signature(method)
+            .signature(method, site)
             .ok_or_else(|| unsupported(site))?;
         self.selected_unary(
             scope,
@@ -579,7 +582,7 @@ impl Catalog {
         let key = one(tail, K::OperatorChain).ok()?;
         let method = identifier(method).ok()?;
         let field = identifier(field).ok()?;
-        let (role, _) = self.signature(&method)?;
+        let (role, _) = self.signature(&method, site)?;
         let fields = self.layouts.get(&body.owner)?.fields.as_ref()?;
         let parameter = |field: &str| {
             let (_, Column::Parameter(i)) = fields.iter().find(|(name, _)| name == field)? else {

@@ -176,7 +176,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                     continue;
                 }
                 Send(dst, key, x) => {
-                    let v = self.read(k, x)?.id()?;
+                    let v = self.read(k, x)?;
                     (dst, self.resume(k, key, v)?)
                 }
                 Build(dst, product) => (dst, self.product(k, product)?),

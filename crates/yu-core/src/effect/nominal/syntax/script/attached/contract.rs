@@ -42,6 +42,8 @@ impl Command {
 
 #[derive(Clone, Default)]
 pub(in super::super) struct Contract {
+    // §2.2. The bands whose files can select or implement the member.
+    pub access: Access,
     pub value: Option<Base>,
     // Occurrences of the role's own parameter are shared with the
     // receiver, even while its dictionary remains open.

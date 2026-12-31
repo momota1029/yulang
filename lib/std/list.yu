@@ -1,6 +1,6 @@
 pub role Index 'container 'key:
     type value
-    our container.index: 'key -> value
+    pub container.index: 'key -> value
 
 impl Index (list 'a) int:
     type value = 'a

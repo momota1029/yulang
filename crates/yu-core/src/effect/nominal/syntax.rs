@@ -7,6 +7,7 @@ use yu_syntax::{
     SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
 };
 
+mod access;
 mod acts;
 mod aliases;
 mod binders;

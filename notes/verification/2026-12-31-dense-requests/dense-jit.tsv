@@ -1,0 +1,14 @@
+case	steps	native	requests	stops	rollbacks	trace_local	trace_native	trace_stops
+double	2048	2048	4096	0	0	0	0	0
+every1	2048	2048	2048	0	0	0	0	1
+every2	2048	2048	1024	0	0	0	0	1
+every64	2048	2048	32	0	0	0	0	1
+fold	2048	2048	2048	0	0	0	0	0
+intOnlySaved	2048	2048	2048	0	0	0	0	0
+intOnlyWord	2048	2048	2048	0	0	0	0	0
+intStateSaved	2048	2048	2048	0	0	0	0	0
+intStateWord	2048	2048	2048	0	0	0	0	0
+unitOnlySaved	2048	2048	2048	0	0	0	0	0
+unitOnlyWord	2048	2048	2048	0	0	0	0	0
+unitStateSaved	2048	2048	2048	0	0	0	0	0
+unitStateWord	2048	2048	2048	0	0	0	0	0

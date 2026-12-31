@@ -1754,6 +1754,22 @@ role の早期選択を避ける保守的な判定は、従来どおり通常の
 別 band の `act` を含むプログラム全体の register CPS への変換と、任意の companion member の
 再公開・型や role の可視性一般はこの検査によって拡張しない。
 
+`struct` と `type` の `with:` の method、`role` の member（receiver の無いものを含む）にも、
+[§2.2](../../spec/02-declarations.md) に従って同じ条件を適用する。宣言した band と名前を読む位置の band を比べ、
+異なれば `our` の member を候補から除く。候補を作る全ての入口、すなわち点による選択、比較の演算子、
+role の証拠の選択、描画の role、`impl` の本体の照合で、同じ比較を使う。
+受け手の型が後から決まる `x.label` でも、位置は `x.label` を書いた本体のもので、呼び出し側のものではない。
+標準ライブラリのソースを読む位置からは、どの band の member も候補にする。`for` と `Fold` の default は
+標準ライブラリの本体で `fold` を選ぶため、利用者の `our` の `fold` をここで除くと、一つのファイルのプログラムも動かない。
+
+一つの名前を持つ role が複数あっても、位置から見えるものが一つなら曖昧にしない。`impl` は、その位置から見えない member を
+未知の名前として断り、default がなければ不足を報告する。default の本体は `role` を宣言した band の位置で読むため、
+実装する側から見えない member も使える。
+
+除いた候補は、宣言されていない場合と同じ扱いになる。推論が作る制約、選ばれた method の型と効果、辞書の内容は変わらないので、
+ここでも核の規則は加えない。比較の位置と全ての入口を覆ったことは Rust のテストと
+[確認スクリプト](../verification/member-band-visibility/check.py) で確かめているだけで、証明はない。
+
 `use ask::*` のように operation を開く形、`use bad::*` で開いた `error` の variant、`enum` への `impl` と `with:`、
 `enum` からの `cast`、`error` と `act` の引数に書いた構造体と `enum` は、一つのファイルでも現在の実装では受け付けない。
 

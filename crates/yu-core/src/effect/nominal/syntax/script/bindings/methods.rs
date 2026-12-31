@@ -10,7 +10,7 @@ impl Driver<'_> {
         f: &Definition,
         site: &Node,
     ) -> bool {
-        f.visible_at(site)
+        f.visible_at(site, &self.attached.bands)
             && (!owner.is_empty()
                 || self
                     .link

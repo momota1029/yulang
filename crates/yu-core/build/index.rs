@@ -40,7 +40,7 @@ pub fn compile(prelude: &str, source: &str) -> Check<String> {
         ":",
         "type",
         "value",
-        "our",
+        "pub",
         receiver,
         ".",
         "index",

@@ -82,7 +82,7 @@ impl Template {
     fn bind<'a, const T: bool>(&self, m: &'a Machine<'_, T>) -> Option<Inputs<'a>> {
         let state = match self.handler {
             None => 0,
-            Some(Handler::Resume { key, table }) => m.ssa_seed(key, table)?,
+            Some(Handler::Resume { key, table }) => m.ssa_seed(key, table)??,
             Some(Handler::Abort { key, table }) => {
                 if m.abortive_table(key)? != table {
                     return None;

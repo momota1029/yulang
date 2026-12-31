@@ -109,6 +109,7 @@ pub(super) struct Link {
     effects: HashMap<String, effects::Effect>,
     effect_names: Rc<effects::Names>,
     pub annotations: Rc<HashMap<Node, StructureAnnotation>>,
+    pub bands: super::access::Bands,
     imported_reference: bool,
     type_alias_names: HashSet<String>,
     // The module and the name of each transparent alias that is exported.
@@ -1709,6 +1710,12 @@ impl Loader<'_> {
             ..Default::default()
         });
         self.link.module_bodies.insert(root.clone(), id);
+        // An inline module belongs to the tree of its enclosing file.
+        if root.parent().is_none()
+            && let Some(band) = self.link.scopes[id].band
+        {
+            self.link.bands.insert(root.clone(), band);
+        }
         if sites.infixes.active() || sites.infixes.has_imports() {
             self.link
                 .infixes

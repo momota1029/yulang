@@ -717,7 +717,7 @@ impl Driver<'_> {
             && let Some(f) = self
                 .methods
                 .get(name, key)
-                .filter(|f| f.visible_at(site))
+                .filter(|f| f.visible_at(site, &self.attached.bands))
                 .cloned()
         {
             if let Some(c) = &mut self.cps {
@@ -1669,12 +1669,12 @@ impl Driver<'_> {
         let display = self.decisions.display_plans.contains(t);
         let unary = self
             .attached
-            .signature(key)
+            .signature(key, t)
             .filter(|(s, _)| s.unary.is_some())
             .map(|(_, c)| (c.ordinary.is_some() || c.receiver_input, c.projected_pair));
         let standard_debug = |d: &Self| d.lib.standard_entry && d.has_debug(&v);
         let member = if self.decisions.keyed_plans.contains(t) {
-            if self.attached.has(key) {
+            if self.attached.has(key, t) {
                 Some(Member::Attached)
             } else {
                 Some(Member::Index)
@@ -1702,10 +1702,10 @@ impl Driver<'_> {
             return Err(error(t, Cause::Ambiguous("Fold".into())));
         } else if let Some(ty) = self.companion(&v)?
             && let Some(f) = self.methods.get(ty, key)
-            && f.visible_at(t)
+            && f.visible_at(t, &self.attached.bands)
         {
             Some(Member::Function(f.clone()))
-        } else if let Some(path) = self.fold_default(key) {
+        } else if let Some(path) = self.fold_default(key, t) {
             let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;
             self.load_library(module)?;
             Some(Member::Default(
@@ -1714,13 +1714,13 @@ impl Driver<'_> {
                     .ok_or_else(|| unsupported(t))?
                     .clone(),
             ))
-        } else if self.attached.fold_method(key) {
+        } else if self.attached.fold_method(key, t) {
             Some(Member::Fold)
-        } else if self.attached.index_method(key) {
+        } else if self.attached.index_method(key, t) {
             Some(Member::Index)
-        } else if let Some(op) = self.attached.arithmetic(key) {
+        } else if let Some(op) = self.attached.arithmetic(key, t) {
             Some(Member::Arithmetic(op))
-        } else if unary.is_some() || self.attached.has(key) && self.attached.keyed_receiver(&v) {
+        } else if unary.is_some() || self.attached.has(key, t) && self.attached.keyed_receiver(&v) {
             Some(Member::Attached)
         } else if key == "throw"
             && matches!(

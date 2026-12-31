@@ -65,7 +65,7 @@ impl Wave {
         };
         let (mut owners, others): (Vec<_>, Vec<_>) = types
             .into_iter()
-            .partition(|ty| owns(d, ty, name, Some(&dot.node)));
+            .partition(|ty| owns(d, ty, name, &dot.node, false));
         let module = d.casts.module(&dot.node);
         match owners.len() {
             0 => Choice::Keep,
@@ -119,7 +119,9 @@ pub(super) fn select_supplied_lists(
             g.enter_module(&dot.node);
             let method = scheme.instantiate(g);
             dot.apply_method(g, method);
-        } else if d.attached.fold_method(name) && d.open_method(name, &dot.node).is_none() {
+        } else if d.attached.fold_method(name, &dot.node)
+            && d.open_method(name, &dot.node).is_none()
+        {
             g.enter_module(&dot.node);
             dot.apply_fold(g);
         } else {
@@ -137,12 +139,12 @@ pub(super) fn possible(d: &Driver<'_>, site: &Node, name: &str) -> bool {
         && !d.effects.catalog.has_method_at(name, site)
         && !matches!(name, "get" | "run" | "update" | "throw")
         && (printed(d, name) || d.open_method(name, site).is_none())
-        && d.fold_default(name).is_none()
-        && !d.attached.fold_method(name)
-        && !d.attached.index_method(name)
+        && d.fold_default(name, site).is_none()
+        && !d.attached.fold_method(name, site)
+        && !d.attached.index_method(name, site)
         && d.casts
             .targets(d.casts.module(site))
-            .any(|to| owns(d, to, name, None))
+            .any(|to| owns(d, to, name, site, true))
 }
 
 pub(super) fn ambiguous(d: &Driver<'_>, dot: &Dot, types: &[String]) -> Diagnostic {
@@ -177,19 +179,19 @@ fn printed(d: &Driver<'_>, name: &str) -> bool {
     name == "say" || formatting_role(d, name).is_some()
 }
 
-// A member that is private at `site` is no candidate.
-fn owns(d: &Driver<'_>, ty: &str, name: &str, site: Option<&Node>) -> bool {
+// A member that is private at `site` is a candidate only with `private`.
+fn owns(d: &Driver<'_>, ty: &str, name: &str, site: &Node, private: bool) -> bool {
     let scalar = Base::from_name(ty);
     let field = d
         .shapes
         .get(ty)
         .is_some_and(|s| !s.positional && s.ordered.iter().any(|(key, _)| key == name));
-    if field && site.is_none_or(|n| d.bundled.visible(ty, n)) {
+    if field && (private || d.bundled.visible(ty, site)) {
         return true;
     }
     if d.methods
         .get(ty, name)
-        .is_some_and(|f| site.is_none_or(|n| f.visible_at(n)))
+        .is_some_and(|f| private || f.visible_at(site, &d.attached.bands))
     {
         return true;
     }
@@ -217,7 +219,7 @@ fn owns(d: &Driver<'_>, ty: &str, name: &str, site: Option<&Node>) -> bool {
                 d.attached.display_for(ty).is_some()
             };
     }
-    if let Some(op) = d.attached.arithmetic(name) {
+    if let Some(op) = d.attached.arithmetic(name, site) {
         return match scalar {
             Some(Base::Int | Base::Rat | Base::Float) => true,
             Some(Base::Str) => matches!(op, Arithmetic::Add | Arithmetic::Eq),
@@ -232,7 +234,7 @@ fn owns(d: &Driver<'_>, ty: &str, name: &str, site: Option<&Node>) -> bool {
             }
         };
     }
-    let Some((role, _)) = d.attached.signature(name) else {
+    let Some((role, _)) = d.attached.signature(name, site) else {
         return false;
     };
     let key = match scalar {

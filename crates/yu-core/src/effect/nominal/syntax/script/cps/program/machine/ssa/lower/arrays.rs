@@ -1,6 +1,6 @@
 //! Loads create a view of a particular cell version, never a permanent
 //! reference to a mutable vector. Advance the version even on a conditional
-//! store. A stale snapshot forces the entire plan back to the VM.
+//! store. An older version needs a dominating write to that exact index.
 use super::*;
 
 impl<const T: bool> Builder<'_, '_, T> {
@@ -49,8 +49,9 @@ impl<const T: bool> Builder<'_, '_, T> {
                     return None;
                 }
                 let c = self.array(offset)?;
-                self.emit(Kind::Int, Op::Write(c, i, value))?;
+                let store = self.emit(Kind::Int, Op::Write(c, i, value))?;
                 self.body.arrays[c].writes += 1;
+                self.available.written(store, self.body.arrays[c].writes);
                 Some(())
             }
             _ => None,

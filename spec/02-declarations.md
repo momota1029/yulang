@@ -158,6 +158,26 @@ my c = shapes::cache { size: 1, }    // エラー
 - `with:` の method や `act` の operation は、囲んでいる companion module へ出る。ここでは `our` を使う。
   公開した `act` でも、`our` の operation・method・関数は別の `band` から呼べず、handler の腕にも書けない。別の `band` に使わせるものには `pub` を付ける（確定、2026-12-31 のユーザー決定）。
   隠れた operation も、親の effect を覆ったかどうか（[章5](05-effects.md)）には数える。
+- `struct` と `type` の `with:` の method と、`role` の member にも同じ規則を当てはめる。型や `role` を `pub` にしても、`our` の method と member は別の `band` から選べない（確定、2026-12-31 のユーザー決定）。
+  見えるかどうかは、`act` の operation と同じく、名前を読む位置で決める。別の `band` にある関数の本体が `x.label` と書いていれば、呼び出す側の型の `label` も `pub` でなければ選べない〔仮採用、2026-12-31〕。
+  `with:` の中に書いた `impl` は [章6.2](06-roles.md) に従う。
+  隠れた method は無いものとして扱うので、同じ名前の field、method、`role` を自分の `band` で使える。
+- 標準ライブラリの関数の本体が名前を読むときは、どの `band` の `our` の method も選べる〔仮採用、2026-12-31〕。
+  `for` のように標準ライブラリの関数で動く構文が、利用者の型に `our` で書いた `fold` を使えるようにするためである。
+
+```yuami
+// realm の shapes.yu
+pub struct point { x: int, y: int } with:
+    pub p.norm2 = p.square p.x + p.square p.y    // 同じ band の中なので square を使える
+    our p.square n = n * n
+
+// 別の band の main.yu
+use realm/shapes::point
+my p = point { x: 3, y: 4 }
+p.norm2          // 25
+p.square 3       // エラー
+```
+
 - module の外へ出す top-level の helper は `pub` を使う。
 - **標準ライブラリは、全体で一つの `band` として扱う**（確定、2026-12-31 のユーザー決定）。
   利用者のプログラムで使われうる名前には `pub` を付ける。`our` は、計算の途中の状態を受け渡す関数など、標準ライブラリの内部でしか意味を持たない名前に限る。

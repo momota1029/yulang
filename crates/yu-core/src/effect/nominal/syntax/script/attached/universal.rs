@@ -152,7 +152,9 @@ impl Catalog {
         let missing = || error(site, Cause::Unknown(role.name.clone()));
         let (owner, layout) = self.layout_by_id(parent.owner).ok_or_else(missing)?;
         if matches!(key, Data::Manuscript(_))
-            && self.manuscript_renderer().is_some_and(|r| r.id == role.id)
+            && self
+                .manuscript_renderer(site)
+                .is_some_and(|r| r.id == role.id)
         {
             // The document supplies the body. Only the format's block
             // projection is needed here, not a registered Render impl.

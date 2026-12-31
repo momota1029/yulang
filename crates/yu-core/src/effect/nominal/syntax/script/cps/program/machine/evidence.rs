@@ -35,7 +35,7 @@ const ZERO: Origin = Origin {
 };
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn install(&mut self, table: usize, width: u32) {
+    pub(super) fn install(&mut self, table: usize, width: u32, loop_retries: u8) {
         self.regs.truncate(self.base + width as usize);
         self.serial += 1;
         self.push(Mark::Handler {
@@ -43,6 +43,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             table,
             width,
             installation: self.serial,
+            loop_retries,
         });
     }
 
@@ -158,6 +159,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     fn nearest(&self, key: usize) -> Option<usize> {
         self.columns[key].last().map(|&rank| self.positions[rank])
+    }
+
+    // Scheduling hint only. A plan can outlive the current installation.
+    // The actual SSA binding must still check lookup, crossings and depth.
+    pub(super) fn direct_response(&self, key: usize) -> bool {
+        let Some(i) = self.nearest(key) else {
+            return false;
+        };
+        let Mark::Handler { table, .. } = self.marks[i] else {
+            return false;
+        };
+        self.p.handlers[table]
+            .arms
+            .iter()
+            .find(|a| a.operation == key && a.keep)
+            .and_then(|a| a.transfer)
+            .is_some_and(|id| !self.p.transfers[id as usize].retained)
     }
 
     // A handler that does not bind a continuation cannot inspect the
@@ -361,6 +379,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             width,
             table,
             installation,
+            ..
         } = self.marks[i]
         else {
             return Err(Invalid);
@@ -472,6 +491,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             width,
             table,
             installation: k.installation,
+            loop_retries: 0,
         });
         for &mark in &k.marks {
             self.push(mark.rebase(ZERO, at));
@@ -611,22 +631,29 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     }
 
     pub(super) fn leave(&mut self, v: V) -> Run<()> {
-        let (at, width, pc, boundaries) = match self.pop().ok_or(Invalid)? {
+        let (at, width, pc, boundaries, loop_retries) = match self.pop().ok_or(Invalid)? {
             Mark::Handler {
-                at, width, table, ..
-            } => (at, width, self.p.handlers[table].normal, 0),
+                at,
+                width,
+                table,
+                loop_retries,
+                ..
+            } => (at, width, self.p.handlers[table].normal, 0, loop_retries),
             Mark::Join {
                 at,
                 width,
                 pc,
                 boundaries,
-            } => (at, width, pc, boundaries),
+            } => (at, width, pc, boundaries, 0),
             _ => return Err(Invalid),
         };
         self.restore(at, width);
         self.pc = pc;
         let result = self.unwind(v, boundaries)?;
         self.regs.push(result);
+        if loop_retries != 0 {
+            self.resume_local(loop_retries - 1);
+        }
         Ok(())
     }
 }

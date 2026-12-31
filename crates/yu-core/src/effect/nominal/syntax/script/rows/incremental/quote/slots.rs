@@ -54,7 +54,7 @@ impl Slots {
         plain_identifier(&binder)?;
         let mut references = Vec::new();
         let plan = yumark::indexed_run(doc, |index| references.push((index, 0))).ok()?;
-        let (renderer, contract) = d.attached.renderer(plan.method)?;
+        let (renderer, contract) = d.attached.renderer(plan.method, item)?;
         if renderer.unary.is_some() || contract.wrapper.is_some() {
             return None;
         }
@@ -103,7 +103,7 @@ impl Slots {
     // Establish the correspondence once from an ordinary successful
     // solve. The declaration environment and this shape must both agree
     // before a later edit can substitute new scalar keys.
-    pub(super) fn matches(&self, d: &Driver<'_>, s: &Scheme, keys: &[Base]) -> bool {
+    pub(super) fn matches(&self, d: &Driver<'_>, s: &Scheme, item: &Node, keys: &[Base]) -> bool {
         let Ty::Arrow(arg, _, out) = &s.ty else {
             return false;
         };
@@ -115,7 +115,7 @@ impl Slots {
         {
             return false;
         }
-        let Some((role, _)) = d.attached.renderer(self.method) else {
+        let Some((role, _)) = d.attached.renderer(self.method, item) else {
             return false;
         };
         let mut demands = s.elements.iter();

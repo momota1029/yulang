@@ -1062,6 +1062,30 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn members_keep_their_band_during_edits() {
+        let mut engine = Playground::new();
+        // One program is one band, so an inline module shares its `our` members.
+        let source = "mod o:\n    pub struct p {v: int} with:\n        our q.twice = q.v * 2\n    pub make() = p {v: 4,}\nsay: o::make().twice";
+        for (text, stdout) in [
+            (source.to_owned(), "8\n"),
+            (source.replace("v: 4", "v: 5"), "10\n"),
+            (source.replace("our q", "pub q"), "8\n"),
+        ] {
+            let out = engine.evaluate(&text);
+            assert!(out.error.is_none(), "{}", out.encode());
+            assert_eq!(out.stdout, stdout);
+        }
+        // The library is another band.
+        let hidden = "use std::physics::*\nsay: world::advance 1";
+        for text in [hidden.to_owned(), hidden.replace('1', "2")] {
+            let out = engine.evaluate(&text);
+            assert_eq!(out.error.unwrap().message, "Unknown(\"advance\")");
+            assert_eq!(out.stdout, "");
+        }
+        assert_eq!(engine.evaluate(source).stdout, "8\n");
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");

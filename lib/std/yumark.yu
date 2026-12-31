@@ -1,9 +1,9 @@
 // Each file with a manuscript gets a reader. Format can be imported from
 // std::yumark::format or defined by the author. Render is derived per tree.
 act manuscript 'm:
-    our get: () -> 'm
+    pub get: () -> 'm
 
-role Render 'f 'm:
+pub role Render 'f 'm:
     where 'f: Format(block = 'b)
     type effects
-    our f.render: 'm -> [effects] 'b
+    pub f.render: 'm -> [effects] 'b

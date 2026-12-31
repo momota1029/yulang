@@ -162,3 +162,28 @@ my numbers n =
     assert_eq!(answer, b"0\n1\n2\n3\n4\n5\n6\n7\n0\n8\n0\n1\n");
     assert_eq!((r.ssa_plan_builds, r.ssa_plan_hits), (10, 2));
 }
+
+#[test]
+fn the_same_fold_rebinds_handlers_with_and_without_a_state_slot() {
+    let reports = twice(
+        r#"act ask:
+    our get: () -> int
+my run n = (0..<n).fold 0 \s i -> s + ask::get () + i
+my fixed (f:[ask] _) = catch f:
+    ask::get (), k -> fixed (k 10)
+    x -> x
+my count(f:[ask] _, s:int) = catch f:
+    ask::get (), k -> count(k s, s+1)
+    x -> x+s
+say: fixed (run 64)
+say: count(run 64, 2)
+say: fixed (run 65)
+say: count(run 64, 3)"#,
+        b"2656\n4226\n2730\n4291\n",
+        2,
+        4,
+    );
+    for r in reports {
+        assert_eq!((r.ssa_steps, r.ssa_requests), (257, 257));
+    }
+}

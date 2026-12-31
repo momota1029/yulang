@@ -328,7 +328,7 @@ impl Cache {
         count: usize,
     ) -> Option<Cursor<'_>> {
         let owner = format.owner()?;
-        format.text(d, "render_inline")?;
+        format.text(d, "render_inline", site)?;
         let size = count * 2 - 1;
         let previous = self
             .old
@@ -351,7 +351,7 @@ impl Cache {
             individual: self.old.individual,
             previous,
             current: self.next.last_mut()?,
-            joins: format.join(d).is_some(),
+            joins: format.join(d, site).is_some(),
             reused: &mut self.reused,
         })
     }
@@ -505,7 +505,7 @@ impl Driver<'_> {
         };
         let (role, _) = self
             .attached
-            .renderer("render_block")
+            .renderer("render_block", n)
             .ok_or_else(|| unsupported(n))?;
         let element = self
             .attached
@@ -592,10 +592,10 @@ impl Driver<'_> {
             return self.draw_chapter(env, format.value.clone(), position, node);
         }
         self.attached
-            .renderer(method)
+            .renderer(method, n)
             .ok_or_else(|| unsupported(n))?;
         if count > 1 {
-            self.attached.join_inline().ok_or_else(|| unsupported(n))?;
+            self.attached.join_inline(n).ok_or_else(|| unsupported(n))?;
         }
         // A nested quote cannot borrow its enclosing traversal's cursor.
         let mut cache = self.render_code.take();
@@ -693,7 +693,7 @@ impl Driver<'_> {
                     })?
                 }
                 Inputs::Pair(Data::Scalar(Base::Str, ref l), Data::Scalar(Base::Str, ref r))
-                    if let Some(member) = format.join(self) =>
+                    if let Some(member) = format.join(self, n) =>
                 {
                     member.apply(self, l, Some(r))?
                 }
@@ -773,7 +773,7 @@ impl Driver<'_> {
             receiver = Some(Data::Record(Some(id.clone()), Rc::new(fields)));
         }
         if let Data::Scalar(Base::Str, expr) = &key
-            && let Some(member) = format.text(self, method)
+            && let Some(member) = format.text(self, method, n)
         {
             member.apply(self, expr, None)
         } else {
@@ -784,10 +784,10 @@ impl Driver<'_> {
 
     fn draw_paragraph(&mut self, env: &Env, n: &Node, format: &Format, drawn: Data) -> Check<Data> {
         self.attached
-            .renderer("render_block")
+            .renderer("render_block", n)
             .ok_or_else(|| unsupported(n))?;
         if let Data::Scalar(Base::Str, expr) = &drawn
-            && let Some(member) = format.text(self, "render_block")
+            && let Some(member) = format.text(self, "render_block", n)
         {
             return member.apply(self, expr, None);
         }

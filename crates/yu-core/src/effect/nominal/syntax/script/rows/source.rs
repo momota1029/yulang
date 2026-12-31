@@ -2881,7 +2881,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .d
             .methods
             .named(op.method()?)
-            .any(|(owner, f)| self.d.shapes.contains_key(owner) && f.visible_at(origin))
+            .any(|(owner, f)| {
+                self.d.shapes.contains_key(owner) && f.visible_at(origin, &self.d.attached.bands)
+            })
             .then(|| origin.clone());
         if let Some(node) = node {
             let result = self.g.port();
@@ -2902,7 +2904,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     site: Some(origin.clone()),
                     methods: None,
                 });
-            handler::operator(self.d, self.g, a, b, op, site, order)
+            handler::operator(self.d, self.g, a, b, op, (origin, site), order)
         }
     }
 
@@ -3374,7 +3376,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
             let (owner, path) = linked::member(root, path, tails).ok()?;
             let name = identifier(&path).ok()?;
-            if let Some(sig) = self.d.attached.results.member(&owner, &name) {
+            if let Some(sig) =
+                self.d
+                    .attached
+                    .results
+                    .member(&owner, &name, head, &self.d.attached.bands)
+            {
                 let root = self.result_member(sig, head)?;
                 return self.arguments(root, parts, now);
             }

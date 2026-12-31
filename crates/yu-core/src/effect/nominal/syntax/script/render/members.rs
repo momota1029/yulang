@@ -30,19 +30,19 @@ impl Format {
         }
     }
 
-    pub fn text(&self, d: &Driver<'_>, method: &str) -> Option<&TextMember> {
+    pub fn text(&self, d: &Driver<'_>, method: &str, site: &Node) -> Option<&TextMember> {
         let slot = match method {
             "render_inline" => &self.inline,
             "render_block" => &self.block,
             _ => return None,
         };
-        slot.get_or_init(|| d.attached.closed_text(d, self.owner()?, method))
+        slot.get_or_init(|| d.attached.closed_text(d, self.owner()?, method, site))
             .as_deref()
     }
 
-    pub fn join(&self, d: &Driver<'_>) -> Option<&TextMember> {
+    pub fn join(&self, d: &Driver<'_>, site: &Node) -> Option<&TextMember> {
         self.join
-            .get_or_init(|| d.attached.closed_join(d, self.owner()?))
+            .get_or_init(|| d.attached.closed_join(d, self.owner()?, site))
             .as_deref()
     }
 }

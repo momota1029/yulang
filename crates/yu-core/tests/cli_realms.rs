@@ -102,6 +102,8 @@ mod install;
 mod interfaces;
 #[path = "cli_realms/lock.rs"]
 mod lock;
+#[path = "cli_realms/members.rs"]
+mod members;
 #[path = "cli_realms/remote.rs"]
 mod remote;
 

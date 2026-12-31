@@ -220,9 +220,17 @@ say: total(loop_over 2048, 0)"#;
         let (out, r) = p.evaluate_ssa(65536).unwrap();
         assert_eq!(out, expected.as_bytes());
         assert_eq!(
-            (r.local_steps, r.ssa_steps, r.ssa_requests, r.ssa_rollbacks),
+            (
+                r.local_steps - r.resumed_steps,
+                r.ssa_steps,
+                r.ssa_requests,
+                r.ssa_rollbacks
+            ),
             (2, 0, 0, 1)
         );
+        // Only overflow in the handler leaves the loop accumulator
+        // representable after the pending iteration finishes.
+        assert_eq!(r.resumed_steps, if seed == i64::MAX { 2045 } else { 0 });
     }
 }
 

@@ -1,6 +1,6 @@
-//! Fuse immediate transfers into a private loop recurrence. A handler
-//! carries one integer across requests. The column evaluator requires
-//! one send and a unit reply per row. SSA can use the reply in the body.
+//! Fuse immediate transfers into a private loop recurrence. The column
+//! evaluator requires an integer carry, one send and a unit reply per row.
+//! SSA can omit the carry and use the reply in the body.
 //! No handler or state mutation escapes a failed evaluation.
 use super::*;
 use batch::Source;
@@ -117,7 +117,7 @@ struct Destination {
     base: usize,
     transfer: Option<usize>,
     table: usize,
-    seed: i64,
+    seed: Option<i64>,
     grant: Option<usize>,
     guard_end: usize,
     ssa: bool,
@@ -182,14 +182,14 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             source,
             0,
             len,
-            Some(Word::Int(target.seed)),
+            Some(Word::Int(target.seed?)),
             None,
         )?;
         let V::Small(total) = block.result else {
             return None;
         };
 
-        self.commit_sends(target, len, len, total)?;
+        self.commit_sends(target, len, len, Some(total))?;
         self.pc = exit;
         #[cfg(test)]
         {
@@ -228,7 +228,7 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     pub(in super::super::super) fn ssa_handler(
         &self,
         key: usize,
-    ) -> Option<(linear::Response<'p>, usize, i64)> {
+    ) -> Option<(linear::Response<'p>, usize, Option<i64>)> {
         let target = self.send_target(key, true)?;
         let response = match target.transfer {
             Some(id) => linear::Response::Direct(&self.p.transfers[id]),
@@ -239,7 +239,11 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
 
     // A table is immutable within one Program, but its installation,
     // guards, payload permissions and state belong to this invocation.
-    pub(in super::super::super) fn ssa_seed(&self, key: usize, table: usize) -> Option<i64> {
+    pub(in super::super::super) fn ssa_seed(
+        &self,
+        key: usize,
+        table: usize,
+    ) -> Option<Option<i64>> {
         let target = self.send_target(key, true)?;
         (target.table == table).then_some(target.seed)
     }
@@ -252,7 +256,7 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         key: usize,
         requests: usize,
         installs: usize,
-        total: i64,
+        total: Option<i64>,
     ) -> Option<()> {
         let target = self.send_target(key, true)?;
         self.commit_sends(target, requests, installs, total)
@@ -310,18 +314,16 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             return None;
         }
         let Mark::Handler {
-            at,
-            width: 3,
-            table,
-            ..
+            at, width, table, ..
         } = self.marks[i]
         else {
             return None;
         };
-        if at.calls == 0
-            || at.base + 3 != self.base
+        if !(width == 3 || ssa && width == 2)
+            || at.calls == 0
+            || at.base + width as usize != self.base
             || at.calls + 1 != self.calls.len()
-            || self.detached(i, at, 3) != 3
+            || self.detached(i, at, width) != width as usize
         {
             return None;
         }
@@ -329,7 +331,7 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             .arms
             .iter()
             .find(|a| a.operation == key && a.keep)?;
-        if !self.can_transfer(arm, at, 3, 0) {
+        if !self.can_transfer(arm, at, width as usize, 0) {
             return None;
         }
         let transfer = arm.transfer.map(|id| id as usize);
@@ -382,8 +384,14 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             g @ Permission::Only(_) if g.allows(self.p.parents[key]) => Some(permission),
             _ => return None,
         };
-        let V::Small(seed) = self.regs[at.base + 2] else {
-            return None;
+        // A stateless owner's second argument would alias the producer.
+        let seed = if width == 3 {
+            let V::Small(n) = self.regs[at.base + 2] else {
+                return None;
+            };
+            Some(n)
+        } else {
+            None
         };
         Some(Destination {
             mark: i,
@@ -442,8 +450,11 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         mut target: Destination,
         requests: usize,
         installs: usize,
-        total: i64,
+        total: Option<i64>,
     ) -> Option<()> {
+        if target.seed.is_some() != total.is_some() {
+            return None;
+        }
         self.advance_sends(&mut target, requests, installs)?;
         // An untaken arm must preserve the original handler, including
         // its delayed argument and any externally held label.
@@ -466,7 +477,9 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         }
         *installation = self.serial;
         self.regs[target.base + 1] = V::Unit;
-        self.regs[target.base + 2] = V::Small(total);
+        if let Some(total) = total {
+            self.regs[target.base + 2] = V::Small(total);
+        }
         Some(())
     }
 }
