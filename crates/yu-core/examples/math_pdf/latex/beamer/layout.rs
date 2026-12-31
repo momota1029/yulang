@@ -211,7 +211,54 @@ impl Layout {
             _ => "",
         }
     }
+    fn class_size(self, body: u16) -> u16 {
+        body.clamp(if self.frames.only_flow { 8 } else { 10 }, 12)
+    }
+
+    pub(super) fn paper_setup(self) -> String {
+        let Some((body, _)) = self.beamer else {
+            return r"\documentclass[aspectratio=169]{beamer}
+\geometry{paperwidth=720bp,paperheight=405bp}"
+                .into();
+        };
+        let class_size = self.class_size(body);
+        // Beamer already centres ordinary frames. The positioned
+        // compositor needs a top origin for its drawing coordinates.
+        let align = if self.stock_frames() { "" } else { ",t" };
+        let (w, h) = self.stock.unwrap_or((453.543307, 255.11811));
+        let matches = |mm: f64, bp: f64| (mm * 72. / 25.4 - bp).abs() < 0.0001;
+        // A theme can read \insertaspectratio. Recover the class option
+        // only for the actual Beamer stock, including its absolute size.
+        let stock = [
+            (43, 128., 96.),
+            (32, 135., 90.),
+            (54, 125., 100.),
+            (141, 148.5, 105.),
+            (149, 140., 90.),
+            (169, 160., 90.),
+            (1610, 160., 100.),
+            (2013, 140., 91.),
+        ]
+        .into_iter()
+        .find(|&(_, x, y)| matches(x, w) && matches(y, h));
+        if self.stock_sans()
+            && let Some((ratio, _, _)) = stock
+        {
+            return format!(r"\documentclass[aspectratio={ratio},{class_size}pt{align}]{{beamer}}");
+        }
+        let sheet = if matches(160., w) && matches(90., h) {
+            String::from("paperwidth=160mm,paperheight=90mm")
+        } else {
+            format!("paperwidth={w:.6}bp,paperheight={h:.6}bp")
+        };
+        format!(
+            r"\documentclass[aspectratio=169,{class_size}pt{align}]{{beamer}}
+\geometry{{{sheet}}}"
+        )
+    }
+
     pub(super) fn setup(self) -> String {
+        let paper = self.paper_setup();
         let style = if let Some((body, title)) = self.beamer {
             let size = if title == 14 {
                 "14.4pt".to_string()
@@ -219,19 +266,7 @@ impl Layout {
                 format!("{title}pt")
             };
             let leading = (title as f32 * 1.25).round();
-            let sheet = match self.stock {
-                Some((w, h))
-                    if (w - 453.543307).abs() > 0.0001 || (h - 255.11811).abs() > 0.0001 =>
-                {
-                    format!("paperwidth={w:.6}bp,paperheight={h:.6}bp")
-                }
-                _ => String::from("paperwidth=160mm,paperheight=90mm"),
-            };
-            let class_size = body.clamp(if self.frames.only_flow { 8 } else { 10 }, 12);
-            // Beamer already centres ordinary frames. The positioned
-            // compositor needs a top origin for its drawing coordinates.
-            let align = if self.stock_frames() { "" } else { ",t" };
-            let text = if body == class_size {
+            let text = if body == self.class_size(body) {
                 String::from(r"\normalsize")
             } else {
                 let pitch = if body < 10 {
@@ -242,22 +277,19 @@ impl Layout {
                 format!(r"\fontsize{{{body}pt}}{{{pitch:.1}pt}}\selectfont")
             };
             format!(
-                r"\documentclass[aspectratio=169,{class_size}pt{align}]{{beamer}}
-\geometry{{{sheet}}}
-\def\yuTextSize{{{text}}}
+                r"\def\yuTextSize{{{text}}}
 \def\yuTitleSize{{\fontsize{{{size}}}{{{leading}pt}}\selectfont\usebeamercolor[fg]{{frametitle}}}}
 \def\yuTitleGap{{6bp}}"
             )
         } else {
-            r"\documentclass[aspectratio=169]{beamer}
-\geometry{paperwidth=720bp,paperheight=405bp}
-\def\yuTextSize{\fontsize{18bp}{25bp}\selectfont}
+            r"\def\yuTextSize{\fontsize{18bp}{25bp}\selectfont}
 \def\yuTitleSize{\fontsize{26bp}{32bp}\selectfont\bfseries\color{yuTitle}}
 \def\yuTitleGap{10bp}"
                 .to_string()
         };
         format!(
-            r"{style}
+            r"{paper}
+{style}
 \def\yuBodyWidth{{{}bp}}
 \def\yuInset{{{}bp}}
 \def\yuBodyHeight{{{}bp}}",

@@ -594,6 +594,7 @@ fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     assert!(tex.contains(r"\begin{frame}{Products}"), "{tex}");
     assert!(tex.contains(r"\begin{equation*}"));
     for redundant in [
+        r"\geometry{",
         r"\yuAt",
         "textblock",
         "lmodern",
@@ -603,6 +604,30 @@ fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     ] {
         assert!(!tex.contains(redundant), "{tex}");
     }
+    // Beamer exposes \insertaspectratio to the theme. A geometry
+    // override only changes the media box, not this class property.
+    for (ratio, w, h) in [
+        (43, 128., 96.),
+        (32, 135., 90.),
+        (54, 125., 100.),
+        (141, 148.5, 105.),
+        (149, 140., 90.),
+        (169, 160., 90.),
+        (1610, 160., 100.),
+        (2013, 140., 91.),
+    ] {
+        let stock = format!("28 28 stock {:.6} {:.6} 8", w * 72. / 25.4, h * 72. / 25.4);
+        let output = export(&input.replace("28 28\n", &format!("{stock}\n"))).unwrap();
+        assert!(
+            output.contains(&format!(
+                r"\documentclass[aspectratio={ratio},9pt]{{beamer}}"
+            )),
+            "{output}"
+        );
+        assert!(!output.contains(r"\geometry{"), "{output}");
+    }
+    let custom_size = export(&input.replace("28 28\n", "28 28 stock 400 300 8\n")).unwrap();
+    assert!(custom_size.contains(r"\geometry{paperwidth=400.000000bp,paperheight=300.000000bp}"));
     let custom = export(
         &input
             .replace("center\n\n|", "top\nplain\n|")

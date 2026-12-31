@@ -462,6 +462,9 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 この設定で本文と数式からなるスライドを TeX に書き出すと、
 `\frame[結果]:` は `\begin{frame}{結果}`、番号のない別行の式は
 `equation*` になる。位置を指定した図やパネルは配置を引き継ぐ。
+用紙の実寸が標準サイズに一致するときは、たとえば 128 × 96 mm なら
+文書クラスに `aspectratio=43` が付く。同じ縦横比でも実寸が異なるときは
+`\geometry` で幅と高さを指定する。
 `classic=true` で `math` を省くと従来どおりセリフの数式になる。
 
 同じテーマの `\rect_at(0, 0, 160, 90, ink(240,240,240))` と

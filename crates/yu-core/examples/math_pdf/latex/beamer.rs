@@ -643,12 +643,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     {
         // A deck of picture frames needs neither the flow compositor nor
         // article macros. Match the LuaTeX-ja font and glue model directly.
-        let stock = layout
-            .setup()
-            .lines()
-            .take(2)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let stock = layout.paper_setup();
         let clip = if body.contains(r"\clipbox{") {
             r"\usepackage{trimclip}"
         } else {
@@ -723,10 +718,13 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily\let\yuHeros\sffamily"
     };
-    let mut setup = layout.setup();
+    let mut setup = if layout.frames.only_flow {
+        layout.paper_setup()
+    } else {
+        layout.setup()
+    };
     let mut macros = include_str!("beamer/layout.tex").to_owned();
     if layout.frames.only_flow {
-        setup = setup.lines().take(2).collect::<Vec<_>>().join("\n");
         macros = r"\usepackage{amsmath,amssymb,mathtools,bm}
 \usepackage{graphicx,booktabs,tikz}
 \hypersetup{hidelinks}

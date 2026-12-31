@@ -462,6 +462,9 @@ and operator names use upright sans serif, and `upright(Q)` stays Roman.
 With this setting, a slide of text and equations such as `\frame[Results]:`
 exports as `\begin{frame}{Results}` with `equation*` for unnumbered displays.
 Explicitly placed pictures and panels keep their positions.
+Standard paper sizes select the corresponding class option. For instance,
+a 128 × 96 mm slide uses `aspectratio=43`. A custom sheet with the same
+ratio keeps its physical width and height through `\geometry`.
 With `classic=true`, omitting `math` keeps the original serif math setting.
 
 The same theme supports `\rect_at(0, 0, 160, 90, ink(240,240,240))` and
