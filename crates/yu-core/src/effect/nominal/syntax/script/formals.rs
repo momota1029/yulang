@@ -396,49 +396,45 @@ impl Driver<'_> {
         self.types.opens_constructors() || self.bundled.opens_linked_constructors()
     }
 
-    pub(super) fn check_binding_patterns(&mut self, item: &Node) -> Check<()> {
-        super::super::surface::visit_selected(
-            item,
-            |kind, _| {
-                matches!(
-                    kind,
-                    K::PatternTypeAnnotation | K::BindingHeader | K::LambdaExpression
-                )
-            },
-            |annotation, _| {
-                if annotation.kind() != K::PatternTypeAnnotation {
-                    return self.check_binding_forms(&annotation);
-                }
-                let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
-                    return Ok(());
-                };
-                let Some((formal, whole)) = containing_formal(local.clone()) else {
-                    if let Some(pat) = containing_value_binding(local.clone())
-                        && bindings::BindingShape::read_parameter(&pat).is_err()
-                        && let Some(plan) = self.scalar_choice_binding(&pat, local, &annotation)?
-                    {
-                        self.checked_scalar_bindings.insert(pat, plan);
-                    }
-                    return Ok(());
-                };
-                let pat = if whole { &formal } else { &local };
-                let Ok(bindings::BindingShape {
-                    head,
-                    annotation: Some(ty),
-                    aliases: _,
-                }) = bindings::BindingShape::read_parameter(pat)
-                else {
-                    if whole
-                        && let Some(plan) =
-                            self.scalar_choice_binding(&formal, local, &annotation)?
-                        && let Some(pat) = bindings::parameter_pattern(formal)
-                    {
-                        self.checked_scalar_bindings.insert(pat, plan);
-                    }
-                    return Ok(());
-                };
-                self.check_record_formal_defaults(&head, &ty)
-            },
-        )
+    pub(super) fn check_written_sites(&mut self, item: &Node) -> Check<()> {
+        let types =
+            super::super::surface::visit_written_sites(item, self.link.is_some(), |node| {
+                self.check_binding_pattern(&node)
+            })?;
+        self.check_written_type_names(&types)
+    }
+
+    fn check_binding_pattern(&mut self, annotation: &Node) -> Check<()> {
+        if annotation.kind() != K::PatternTypeAnnotation {
+            return self.check_binding_forms(annotation);
+        }
+        let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
+            return Ok(());
+        };
+        let Some((formal, whole)) = containing_formal(local.clone()) else {
+            if let Some(pat) = containing_value_binding(local.clone())
+                && bindings::BindingShape::read_parameter(&pat).is_err()
+                && let Some(plan) = self.scalar_choice_binding(&pat, local, annotation)?
+            {
+                self.checked_scalar_bindings.insert(pat, plan);
+            }
+            return Ok(());
+        };
+        let pat = if whole { &formal } else { &local };
+        let Ok(bindings::BindingShape {
+            head,
+            annotation: Some(ty),
+            aliases: _,
+        }) = bindings::BindingShape::read_parameter(pat)
+        else {
+            if whole
+                && let Some(plan) = self.scalar_choice_binding(&formal, local, annotation)?
+                && let Some(pat) = bindings::parameter_pattern(formal)
+            {
+                self.checked_scalar_bindings.insert(pat, plan);
+            }
+            return Ok(());
+        };
+        self.check_record_formal_defaults(&head, &ty)
     }
 }

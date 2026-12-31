@@ -11,7 +11,7 @@ pub(super) mod reference;
 pub(super) use infix::operator_bindings;
 mod sparse;
 pub(super) use edit::{Change, Update};
-pub(super) use sparse::visit_selected;
+pub(super) use sparse::{visit_selected, visit_written_sites};
 
 #[derive(Clone)]
 pub(super) struct Surface {
@@ -127,7 +127,7 @@ fn project_tree<const COLLECT: bool>(
     let mut testing = false;
     let mut math = false;
     let mut math_type = false;
-    let mut stack = vec![Frame::new(root, 0)];
+    let mut stack = vec![Frame::new(root, 0, Scope::default())];
     let mut offset = 0;
     let root = loop {
         let frame = stack.last_mut().unwrap();
@@ -219,12 +219,13 @@ fn project_tree<const COLLECT: bool>(
                 if !sites.parser_actions && node.kind() == K::RuleItem.into() {
                     sites.parser_actions = parser_action(node, frame.node);
                 }
+                let scope = frame.scope;
                 // §9.1. Rule syntax used as a value is valid even in a
                 // binding default. Only an actual pattern on the binding
                 // path is refutable, including in an unused function.
                 if (node.kind() == K::RuleLiteral.into() || node.kind() == K::RuleExpression.into())
                     && frame.node.kind() == K::Pattern.into()
-                    && binding_pattern(&stack)
+                    && scope.binding_pattern
                 {
                     return Err(Diagnostic::new(
                         offset..offset + usize::from(node.text_len()),
@@ -233,12 +234,12 @@ fn project_tree<const COLLECT: bool>(
                 }
                 if !sites.needs_site_checks
                     && (node.kind() == K::TypePathTail.into()
-                        || node.kind() == K::TypeExpression.into() && in_member(&stack)
-                        || may_miss(node, &stack) && binding_pattern(&stack))
+                        || node.kind() == K::TypeExpression.into() && scope.in_member
+                        || scope.binding_pattern && may_miss(node, &stack))
                 {
                     sites.needs_site_checks = true;
                 }
-                stack.push(Frame::new(node, offset));
+                stack.push(Frame::new(node, offset, scope));
             }
             Some(NodeOrToken::Token(t)) => {
                 if t.kind() == K::StringStart.into()
@@ -508,29 +509,31 @@ fn check_tag_names(tags: &GreenNodeData, start: usize) -> Result<(), Diagnostic>
     Ok(())
 }
 
-fn binding_pattern(stack: &[Frame<'_>]) -> bool {
-    for frame in stack.iter().rev() {
-        let kind = frame.node.kind();
+// SiteContext.site_exact. The parent frame answers both tests before
+// the current node changes the scope inherited by its children.
+#[derive(Clone, Copy, Default)]
+struct Scope {
+    binding_pattern: bool,
+    in_member: bool,
+}
+
+impl Scope {
+    fn push(mut self, kind: rowan::SyntaxKind) -> Self {
         if kind == K::BindingHeader.into() || kind == K::LambdaExpression.into() {
-            return true;
-        }
-        if kind == K::CaseArm.into()
+            self.binding_pattern = true;
+        } else if kind == K::CaseArm.into()
             || kind == K::CatchArm.into()
             || kind == K::OperatorChain.into()
         {
-            return false;
-        }
-    }
-    false
-}
-
-fn in_member(stack: &[Frame<'_>]) -> bool {
-    stack.iter().any(|frame| {
-        let kind = frame.node.kind();
-        kind == K::DeclarationCompanion.into()
+            self.binding_pattern = false;
+        } else if kind == K::DeclarationCompanion.into()
             || kind == K::ActDeclaration.into()
             || kind == K::CastDeclaration.into()
-    })
+        {
+            self.in_member = true;
+        }
+        self
+    }
 }
 
 // A pattern of just this name can be a test instead of a binder.
@@ -702,16 +705,18 @@ struct Frame<'a> {
     edits: Vec<(usize, Element)>,
     start: usize,
     run_call: bool,
+    scope: Scope,
 }
 
 impl<'a> Frame<'a> {
-    fn new(node: &'a GreenNodeData, start: usize) -> Self {
+    fn new(node: &'a GreenNodeData, start: usize, parent: Scope) -> Self {
         Self {
             node,
             rest: node.children(),
             edits: Vec::new(),
             start,
             run_call: false,
+            scope: parent.push(node.kind()),
         }
     }
 

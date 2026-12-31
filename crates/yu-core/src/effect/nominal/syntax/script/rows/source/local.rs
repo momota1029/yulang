@@ -212,7 +212,7 @@ impl Source<'_, '_> {
             &mut g,
             &mut scope,
             self.params,
-            &self.d.lambda_references.get(self.d.link, node),
+            &self.d.body_reads.get(self.d.link, node),
         )?;
         self.capture_shapes(&scope, &mut g, &Owners::new())?;
         let mut dots = Vec::new();

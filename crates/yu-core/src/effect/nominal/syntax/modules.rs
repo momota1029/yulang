@@ -340,13 +340,15 @@ impl Link {
     }
 
     pub fn infix(&self, site: &Node, symbol: &str) -> Option<&yu_syntax::HeaderOperator> {
+        self.file_infixes(site)?.get(symbol)
+    }
+
+    // Dependency collection reads many occurrences in a single file.
+    pub fn file_infixes(&self, site: &Node) -> Option<&HashMap<String, yu_syntax::HeaderOperator>> {
         if self.infixes.is_empty() {
             return None;
         }
-        self.infixes
-            .get(&site.ancestors().last()?)?
-            .names
-            .get(symbol)
+        Some(&self.infixes.get(&site.ancestors().last()?)?.names)
     }
 
     pub(super) fn uses_band_routes(&self) -> bool {
@@ -1348,10 +1350,9 @@ impl Link {
         }
     }
 
-    // The modules that a site of the program can name. Bundled and
-    // synthesized nodes have no answer here.
-    pub fn authored_modules_at(&self, site: &Node) -> Option<impl Fn(&str) -> bool + '_> {
-        self.source_of(site)?;
+    // The caller has checked the file origin once for the whole item.
+    // Inline modules still require the lexical scope of the written site.
+    pub fn visible_modules_at(&self, site: &Node) -> Option<impl Fn(&str) -> bool + '_> {
         let owner = self.declaring_source_scope(site)?;
         Some(move |name: &str| self.lexical_module(owner, name).is_some())
     }

@@ -162,7 +162,7 @@ impl Source<'_, '_> {
                 }
                 Data::Partial(p) => (&p.local, p.target().references.as_slice()),
                 Data::Lambda(env, n, _) => {
-                    lambda = self.d.lambda_references.get(self.d.link, n);
+                    lambda = self.d.body_reads.get(self.d.link, n);
                     (env.as_ref(), lambda.as_ref())
                 }
                 _ => return None,

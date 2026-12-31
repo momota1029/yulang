@@ -1235,6 +1235,11 @@ impl Prelude {
             Some(Inspection::Editor(_, query, _) | Inspection::Completion(query)) => Some(*query),
             _ => None,
         };
+        // The flat link is now available to operator lookup. A body
+        // read against a missing link must not supply this pass.
+        if d.link.is_none() {
+            d.body_reads = Default::default();
+        }
         d.link = Some(scope);
         // The surface scan includes every identifier named `any`, even
         // in type positions. The lightweight file scope has no sites.
@@ -1451,12 +1456,10 @@ impl Prelude {
             // Without a module table the nominal declarations are not among
             // the items, and every declaration is in this file.
             if link.is_none() {
-                d.check_binding_patterns(&root)?;
-                d.check_written_type_names(&root)?;
+                d.check_written_sites(&root)?;
             } else {
                 for item in scope.headers.iter().chain(statements.all()) {
-                    d.check_binding_patterns(item)?;
-                    d.check_written_type_names(item)?;
+                    d.check_written_sites(item)?;
                 }
             }
         }
@@ -2136,7 +2139,7 @@ struct Driver<'a> {
     branches: Option<control::Branches>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
-    lambda_references: bindings::LambdaReferences,
+    body_reads: bindings::Bodies,
     evidence: Option<Rc<rows::Evidence>>,
     shapes: Shapes,
     attached: attached::Catalog,

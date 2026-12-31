@@ -39,7 +39,7 @@ impl Prelude {
             branches: None,
             strings: Default::default(),
             statements: Default::default(),
-            lambda_references: Default::default(),
+            body_reads: Default::default(),
             evidence: None,
             render_code: None,
             shapes: Shapes::default(),

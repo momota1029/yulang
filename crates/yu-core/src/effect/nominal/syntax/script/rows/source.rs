@@ -2354,7 +2354,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         && node.kind() == K::LambdaExpression
                         && let arity @ (1 | 2) = lambda::parameters(node).count()
                     {
-                        let refs = s.d.lambda_references.get(s.d.link, node);
+                        let refs = s.d.body_reads.get(s.d.link, node);
                         let names = refs
                             .iter()
                             .filter(|t| bindings::local_name(t))

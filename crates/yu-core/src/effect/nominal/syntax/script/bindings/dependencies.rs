@@ -5,7 +5,10 @@ use super::*;
 use std::collections::HashSet;
 use yu_syntax::SyntaxToken;
 
+mod projection;
 mod walk;
+pub(in super::super) use projection::Bodies;
+use projection::{Capture, Event as ReadEvent, Mode};
 
 // §§2.1, 4.2. Only a direct lambda on an immutable single name is another
 // spelling of the ordinary callable. Never search a computed RHS for one.
@@ -363,6 +366,8 @@ impl Driver<'_> {
 
 #[derive(Default)]
 pub(super) struct Reads {
+    #[cfg(test)]
+    visited: usize,
     pub references: Vec<SyntaxToken>,
     pub qualified: bool,
     pub recursive: bool,
@@ -395,7 +400,19 @@ impl Reads {
         name: &str,
         bound: &dyn Fn(&str) -> bool,
     ) {
+        self.walk(link, body, name, bound, None);
+    }
+
+    fn walk(
+        &mut self,
+        link: Option<&Link>,
+        body: &Node,
+        name: &str,
+        bound: &dyn Fn(&str) -> bool,
+        bodies: Option<&Bodies>,
+    ) {
         let mut scope = Scope {
+            capture: Capture::default(),
             reads: self,
             link,
             name,
@@ -406,7 +423,16 @@ impl Reads {
         };
         let green = body.green();
         let mut walk = walk::Walk::new(body, &green);
+        let mut next_function = false;
+        let infixes = std::cell::LazyCell::new(|| link.and_then(|l| l.file_infixes(body)));
         while let Some(kind) = walk.next() {
+            #[cfg(test)]
+            {
+                scope.reads.visited += 1;
+            }
+            if scope.capture.depth() != 0 {
+                scope.capture.leave(walk.depth());
+            }
             match kind {
                 K::OperatorChain => {
                     // Most chains end in an ordinary operand. Inspect the
@@ -425,12 +451,28 @@ impl Reads {
                 K::BindingHeader => {
                     // The pattern visitor scans each default in its own
                     // environment, before introducing its bindings.
+                    next_function = bodies.is_some()
+                        && walk.next_kind() == Some(K::BindingBody)
+                        && super::super::super::modules::function_header(walk.green());
                     if let Some(binding) = walk.node().parent() {
                         scope.binding(&binding);
                     }
                     walk.skip_subtree();
                 }
-                K::LambdaExpression => scope.lambda(walk.node()),
+                K::BindingBody if next_function => {
+                    next_function = false;
+                    if let Ok(rhs) = single(walk.node()) {
+                        scope.capture.enter(walk.depth(), rhs);
+                    }
+                }
+                K::LambdaExpression => {
+                    let depth = walk.depth();
+                    let lambda = walk.node();
+                    if bodies.is_some() && depth > 1 {
+                        scope.capture.enter(depth, lambda.clone());
+                    }
+                    scope.lambda(lambda);
+                }
                 K::Pattern if walk.parent_kind() == Some(K::LambdaExpression) => {
                     walk.skip_subtree();
                 }
@@ -460,6 +502,9 @@ impl Reads {
                             )
                         }) {
                             if let Ok(ty) = one(tail, K::TypeExpression) {
+                                if scope.capture.depth() != 0 {
+                                    scope.capture.record(0, ReadEvent::Inline(ty.clone()));
+                                }
                                 types.push(ty);
                             }
                         }
@@ -467,7 +512,11 @@ impl Reads {
                 }
                 K::PatternAlternationTail | K::PatternAliasTail | K::SymbolPattern => {
                     if let Some(choices) = &mut scope.reads.case_choices {
-                        choices.record(walk.node());
+                        let tail = walk.node();
+                        if scope.capture.depth() != 0 {
+                            scope.capture.record(0, ReadEvent::Choice(tail.clone()));
+                        }
+                        choices.record(tail);
                     }
                 }
                 K::BracedStatementBlockExpression => scope.braces(walk.node()),
@@ -480,12 +529,12 @@ impl Reads {
                     let token = tokens(walk.node()).next();
                     if let Some(t) = token
                         && t.kind() == K::Identifier
-                        && !bound(t.text())
-                        && !scope.local_at(t.text(), t.text_range().start().into())
                     {
-                        scope.reads.recursive |= t.text() == name;
-                        scope.reads.qualified |= walk.next_kind() == Some(K::PathTail);
-                        scope.reads.references.push(t);
+                        let tag = Mode::Rule(walk.next_kind() == Some(K::PathTail));
+                        let pc = t.text_range().start().into();
+                        if let Some(min) = scope.candidate(t.text(), pc) {
+                            scope.emit(t, tag, min);
+                        }
                     }
                 }
                 // §2.4. A local binding can shadow a nullfix operator
@@ -498,9 +547,8 @@ impl Reads {
                     // this body and all its uses. Only a declared operator
                     // needs the actual occurrence for lexical lookup.
                     if kind == K::InfixOperatorUse
-                        && !link.is_some_and(|link| {
-                            walk.word()
-                                .is_some_and(|(word, _)| link.infix(body, word).is_some())
+                        && !infixes.is_some_and(|ops| {
+                            walk.word().is_some_and(|(word, _)| ops.contains_key(word))
                         })
                     {
                         continue;
@@ -509,24 +557,21 @@ impl Reads {
                     if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
                         if let Some(t) = tokens(walk.node()).next() {
-                            scope.reads.qualified = true;
-                            scope.reads.references.push(t);
+                            scope.emit(t, Mode::Path, 0);
                         }
                     } else if let Some((word, start)) = walk.word()
-                        && !bound(word)
-                        && !scope.local_at(word, start)
+                        && let Some(min) = scope.candidate(word, start)
                         && !(matches!(tail, Some(K::AssignmentTail | K::ColonApplicationTail))
                             && walk.node().next_sibling().is_some_and(|n| scope.label(&n)))
                     {
-                        scope.reads.recursive |= word == name;
-                        scope
-                            .reads
-                            .references
-                            .push(tokens(walk.node()).next().unwrap());
+                        scope.emit(tokens(walk.node()).next().unwrap(), Mode::Word, min);
                     }
                 }
                 _ => (),
             }
+        }
+        if let Some(bodies) = bodies {
+            scope.capture.finish(bodies, scope.reads);
         }
     }
 }
@@ -536,8 +581,9 @@ struct Scope<'a> {
     link: Option<&'a Link>,
     name: &'a str,
     bound: &'a dyn Fn(&str) -> bool,
-    until: HashMap<String, u32>,
-    pending: Vec<(u32, u32, HashSet<String>)>,
+    capture: Capture,
+    until: HashMap<String, Visibility>,
+    pending: Vec<(u32, u32, HashSet<String>, usize)>,
     records: Vec<u32>,
 }
 
@@ -607,14 +653,20 @@ impl Scope<'_> {
             }
         }
         if !private.is_empty() {
-            self.pending
-                .push((tail.text_range().start().into(), end, private));
+            self.pending.push((
+                tail.text_range().start().into(),
+                end,
+                private,
+                self.capture.depth(),
+            ));
         }
     }
 
     fn hide(&mut self, name: String, end: u32) {
-        let old = self.until.entry(name).or_default();
-        *old = (*old).max(end);
+        self.until
+            .entry(name)
+            .or_default()
+            .add(self.capture.depth(), end);
     }
 
     // A value does not bind its own RHS. Ranges of declarations in
@@ -653,6 +705,7 @@ impl Scope<'_> {
                 n.text_range().end().into(),
                 block.text_range().end().into(),
                 names,
+                self.capture.depth(),
             ));
         }
         for part in pat
@@ -681,8 +734,12 @@ impl Scope<'_> {
         if let Some(pc) = start
             && !bound.is_empty()
         {
-            self.pending
-                .push((pc, arm.text_range().end().into(), bound));
+            self.pending.push((
+                pc,
+                arm.text_range().end().into(),
+                bound,
+                self.capture.depth(),
+            ));
         }
     }
 
@@ -690,9 +747,10 @@ impl Scope<'_> {
         let pc = pat.text_range().start().into();
         self.advance(pc);
         binders::with_defaults(pat, |rhs, earlier| {
+            self.capture.separate_default();
             self.reads.scan(self.link, rhs, self.name, &|key| {
                 earlier.contains(key)
-                    || self.until.get(key).is_some_and(|&end| pc < end)
+                    || self.until.get(key).is_some_and(|span| pc < span.end)
                     || (self.bound)(key)
             });
         })
@@ -722,20 +780,65 @@ impl Scope<'_> {
         while self.records.last().is_some_and(|&end| end <= pc) {
             self.records.pop();
         }
-        while self
-            .pending
-            .last()
-            .is_some_and(|(start, _, _)| *start <= pc)
-        {
-            let (_, end, names) = self.pending.pop().unwrap();
+        while self.pending.last().is_some_and(|(start, ..)| *start <= pc) {
+            let (_, end, names, depth) = self.pending.pop().unwrap();
             for key in names {
-                self.hide(key, end);
+                self.until.entry(key).or_default().add(depth, end);
             }
         }
     }
 
-    fn local_at(&mut self, name: &str, pc: u32) -> bool {
+    // If even the innermost open declaration hides this occurrence,
+    // no containing declaration can require its Rowan token.
+    fn candidate(&mut self, name: &str, pc: u32) -> Option<usize> {
+        let depth = self.capture.depth();
+        if depth == 0 && (self.bound)(name) {
+            return None;
+        }
         self.advance(pc);
-        self.until.get(name).is_some_and(|&end| pc < end)
+        let Some(span) = self.until.get_mut(name).filter(|span| pc < span.end) else {
+            return Some(0);
+        };
+        if depth == 0 {
+            return None;
+        }
+        let min = span.threshold(pc);
+        (min <= depth).then_some(min)
+    }
+
+    fn emit(&mut self, t: SyntaxToken, mode: Mode, min: usize) {
+        if self.capture.depth() != 0 {
+            self.capture.record(min, ReadEvent::Token(t.clone(), mode));
+            if min > 0 || (!matches!(mode, Mode::Path) && (self.bound)(t.text())) {
+                return;
+            }
+        }
+        self.reads.token(t, mode, self.name);
+    }
+}
+
+// end answers the outer walk and default expressions directly. Only
+// nested binders need depths. A deferred arm or with entry may become
+// active after entering a deeper body, so insertion order is not depth
+// order. Each entry in the max heap expires at most once.
+#[derive(Default)]
+struct Visibility {
+    end: u32,
+    inner: std::collections::BinaryHeap<(usize, u32)>,
+}
+
+impl Visibility {
+    fn add(&mut self, depth: usize, end: u32) {
+        self.end = self.end.max(end);
+        if depth != 0 {
+            self.inner.push((depth, end));
+        }
+    }
+
+    fn threshold(&mut self, pc: u32) -> usize {
+        while self.inner.peek().is_some_and(|&(_, end)| end <= pc) {
+            self.inner.pop();
+        }
+        self.inner.peek().map_or(1, |&(depth, _)| depth + 1)
     }
 }

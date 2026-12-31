@@ -20,24 +20,9 @@ pub(super) use local::{Group, local_name};
 
 pub(super) const CALL_LIMIT: usize = 64;
 
-// Only syntax belongs here. The same lambda can be specialized with
-// different bindings, rows and numeric representations. Keep its free
-// tokens once per driver, indexed by the immutable declaration node.
-#[derive(Default)]
-pub(super) struct LambdaReferences(
-    std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<[yu_syntax::SyntaxToken]>>>,
-);
-
-impl LambdaReferences {
-    pub fn get(&self, link: Option<&Link>, node: &Node) -> Rc<[yu_syntax::SyntaxToken]> {
-        debug_assert_eq!(node.kind(), K::LambdaExpression);
-        self.0
-            .borrow_mut()
-            .entry(node.clone())
-            .or_insert_with(|| free_references(link, node).into())
-            .clone()
-    }
-}
+// Scope and specialization remain with each caller. Store only the
+// lexical tokens and syntactic eligibility of nested bodies.
+pub(super) use dependencies::Bodies;
 
 // A bare lambda RHS can be wrapped in a one-operand operator chain.
 fn direct_lambda(rhs: &Node) -> Option<Node> {
@@ -1316,7 +1301,10 @@ impl Driver<'_> {
             if module_binding && owner.is_none() {
                 reads.inline_types = Some(Vec::new());
             }
-            reads.scan(self.link, &body, &name, &|key| bound.contains(key));
+            self.body_reads
+                .read(&mut reads, self.link, &body, &name, &|key| {
+                    bound.contains(key)
+                });
             self.check_closed_module_references(position, &reads.references)?;
             if let Some(types) = reads.inline_types.take() {
                 for ty in types {
@@ -1454,7 +1442,8 @@ impl Driver<'_> {
                 if owner.is_none() {
                     reads.inline_types = Some(Vec::new());
                 }
-                reads.scan(self.link, &lambda, &name, &|_| false);
+                self.body_reads
+                    .read(&mut reads, self.link, &lambda, &name, &|_| false);
                 if let Some(types) = reads.inline_types.take() {
                     for ty in types {
                         self.check_inline_annotation_name(position, &ty)?;
