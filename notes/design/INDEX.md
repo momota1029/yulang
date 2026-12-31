@@ -2,6 +2,9 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [関数の直接適用で省く値ポート](2026-12-31-direct-ports.md) — Draft。省略した外側の矢印と論理上の探索予算。
+- [直接適用と構造探索順](2026-12-31-join-order.md) — Draft。論理番号、ハッシュ表と探索順。
+- [値ポートの表現](2026-12-31-port-flags.md) — Draft。独立な真偽値の読み書きと保存。
 - [使用位置で解き直す制約を減らす](2026-12-31-symbolic-opening.md) — Draft。昇格情報の記号的な伝播、入力と計算結果を含む組の具体化。
 - [作用行の投影で共有する入力の範囲](2026-12-31-effect-projection.md) — Draft。可視操作、呼び出し経路と開いた行の投影。
 - [本体の制約を一度ずつ扱うための条件](2026-12-31-main-inference.md) — Draft。通常の型検査での選択順、制約の解法と具体化の境界。

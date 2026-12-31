@@ -244,6 +244,9 @@ import Yulang.EffectProjection
 import Yulang.MixedProduct
 import Yulang.SymbolicOpening
 import Yulang.DirectArrow
+import Yulang.DirectStages
+import Yulang.JoinOrder
+import Yulang.PortFlags
 import Yulang.ProjectionSupport
 import Yulang.OperandDemand
 import Yulang.LocalBlock
