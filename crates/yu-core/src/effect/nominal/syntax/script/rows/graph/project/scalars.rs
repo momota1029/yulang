@@ -3,6 +3,12 @@
 //! then shares the unions of the resulting variable buckets.
 use super::*;
 
+// Direct reads of these roots cost at most two edges per request.
+fn shallow(g: &Graph, root: Id) -> bool {
+    let inputs = &g.ports[root].before;
+    inputs.len() <= 2 && inputs.iter().all(|&i| g.ports[i].before.is_empty())
+}
+
 impl Boundary {
     pub(super) fn name_carriers(&mut self, g: &Graph) {
         let roots = || {
@@ -10,19 +16,17 @@ impl Boundary {
                 (op != Arithmetic::Div).then(|| (g.value_root(carrier), carrier))
             })
         };
-        let mut iter = roots();
-        let Some((root, carrier)) = iter.next() else {
-            return;
-        };
-        if iter.next().is_none() {
-            let mut found = false;
-            visit(
-                root,
-                |i| &g.ports[i].before,
-                |i| found |= self.values.contains_key(&i),
-            );
-            if !found {
-                self.add_carrier(root, carrier);
+        if roots().nth(1).is_none() || roots().all(|(root, _)| shallow(g, root)) {
+            for (root, carrier) in roots() {
+                let mut found = false;
+                visit(
+                    root,
+                    |i| &g.ports[i].before,
+                    |i| found |= self.values.contains_key(&i),
+                );
+                if !found {
+                    self.add_carrier(root, carrier);
+                }
             }
             return;
         }
@@ -84,7 +88,7 @@ impl Reader<'_> {
         let root = g.value_root(i);
         // Most small signatures have no shared paths. Defer allocation
         // until a second nontrivial request in this immutable batch.
-        if g.ports[root].before.is_empty() || !std::mem::replace(&mut self.walked, true) {
+        if shallow(g, root) || !std::mem::replace(&mut self.walked, true) {
             return env.scalar(g, i);
         }
         let got = self.batch.get_or_insert_default().project(env, g, root);

@@ -29,18 +29,52 @@ impl System {
             let Some(left) = budget.checked_sub(spent) else {
                 let rest = &members[pos + 1..];
                 if !rest.is_empty() {
-                    let cells = members
-                        .iter()
-                        .flat_map(|&i| functions[i].range.clone())
-                        .chain(extra);
-                    let flow = self.condense(cells);
-                    visits += self.sweep(flow, functions, rest, saved);
+                    visits += self.packed(members, functions, extra, rest, saved);
                 }
                 break;
             };
             budget = left;
         }
         Ok(visits)
+    }
+
+    // Fresh.FlowShare.isolated. This is after attaching calls, roles
+    // and precision constraints. Even internal cells must be consistent.
+    pub(super) fn isolated(&self, i: usize, f: &Function) -> Result<Option<Profile>, Diagnostic> {
+        let mut valid = true;
+        for row in &self.rows[f.range.clone()] {
+            if !row.successors.slice(&self.lists).is_empty()
+                || !row.predecessors.slice(&self.lists).is_empty()
+            {
+                return Ok(None);
+            }
+            valid &= row.lower.subset(row.upper);
+        }
+        if !valid {
+            return Err(Diagnostic {
+                function: i,
+                error: Error::Inconsistent,
+            });
+        }
+        Ok(Some(self.profile(f, |j| j == f.range.start)))
+    }
+
+    // Keep condensation and the lane buffers off the individual path.
+    #[inline(never)]
+    fn packed(
+        &mut self,
+        members: &[usize],
+        functions: &[Function],
+        extra: Range<usize>,
+        rest: &[usize],
+        saved: &mut [Option<Profile>],
+    ) -> u128 {
+        let cells = members
+            .iter()
+            .flat_map(|&i| functions[i].range.clone())
+            .chain(extra);
+        let flow = self.condense(cells);
+        self.sweep(flow, functions, rest, saved)
     }
 
     fn validate(&self, cells: Range<usize>, function: usize) -> Result<usize, Diagnostic> {

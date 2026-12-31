@@ -387,6 +387,13 @@ impl System {
                     &mut work,
                 );
             }
+            if let [i] = members.as_slice()
+                && extra.is_empty()
+                && let Some(profile) = self.isolated(*i, &functions[*i])?
+            {
+                saved[*i] = Some(profile);
+                continue;
+            }
             // Propagate complete masks. Preserve raw tags until code
             // selection, even if one tag subsumes another at publication.
             self.propagate_lower(cells(), &mut work);

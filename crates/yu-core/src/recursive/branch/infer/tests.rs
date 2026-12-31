@@ -310,3 +310,36 @@ fn interleaved_components_read_their_own_columns_across_the_word_boundary() {
         }
     }
 }
+
+#[test]
+fn edgeless_profiles_still_check_unused_cells_and_each_raw_column() {
+    let mut g = System::default();
+    let mut fs = named_inputs(&mut g, 1, 2);
+    let f = &mut fs[0];
+    let raw = Union::atom(Base::Int).join(Union::atom(Base::Rat));
+    g.seed(f.result.first, raw);
+    g.require(f.range.start, Union::atom(Base::Bool));
+    let unused = g.fresh(Union::atom(Base::Str));
+    f.range.end = g.len();
+    let result = g.isolated(0, f).unwrap().unwrap();
+    let cols = result.columns();
+    assert_eq!(cols[0].lower, raw);
+    assert_eq!(cols[1].lower, Union::NEVER);
+    assert!(
+        cols.iter()
+            .all(|c| c.upper == Union::atom(Base::Bool) && !c.forwards)
+    );
+    f.result.first = f.range.start;
+    let same = g.isolated(0, f).unwrap().unwrap();
+    assert!(same.columns()[0].forwards && !same.columns()[1].forwards);
+    g.require(unused, Union::atom(Base::Int));
+    assert!(matches!(
+        g.isolated(0, f),
+        Err(Diagnostic {
+            function: 0,
+            error: Error::Inconsistent
+        })
+    ));
+    g.edge(f.range.start, unused);
+    assert!(g.isolated(0, f).unwrap().is_none());
+}

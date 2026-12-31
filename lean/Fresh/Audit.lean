@@ -981,6 +981,7 @@ open Fresh
 #print axioms Fresh.FlowShare.checked
 #print axioms Fresh.FlowShare.charged_le
 #print axioms Fresh.FlowShare.total_reduced
+#print axioms Fresh.FlowShare.isolated
 #print axioms Fresh.FlowProgram.same_group
 #print axioms Fresh.FlowProgram.group_bound
 #print axioms Fresh.FlowProgram.same_inference

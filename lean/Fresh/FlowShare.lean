@@ -293,4 +293,23 @@ theorem total_reduced (as : List α) (sys : System α) (xs : List Nat) :
   simp only [FlowBatch.charged, FlowBatch.work, solve, copy_cost, (no_worse ..).2]
   omega
 
+/-- After all links and precision have been resolved, an edgeless
+group needs only the per-cell check and reflexive forwarding. -/
+theorem isolated (sys : System α) (empty : sys.edges = []) (i j : Nat) (a : α) :
+    (Interval.UnionFlow.low sys j a = true ↔ (j, a) ∈ sys.seeds) ∧
+    (Interval.UnionFlow.high sys i a = true ↔ (i, a) ∉ sys.bans) ∧
+    (Path sys.edges i j ↔ i = j) := by
+  have path (x y : Nat) : Path sys.edges x y ↔ x = y := by
+    rw [empty]
+    constructor
+    · intro h
+      cases h with
+      | refl => rfl
+      | next _ e => simp at e
+    · rintro rfl
+      exact .refl
+  rw [Interval.UnionFlow.low_eq, Interval.UnionFlow.high_eq]
+  simp [path]
+  exact ⟨fun h hit => h i hit rfl, fun h _ hit eq => h (eq ▸ hit)⟩
+
 end Fresh.FlowShare
