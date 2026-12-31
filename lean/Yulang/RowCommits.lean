@@ -41,4 +41,34 @@ theorem offset (i n j width : Nat) (row : i < n) (field : j < width) :
     _ = (i + 1) * width := (Nat.succ_mul i width).symm
     _ ≤ n * width := Nat.mul_le_mul_right width row
 
+-- Each name has been resolved to a position in the declaration.
+-- The input list is in source order and contains already evaluated values.
+def arrange (slots : List α) (args : Writes α) :=
+  args.foldl (fun xs w => xs.set w.1 w.2) slots
+
+private theorem absent (slots : List α) (args : Writes α) (i : Nat)
+    (miss : i ∉ args.map Prod.fst) : (arrange slots args)[i]? = slots[i]? := by
+  induction args generalizing slots with
+  | nil => rfl
+  | cons w rest ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at miss
+    change (arrange (slots.set w.1 w.2) rest)[i]? = _
+    rw [ih _ miss.2, List.getElem?_set_ne (Ne.symm miss.1)]
+
+/-- Permuting the references to evaluated fields gives the value selected
+by name at every supplied position, independent of the source order. -/
+theorem named (slots : List α) (args : Writes α) (i : Nat) (x : α)
+    (distinct : (args.map Prod.fst).Nodup) (bound : i < slots.length)
+    (present : (i, x) ∈ args) : (arrange slots args)[i]? = some x := by
+  induction args generalizing slots with
+  | nil => simp at present
+  | cons w rest ih =>
+    simp only [List.map_cons, List.nodup_cons] at distinct
+    change (arrange (slots.set w.1 w.2) rest)[i]? = _
+    rcases List.mem_cons.mp present with h | h
+    · subst w
+      rw [absent _ _ _ distinct.1]
+      exact List.getElem?_set_self bound
+    · exact ih _ distinct.2 (by simpa using bound) h
+
 end Yulang.RowCommits
