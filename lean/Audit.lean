@@ -1477,6 +1477,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SymbolicOpening.symbolic
 #print axioms Yulang.UnifiedInference.SymbolicOpening.no_input
 #print axioms Yulang.UnifiedInference.SymbolicOpening.forward
+#print axioms Yulang.UnifiedInference.DirectArrow.restrict_extend
+#print axioms Yulang.UnifiedInference.DirectArrow.extend_restrict
+#print axioms Yulang.UnifiedInference.DirectArrow.extend_iff
+#print axioms Yulang.UnifiedInference.DirectArrow.project_iff
+#print axioms Yulang.UnifiedInference.DirectArrow.consume_iff
+#print axioms Yulang.UnifiedInference.DirectArrow.demand_iff
+#print axioms Yulang.UnifiedInference.DirectArrow.emit_iff
+#print axioms Yulang.UnifiedInference.DirectArrow.app_iff
+#print axioms Yulang.UnifiedInference.DirectArrow.signature_app_iff
 #print axioms Yulang.ProjectionSupport.Valid.add_name
 #print axioms Yulang.ProjectionSupport.reuse_exact
 #print axioms Yulang.ProjectionSupport.fresh_changes

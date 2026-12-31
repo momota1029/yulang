@@ -243,6 +243,7 @@ import Yulang.ElementSupport
 import Yulang.EffectProjection
 import Yulang.MixedProduct
 import Yulang.SymbolicOpening
+import Yulang.DirectArrow
 import Yulang.ProjectionSupport
 import Yulang.OperandDemand
 import Yulang.LocalBlock
