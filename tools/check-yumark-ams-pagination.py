@@ -1433,6 +1433,52 @@ amsart(size=SIZE, lmodern=LM, mathtools=MT, manuscript::get())
         raise ValueError("Changed the brace spacing on export")
 
 
+def check_power_fences(root, yulang, size=11):
+    # A script on a scalable pair is attached to the entire box.
+    # Compare the outer exponent and the next baseline as well as the ink.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += r"""\begin{document}
+Group the factors in this order.
+\[\left(A^{1/2}BA^{1/2}\right)^{1/2}\]
+Take $\left(a_i^{1/2}+b_j^3\right)$ and compare $(a^2+b^2)$.
+
+One prime leaves the pair short in $(K^\prime A^{1/2})$.
+\[\left[A^2(B^{1/2})\right]\]
+Keep $(A^{1/2}BA^{1/2})^{1/2}$ at text height.
+\[u^2(v^{1/2})(w^2)\]
+The following line measures the depth.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Group the factors in this order.
+
+$$ (A^(1 slash 2)B A^(1 slash 2))^(1 slash 2) $$
+
+Take $ (a_i^(1 slash 2)+b_j^3) $ and compare $ (a^2+b^2) $.
+
+One prime leaves the pair short in $ (K^prime A^(1 slash 2)) $.
+
+$$ [A^2(B^(1 slash 2))] $$
+
+Keep $ fixed((A^(1 slash 2)B A^(1 slash 2)))^(1 slash 2) $ at text height.
+
+$$ u^2(v^(1 slash 2))(w^2) $$
+
+The following line measures the depth.
+""".replace("SIZE", str(size))
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 139)
+    if (returned.count(r"\left(") != 2 or returned.count(r"\right)") != 2
+            or returned.count(r"\left[") != 1 or returned.count(r"\right]") != 1):
+        raise ValueError("Changed the scope of scalable power fences")
+
+
 def check_congruences(root, yulang, size=10):
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
     tex += r"""\usepackage{amssymb}
@@ -3519,7 +3565,7 @@ if __name__ == "__main__":
                      check_end_display_ink,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_scripted_fences, check_long_arrow_limits,
+                     check_scripted_fences, check_power_fences, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
