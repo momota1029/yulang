@@ -34,9 +34,11 @@ impl<const T: bool> Machine<'_, T> {
             // Bound all copies and spare capacity together. Large inputs
             // with only a few visits should remain on the ordinary path.
             let mut budget = (len * 16).clamp(4096, lanes::MAX_CELLS);
+            args.memory.try_reserve_exact(body.arrays.len()).ok()?;
             for array in &body.arrays {
                 let input = self.regs.get(self.base.checked_add(array.offset)?)?;
-                args.memory.push(array.bind(input, len, &mut budget)?);
+                args.memory
+                    .push(array.bind(input, len, &mut budget, body.can_break)?);
             }
         }
         let Some((outcome, native)) =
@@ -75,9 +77,7 @@ impl<const T: bool> Machine<'_, T> {
                             self.regs[self.base + offset] = value(cell);
                         }
                         for (array, buffer) in body.arrays.iter().zip(args.memory) {
-                            if let Some(v) = buffer.finish(array) {
-                                self.regs[self.base + array.offset] = v;
-                            }
+                            buffer.publish(array, &mut self.regs[self.base + array.offset]);
                         }
                         self.pc = exit;
                     }

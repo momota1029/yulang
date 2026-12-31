@@ -52,6 +52,22 @@ impl Sequence {
 }
 
 impl V {
+    // Exact read-only counterpart of writable_words for a complete
+    // integer vector. A prefix, a tail or a matrix row is not eligible.
+    pub(in super::super) fn direct_int_words(&self) -> Option<&[i64]> {
+        let Self::List(0, sequence) = self else {
+            return None;
+        };
+        let Sequence::Packed(Packed {
+            base: Base::Int,
+            storage: Storage::Vector(words),
+        }) = &**sequence
+        else {
+            return None;
+        };
+        Some(words)
+    }
+
     // Rc::make_mut detaches existing readers, including weak references
     // used to certify an immutable column. A matrix row has its own owner
     // and is materialized by the ordinary list update instead.

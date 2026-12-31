@@ -238,3 +238,45 @@ say: (run [(1,2),(3,4)],run [(1,2),(3,9223372036854775808)])",
         "(1000, 922337203685477581400)\n",
     );
 }
+
+#[test]
+fn sparse_updates_follow_the_handler_and_local_exit() {
+    let r = trial(
+        r"act out:
+    our give: int -> int
+my loop_over n =
+    my $xs = (0..<4096).map \_ -> 0
+    my $s = 0
+    for i in 0..<n:
+        if i == 16: last
+        &xs[i] = $xs[i]+i+1
+        my delta = out::give $xs[i]
+        &s += delta
+    $s+$xs[15]
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+1), s+v)
+    ans -> ans+s
+say: total(loop_over 4096, 0)",
+        "304\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_requests, r.ssa_rollbacks), (17, 16, 0));
+}
+
+#[test]
+fn overflow_after_repeated_writes_retries_from_the_original_array() {
+    let r = trial(
+        r"my run seed =
+    my $xs = (0..<4096).map \_ -> 0
+    my $s = seed
+    my $q = [1]
+    for i in 0..<4096:
+        if i == 8: last
+        &q += [i]
+        &xs[42] = $xs[42]+1
+        &s += 1
+    ($s,$xs[42],builtin::length $xs,builtin::length $q)
+say: run 9223372036854775800",
+        "(9223372036854775808, 8, 4096, 9)\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}
