@@ -99,8 +99,50 @@ struct Plan<'a> {
     code: Vec<Action>,
     words: Vec<i64>,
     texts: Vec<&'a str>,
-    fields: Vec<Vec<&'a str>>,
+    fields: Vec<Columns<'a>>,
     outputs: Vec<Vec<Piece>>,
+}
+
+// A row can branch on an early column and never read the rest.
+// Keep each split independent. The scan advances only to the largest
+// index requested so far and earlier columns remain addressable.
+#[derive(Default)]
+struct Columns<'a> {
+    seen: Vec<&'a str>,
+    rest: Option<&'a str>,
+    byte: u8,
+}
+
+impl<'a> Columns<'a> {
+    fn start(&mut self, text: &'a str, sep: &str) {
+        self.seen.clear();
+        // In ASCII only CR LF can straddle a byte boundary.
+        if let [byte] = sep.as_bytes()
+            && !matches!(*byte, b'\r' | b'\n')
+            && text.is_ascii()
+        {
+            self.byte = *byte;
+            self.rest = Some(text);
+        } else {
+            self.rest = None;
+            if !primitive::split_with(text, sep, |field| self.seen.push(field)) {
+                self.seen.push(text);
+            }
+        }
+    }
+
+    fn get(&mut self, i: usize) -> Option<&'a str> {
+        while i >= self.seen.len() {
+            let rest = self.rest.take()?;
+            if let Some((field, tail)) = rest.split_once(char::from(self.byte)) {
+                self.seen.push(field);
+                self.rest = Some(tail);
+            } else {
+                self.seen.push(rest);
+            }
+        }
+        self.seen.get(i).copied()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -153,18 +195,9 @@ impl<'a> Plan<'a> {
                     s[dst] = left;
                     s[dst + 1] = right;
                 }
-                Action::Split(x, sep, dst) => {
-                    // Each split owns its workspace, reused on the next
-                    // row. A subsequent split may read a previous field.
-                    let fields = &mut self.fields[dst];
-                    fields.clear();
-                    let text = s[x];
-                    if !primitive::split_with(text, s[sep], |field| fields.push(field)) {
-                        fields.push(text);
-                    }
-                }
+                Action::Split(x, sep, dst) => self.fields[dst].start(s[x], s[sep]),
                 Action::Field(src, key, dst) => {
-                    s[dst] = *self.fields[src].get(usize::try_from(w[key]).ok()?)?;
+                    s[dst] = self.fields[src].get(usize::try_from(w[key]).ok()?)?;
                 }
                 Action::Trim(x, op, dst) => s[dst] = primitive::trim(s[x], op),
                 Action::Decimal(x, dst) => {

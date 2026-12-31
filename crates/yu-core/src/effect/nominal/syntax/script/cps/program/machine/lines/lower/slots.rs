@@ -116,7 +116,7 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
             }
             (Op::Split, &[Text(x), Text(sep)]) => {
                 let dst = self.plan.fields.len();
-                self.plan.fields.push(Vec::new());
+                self.plan.fields.push(Columns::default());
                 self.plan.code.push(Action::Split(x, sep, dst));
                 Fields(dst)
             }

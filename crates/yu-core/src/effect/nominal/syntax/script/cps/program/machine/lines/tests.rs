@@ -201,3 +201,33 @@ say: (rows[47], $seen)"#,
         0,
     );
 }
+
+#[test]
+fn early_columns_can_be_revisited_and_do_not_leak_to_another_row() {
+    let mut xs = Columns::default();
+    xs.start("0,1,2,3,4,5", ",");
+    assert_eq!(xs.get(1), Some("1"));
+    assert_eq!(xs.rest, Some("2,3,4,5"));
+    assert_eq!(xs.get(0), Some("0"));
+    for (row, separator) in [
+        ("x,,z,", ","),
+        ("", ","),
+        (",", ","),
+        ("abc", ""),
+        ("a\r\nb\n", "\n"),
+        ("one \u{301} two", " "),
+        ("a雪b雪", "雪"),
+        ("a::b::c", "::"),
+        ("a=2", "="),
+        ("a,b,c,d,e,f", ","),
+    ] {
+        let mut expected = Vec::new();
+        if !primitive::split_with(row, separator, |x| expected.push(x)) {
+            expected.push(row);
+        }
+        xs.start(row, separator);
+        for i in [1, 0, 3, 1, 4, usize::MAX, 0, 5, 2] {
+            assert_eq!(xs.get(i), expected.get(i).copied(), "{row:?} at {i}");
+        }
+    }
+}
