@@ -318,3 +318,36 @@ say: xs.fold 9223372036854775800 add";
     let r = trial(src, "9223372036854775800\n");
     assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
 }
+
+#[test]
+fn signed_steps_preserve_comparison_edges_and_terminal_divisors() {
+    let src = r"my xs = (0..<257).map: \i -> (std::int::mod (2711-37*i) (-101), i-53)
+my pick s (x,y) = if x < y: s+x*y else: s-x
+my run seed d = xs.fold seed: \s (x,y) -> std::int::div (s+7*x+y) d
+my rem s (x,y) = std::int::mod (s-x*y) (-37)
+my a = xs.fold 17 pick
+my b = run a (-3)
+say: (a,b,run b 7,xs.fold b rem)";
+    let rows: Vec<_> = (0..257_i64)
+        .map(|i| ((2711 - 37 * i) % -101, i - 53))
+        .collect();
+    let a = rows
+        .iter()
+        .fold(17, |s, &(x, y)| if x < y { s + x * y } else { s - x });
+    let run = |seed: i64, d: i64| rows.iter().fold(seed, |s, &(x, y)| (s + 7 * x + y) / d);
+    let b = run(a, -3);
+    let r = rows.iter().fold(b, |s, &(x, y)| (s - x * y) % -37);
+    let expected = (a, b, run(b, 7), r);
+    let report = trial(src, &format!("{expected:?}\n"));
+    assert_eq!((report.ssa_steps, report.ssa_rollbacks), (4 * 257, 0));
+}
+
+#[test]
+fn division_cannot_hide_an_overflow_in_the_first_numerator() {
+    let src = r"my xs = (0..<131).map: \i -> (i+1,2*i)
+my step s (x,y) = std::int::div (s+x-y) 2
+say: xs.fold 9223372036854775807 step";
+    let expected = (0..131_i128).fold(i64::MAX as i128, |s, i| (s + (i + 1) - 2 * i) / 2);
+    let r = trial(src, &format!("{expected}\n"));
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}

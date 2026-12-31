@@ -75,7 +75,7 @@ pub(super) fn run(
             value::PairRows::Dense(xs) => block.run(xs, values, state, mapped),
             value::PairRows::Series(w) => {
                 if let [seed] = state.as_mut_slice()
-                    && let Some(total) = block.sum(w.fields(), len, values, *seed)
+                    && let Some(total) = block.reduce_series(rows, values, *seed)
                 {
                     *seed = total;
                     return Some(Outcome::Done);

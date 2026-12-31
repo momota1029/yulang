@@ -3,14 +3,15 @@
 use super::*;
 
 pub(super) struct Choice {
-    test: Test,
-    predicate: u8,
-    yes: Steps,
-    no: Steps,
-    params: SmallVec<[(u8, u8, u8); 16]>,
+    pub(super) test: Test,
+    pub(super) predicate: u8,
+    pub(super) yes: Steps,
+    pub(super) no: Steps,
+    pub(super) params: SmallVec<[(u8, u8, u8); 16]>,
 }
 
-enum Test {
+#[derive(Clone, Copy)]
+pub(super) enum Test {
     Less(u8, u8),
     Equal(u8, u8),
 }
