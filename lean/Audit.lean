@@ -1524,6 +1524,7 @@ run_cmd do
 #print axioms Yulang.SingleTable.Agree.lookup
 #print axioms Yulang.SingleTable.Agree.orInsert
 #print axioms Yulang.SingleTable.Agree.update
+#print axioms Yulang.SingleTable.Agree.decoded
 #print axioms Yulang.SingleTable.Agree.values
 #print axioms Yulang.SingleTable.Agree.centers
 #print axioms Yulang.SingleTable.Agree.sweep

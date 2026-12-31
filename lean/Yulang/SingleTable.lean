@@ -167,16 +167,17 @@ theorem Agree.replace (h : Agree key o s) (inj : Function.Injective key)
 def Original.orInsert (o : Original α) (key : Nat → Nat) (i : Nat) (x : α) :
     α × Original α :=
   match o.direct i with
-  | some y => (y, o)
+  | some y => (y, { o with keys := o.keys ++ [key i] })
   | none => (x, o.insert key i x)
 
 def Single.orInsert (s : Single α) (key : Nat → Nat) (i : Nat) (x : α) :
     α × Single α :=
   match s.get i with
-  | some y => (y, s)
+  | some y => (y, { s with keys := s.keys ++ [key i] })
   | none => (x, s.insert key i x)
 
-/-- An existing owner returns the original item without disturbing order. -/
+/-- Retain the entry operation even on a hit. The layout may depend
+on such probes, for example through a capacity check. -/
 theorem Agree.orInsert (h : Agree key o s) (inj : Function.Injective key)
     (i : Nat) (x : α) (hi : i < s.ports.length) :
     (s.orInsert key i x).1 = (o.orInsert key i x).1 ∧
@@ -184,7 +185,9 @@ theorem Agree.orInsert (h : Agree key o s) (inj : Function.Injective key)
   unfold Single.orInsert Original.orInsert
   rw [h.get]
   cases o.direct i with
-  | some => exact ⟨rfl, h⟩
+  | some =>
+    refine ⟨rfl, h.get, h.owner, h.read, ?_⟩
+    exact congrArg (· ++ [key i]) h.keys
   | none => exact ⟨rfl, h.insert inj i x hi⟩
 
 def Original.update (o : Original α) (root : α → α) : Original α :=
@@ -217,6 +220,28 @@ theorem Agree.update (h : Agree key o s) (root : α → α) :
   · exact h.keys
 
 abbrev Walk := List Nat → List Nat
+
+/-- A set of joins is the special case with a unit payload. Reading
+its owners performs the same walk as decoding each old key by rank.
+This holds also for early termination and repeated visits. -/
+theorem Agree.decoded (xs : List (Entry β))
+    (h : Agree (logical (holes 0 xs)) o s)
+    (size : s.ports.length = (keep xs).length)
+    (walk : Walk) (live : ∀ k ∈ walk o.keys, (s.owner k).isSome) :
+    (walk s.keys).filterMap s.owner = (walk o.keys).map (physical (holes 0 xs)) := by
+  rw [h.keys]
+  generalize walk o.keys = ks at *
+  induction ks with
+  | nil => rfl
+  | cons k rest ih =>
+    obtain ⟨i, found⟩ := Option.isSome_iff_exists.mp (live k (by simp))
+    obtain ⟨eq, item⟩ := (h.owner k i).mp found
+    have hi : i < s.ports.length := by
+      apply Nat.lt_of_not_ge
+      intro miss
+      simp [Single.get, List.getElem?_eq_none miss] at item
+    rw [List.filterMap_cons, found, List.map_cons, ← eq, physical_logical xs i
+      (by omega), ih (by intro j hj; exact live j (by simp [hj]))]
 
 def Original.values (o : Original α) (walk : Walk) : List α :=
   (walk o.keys).filterMap o.mirror
