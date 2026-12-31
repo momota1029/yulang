@@ -439,6 +439,28 @@ fn primitive_scalar_type(ty: &GreenNodeData) -> bool {
 }
 
 impl Param {
+    // No annotation, alias, default, computation or pattern work can
+    // precede the first read of the function body.
+    pub(super) fn plain_binder(&self) -> Option<&str> {
+        let Self::Pattern {
+            node,
+            effective: ParameterShape::Direct,
+            optional_record: false,
+            computation: false,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let std::borrow::Cow::Borrowed(pattern) = node.green() else {
+            return None;
+        };
+        let (name, None) = identifier_binding(pattern)? else {
+            return None;
+        };
+        (!matches!(name, "true" | "false")).then_some(name)
+    }
+
     // §2.1. Independently written scalar stages are lambda binders;
     // two names in a product or a shared call tail are not separate stages.
     // Return the original pattern. Only a duplicate diagnostic needs

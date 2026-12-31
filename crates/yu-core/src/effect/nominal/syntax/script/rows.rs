@@ -23,6 +23,7 @@ mod context;
 mod defaults;
 pub(super) mod floats;
 mod frontier;
+mod head_demand;
 pub(super) mod integers;
 use defaults::{Choice, Layout, Template};
 mod display;
@@ -2291,7 +2292,17 @@ impl Driver<'_> {
                 if schedule.delayed.is_some() && schedule.restore_delayed(component, group, self) {
                     continue;
                 }
-                if let Some(schemes) = source::component(self, &members, schedule, &mut buffers) {
+                let solved = if suspend
+                    && schedule.frozen.is_empty()
+                    && let [owner] = component
+                    && let Some(target) = head_demand::missing(self, group, schedule, *owner)
+                {
+                    schedule.defer(*owner, Rc::as_ptr(&group[target]));
+                    None
+                } else {
+                    source::component(self, &members, schedule, &mut buffers)
+                };
+                if let Some(schemes) = solved {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
                             Some(rev) => rev.intern(s),
