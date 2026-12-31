@@ -1,0 +1,6 @@
+case	requests	reallocs	bytes	peak	live	after_drop	result
+control	4877	0	195568	960	8	0	"7752\n"
+digits	19	1	1360	960	8	0	"10893\n"
+nested	1428	1	63888	1016	8	0	"2850\n"
+snapshot	1242	12	65825	9664	9	0	"14904890\n"
+twice	1568	3	65240	1920	8	0	"6002\n"
