@@ -168,7 +168,7 @@ fn reference(g: &Graph, seeds: &Inputs, division: &[Id]) -> Vec<Evidence> {
             }
             for &j in &g.before[i] {
                 total.lower = total.lower.join(answers[j].lower);
-                if !g.ports[i].annotated {
+                if !g.ports[i].annotated() {
                     total.live |= answers[j].live;
                     total.structured |= answers[j].structured;
                 }
@@ -197,7 +197,7 @@ fn composed_exits_match_a_separate_partition_and_fold() {
             } else {
                 Bound::scalar(Base::Str)
             };
-            g.ports[2].annotated = mode & 2 != 0;
+            g.ports[2].set_annotated(mode & 2 != 0);
             let mut inputs = Inputs::empty(&g);
             inputs.entries[0].evidence.live = mode & 4 != 0;
             inputs.entries[1].evidence.structured = mode & 8 != 0;

@@ -111,7 +111,7 @@ fn an_unchanged_int_supply_needs_no_mark_for_later_consumers() {
     let mut g = Graph::default();
     let range = g.literal(Bound::RANGE);
     let item = g.literal(Bound::scalar(Base::Int));
-    g.ports[item].annotated = true;
+    g.ports[item].set_annotated(true);
     let later = g.port();
     g.before.push(later, item);
     g.elements.push((range, None, item));
@@ -126,7 +126,7 @@ fn only_earlier_range_projections_may_affect_a_later_index() {
             let mut g = Graph::default();
             let range = g.literal(Bound::RANGE);
             let item = g.port();
-            g.ports[item].annotated = annotated;
+            g.ports[item].set_annotated(annotated);
             let x = g.port();
             let y = g.port();
             g.before.push(x, item);
@@ -164,9 +164,9 @@ fn ordered_actions_match_dynamic_scans_on_cycles_and_shared_items() {
                 g.before.push(a, b);
             }
         }
-        g.ports[x].annotated = bits & 128 != 0;
-        g.ports[y].annotated = bits & 256 != 0;
-        g.ports[z].dividing = bits & 512 != 0;
+        g.ports[x].set_annotated(bits & 128 != 0);
+        g.ports[y].set_annotated(bits & 256 != 0);
+        g.ports[z].set_dividing(bits & 512 != 0);
         if bits & 1024 != 0 {
             let p = g.port();
             g.product(p, [(Field::Index(0), x)].into(), true);

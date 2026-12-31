@@ -104,7 +104,7 @@ pub(super) fn inputs(
             .ports
             .iter()
             .enumerate()
-            .filter_map(|(i, p)| p.annotated.then_some(i))
+            .filter_map(|(i, p)| p.annotated().then_some(i))
             .collect::<Vec<_>>();
         let sorted = |ids: &HashSet<Id>| {
             let mut ids = ids.iter().copied().collect::<Vec<_>>();

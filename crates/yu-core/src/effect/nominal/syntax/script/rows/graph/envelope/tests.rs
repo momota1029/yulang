@@ -303,7 +303,7 @@ fn literal(g: &Graph) {
         g.ports
             .iter()
             .zip(compare.ports.iter())
-            .all(|(a, b)| a.joined_items == b.joined_items)
+            .all(|(a, b)| a.joined_items() == b.joined_items())
     );
 }
 

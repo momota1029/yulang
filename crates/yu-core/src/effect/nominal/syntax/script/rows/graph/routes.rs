@@ -223,18 +223,18 @@ impl Graph {
     // Record the declared stages before substitution can turn a plain
     // result into a further arrow. In (id expose) cb the argument cb is
     // supplied to expose, after the boundary of id has already closed.
-    pub(in super::super) fn instantiated(&mut self, root: Id) {
-        self.register_parameters(root, false);
+    pub(in super::super) fn instantiated(&mut self, root: impl Into<CallTarget>) {
+        self.register_parameters(root.into(), false);
     }
 
     pub(in super::super) fn lambda_parameter(&mut self, root: Id) {
-        self.register_parameters(root, true);
+        self.register_parameters(root.into(), true);
     }
 
-    fn register_parameters(&mut self, mut root: Id, lambda: bool) {
+    fn register_parameters(&mut self, mut root: CallTarget, lambda: bool) {
         #[cfg(test)]
         let (start, n, mut visited) = (root, self.parameters.len(), Vec::new());
-        while let Some(a) = self.arrow_at(root) {
+        while let Some(a) = root.arrow(self) {
             #[cfg(test)]
             visited.push(root);
             let known = self.ports[a.input].arrow.is_some();
@@ -248,7 +248,7 @@ impl Graph {
             if lambda {
                 break;
             }
-            root = a.output;
+            root = a.output.into();
         }
         #[cfg(test)]
         observations::ports::registration(self, start, lambda, &visited, n);

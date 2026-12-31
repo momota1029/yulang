@@ -32,7 +32,7 @@ pub(super) fn capture(g: &Graph, emitted: &Ports) {
             if p.item_origin == ItemOrigin::Construction {
                 r.constructed.push(i);
             }
-            if p.item_origin == ItemOrigin::Declaration || p.annotated {
+            if p.item_origin == ItemOrigin::Declaration || p.annotated() {
                 r.barriers.push(i);
             }
             if g.required.contains_key(&i) {

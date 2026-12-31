@@ -30,7 +30,7 @@ impl Evidence {
             } else {
                 self.live = true;
             }
-        } else if port.annotated {
+        } else if port.annotated() {
             self.lower = self.lower.join(from.lower);
         } else {
             self.include(from);
@@ -116,7 +116,7 @@ impl Inputs {
         let shared: PortSet = shared::Ports::new(g).leaves.into_iter().collect();
         g.mark_interface(g.members.iter().chain(&g.projections).copied(), |i, pos| {
             if !pos
-                && !g.ports[i].annotated
+                && !g.ports[i].annotated()
                 && g.ports[i].closed_number.is_none()
                 && !shared.contains(&i)
             {

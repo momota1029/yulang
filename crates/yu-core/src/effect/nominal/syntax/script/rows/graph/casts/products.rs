@@ -17,7 +17,7 @@ impl Graph {
         // declared shape, a container or a reference boundary.
         let mut before = PortMap::<ProductLinks>::default();
         for &(s, t) in &self.pending {
-            if self.leaf(t) && !self.ports[t].annotated && !self.ports[t].top {
+            if self.leaf(t) && !self.ports[t].annotated() && !self.ports[t].top() {
                 before.entry(t).or_default().push(s);
             }
         }

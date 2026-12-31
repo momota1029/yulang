@@ -16,12 +16,8 @@ impl Graph {
             return;
         }
         let known: HashMap<_, _> = self
-            .ports
-            .iter()
-            .filter_map(|p| {
-                let a = p.arrow_in(&self.arrows)?;
-                Some((a.latent, (*self.computations.get(&a.input)?, a.output)))
-            })
+            .all_arrows()
+            .filter_map(|a| Some((a.latent, (*self.computations.get(&a.input)?, a.output))))
             .collect();
         let mut gates = Vec::new();
         let mut resolved = HashSet::new();

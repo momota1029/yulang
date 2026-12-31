@@ -39,7 +39,7 @@ impl Width {
         let seeds = g.products.len().saturating_sub(g.provided.len());
         g.required.reserve(seeds.saturating_sub(g.required.len()));
         for (&i, fields) in &g.products {
-            if !g.provided.contains(&i) && !g.ports[i].top_skeleton {
+            if !g.provided.contains(&i) && !g.ports[i].top_skeleton() {
                 g.required
                     .insert(i, Required::new(fields, g.optional.get(&i)));
             }
@@ -96,10 +96,10 @@ impl Width {
             if let Some(&a) = source {
                 if a != b {
                     // Like Graph::flow, T ≤ any needs no shape equation.
-                    if !g.ports[b].top {
+                    if !g.ports[b].top() {
                         g.pending.push_back((a, b));
                     }
-                    if g.field_writes.contains(&b) && !g.ports[a].top {
+                    if g.field_writes.contains(&b) && !g.ports[a].top() {
                         g.pending.push_back((b, a));
                     }
                 }
@@ -128,7 +128,7 @@ impl Width {
             .list_sites
             .iter()
             .filter_map(|(&list, &provided)| {
-                (!provided && !g.ports[list].explicit_item_reads_only).then_some(list)
+                (!provided && !g.ports[list].explicit_item_reads_only()).then_some(list)
             })
             .collect();
         while let Some(id) = todo.pop() {
@@ -182,7 +182,7 @@ impl Width {
             if !seen.insert(i)
                 || g.declared_record_presence.contains_key(&i)
                 || g.sealed_record_views.contains(&i)
-                || g.ports[i].top
+                || g.ports[i].top()
             {
                 continue;
             }
@@ -1057,7 +1057,7 @@ impl Graph {
             // two branches of an unrelated union may differ in owner.
             if has_list_demand && self.list_sites.get(&origin) == Some(&true) {
                 let source = self.lists[&origin];
-                if joins.contains(&i) && !self.ports[source].top {
+                if joins.contains(&i) && !self.ports[source].top() {
                     let item = *first.entry(i).or_insert(source);
                     if item != source {
                         connect(source, item);
@@ -1076,10 +1076,10 @@ impl Graph {
                     if self.indexed_inputs.contains_key(&i)
                         || (invariant
                             && self.ports[source].item_origin == ItemOrigin::Declaration
-                            && !self.ports[source].top
+                            && !self.ports[source].top()
                             && self.constructor_center(target)
                             && !self.sequence_consumers.contains(&i)
-                            && !self.ports[i].explicit_item_reads_only)
+                            && !self.ports[i].explicit_item_reads_only())
                     {
                         connect(target, source);
                     }
@@ -1120,10 +1120,10 @@ impl Graph {
                     {
                         #[cfg(test)]
                         linked.push((source, target));
-                        if !self.ports[target].top {
+                        if !self.ports[target].top() {
                             connect(source, target);
                         }
-                        if self.field_writes.contains(&target) && !self.ports[source].top {
+                        if self.field_writes.contains(&target) && !self.ports[source].top() {
                             connect(target, source);
                         }
                     }
@@ -1143,7 +1143,8 @@ impl Graph {
         if self.products.is_empty()
             && self.list_sites.is_empty()
             && self.enum_sites.is_empty()
-            && !self.ports.iter().any(|p| p.needs_arrow)
+            && !self.has_direct()
+            && !self.ports.iter().any(|p| p.needs_arrow())
         {
             return Demands::Unknown;
         }
@@ -1162,7 +1163,7 @@ impl Graph {
         // use above, which has its own diagnostic and source location.
         if self.lists.len() < 2
             || !self.lists.values().any(|&i| {
-                !self.ports[i].top && self.ports[i].item_origin == ItemOrigin::Declaration
+                !self.ports[i].top() && self.ports[i].item_origin == ItemOrigin::Declaration
             })
         {
             return Demands::Unknown;
@@ -1217,7 +1218,7 @@ impl Graph {
         }
         let candidate = |i: Id| {
             let p = &self.ports[i];
-            self.leaf(i) && !p.top && !p.annotated && p.lower == Bound::NEVER
+            self.leaf(i) && !p.top() && !p.annotated() && p.lower == Bound::NEVER
         };
         #[cfg(test)]
         let report = disjoint::Inputs::capture(self, &before, &work, SCALAR, STRUCTURED, candidate);
@@ -1295,7 +1296,7 @@ impl Graph {
             if actual != Shape::List && fields.contains(&i) {
                 return Some(ProductError::Type);
             }
-            if p.needs_arrow
+            if p.needs_arrow()
                 || (self.enum_sites.get(&i) == Some(&false)
                     && actual != Shape::Enum(self.variants[&i].0.owner))
                 || (actual != Shape::List && self.list_sites.get(&i) == Some(&false))
@@ -1311,7 +1312,7 @@ impl Graph {
                 {
                     return Some(ProductError::Arity);
                 }
-                let required = if p.needs_arrow {
+                let required = if p.needs_arrow() {
                     Some("function".to_string())
                 } else if self.enum_sites.get(&i) == Some(&false)
                     && actual != Shape::Enum(self.variants[&i].0.owner)
@@ -1341,7 +1342,7 @@ impl Graph {
                 });
                 conflict = Some(match (conflict, detail) {
                     (None, Some(pair)) => {
-                        let witness = if p.needs_arrow && origin == i {
+                        let witness = if p.needs_arrow() && origin == i {
                             self.dispatch
                                 .producer(origin)
                                 .cloned()
@@ -1454,10 +1455,10 @@ fn field_alignment_matches_lookup_across_widths_and_writes() {
             let mut absent = Vec::new();
             for (key, &b) in &right {
                 if let Some(&a) = left.get(key) {
-                    if !g.ports[b].top {
+                    if !g.ports[b].top() {
                         expected.push_back((a, b));
                     }
-                    if g.field_writes.contains(&b) && !g.ports[a].top {
+                    if g.field_writes.contains(&b) && !g.ports[a].top() {
                         expected.push_back((b, a));
                     }
                 } else {

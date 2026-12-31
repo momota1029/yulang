@@ -37,8 +37,8 @@ fn all_three_vertex_graphs_match_flat_reads_in_every_request_order() {
         g.literal(Bound::scalar(Base::Rat));
         g.literal(Bound::UNIT.join(Bound::RANGE));
         g.assumed.alternatives.push(Some(Bound::scalar(Base::Int)));
-        g.ports[1].dividing = true;
-        g.ports[2].annotated = true;
+        g.ports[1].set_dividing(true);
+        g.ports[2].set_annotated(true);
         g.rigid.extend([(1, 0), (2, 0)]);
         for i in 0..3 {
             for j in 0..3 {
@@ -136,6 +136,6 @@ fn overlapping_prefixes_visit_each_edge_once_and_reopen_on_change() {
         Some(Base::Float)
     );
     assert_eq!(g.fixed_scalar_reader([1].into_iter())(N), None);
-    g.ports[1].annotated = true;
+    g.ports[1].set_annotated(true);
     assert_eq!(g.fixed_scalar_reader([1].into_iter())(N), Some(Base::Float));
 }

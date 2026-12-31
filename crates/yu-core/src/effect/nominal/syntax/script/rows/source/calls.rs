@@ -66,9 +66,9 @@ impl Graph {
 }
 
 impl Source<'_, '_> {
-    pub(super) fn c_call(&mut self, mut f: Id, tail: &Node, now: Id) -> Option<Id> {
+    pub(super) fn c_call(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<Id> {
         let call = apply::Arguments::read(tail).ok()?;
-        let input = self.g.callable(f).input;
+        let input = f.callable(self.g).input;
         let optional = self.g.automatic.contains(&input);
         let mut fields = Product::new();
         let mut sites = Product::new();
@@ -98,14 +98,14 @@ impl Source<'_, '_> {
             self.g.product(record, fields, true);
             self.g.construction_fields(record, sites);
             let record = self.g.constructor_record(record, input);
-            f = self.g.call_from_source(f, record, None, now, tail);
+            let mut f = self.g.call_from_source(f, record, None, now, tail);
             for (index, (value, row, site)) in args.into_iter().enumerate() {
-                let callee = f;
+                let callee = CallTarget::Value(f);
                 let input = self.g.constructor_argument(callee, value, &site);
-                f = self.g.call_from_source(f, input, row, now, tail);
+                f = self.g.call_from_source(f.into(), input, row, now, tail);
                 self.g.argument_site(callee, &site);
                 if index < early {
-                    let formal = self.g.callable(callee).input;
+                    let formal = callee.callable(self.g).input;
                     self.g.buffered.push((site, formal));
                 }
             }
@@ -119,7 +119,7 @@ impl Source<'_, '_> {
         // Keep the result connected: an omission probe would otherwise
         // have to solve consumers (e.g. comparisons) without their input.
         if !optional
-            && (self.g.locals.contains_key(&f)
+            && (f.value().is_some_and(|i| self.g.locals.contains_key(&i))
                 || self.g.record_kind(input) == Some(false)
                 || self.g.invariant_input(input))
         {
@@ -212,7 +212,7 @@ impl Driver<'_> {
         let (g, _) = self.probe(env, tail, |src, now| {
             src.schedule.shape_only = true;
             let f = src.global(callee, None)?;
-            src.c_call(f, tail, now)
+            src.c_call(f.into(), tail, now)
         })?;
         Some(
             g.buffered

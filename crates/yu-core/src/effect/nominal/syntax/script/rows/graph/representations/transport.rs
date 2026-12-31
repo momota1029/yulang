@@ -90,6 +90,10 @@ impl Bindings {
 }
 
 impl Links {
+    // A consumed expression cannot be exported as an alias. Keep
+    // this reserved value out of every table indexed by a value port.
+    pub(super) const CONSUMED: Id = Id::MAX;
+
     pub(in super::super::super) fn linked(&self) -> bool {
         self.callee.strong_count() != 0
     }
@@ -148,7 +152,7 @@ impl Graph {
     pub(in super::super::super) fn rebind_arguments(
         &mut self,
         site: &Node,
-        root: Id,
+        root: CallTarget,
         links: &Links,
         values: &Values,
     ) {
@@ -161,7 +165,7 @@ impl Graph {
             self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
-                    root,
+                    root: root.value().unwrap_or(Links::CONSUMED),
                     names,
                     callee: links.callee.clone(),
                 },
@@ -172,7 +176,7 @@ impl Graph {
     pub(in super::super::super) fn bind_arguments(
         &mut self,
         site: &Node,
-        root: Id,
+        root: CallTarget,
         bindings: &Bindings,
         values: &Values,
     ) {
@@ -191,7 +195,7 @@ impl Graph {
             self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
-                    root,
+                    root: root.value().unwrap_or(Links::CONSUMED),
                     callee: Arc::downgrade(cache),
                     names,
                 },

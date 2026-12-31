@@ -911,7 +911,7 @@ impl Graph {
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
-                if !pos && !self.ports[i].annotated && self.leaf(i) {
+                if !pos && !self.ports[i].annotated() && self.leaf(i) {
                     open.insert(i);
                 }
             },

@@ -54,8 +54,8 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
     let mut visible = BTreeSet::new();
     let mut es = Vec::new();
     for (i, p) in g.ports.iter().enumerate() {
-        if p.annotated
-            || p.dividing
+        if p.annotated()
+            || p.dividing()
             || p.upper.is_some()
             || p.lower != Bound::NEVER
             || p.arrow.is_some()

@@ -103,7 +103,7 @@ impl Graph {
         }
         let mut actions = HashMap::new();
         let mut pending = Vec::new();
-        for a in self.ports.iter().filter_map(|p| p.arrow_in(&self.arrows)) {
+        for a in self.all_arrows() {
             if let Some(&r) = self.computations.get(&a.input) {
                 actions.insert(a.latent, r);
             } else if self.receiver_links(a.latent).is_some() {
@@ -180,12 +180,8 @@ impl Graph {
             return;
         }
         let domains: HashMap<_, _> = self
-            .ports
-            .iter()
-            .filter_map(|p| {
-                let a = p.arrow_in(&self.arrows)?;
-                Some((a.latent, a.input))
-            })
+            .all_arrows()
+            .filter_map(|a| Some((a.latent, a.input)))
             .collect();
         let mut inherited = HashMap::<Id, Option<Grant>>::new();
         for alias in aliases {

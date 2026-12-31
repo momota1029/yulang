@@ -210,8 +210,8 @@ impl Graph {
         for (i, p) in self.ports.iter().enumerate() {
             if p.lower != Bound::NEVER
                 || p.upper.is_some()
-                || p.annotated
-                || p.dividing
+                || p.annotated()
+                || p.dividing()
                 || !self.leaf(i)
             {
                 block(i);

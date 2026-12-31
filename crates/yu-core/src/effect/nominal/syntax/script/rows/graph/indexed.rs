@@ -86,7 +86,7 @@ impl Graph {
             if let Some(&id) = evidence.lists.get(&center)
                 && !choices.contains(&id)
                 && evidence.free_leaf(id)
-                && !evidence.ports[id].annotated
+                && !evidence.ports[id].annotated()
                 && seen.insert(id)
             {
                 let mut found = false;
@@ -96,7 +96,7 @@ impl Graph {
                 }
             }
         }
-        choices.retain(|&id| evidence.free_leaf(id) && !evidence.ports[id].annotated);
+        choices.retain(|&id| evidence.free_leaf(id) && !evidence.ports[id].annotated());
         choices
     }
 

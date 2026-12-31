@@ -53,7 +53,7 @@ impl Graph {
 
     fn free_option_argument(&self, id: Id) -> bool {
         let p = &self.ports[id];
-        self.free_leaf(id) && !p.top && !p.annotated && p.lower == Bound::NEVER
+        self.free_leaf(id) && !p.top() && !p.annotated() && p.lower == Bound::NEVER
     }
 
     // Only a known head disjoint from both constructors gives the
@@ -94,7 +94,7 @@ impl Graph {
         let tops = self
             .pending
             .iter()
-            .filter_map(|&(s, t)| self.ports[s].top.then_some(t))
+            .filter_map(|&(s, t)| self.ports[s].top().then_some(t))
             .collect::<PortSet>();
         // A declared product may reopen as a type variable between
         // separate supplied and required views. Only a directed
@@ -108,7 +108,7 @@ impl Graph {
             .collect::<PortSet>();
         let mut seeds = Vec::new();
         let mut heads = PortMap::default();
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len() * 4);
+        let mut budget = self.structural_budget();
         let mut path = Vec::new();
         for &item in self.lists.values() {
             if self.ports[item].item_origin != ItemOrigin::Declaration {
@@ -127,7 +127,7 @@ impl Graph {
                 path.push(end);
                 end = child;
             }
-            let top = self.leaf(end) && (self.ports[end].top || tops.contains(&end));
+            let top = self.leaf(end) && (self.ports[end].top() || tops.contains(&end));
             if path.len() < 2 || !top && !self.excludes_option(end) && !separated.contains(&end) {
                 continue;
             }

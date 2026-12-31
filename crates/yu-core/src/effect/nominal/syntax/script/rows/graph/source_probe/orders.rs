@@ -7,7 +7,7 @@ thread_local! {
     static REPORTS: RefCell<Option<Vec<Vec<usize>>>> = const { RefCell::new(None) };
 }
 
-pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) {
+pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: CallTarget) {
     REPORTS.with_borrow_mut(|reports| {
         let Some(reports) = reports else { return };
         let Some(site) = site.filter(|s| s.text() == "compare_later") else {
@@ -15,9 +15,9 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Id) 
         };
         let mut args = Vec::new();
         let mut curr = root;
-        while let Some(arrow) = g.arrow_at(curr) {
+        while let Some(arrow) = curr.arrow(g) {
             args.push(arrow.input);
-            curr = arrow.output;
+            curr = arrow.output.into();
         }
         assert_eq!(args.len(), 3);
         for (a, b, kind) in &g.comparisons {

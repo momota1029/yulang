@@ -226,7 +226,7 @@ impl Graph {
     // when another input or the result shares its value type.
     fn bind_action(&mut self, value: Id, action: Option<Id>) -> Id {
         let Some(action) = action else { return value };
-        let occurrence = if self.ports[value].annotated {
+        let occurrence = if self.ports[value].annotated() {
             value
         } else {
             let occurrence = self.port();

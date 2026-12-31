@@ -6,7 +6,10 @@ mod branch_inputs;
 mod fixed_products;
 mod literal_sources;
 mod option_lists;
+mod order;
 mod reads;
+
+use order::JoinMap;
 
 // Product fields can be recursive through a nominal type only, but a
 // long spine of tuples need not be compared to its end.
@@ -245,14 +248,14 @@ impl Graph {
     pub(super) fn literal_alternatives(&mut self, option_fields: bool) -> bool {
         let original = self.defaults.len();
         self.separate_recursive_rows();
-        let mut inputs = PortMap::<ProductLinks>::default();
+        let mut inputs = JoinMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
             if self.constructor_center(to) || self.branch_join(to) && self.free_leaf(to) {
-                inputs.entry(to).or_default().push(from);
+                inputs.entry(self.join_key(to)).or_default().push(from);
             }
         }
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
-        let mut mixed = PortMap::default();
+        let mut budget = self.structural_budget();
+        let mut mixed = JoinMap::default();
         let (storage, writes) = self.stored_items(&inputs).unzip();
         let writes = writes.unwrap_or_default();
         // The extra edges are only for the literal and read probes.
@@ -261,7 +264,7 @@ impl Graph {
         let saved = self.pending.len();
         for &reads::Replacement { rhs, slot, .. } in &writes {
             self.pending.push_back((rhs, slot));
-            inputs.get_mut(&slot).unwrap().push(rhs);
+            inputs.get_mut(&self.join_key(slot)).unwrap().push(rhs);
         }
         let (shapes, origins) = self.literal_reads(&inputs, option_fields).unzip();
         for (to, mut sources) in inputs {
@@ -293,7 +296,7 @@ impl Graph {
             return self.defaults.len() != original;
         }
         for reads::Replacement { index, rhs, slot } in writes {
-            if let Some(plan) = mixed.get(&slot) {
+            if let Some(plan) = mixed.get(&self.join_key(slot)) {
                 let value = self.mixed_product(rhs, plan);
                 self.indexed_writes[index].2 = value;
             }
@@ -302,10 +305,12 @@ impl Graph {
         // The ordinary alternative check restores the flow if the
         // consumer has a fixed shape, including a later tuple read.
         let mut alternatives = Vec::new();
-        self.pending.retain(|&(from, to)| {
-            if mixed.contains_key(&to)
+        let mut pending = std::mem::take(&mut self.pending);
+        pending.retain(|&(from, to)| {
+            let key = self.join_key(to);
+            if let Some(plan) = mixed.get(&key)
                 && (self.products.contains_key(&from)
-                    || mixed.get(&to).is_some_and(Mixed::branches)
+                    || plan.branches()
                     || origins.as_ref().is_some_and(|map| map.contains_key(&from)))
             {
                 alternatives.push((from, to));
@@ -314,8 +319,9 @@ impl Graph {
                 true
             }
         });
+        self.pending = pending;
         for (from, to) in alternatives {
-            match &mixed[&to] {
+            match &mixed[&self.join_key(to)] {
                 Mixed::Whole => self.alternative(from, to),
                 plan => {
                     let value = self.mixed_product(from, plan);
@@ -332,7 +338,7 @@ impl Graph {
     // A map reopens the single-element constructor in its fold
     // step. Its result still contributes to a fresh destination.
     pub(super) fn constructor_center(&self, id: Id) -> bool {
-        self.ports[id].literal_center
+        self.ports[id].literal_center()
             || self.ports[id].item_origin == ItemOrigin::Construction && self.branch_join(id)
     }
 
@@ -387,7 +393,7 @@ impl Graph {
             .chain(self.dense_ops.iter().filter_map(|&(_, _, id, op)| {
                 (self.probing && op == Arithmetic::Add).then_some(id)
             }))
-            .chain(self.covariant_joins.iter().copied())
+            .chain(self.ordered_joins())
     }
 
     // §4b.1, §6.5. Appends and branches returning lists share an
@@ -395,7 +401,7 @@ impl Graph {
     // lower bounds together while keeping each original input edge.
     fn joined_literals(
         &mut self,
-        mixed: &mut PortMap<Mixed>,
+        mixed: &mut JoinMap<Mixed>,
         reads: Option<&ItemShapes>,
         origins: Option<&PortMap<Id>>,
         option_fields: bool,
@@ -405,7 +411,7 @@ impl Graph {
             .pending
             .iter()
             .filter_map(|&(from, to)| {
-                (self.ports[to].literal_center
+                (self.ports[to].literal_center()
                     && (self.nested_literal(from)
                         || reads
                             .and_then(|a| a.classes.variant(from))
@@ -436,10 +442,11 @@ impl Graph {
                 || self.branch_join(to))
                 && (self.item_product(from).is_some() || origin(from).is_some())
         };
-        let candidate = |(from, to): (Id, Id)| self.ports[to].literal_center && !bound((from, to));
+        let candidate =
+            |(from, to): (Id, Id)| self.ports[to].literal_center() && !bound((from, to));
         // bound ∪ (literal_center \ bound) = bound ∪ literal_center.
         // A constructor's own center needs no product lookup here.
-        let selected = |(from, to): (Id, Id)| self.ports[to].literal_center || bound((from, to));
+        let selected = |(from, to): (Id, Id)| self.ports[to].literal_center() || bound((from, to));
         if !self.pending.iter().copied().any(selected) {
             return;
         }
@@ -482,15 +489,15 @@ impl Graph {
         let shapes = &local.classes;
         let root = |i| shapes.representative(i);
         let mut seen = PortSet::default();
-        let mut groups = PortMap::<ProductLinks>::default();
+        let mut groups = JoinMap::<ProductLinks>::default();
         for mut id in joins
             .filter_map(|join| shapes.list(join))
-            .chain(self.covariant_joins.iter().copied())
+            .chain(self.ordered_joins())
             .chain(nested)
             .chain(slots)
-            .chain(mixed.keys().copied())
-            .chain(self.lists.values().copied().filter(|&i| {
-                (option_fields || !supplied.is_empty()) && self.ports[i].literal_center
+            .chain(mixed.keys().map(|key| key.port))
+            .chain(self.ordered_items().copied().filter(|&i| {
+                (option_fields || !supplied.is_empty()) && self.ports[i].literal_center()
             }))
         {
             while seen.insert(root(id)) {
@@ -498,7 +505,7 @@ impl Graph {
                     id = child;
                 } else {
                     if shapes.unstructured(id) || shapes.product(id).is_some_and(product::tuple) {
-                        groups.entry(root(id)).or_default();
+                        groups.entry(self.join_key(root(id))).or_default();
                     }
                     break;
                 }
@@ -513,7 +520,7 @@ impl Graph {
         let mut payloads = PortMap::<PortSet>::default();
         let mut occurs = PortSet::default();
         for &(from, to) in &self.pending {
-            if let Some(inputs) = groups.get_mut(&root(to))
+            if let Some(inputs) = groups.get_mut(&self.join_key(root(to)))
                 && bound((from, to))
             {
                 let input = origin(from).unwrap_or(from);
@@ -534,7 +541,9 @@ impl Graph {
                         occurs.insert(root(to));
                     }
                 }
-                if !self.ports[to].literal_center && !self.branch_join(to) && !options.contains(&to)
+                if !self.ports[to].literal_center()
+                    && !self.branch_join(to)
+                    && !options.contains(&to)
                 {
                     reopened.insert(root(to));
                 }
@@ -543,14 +552,15 @@ impl Graph {
         // A stored scalar may already supply the center directly.
         for (i, p) in self.ports.iter().enumerate() {
             if p.lower != Bound::NEVER
-                && let Some(inputs) = groups.get_mut(&root(i))
+                && let Some(inputs) = groups.get_mut(&self.join_key(root(i)))
             {
                 inputs.push(i);
             }
         }
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut budget = self.structural_budget();
         let mut plans = PortMap::default();
-        for (id, inputs) in groups {
+        for (key, inputs) in groups {
+            let id = key.port;
             if occurs.contains(&id) {
                 plans.insert(id, Mixed::Whole);
                 continue;
@@ -576,9 +586,9 @@ impl Graph {
         for &(from, to) in &self.pending {
             if let Some(plan) = plans.get(&root(to))
                 && bound((from, to))
-                && !matches!(mixed.get(&to), Some(Mixed::Branch(_)))
+                && !matches!(mixed.get(&self.join_key(to)), Some(Mixed::Branch(_)))
             {
-                mixed.insert(to, plan.clone());
+                mixed.insert(self.join_key(to), plan.clone());
             }
         }
         self.mark_joined_items(shapes, &plans);
@@ -652,7 +662,7 @@ impl Graph {
         // A successful close_stream has already compressed the classes.
         let mut pending = Vec::new();
         let mut seen = PortSet::default();
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut budget = self.structural_budget();
         let mut separate = HashSet::new();
         for (source, to) in bounds {
             if !shapes.unstructured(to) {
@@ -777,8 +787,8 @@ impl Graph {
             return;
         }
         let mut shared = Vec::new();
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
-        for id in self.list_joins().chain(self.lists.values().copied()) {
+        let mut budget = self.structural_budget();
+        for id in self.list_joins().chain(self.ordered_items().copied()) {
             let mut p = id;
             while budget != 0 {
                 budget -= 1;
@@ -793,7 +803,7 @@ impl Graph {
             }
         }
         for id in shared {
-            self.ports[id].joined_items = true;
+            self.ports[id].set_joined_items(true);
         }
     }
 
@@ -1054,7 +1064,7 @@ impl Graph {
             return false;
         }
         let Some((_, joins)) =
-            self.join_targets(|id| self.branch_join(id) && !self.ports[id].joined_items)
+            self.join_targets(|id| self.branch_join(id) && !self.ports[id].joined_items())
         else {
             return false;
         };
@@ -1086,7 +1096,7 @@ impl Graph {
             return;
         }
         let (any, first, mut joins) = self.pending_joins(|id| {
-            !self.ports[id].joined_items && (nominal_heads || self.branch_join(id))
+            !self.ports[id].joined_items() && (nominal_heads || self.branch_join(id))
         });
         if !any && !deferred {
             return;
@@ -1236,7 +1246,7 @@ impl Graph {
         }
         let mut shared = Vec::new();
         if !self.lists.is_empty() {
-            let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+            let mut budget = self.structural_budget();
             for (t, row) in edges.active() {
                 if (nominal[t]
                     || branches[slot(t)] == Heads::Mixed
@@ -1264,7 +1274,7 @@ impl Graph {
             #[cfg(test)]
             if let Some(r) = &mut evidence
                 && joins[t]
-                && self.ports[t].branch_join
+                && self.ports[t].branch_join()
                 && !nominal[root(t)]
                 && branches[slot(root(t))] != Heads::Mixed
                 && branches[slot(root(s))] == Heads::One(Branch::Product)
@@ -1276,7 +1286,7 @@ impl Graph {
             }
             let from = slot(root(s));
             let to = slot(root(t));
-            let separate = self.ports[t].branch_join
+            let separate = self.ports[t].branch_join()
                 && (branches[to] == Heads::Mixed
                     && matches!(branches[from], Heads::One(Branch::List | Branch::Product))
                     || inputs.marked[to] && branches[from] == Heads::One(Branch::Product));

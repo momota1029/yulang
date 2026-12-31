@@ -165,8 +165,11 @@ impl Plan {
             .iter()
             .map(|d| d.2)
             .chain(g.ports.iter().enumerate().filter_map(|(i, p)| {
-                (p.dividing || g.rigid_source(i) || g.product_bounds.contains_key(&i) || !g.leaf(i))
-                    .then_some(i)
+                (p.dividing()
+                    || g.rigid_source(i)
+                    || g.product_bounds.contains_key(&i)
+                    || !g.leaf(i))
+                .then_some(i)
             }))
             .collect();
         // WeakDisplays.supply_iff. The table is a bitwise union. Only

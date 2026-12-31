@@ -29,7 +29,7 @@ pub(super) fn begin(g: &Graph, mut f: Id) -> Option<Before> {
     {
         for arg in args {
             queued.push((arg.value, arg.domain));
-            if g.ports[arg.domain].top {
+            if g.ports[arg.domain].top() {
                 tops.push(arg.domain);
             }
         }

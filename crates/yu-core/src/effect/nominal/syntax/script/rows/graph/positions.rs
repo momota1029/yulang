@@ -51,13 +51,13 @@ impl Graph {
             }
         }
         if !hidden.is_empty() {
-            for (i, p) in self.ports.iter().enumerate() {
+            for i in 0..self.ports.len() {
                 for from in &self.before[i] {
                     hidden.remove(from);
                 }
-                if let Some(a) = p.arrow_in(&self.arrows) {
-                    hidden.remove(&a.output);
-                }
+            }
+            for a in self.all_arrows() {
+                hidden.remove(&a.output);
             }
             for slot in &self.positions {
                 hidden.remove(&slot.result);
@@ -166,7 +166,7 @@ impl Graph {
                 && (self.list_sites.get(&port) == Some(&true)
                     || self.lists.get(&port).is_some_and(|&item| {
                         self.ports[item].item_origin != ItemOrigin::Unknown
-                            || self.ports[item].list_pin
+                            || self.ports[item].list_pin()
                     })
                     || self
                         .products

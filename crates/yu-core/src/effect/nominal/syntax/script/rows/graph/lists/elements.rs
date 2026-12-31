@@ -167,7 +167,7 @@ impl Graph {
             let p = &mut self.ports[item];
             let old = p.lower;
             p.lower = old.join(Bound::scalar(Base::Int));
-            if p.annotated && old != p.lower && index + 1 < n {
+            if p.annotated() && old != p.lower && index + 1 < n {
                 written.get_or_insert_with(|| Written::new(self)).add(item);
             }
         }

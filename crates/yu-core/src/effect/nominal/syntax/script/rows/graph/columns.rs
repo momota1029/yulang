@@ -363,7 +363,7 @@ impl Inputs<'_> {
             for (&id, path) in &self.leaves {
                 let p = &g.ports[id];
                 if !g.before[id].is_empty()
-                    && !p.annotated
+                    && !p.annotated()
                     && p.lower == Bound::NEVER
                     && path.captured()
                 {
@@ -421,7 +421,7 @@ impl Inputs<'_> {
                     self.add(g, field, origin, indexed, depth + 1);
                 }
             }
-            if selected && !g.ports[id].annotated && g.ports[root].lower == Bound::NEVER {
+            if selected && !g.ports[id].annotated() && g.ports[root].lower == Bound::NEVER {
                 self.projected.push(root);
             }
             self.leaves.entry(root).or_insert(source);
@@ -789,7 +789,7 @@ impl Graph {
                 if target == Target::Cell {
                     return None;
                 }
-                if self.ports[port].top {
+                if self.ports[port].top() {
                     return Some(mapper::Selection::Solved(AnyPosition::Item));
                 }
                 if !dynamic.contains(&port)
@@ -1109,7 +1109,7 @@ impl<'a, 'd> Layout<'a, 'd> {
     // use a leaf. A bare mutable [] must stay open for later demands.
     fn child(&mut self, g: &Graph, id: Id, depth: usize, sparse: bool) -> Option<ColumnPlan> {
         let plan = self.plan_at(g, id, depth, sparse)?;
-        if sparse && !g.ports[id].top && matches!(plan, ColumnPlan::Open) {
+        if sparse && !g.ports[id].top() && matches!(plan, ColumnPlan::Open) {
             Some(ColumnPlan::Fixed(RowShape::Leaf))
         } else {
             Some(plan)
@@ -1273,7 +1273,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         if let Some(empty) = self.empty
             && lower == Bound::NEVER
             && upper.is_none()
-            && !g.ports[id].top
+            && !g.ports[id].top()
         {
             return empty.projection(self, g, id, depth);
         }

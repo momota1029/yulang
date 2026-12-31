@@ -146,7 +146,7 @@ pub(super) struct OpenedProduct {
 pub(super) struct Pending {
     pub site: Node,
     pub input: Id,
-    pub callee: Id,
+    pub callee: CallTarget,
     pub block_draws: Vec<source::BlockDraw>,
     pub args: Vec<(Id, Option<Id>, Node)>,
     pub now: Id,
@@ -216,7 +216,7 @@ impl Graph {
 
     pub fn positions(
         &mut self,
-        mut f: Id,
+        mut f: CallTarget,
         args: Vec<(Id, Option<Id>, Node)>,
         now: Id,
         insert: bool,
@@ -225,19 +225,20 @@ impl Graph {
         if insert {
             let empty = self.port();
             self.product(empty, Product::new(), true);
-            f = self.call_from_source(f, empty, None, now, site);
+            f = self.call_from_source(f, empty, None, now, site).into();
         }
         for (value, row, node) in args {
             let callee = f;
             let value = self.constructor_argument(callee, value, &node);
-            f = self.call_from_source(f, value, row, now, site);
+            f = self.call_from_source(f, value, row, now, site).into();
             // This records only a non-producer occurrence for later
             // dispatch. Failure diagnostics still see every producer.
             if !self.decision_only {
                 self.argument_site(callee, &node);
             }
         }
-        f
+        f.value()
+            .expect("a positional call supplies at least one argument")
     }
 
     pub fn or_else(

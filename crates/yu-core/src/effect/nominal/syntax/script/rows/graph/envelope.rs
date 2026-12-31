@@ -88,7 +88,9 @@ impl Envelope {
             .values()
             .all(|(h, i)| !g.option_head(h) || clear(*i))
             && g.ports.iter().enumerate().all(|(i, p)| {
-                !(p.literal_center || p.branch_join || p.item_origin == ItemOrigin::Construction)
+                !(p.literal_center()
+                    || p.branch_join()
+                    || p.item_origin == ItemOrigin::Construction)
                     || clear(i)
             });
         // stored_items may add a replacement before comparing the
@@ -257,7 +259,7 @@ impl Graph {
         self.pending.iter().any(|&(_, t)| {
             shapes.variant(t).is_some()
                 && self.free_leaf(t)
-                && (self.ports[t].literal_center || !seen.insert(t))
+                && (self.ports[t].literal_center() || !seen.insert(t))
         })
     }
 }

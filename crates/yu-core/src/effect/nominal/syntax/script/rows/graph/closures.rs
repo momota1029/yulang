@@ -43,7 +43,7 @@ impl Graph {
             input = self.capture_sequence(input, kind);
         }
         let p = &outer.ports[value];
-        if p.annotated || p.list_pin {
+        if p.annotated() || p.list_pin() {
             self.annotate(input, p.lower);
         } else if let Some(b) = p.closed_number {
             self.supply(input, Bound::scalar(b));

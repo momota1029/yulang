@@ -455,7 +455,7 @@ pub(super) enum ResultKind {
 impl Graph {
     pub(in super::super) fn literal_center(&mut self) -> Id {
         let id = self.port();
-        self.ports[id].literal_center = true;
+        self.ports[id].set_literal_center(true);
         self.ports[id].item_origin = ItemOrigin::Construction;
         id
     }
@@ -474,7 +474,7 @@ impl Graph {
             .filter_map(|(&id, &kind)| {
                 let center = *self.lists.get(&id)?;
                 (kind == Container::Literal
-                    && self.ports[center].literal_center
+                    && self.ports[center].literal_center()
                     && self.free_leaf(center))
                 .then_some(center)
             })
@@ -506,7 +506,7 @@ impl Graph {
             // must not inherit the list shape of a replacement.
             let mut lists: PortSet = centers
                 .intersection(&self.covariant_joins)
-                .filter(|&&id| !probe.ports[id].top)
+                .filter(|&&id| !probe.ports[id].top())
                 .copied()
                 .collect();
             for &(from, to) in &self.pending {
@@ -523,7 +523,7 @@ impl Graph {
             // An outer list demand exposes its inner demand only when
             // linked to its elements. Restore each such group once.
             let before = centers.len();
-            centers.retain(|&id| probe.leaf(id) && !probe.ports[id].top);
+            centers.retain(|&id| probe.leaf(id) && !probe.ports[id].top());
             if centers.len() == before {
                 return;
             }
@@ -545,10 +545,10 @@ impl Graph {
         let mut work: Vec<_> = inputs.into_iter().collect();
         let mut remaining = TREE_LIMIT;
         while let Some((to, sources)) = work.pop() {
-            if probe.ports[to].top {
+            if probe.ports[to].top() {
                 continue;
             }
-            if sources.iter().any(|&id| probe.ports[id].top) {
+            if sources.iter().any(|&id| probe.ports[id].top()) {
                 if probe.free_leaf(to) {
                     probe.annotate_top(to);
                 }
@@ -625,8 +625,8 @@ impl Graph {
                 let p = &self.ports[item];
                 let candidate = id == value
                     || self.ports[id].result == ResultKind::Empty
-                    || p.literal_center && self.containers.get(&id) == Some(&Container::Literal);
-                (candidate && !p.top && self.free_leaf(item)).then_some(item)
+                    || p.literal_center() && self.containers.get(&id) == Some(&Container::Literal);
+                (candidate && !p.top() && self.free_leaf(item)).then_some(item)
             })
             .collect()
     }
@@ -662,7 +662,7 @@ impl Graph {
             if seen.contains(&i) {
                 return true;
             }
-            if !self.ports[i].top && checked.insert(i) {
+            if !self.ports[i].top() && checked.insert(i) {
                 todo.extend(self.lists.get(&i));
                 if let Some(fields) = self.products.get(&i) {
                     todo.extend(fields.values());
@@ -698,7 +698,7 @@ impl Graph {
         }
         let (leaf, _) = probe.list_tail(item);
         let role = probe.role_uses(item);
-        let solved = if probe.ports[item].top {
+        let solved = if probe.ports[item].top() {
             Rc::new(ItemCenter::Any)
         } else if probe.leaf(item)
             && let Some(key) = probe.fixed_scalar_reader(std::iter::empty())(item)
@@ -706,7 +706,7 @@ impl Graph {
         {
             Rc::new(ItemCenter::Fixed(Bound::scalar(key)))
         } else if (probe.declared_record_presence.contains_key(&leaf)
-            || item != leaf && probe.ports[leaf].top
+            || item != leaf && probe.ports[leaf].top()
             || role && !probe.leaf(item))
             && let Some(center) = probe.item_center(item)
         {
@@ -732,7 +732,7 @@ impl Graph {
     pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
         let marked = probe.top_paths_from(centers.iter().copied(), false);
         for &id in centers {
-            if probe.ports[id].top {
+            if probe.ports[id].top() {
                 self.annotate_top(id);
             }
         }
@@ -750,7 +750,7 @@ impl Graph {
                     })
                 } else {
                     let slot = self.port();
-                    if probe.ports[child].top {
+                    if probe.ports[child].top() {
                         self.annotate_top(slot);
                     }
                     slot
@@ -765,7 +765,7 @@ impl Graph {
                 .iter()
                 .map(|(key, &child)| (key.clone(), child_slot(child)))
                 .collect();
-            self.ports[target].top_skeleton = true;
+            self.ports[target].set_top_skeleton(true);
             // A solved annotation also determines which dynamic
             // fields can be absent, even when no initial row has one.
             if let Some(row) = probe.declared_record_presence.get(&id) {
@@ -777,7 +777,7 @@ impl Graph {
             self.product(target, fields, false);
         }
         self.pending
-            .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
+            .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top()));
     }
 
     pub(super) fn option_payload(&self, id: Id) -> Option<Id> {
@@ -792,7 +792,7 @@ impl Graph {
     // Joins follow positive fields and option payloads. Only storage
     // can descend into invariant lists once their centers are solved.
     pub(super) fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
-        self.paths_from(roots, storage, |id| self.ports[id].top)
+        self.paths_from(roots, storage, |id| self.ports[id].top())
     }
 
     pub(in super::super) fn stored_leaf(&self, id: Id) -> bool {
@@ -896,13 +896,13 @@ impl Graph {
         let mut paths = Vec::new();
         while let Some((id, path)) = work.pop() {
             for (key, &child) in self.products.get(&id)? {
-                if !self.ports[child].top && !dynamic.contains(&child) {
+                if !self.ports[child].top() && !dynamic.contains(&child) {
                     continue;
                 }
                 remaining = remaining.checked_sub(1)?;
                 let mut keys = path.clone();
                 keys.push((key.clone(), self.is_optional(id, key)));
-                let position = if self.ports[child].top {
+                let position = if self.ports[child].top() {
                     AnyPosition::Item
                 } else if self.lists.contains_key(&child) || self.variants.contains_key(&child) {
                     self.item_center(child)?.position()?
@@ -921,7 +921,7 @@ impl Graph {
 
     fn list_tail(&self, mut item: Id) -> (Id, Vec<Container>) {
         let mut kinds = Vec::new();
-        while !self.ports[item].top && kinds.len() < 128 {
+        while !self.ports[item].top() && kinds.len() < 128 {
             let Some(&child) = self.lists.get(&item) else {
                 break;
             };
@@ -988,7 +988,7 @@ impl Graph {
         }
         let mut seen = PortSet::default();
         while let Some(item) = todo.pop() {
-            if !seen.insert(item) || self.ports[item].top {
+            if !seen.insert(item) || self.ports[item].top() {
                 continue;
             }
             if matches!(shapes.head(item), shape::Shape::Conflict) {
@@ -1037,7 +1037,7 @@ impl Graph {
         }
         *left = left.checked_sub(1)?;
         let p = &self.ports[id];
-        if p.top
+        if p.top()
             || (p.upper == Some(p.lower) && p.lower != Bound::NEVER)
             // The invariant representative can be a sibling of the
             // annotation. Require an actual producer at that bound.
@@ -1081,7 +1081,7 @@ impl Graph {
     // just because the initializer has a concrete scalar tag.
     fn copied_sequence(&self, kind: Container, item: Id) -> Option<Rc<ItemCenter>> {
         let p = &self.ports[item];
-        let center = if p.top {
+        let center = if p.top() {
             Rc::new(ItemCenter::Any)
         } else if let Some(b) = p.upper
             && b != Bound::NEVER
@@ -1142,7 +1142,7 @@ impl Graph {
             // Top can have been inferred from a later use of a weak
             // construction. Choosing its packet layout must not sever
             // the original element coordinate.
-            if !self.ports[item].top {
+            if !self.ports[item].top() {
                 return;
             }
         }
@@ -1181,7 +1181,7 @@ impl Graph {
             // A binding can inherit any from another location. Only the
             // solved type warrants an opaque cell, never a runtime tag.
             if node.kind() == K::IdentifierPattern {
-                if self.ports[id].top {
+                if self.ports[id].top() {
                     self.top_cells.push((node, Rc::new(ItemCenter::Any)));
                     continue;
                 }
@@ -1217,7 +1217,7 @@ impl Graph {
         for (node, item, kinds) in chains {
             // A mutable copy of an unannotated list needs tags too.
             // Recover those paths from the solved finite alternatives.
-            let mut top = if self.ports[item].top {
+            let mut top = if self.ports[item].top() {
                 AnyPosition::Item
             } else if dynamic.contains(&item)
                 && let Some(fields) = self.top_paths(item, &dynamic)
@@ -1335,7 +1335,7 @@ impl Graph {
         self.sequence_consumers.insert(source);
         // Only the shape is shared. The demand at this receiver uses
         // its actual center, preserving width and value direction.
-        let center = *self.lists.entry(source).or_insert(item);
+        let center = self.list_or_insert(source, item);
         self.flow(center, item);
     }
 
@@ -1442,7 +1442,7 @@ impl Graph {
 
     pub(in super::super) fn pattern_list(&mut self, center: Id) -> Id {
         let id = self.list(center, false);
-        self.ports[id].explicit_item_reads_only = true;
+        self.ports[id].set_explicit_item_reads_only(true);
         id
     }
 
@@ -1454,7 +1454,7 @@ impl Graph {
 
     pub fn bind_list(&mut self, id: Id, center: Id, provided: bool) {
         self.containers.entry(id).or_insert(Container::List);
-        self.lists.insert(id, center);
+        self.insert_list(id, center);
         self.list_sites.insert(id, provided);
     }
 
@@ -1463,7 +1463,7 @@ impl Graph {
         // scalar field, it can select its operator before a call.
         let center = self.port();
         self.annotate(center, item);
-        self.ports[center].list_pin = true;
+        self.ports[center].set_list_pin(true);
         self.bind_list(id, center, input);
     }
 

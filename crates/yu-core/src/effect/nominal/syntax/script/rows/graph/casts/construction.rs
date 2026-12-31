@@ -95,14 +95,14 @@ impl Graph {
 
     pub(in super::super::super) fn constructor_argument(
         &mut self,
-        f: Id,
+        f: CallTarget,
         value: Id,
         site: &Node,
     ) -> Id {
         if self.casts.is_none() {
             return value;
         }
-        let Some(arg) = self.arrow_at(f) else {
+        let Some(arg) = f.arrow(self) else {
             return value;
         };
         if self.invariant_input(arg.input) {

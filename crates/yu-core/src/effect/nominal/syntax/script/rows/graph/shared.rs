@@ -85,7 +85,7 @@ impl Ports {
             .collect();
         while let Some(i) = open.pop() {
             if g.ports[i].item_origin == ItemOrigin::Declaration
-                || g.ports[i].annotated
+                || g.ports[i].annotated()
                 || !literals.insert(i)
             {
                 continue;
@@ -122,7 +122,7 @@ impl Ports {
                     output: a.output,
                     latent: a.latent,
                     actions,
-                    called: g.ports[i].needs_arrow,
+                    called: g.ports[i].needs_arrow(),
                 }
             } else if let Some(&center) = g.lists.get(&i) {
                 pending.push(center);
@@ -536,7 +536,9 @@ impl Captures {
                     called,
                 } => {
                     let a = g.materialize(target);
-                    g.ports[target].needs_arrow |= *called;
+                    if *called {
+                        g.ports[target].set_needs_arrow(true);
+                    }
                     instance.bind_child(g, *input, a.input);
                     instance.bind_child(g, *output, a.output);
                     instance.tails.insert(*latent, a.latent);
@@ -554,7 +556,7 @@ impl Captures {
                     demand,
                 } => {
                     let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
-                    g.lists.insert(target, item);
+                    g.insert_list(target, item);
                     g.list_sites.insert(target, !*demand);
                     if *demand || instance.lists.get(id).is_some() {
                         // ArrayVariance.reopen. Restore the producer's lower

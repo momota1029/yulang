@@ -92,7 +92,7 @@ impl<'g> ReceiverFacts<'g> {
 
     pub(in super::super) fn unknown_tuple(&mut self, i: Id) -> bool {
         let p = &self.graph.ports[i];
-        !p.annotated && !p.top && self.graph.free_leaf(i) && self.bound(i) == Bound::NEVER
+        !p.annotated() && !p.top() && self.graph.free_leaf(i) && self.bound(i) == Bound::NEVER
     }
 }
 

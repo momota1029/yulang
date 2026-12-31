@@ -44,7 +44,7 @@ impl Graph {
         let mut values: Vec<_> = self
             .ports
             .iter()
-            .map(|p| p.top || p.lower != Bound::default())
+            .map(|p| p.top() || p.lower != Bound::default())
             .collect();
         let mut tails = vec![false; self.rows.len()];
         self.family_roots(|i| values[i] = true);
@@ -1148,7 +1148,7 @@ impl Boundary {
                 self.demands
                     .push((g.named_values.get(&i).copied().unwrap_or(i), site.clone()));
             }
-            if !g.ports[i].annotated {
+            if !g.ports[i].annotated() {
                 let root = g.value_root(i);
                 series.adding_name(root);
                 #[cfg(test)]
@@ -1404,7 +1404,7 @@ impl Reader<'_, '_> {
     fn read_open(&mut self, i: Id, pos: bool) -> Ty {
         let (env, g) = (self.env, self.series.g);
         let p = &g.ports[i];
-        let ty = if pos && p.top {
+        let ty = if pos && p.top() {
             Ty::Top
         } else if let Some(a) = p.arrow_in(&g.arrows) {
             let mut arguments = Box::default();
@@ -1526,10 +1526,10 @@ impl Reader<'_, '_> {
                 let mut work = vec![(center, &mut item)];
                 while let Some((port, ty)) = work.pop() {
                     let p = &g.ports[port];
-                    if !pos && p.top {
+                    if !pos && p.top() {
                         *ty = Ty::Top;
                     } else if !pos
-                        && p.annotated
+                        && p.annotated()
                         && p.lower != Bound::NEVER
                         && p.upper == Some(p.lower)
                     {
@@ -1585,7 +1585,7 @@ impl Reader<'_, '_> {
                     // the literal's element. Reopening an indexed write
                     // must not turn the element into an array demand.
                     Container::Array
-                        if (!pos || g.ports[i].literal_center)
+                        if (!pos || g.ports[i].literal_center())
                             && !g.ports[i].sequence.required() =>
                     {
                         Container::Literal

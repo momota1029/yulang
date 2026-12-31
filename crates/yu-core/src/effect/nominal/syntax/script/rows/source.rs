@@ -2486,21 +2486,39 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
+        self.global_target(value, site, false)?.value()
+    }
+
+    fn global_target(
+        &mut self,
+        value: &Data,
+        site: Option<&Node>,
+        direct: bool,
+    ) -> Option<CallTarget> {
         if matches!(value, Data::Function(f) if !f.params.is_empty())
             && let Some(site) = site
         {
             self.g.record_source_closure(site, site);
         }
         if let Some(scheme) = self.d.stored.binding(value) {
-            return Some(scheme.instantiate_at(self.g, site));
+            return Some(scheme.instantiate_target(self.g, site, direct));
         }
         // Keep every arrow of a declared handler, including stages before
         // saturation. A reinstallation in the SCC is an ordinary back edge.
         if let Some(f) = value.row_definition() {
-            return self
-                .schedule
-                .reference(self.g, self.locals, self.owner, f, site);
+            return self.schedule.reference_target(
+                self.g,
+                self.locals,
+                self.owner,
+                f,
+                site,
+                direct,
+            );
         }
+        self.global_value(value, site).map(CallTarget::Value)
+    }
+
+    fn global_value(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
         match value {
             Data::Parser(rule) => self.parser_plan(rule::Plan::Static(rule.clone()), site?),
             Data::Operation(id, owner, head) => {
@@ -2971,7 +2989,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         result
     }
 
-    fn argument(&mut self, f: Id, tail: &Node, now: Id) -> Option<Id> {
+    fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<Id> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
         let input = self.g.constructor_argument(f, value, &node);
@@ -3045,7 +3063,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return self.handle(h, action, value, now, handler::Site::Named);
         }
         let before = self.g.operators.len();
-        let Some(f) = self.global(value, Some(head)) else {
+        let mut parts = parts.peekable();
+        let direct = matches!(value, Data::Function(_))
+            && !self.g.has_casts()
+            && parts.peek().is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    K::MlArgument | K::ColonApplicationTail | K::CallTail
+                )
+            });
+        let Some(f) = self.global_target(value, Some(head), direct) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
             // those obligations without inferring a result for the call.
@@ -3074,7 +3101,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return None;
         };
-        self.read_global(head, f);
+        if let CallTarget::Value(id) = f {
+            self.read_global(head, id);
+        }
         // Report the argument's demands before the consuming call's
         // demands, just as for an inline operator. The dependency pass
         // still places associated results before their uses.
@@ -3129,13 +3158,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && chain.children().next().as_ref() == Some(head)
                     && chain.children().skip(1).eq(parts.iter().cloned())
             });
-            let result = self.arguments(f, parts.into_iter(), now)?;
+            let result = self.target_arguments(f, parts.into_iter(), now)?;
             if partial && let Some(occurrence) = occurrence {
                 self.g.record_source_closure(&occurrence, &occurrence);
             }
             result
         } else {
-            self.arguments(f, parts, now)?
+            self.target_arguments(f, parts, now)?
         };
         if opened != 0 {
             self.g.operators[before..].rotate_left(opened);
@@ -3575,6 +3604,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
         Some(self.g.arrow(input, output, latent))
     }
 
+    fn target_arguments(
+        &mut self,
+        f: CallTarget,
+        mut parts: impl Iterator<Item = Node>,
+        now: Id,
+    ) -> Option<Id> {
+        let result = match f {
+            CallTarget::Value(i) => i,
+            CallTarget::Direct(_) => {
+                let first = parts.next()?;
+                match first.kind() {
+                    K::MlArgument | K::ColonApplicationTail => self.argument(f, &first, now)?,
+                    K::CallTail => self.c_call(f, &first, now)?,
+                    _ => unreachable!("only positional function heads are opened directly"),
+                }
+            }
+        };
+        self.arguments(result, parts, now)
+    }
+
     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
         for arg in parts {
             match arg.kind() {
@@ -3583,9 +3632,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.literal(Bound::RANGE);
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    f = self.argument(f, &arg, now)?;
+                    f = self.argument(f.into(), &arg, now)?;
                 }
-                K::CallTail => f = self.c_call(f, &arg, now)?,
+                K::CallTail => f = self.c_call(f.into(), &arg, now)?,
                 K::IndexTail => {
                     let key = single(&one(&arg, K::IndexItem).ok()?).ok()?;
                     let out = self.g.port();

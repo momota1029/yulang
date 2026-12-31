@@ -50,8 +50,8 @@ impl Plan {
     fn subscribe(&mut self, g: &Graph, i: Id, open: &HashSet<Id>) {
         let p = &g.ports[i];
         let numeric = Bound::scalar(Base::Float);
-        if p.dividing
-            || (open.contains(&i) && !p.annotated)
+        if p.dividing()
+            || (open.contains(&i) && !p.annotated())
             || !g.leaf(i)
             || g.product_bounds.contains_key(&i)
             || g.rigid_source(i)
@@ -111,7 +111,7 @@ impl Plan {
                     let left = self.remaining.get_mut(&out).unwrap();
                     *left -= 1;
                     if *left == 0 {
-                        g.ports[out].dividing = false;
+                        g.ports[out].set_dividing(false);
                         self.wake(out);
                     }
                 }

@@ -495,7 +495,7 @@ impl Local {
         if !self.arguments.is_empty() {
             let pure = graph.row();
             for (value, row, site) in &self.arguments {
-                f = graph.apply_argument(f, *value, *row, pure, site.as_ref());
+                f = graph.apply_argument(f.into(), *value, *row, pure, site.as_ref());
             }
         }
         f

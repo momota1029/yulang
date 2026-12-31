@@ -168,7 +168,7 @@ impl Graph {
         // The extra join probe is optional and bounded. In a large
         // graph of unrelated record widths, decline this pass before
         // removing any edges rather than doing quadratic work.
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut budget = self.structural_budget();
         let mut blocked = Vec::new();
         let mut work = Vec::new();
         for (s, row) in edges.active() {

@@ -42,7 +42,7 @@ impl Graph {
     }
 
     pub(in super::super) fn bind_indexed(&mut self, id: Id, item: Id, provided: bool) {
-        self.lists.insert(id, item);
+        self.insert_list(id, item);
         self.list_sites.insert(id, provided);
         self.sequence_consumers.insert(id);
         self.open_sequence_head(id);

@@ -8,13 +8,13 @@ impl Graph {
     pub(super) fn group_mixed_items(
         &self,
         shapes: &mut shape::Classes,
-        mixed: &mut PortMap<Mixed>,
+        mixed: &mut JoinMap<Mixed>,
         candidate: impl Fn((Id, Id)) -> bool,
         reads: Option<&ItemShapes>,
         origins: Option<&PortMap<Id>>,
     ) -> Option<PortSet> {
         let root = |i| shapes.representative(i);
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut budget = self.structural_budget();
         let scalars: PortSet = self
             .ports
             .iter()
@@ -41,7 +41,7 @@ impl Graph {
         // family, including through just or an indirect product field.
         let mut groups = PortMap::<Heads<Family>>::default();
         for &(from, to) in &self.pending {
-            if !self.ports[to].literal_center || !shapes.unstructured(to) {
+            if !self.ports[to].literal_center() || !shapes.unstructured(to) {
                 continue;
             }
             let mut head = family(from);
@@ -62,12 +62,12 @@ impl Graph {
         let mut plans = PortMap::default();
         let mut edges = Vec::new();
         for &(from, to) in &self.pending {
-            if !self.ports[to].literal_center {
+            if !self.ports[to].literal_center() {
                 continue;
             }
             if groups.get(&root(to)) == Some(&Heads::Mixed) {
                 let plan = plans.entry(root(to)).or_insert_with(Mixed::branch);
-                mixed.insert(to, plan.clone());
+                mixed.insert(self.join_key(to), plan.clone());
             } else if candidate((from, to)) {
                 edges.push((from, to));
             }
@@ -107,7 +107,7 @@ impl Graph {
     fn forward_item_heads(
         &self,
         shapes: &shape::Classes,
-        mixed: &PortMap<Mixed>,
+        mixed: &JoinMap<Mixed>,
         reads: Option<&ItemShapes>,
         family: impl Fn(Id) -> Heads<Family>,
         budget: &mut usize,
@@ -121,8 +121,10 @@ impl Graph {
         let mut work = Vec::new();
         let mut link = |from, to| {
             let head = if self.branch_join(to)
-                && matches!(mixed.get(&to), Some(Mixed::Whole | Mixed::Branch(_)))
-            {
+                && matches!(
+                    mixed.get(&self.join_key(to)),
+                    Some(Mixed::Whole | Mixed::Branch(_))
+                ) {
                 Heads::Mixed
             } else {
                 family(from)
@@ -136,7 +138,7 @@ impl Graph {
             }
         };
         for &(from, to) in &self.pending {
-            if !self.branch_join(to) && !self.ports[to].literal_center {
+            if !self.branch_join(to) && !self.ports[to].literal_center() {
                 continue;
             }
             link(from, to);
@@ -200,7 +202,7 @@ impl Graph {
             {
                 payloads.insert(to);
             }
-            if (self.ports[to].literal_center || self.branch_join(to))
+            if (self.ports[to].literal_center() || self.branch_join(to))
                 && let Some(fields) = shapes.product(from)
             {
                 *budget = budget.checked_sub(fields.len())?;

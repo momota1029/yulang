@@ -98,7 +98,7 @@ impl Graph {
     pub(super) fn closed_arithmetic(&self, a: Id, b: Id, op: Arithmetic) -> Option<Base> {
         let operand = |i: Id| {
             let p = &self.ports[i];
-            if !p.annotated {
+            if !p.annotated() {
                 return p.closed_number;
             }
             let base = p.lower.scalars.sole_atom()?;
@@ -166,7 +166,7 @@ impl Graph {
 
     pub(in super::super) fn request(&mut self, carrier: Id, result: Id, op: Arithmetic) {
         if op == Arithmetic::Div {
-            self.ports[result].dividing = true;
+            self.ports[result].set_dividing(true);
         }
         self.operators.push((carrier, result, op));
     }
@@ -387,7 +387,7 @@ impl Graph {
             let domain = if lower.meet(numeric) == lower {
                 if op == Arithmetic::Div {
                     self.numeric_division(receiver, out);
-                    self.ports[out].dividing = false;
+                    self.ports[out].set_dividing(false);
                 }
                 numeric
             } else if matches!(op, Arithmetic::Add | Arithmetic::Eq) && lower == text {

@@ -164,7 +164,7 @@ impl Graph {
         {
             return None;
         }
-        if self.ports[id].top {
+        if self.ports[id].top() {
             return Some(Term::known(C::Top));
         }
         if let Some(&item) = self.lists.get(&id) {

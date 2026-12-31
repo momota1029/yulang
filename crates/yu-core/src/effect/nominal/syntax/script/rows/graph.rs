@@ -16,6 +16,9 @@ mod default_members;
 mod default_probe;
 mod default_reads;
 mod default_shapes;
+mod direct;
+pub(super) use direct::CallTarget;
+mod flags;
 mod incoming;
 mod inputs;
 mod origins;
@@ -62,40 +65,16 @@ struct Port {
     result: lists::ResultKind,
     // One-based slot in this graph's declaration order.
     arrow: Option<std::num::NonZeroUsize>,
-    needs_arrow: bool,
-    // A suspended block takes its format directly at a standalone use.
-    // An arrow of the same shape alone is insufficient evidence.
-    block_document: bool,
-    annotated: bool,
-    // §4.1. A top lower bound includes functions and products. It
-    // cannot be represented by a union of all scalar atoms.
-    top: bool,
+    flags: flags::Flags,
     // This is the written, resolved result cap, not an inferred demand.
     written_scalar_result: Option<Bound>,
     // Provenance for lambda lifting only. These producers have no
     // variable operand that could connect two arithmetic dictionaries.
     // This is neither an annotation nor an upper bound.
     closed_number: Option<Base>,
-    // A Div output is a producer even before its dictionary is known.
-    dividing: bool,
-    list_pin: bool,
-    // A list pattern examines its subpatterns. A replacement supplies
-    // an element. Neither reads every field of the stored element.
-    explicit_item_reads_only: bool,
-    // Only the original list expression owns construction lower bounds.
-    // Reopened lists can have the same container kind.
-    literal_center: bool,
-    // Membership in covariant_joins for the many per-edge probes.
-    branch_join: bool,
-    // A deferred product is inside this common list or option head.
-    // Retain that head while comparing the nominal branch inputs.
-    joined_items: bool,
     // A list literal can share an invariant center with a fold seed.
     // Keep that origin even when the seed represents the whole class.
     item_origin: ItemOrigin,
-    // The top probe can allocate structural fields before the width
-    // pass. These carry payload edges only, just like Width::align.
-    top_skeleton: bool,
     sequence: arrays::Occurrence,
     lower: Bound,
     upper: Option<Bound>,
@@ -109,7 +88,7 @@ impl Port {
     // Both dictionary selection and the scalar shape check must wait for
     // the same producers, even when a sibling has supplied a literal.
     fn waiting(&self, open: bool) -> bool {
-        (open || self.dividing) && !self.annotated
+        (open || self.dividing()) && !self.annotated()
     }
 }
 
@@ -293,6 +272,7 @@ pub(super) struct Graph {
     ports: ports::Ports<Port>,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
+    direct: direct::Direct,
     has_top: bool,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
@@ -581,7 +561,11 @@ impl Graph {
     // A helper can call this method through an instantiated dictionary.
     // Use the solved call sites, including implicit bracket selections.
     pub(super) fn method_calls(&self) -> attached::Calls {
-        if self.keyed_sites.is_empty() && self.methods.is_empty() && self.arrows.is_empty() {
+        if self.keyed_sites.is_empty()
+            && self.methods.is_empty()
+            && self.arrows.is_empty()
+            && !self.has_direct()
+        {
             attached::Calls::Leaf
         } else {
             attached::Calls::MayReenter
@@ -697,7 +681,7 @@ impl Graph {
     pub fn join_values(&mut self, left: Id, right: Id) -> Id {
         let out = self.port();
         self.branches(out, [left, right]);
-        if self.ports[left].top || self.ports[right].top {
+        if self.ports[left].top() || self.ports[right].top() {
             self.annotate_top(out);
             return out;
         }
@@ -730,12 +714,12 @@ impl Graph {
     pub fn note_branch_join(&mut self, out: Id) {
         // Ports are append-only. A snapshot copies both the port
         // flags and the set, which still determines iteration order.
-        self.ports[out].branch_join = true;
-        self.covariant_joins.insert(out);
+        self.ports[out].set_branch_join(true);
+        self.insert_join(out);
     }
 
     fn branch_join(&self, id: Id) -> bool {
-        let joined = self.ports[id].branch_join;
+        let joined = self.ports[id].branch_join();
         debug_assert_eq!(joined, self.covariant_joins.contains(&id));
         joined
     }
@@ -782,7 +766,7 @@ impl Graph {
             return Some(!product::tuple(fields));
         }
         let p = &self.ports[id];
-        if p.top
+        if p.top()
             || p.arrow.is_some()
             || p.upper.is_some()
             || p.lower != Bound::default()
@@ -802,7 +786,7 @@ impl Graph {
     }
 
     pub fn unconstrained(&self, id: Id) -> bool {
-        !self.ports[id].top && self.free_leaf(id) && self.receiver_bound(id) == Bound::NEVER
+        !self.ports[id].top() && self.free_leaf(id) && self.receiver_bound(id) == Bound::NEVER
     }
 
     pub fn require(&mut self, i: Id, b: Bound) {
@@ -820,7 +804,7 @@ impl Graph {
         self.require(i, b);
         let port = &mut self.ports[i];
         port.lower = port.lower.join(b);
-        port.annotated = true;
+        port.set_annotated(true);
     }
 
     // Follow the same incoming edges for nominal selection and the
@@ -993,11 +977,11 @@ impl Graph {
     }
 
     pub(super) fn mark_block_document(&mut self, value: Id) {
-        self.ports[value].block_document = true;
+        self.ports[value].set_block_document(true);
     }
 
     pub(super) fn is_block_document(&self, value: Id) -> bool {
-        self.ports[value].block_document
+        self.ports[value].block_document()
     }
 
     pub(super) fn arrow_output(&self, i: Id) -> Option<Id> {
@@ -1063,7 +1047,7 @@ impl Graph {
     // None permits non-scalar types (including the top type any).
     pub(super) fn written_scalar_result(&mut self, i: Id) -> Option<Bound> {
         let p = &mut self.ports[i];
-        if p.annotated {
+        if p.annotated() {
             // Range has its own producer/sequence model; this check is
             // restricted to the primitive scalar, unit and empty bounds.
             p.written_scalar_result = p.upper.filter(|bound| !bound.range);
@@ -1076,17 +1060,17 @@ impl Graph {
     }
 
     pub(super) fn is_top(&self, id: Id) -> bool {
-        self.ports[id].top
+        self.ports[id].top()
     }
 
     pub(super) fn annotate_top(&mut self, id: Id) {
         self.has_top = true;
-        self.ports[id].top = true;
-        self.ports[id].annotated = true;
+        self.ports[id].set_top(true);
+        self.ports[id].set_annotated(true);
     }
 
     pub fn callable(&mut self, i: Id) -> Arrow {
-        self.ports[i].needs_arrow = true;
+        self.ports[i].set_needs_arrow(true);
         self.materialize(i)
     }
 
@@ -1094,7 +1078,7 @@ impl Graph {
     // declaration. A one-way flow would allow a fresh, unrelated output.
     pub fn parameter_arrow(&mut self, i: Id, input: Option<Id>, output: Option<Id>) -> Arrow {
         debug_assert!(self.ports[i].arrow.is_none());
-        self.ports[i].needs_arrow = true;
+        self.ports[i].set_needs_arrow(true);
         let arrow = Arrow {
             input: input.unwrap_or_else(|| self.port()),
             output: output.unwrap_or_else(|| self.port()),
@@ -1120,7 +1104,7 @@ impl Graph {
     pub fn flow(&mut self, from: Id, to: Id) {
         // T ≤ any needs no shape equation. Evaluation and latent rows
         // still belong to the expression supplying the value.
-        if from != to && !self.ports[to].top {
+        if from != to && !self.ports[to].top() {
             self.pending.push_back((from, to));
         }
     }
@@ -1158,8 +1142,15 @@ impl Graph {
 
     // Record independently opened product demands at the actual
     // source stage, after any argument omission/packing is decided.
-    pub fn call_from_source(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id, site: &Node) -> Id {
-        if let Some(arrow) = self.arrow_at(f) {
+    pub fn call_from_source(
+        &mut self,
+        f: CallTarget,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: &Node,
+    ) -> Id {
+        if let Some(arrow) = f.arrow(self) {
             self.note_source_product_domain(arrow.input, site);
             if self.ports[arrow.input].arrow.is_some()
                 && let Some(supplied) = self.arrow_at(x)
@@ -1200,12 +1191,12 @@ impl Graph {
     }
 
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
-        self.apply_argument(f, x, arg, now, None)
+        self.apply_argument(f.into(), x, arg, now, None)
     }
 
     pub(super) fn apply_argument(
         &mut self,
-        f: Id,
+        f: CallTarget,
         x: Id,
         arg: Option<Id>,
         now: Id,
@@ -1213,8 +1204,12 @@ impl Graph {
     ) -> Id {
         #[cfg(test)]
         let source = routes::observations::application::start(self, f, x, arg, now);
-        let a = self.callable(f);
-        let checked = self.expected_argument(f, x, a, site);
+        let a = f.callable(self);
+        let checked = match f {
+            CallTarget::Value(id) => self.expected_argument(id, x, a, site),
+            // A direct opening has no casts or method boundary to settle.
+            CallTarget::Direct(_) => Some(x),
+        };
         #[cfg(test)]
         let before = source.map(|s| s.call(self, a, checked.unwrap_or(x)));
         if let Some(checked) = checked {
@@ -1245,7 +1240,8 @@ impl Graph {
             before.finish(self, result);
         }
         if !self.locals.is_empty()
-            && let Some(mut template) = self.locals.remove(&f)
+            && let CallTarget::Value(id) = f
+            && let Some(mut template) = self.locals.remove(&id)
         {
             let local = Rc::make_mut(&mut template);
             // Reopening a partial application must keep the original
@@ -1331,7 +1327,7 @@ impl Graph {
             &self.variants,
         );
         if self.has_top {
-            shapes.with_top_fields(self.ports.iter().map(|p| p.top), self.option_owner)
+            shapes.with_top_fields(self.ports.iter().map(|p| p.top()), self.option_owner)
         } else {
             shapes
         }
@@ -1471,7 +1467,7 @@ impl Graph {
                 && evidence
                     .lists
                     .get(&center)
-                    .is_some_and(|&item| evidence.ports[item].top)
+                    .is_some_and(|&item| evidence.ports[item].top())
             {
                 continue;
             }
@@ -1524,8 +1520,8 @@ impl Graph {
                         && xs.values().all(|&v| {
                             let p = &evidence.ports[v];
                             evidence.leaf(v)
-                                && !p.annotated
-                                && !p.top
+                                && !p.annotated()
+                                && !p.top()
                                 && p.upper.is_none()
                                 && p.lower == Bound::NEVER
                         })
@@ -1743,7 +1739,7 @@ impl Graph {
                 return false;
             }
         }
-        self.arrows.is_empty()
+        (self.arrows.is_empty() && !self.has_direct())
             || (self.containers.is_empty()
                 && self
                     .pending
@@ -2131,20 +2127,20 @@ impl Graph {
             .ports
             .iter()
             .enumerate()
-            .filter_map(|(id, p)| p.top.then_some(id))
+            .filter_map(|(id, p)| p.top().then_some(id))
             .collect();
         while let Some(id) = work.pop() {
             if !self.free_leaf(id) {
                 return false;
             }
             for &to in &next[id] {
-                if !self.ports[to].top {
-                    self.ports[to].top = true;
+                if !self.ports[to].top() {
+                    self.ports[to].set_top(true);
                     work.push(to);
                 }
             }
         }
-        let top = |id: Id| self.ports[id].top;
+        let top = |id: Id| self.ports[id].top();
         !self.operators.iter().any(|&(id, ..)| top(id))
             && !self.comparisons.iter().any(|&(a, b, _)| top(a) || top(b))
             && !self.displays.iter().any(|&(id, _)| top(id))
@@ -2225,9 +2221,9 @@ impl Graph {
             return Some(false);
         }
         for (id, p) in self.ports.iter().enumerate() {
-            if (p.top && p.upper.is_some()) || !p.accepts_lower() {
+            if (p.top() && p.upper.is_some()) || !p.accepts_lower() {
                 self.failed_bound = self.bound_failure(id);
-                if p.list_pin {
+                if p.list_pin() {
                     self.product_error = Some(ProductError::Type);
                 }
                 return Some(false);
@@ -2237,7 +2233,7 @@ impl Graph {
             self.trace_demands();
         }
         for (i, p) in self.ports.iter().enumerate() {
-            if p.annotated {
+            if p.annotated() {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the
                 // signed row graph and the producers' checks intact.

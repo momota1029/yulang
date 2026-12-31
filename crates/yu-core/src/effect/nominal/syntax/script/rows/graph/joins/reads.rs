@@ -17,7 +17,7 @@ impl Graph {
     // Identify the target without imposing the initial element shape.
     pub(super) fn stored_items(
         &self,
-        inputs: &PortMap<ProductLinks>,
+        inputs: &JoinMap<ProductLinks>,
     ) -> Option<(ItemShapes, Vec<Replacement>)> {
         if self.indexed_writes.is_empty() || inputs.is_empty() || self.lists.is_empty() {
             return None;
@@ -27,7 +27,7 @@ impl Graph {
             self.pending
                 .iter()
                 .copied()
-                .filter(|&(_, to)| !inputs.contains_key(&to)),
+                .filter(|&(_, to)| !inputs.contains_key(&self.join_key(to))),
             &self.spreads,
         )?;
         let fixed: PortSet = self
@@ -35,15 +35,16 @@ impl Graph {
             .values()
             .filter_map(|&i| {
                 let p = &self.ports[i];
-                (p.item_origin == ItemOrigin::Declaration || p.list_pin || p.annotated)
+                (p.item_origin == ItemOrigin::Declaration || p.list_pin() || p.annotated())
                     .then(|| classes.representative(i))
             })
             .collect();
         let slots: PortMap<Id> = inputs
             .keys()
-            .filter_map(|&i| {
+            .filter_map(|key| {
+                let i = key.port;
                 self.ports[i]
-                    .literal_center
+                    .literal_center()
                     .then(|| (classes.representative(i), i))
             })
             .collect();
@@ -159,7 +160,7 @@ impl Graph {
     // without imposing the enclosing construction on the source.
     pub(super) fn literal_reads(
         &self,
-        inputs: &PortMap<ProductLinks>,
+        inputs: &JoinMap<ProductLinks>,
         option_fields: bool,
     ) -> Option<(ItemShapes, PortMap<Id>)> {
         if inputs.is_empty()
@@ -177,8 +178,9 @@ impl Graph {
         }
         let candidates = inputs
             .iter()
+            .map(|(key, values)| (&key.port, values))
             .filter(|(_, values)| grouped || values.len() > 1);
-        let mut left = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut left = self.structural_budget();
         // A just payload in a product can receive a product bound
         // from a separate port. Inspect this edge before cutting the
         // product out of its parent in joined_literals.
@@ -197,7 +199,7 @@ impl Graph {
         let mut shapes = self.initial_shapes();
         let links = self.pending.iter().copied().filter(|&(from, to)| {
             !inputs
-                .get(&to)
+                .get(&self.join_key(to))
                 .is_some_and(|values| grouped || values.len() > 1)
                 && !(self.branch_join(to) && self.item_product(from).is_some())
         });
@@ -215,10 +217,10 @@ impl Graph {
             }
             self.restore_list_sources(&mut shapes, &mut joins)?;
         }
-        let reads: PortMap<_> = self
+        let reads: JoinMap<_> = self
             .elements
             .iter()
-            .filter_map(|&(source, _, item)| Some((item, shapes.list(source)?)))
+            .filter_map(|&(source, _, item)| Some((self.join_key(item), shapes.list(source)?)))
             .collect();
         // Reconnect forwarded sources, as in [..[..xs], y].
         // A later map or index of the join must not reconnect the
@@ -253,7 +255,7 @@ impl Graph {
         shapes.close_stream(
             reads
                 .iter()
-                .map(|(&item, &center)| (center, item))
+                .map(|(key, &center)| (center, key.port))
                 .chain(copies),
             &self.spreads,
         )?;
@@ -277,7 +279,7 @@ impl Graph {
         let mut origins = PortMap::default();
         for (_, edges) in candidates {
             for &input in edges {
-                if let Some(&center) = reads.get(&input) {
+                if let Some(&center) = reads.get(&self.join_key(input)) {
                     if !shapes.unstructured(center) || items.scalar(center) {
                         origins.insert(input, center);
                     }
@@ -299,7 +301,7 @@ impl Graph {
                 if !payloads.contains(&to) {
                     continue;
                 }
-                if let Some(&item) = reads.get(&from) {
+                if let Some(&item) = reads.get(&self.join_key(from)) {
                     origins.insert(from, item);
                 } else if supplied.contains(&shapes.representative(from)) || items.scalar(from) {
                     origins.insert(from, from);
@@ -323,7 +325,7 @@ impl Graph {
             .map(|i| shapes.representative(i))
             .collect();
         let mut seen = rustc_hash::FxHashSet::default();
-        let mut left = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut left = self.structural_budget();
         let option = |id| shapes.variant(id).is_some_and(|(h, _)| self.option_head(h));
         let mut fields = Vec::new();
         let mut work = Vec::new();

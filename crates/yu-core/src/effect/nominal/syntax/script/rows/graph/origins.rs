@@ -74,8 +74,8 @@ impl Graph {
 
     // The first positional edge can be delayed by C-style omission.
     // Keep the syntax only, and require the edge to exist after solving.
-    pub fn call_site(&mut self, f: Id, value: Id, tail: &Node) {
-        if let Some(arrow) = self.arrow_at(f) {
+    pub fn call_site(&mut self, f: CallTarget, value: Id, tail: &Node) {
+        if let Some(arrow) = f.arrow(self) {
             self.origins
                 .edit()
                 .calls_at
@@ -356,7 +356,7 @@ fn omitted_record_keeps_the_source_of_a_failed_argument_without_copying_dispatch
     live.pending_calls.push(defaults::Pending {
         site: site.clone(),
         input: domain,
-        callee,
+        callee: callee.into(),
         block_draws: Vec::new(),
         args: vec![(value, None, site.clone())],
         now,

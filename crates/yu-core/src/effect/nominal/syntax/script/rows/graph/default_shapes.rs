@@ -217,7 +217,8 @@ impl Graph {
         #[cfg(test)]
         let mut history = self.upper_uses.clone();
         let mut delta = self.start_upper::<true>();
-        let ok = self.ports.iter().all(|p| !p.top && p.accepts_lower()) && self.numeric_elements();
+        let ok =
+            self.ports.iter().all(|p| !p.top() && p.accepts_lower()) && self.numeric_elements();
         for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
             std::mem::swap(&mut port.upper, cap);
         }
@@ -253,7 +254,7 @@ impl Graph {
             .ports
             .iter()
             .enumerate()
-            .map(|(i, p)| (p.upper, p.lower, p.dividing, self.before[i].len()))
+            .map(|(i, p)| (p.upper, p.lower, p.dividing(), self.before[i].len()))
             .collect();
         let operators = self.operators.clone();
         let comparisons = self.comparisons.clone();
@@ -274,14 +275,14 @@ impl Graph {
                 upper = UpperDelta::default();
             }
             upper.finish(self);
-            self.ports.iter().all(|p| !p.top && p.accepts_lower()) && self.numeric_elements()
+            self.ports.iter().all(|p| !p.top() && p.accepts_lower()) && self.numeric_elements()
         };
 
         debug_assert_eq!(self.ports.len(), saved.len());
         for (i, (p, (cap, lower, dividing, n))) in self.ports.iter_mut().zip(saved).enumerate() {
             p.upper = cap;
             p.lower = lower;
-            p.dividing = dividing;
+            p.set_dividing(dividing);
             debug_assert!(self.before[i].len() >= n);
             self.before.truncate(i, n);
         }
@@ -843,7 +844,7 @@ mod tests {
             assert_eq!(actual.before[i], reference.before[i]);
             assert_eq!(p.lower, q.lower);
             assert_eq!(p.upper, q.upper);
-            assert_eq!(p.dividing, q.dividing);
+            assert_eq!(p.dividing(), q.dividing());
         }
         assert_eq!(actual.operators, reference.operators);
         assert_eq!(actual.comparisons.len(), reference.comparisons.len());
@@ -913,7 +914,7 @@ mod tests {
             assert_eq!(open.solve_cut(None, &mut cut), Some(true));
             assert!(cut.as_ref().is_some_and(|c| c.saved.is_none()));
             assert!(open.before[out].is_empty());
-            assert!(open.ports[out].dividing);
+            assert!(open.ports[out].dividing());
             assert_eq!(open.ports[out].lower, Bound::NEVER);
             assert_eq!(open.ports[output].upper, None);
             assert_eq!(open.comparisons.len(), 1);

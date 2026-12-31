@@ -38,7 +38,7 @@ impl Graph {
 
     pub(in super::super) fn write_receiver(&mut self, source: Id, item: Id, plain: bool) -> Id {
         let demand = self.indexed_sequence(item);
-        self.ports[demand].explicit_item_reads_only = plain;
+        self.ports[demand].set_explicit_item_reads_only(plain);
         self.flow(source, demand);
         demand
     }

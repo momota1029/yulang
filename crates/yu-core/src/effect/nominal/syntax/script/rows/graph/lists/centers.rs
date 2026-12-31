@@ -15,7 +15,7 @@ impl Graph {
     ) -> Vec<Id> {
         let views = self.lists.iter().filter_map(|(&id, &item)| {
             (self.list_sites.contains_key(&id)
-                && !self.ports[id].explicit_item_reads_only
+                && !self.ports[id].explicit_item_reads_only()
                 && !self.sequence_consumers.contains(&id))
             .then(|| (shapes.representative(id), item))
         });

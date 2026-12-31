@@ -132,7 +132,7 @@ impl Dispatch {
             let kind = YulangLanguage::kind_from_raw(rowan::SyntaxKind(c.kind));
             c.start.checked_add(c.len)?;
             if kind as u16 != c.kind
-                || c.root >= n
+                || (c.root != Links::CONSUMED && c.root >= n)
                 || c.names
                     .iter()
                     .any(|&(from, to)| from >= n || to >= target.after.len())
