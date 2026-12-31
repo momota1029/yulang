@@ -1357,6 +1357,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.OperatorFold.member
 #print axioms Yulang.UnifiedInference.OperatorFold.append
 #print axioms Yulang.UnifiedInference.OperatorFold.agree
+#print axioms Yulang.UnifiedInference.ProductCheck.project
+#print axioms Yulang.UnifiedInference.ProductCheck.separate
+#print axioms Yulang.UnifiedInference.ProductCheck.exact
+#print axioms Yulang.UnifiedInference.ProductCheck.replay
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

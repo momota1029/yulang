@@ -3,6 +3,73 @@
 //! same fixed inputs only need the exact result type during checking.
 use super::*;
 
+// The i-th distinct private read in the result becomes coordinate i.
+// Keep repeated occurrences tied, without retaining the original slots.
+pub(super) struct Product {
+    cells: Vec<Base>,
+    tree: Projection,
+}
+
+impl Output {
+    fn private(
+        d: &Driver<'_>,
+        value: &Data,
+        annotation: Option<&Node>,
+        start: Position,
+        end: Position,
+    ) -> Option<Self> {
+        let private = |i| start.cell < i && i <= end.cell;
+        if let Data::Scalar(base, Expr::Read(slot)) = value {
+            return (private(*slot) && annotation.is_none_or(|ty| Shape::Read(*base).exact(d, ty)))
+                .then_some(Self::Scalar(*base));
+        }
+        if !matches!(value, Data::Tuple(_)) {
+            return None;
+        }
+        let mut leaves = Vec::new();
+        let mut budget = MAX_SHAPE;
+        let shape = Shape::input(d, value, &mut leaves, &mut budget)?;
+        if leaves.is_empty() || annotation.is_some_and(|ty| !shape.exact(d, ty)) {
+            return None;
+        }
+        let mut cells = Vec::new();
+        let mut slots = Vec::with_capacity(leaves.len());
+        let mut index = FxHashMap::default();
+        for leaf in leaves {
+            let Data::Scalar(base, Expr::Read(slot)) = leaf else {
+                return None;
+            };
+            if !private(slot) {
+                return None;
+            }
+            let id = *index.entry(slot).or_insert_with(|| {
+                cells.push(base);
+                cells.len() - 1
+            });
+            if cells[id] != base {
+                return None;
+            }
+            slots.push(id);
+        }
+        Some(Self::Product(Box::new(Product {
+            cells,
+            tree: Projection { shape, slots },
+        })))
+    }
+
+    pub(super) fn witness(&self, d: &mut Driver<'_>) -> Data {
+        let mut fresh = |b| d.store(b, Expr::Literal(Driver::filler(b)));
+        match self {
+            Self::Scalar(base) => fresh(*base),
+            Self::Product(product) => {
+                let cells: Vec<_> = product.cells.iter().copied().map(fresh).collect();
+                product.tree.read(&cells)
+            }
+            Self::Project(_) => unreachable!("a projection uses the current arguments"),
+        }
+    }
+}
+
 impl Input {
     pub(super) fn scalar(
         self,
@@ -14,17 +81,10 @@ impl Input {
         end: Position,
         numeric: Option<Rc<rows::arithmetic::Selection>>,
     ) -> Option<Rc<Summary>> {
-        let Data::Scalar(base, Expr::Read(slot)) = result else {
-            return None;
-        };
-        if !(start.cell < *slot && *slot <= end.cell)
-            || !self.shape.scalars()
-            || f.result
-                .as_ref()
-                .is_some_and(|ty| !Shape::Read(*base).exact(d, ty))
-        {
+        if !self.shape.scalars() {
             return None;
         }
+        let output = Output::private(d, result, f.result.as_ref(), start, end)?;
 
         let mut code = Private {
             args: &self.leaves,
@@ -45,6 +105,7 @@ impl Input {
         code.until(d, end)?;
         let mut syntax = Syntax {
             parameters: &self.parameters,
+            locals: Vec::new(),
             children: children.iter(),
             remaining: MAX_TRACE,
         };
@@ -56,7 +117,7 @@ impl Input {
             _owner: f.clone(),
             input: self.shape,
             numeric,
-            output: Output::Scalar(*base),
+            output,
             frames,
         }))
     }
@@ -64,7 +125,11 @@ impl Input {
 
 impl Shape {
     fn scalars(&self) -> bool {
-        matches!(self, Self::Tuple(ts) if ts.iter().all(|t| matches!(t, Self::Read(_) | Self::Literal(_))))
+        match self {
+            Self::Read(_) | Self::Literal(_) => true,
+            Self::Tuple(ts) => ts.iter().all(Self::scalars),
+            Self::List(_) | Self::Empty => false,
+        }
     }
 }
 
@@ -138,6 +203,7 @@ impl Private<'_> {
 // same site. In particular a cached lowering cannot hide its depth.
 struct Syntax<'a> {
     parameters: &'a [Formal],
+    locals: Vec<String>,
     children: std::slice::Iter<'a, Child>,
     remaining: usize,
 }
@@ -153,9 +219,16 @@ impl Syntax<'_> {
             K::IntegerLiteral | K::FloatLiteral => Some(()),
             K::IdentifierExpression => {
                 let name = plain_identifier(n)?;
-                self.parameters.iter().any(|p| p.name == name).then_some(())
+                (self.locals.iter().any(|s| s == name)
+                    || self.parameters.iter().any(|p| p.name == name))
+                .then_some(())
             }
-            K::ParenthesizedExpression if !product::comma(n) => self.expr(d, &single(n).ok()?),
+            K::ParenthesizedExpression if product::comma(n) => {
+                n.children().try_for_each(|child| self.expr(d, &child))
+            }
+            K::ParenthesizedExpression => self.expr(d, &single(n).ok()?),
+            K::IndentedStatementBlock => self.block(d, n),
+            K::BracedStatementBlockExpression if !product::record_literal(n) => self.block(d, n),
             K::IfExpression => {
                 let (test, left, right) =
                     super::super::super::super::branch::condition::split_if(n).ok()?;
@@ -165,6 +238,40 @@ impl Syntax<'_> {
             }
             _ => None,
         }
+    }
+
+    // Only immutable, unannotated value bindings in the order actually
+    // checked by Driver::sequence. Never skip a definition or a marker.
+    fn block(&mut self, d: &Driver<'_>, n: &Node) -> Option<()> {
+        let outer = self.locals.len();
+        let mut statements = n
+            .children()
+            .filter(|s| s.kind() != K::BlockStatementSeparator)
+            .peekable();
+        while let Some(stmt) = statements.next() {
+            self.remaining = self.remaining.checked_sub(1)?;
+            match d.statements.get(&stmt)? {
+                bindings::LocalStep::Value(_, pat, rhs) => {
+                    let id = one(pat, K::IdentifierPattern).ok()?;
+                    if !has_tokens(&id, [K::Identifier]) || single(&pat.parent()?).ok()? != *pat {
+                        return None;
+                    }
+                    let name = identifier(&id).ok()?;
+                    if matches!(name.as_str(), "_" | "true" | "false") {
+                        return None;
+                    }
+                    self.expr(d, rhs)?;
+                    self.locals.push(name);
+                }
+                bindings::LocalStep::Expr(last) if statements.peek().is_none() => {
+                    self.expr(d, last)?;
+                    self.locals.truncate(outer);
+                    return Some(());
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     fn group(&mut self, d: &Driver<'_>, group: &SavedGroup) -> Option<()> {
@@ -181,6 +288,17 @@ impl Syntax<'_> {
 
     fn application(&mut self, d: &Driver<'_>, nodes: &[Node]) -> Option<()> {
         let (head, args) = nodes.split_first()?;
+        // Numeric selectors from a tuple have no method dispatch. The
+        // producer was checked at this shape, including every argument.
+        let mut args = args;
+        while let [rest @ .., field] = args {
+            if field.kind() != K::FieldTail {
+                break;
+            }
+            self.remaining = self.remaining.checked_sub(1)?;
+            product::index(field)?;
+            args = rest;
+        }
         let Some(last) = args.last() else {
             return self.expr(d, head);
         };
@@ -206,6 +324,9 @@ impl Syntax<'_> {
             }
         }
         let child = self.children.next()?;
-        (child.site == *last && child.summary.input.width() == arity).then_some(())
+        let Shape::Tuple(params) = child.summary.input.as_ref() else {
+            return None;
+        };
+        (child.site == *last && params.len() == arity).then_some(())
     }
 }

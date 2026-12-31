@@ -171,6 +171,56 @@ fn arithmetic(depth: usize, param: &str, body: &str, seed: &str) -> String {
 }
 
 #[test]
+fn private_products_and_local_bindings_are_checked_once_per_layout() {
+    let lib = Prelude::standard().unwrap();
+    for (param, body, seed) in [
+        ("x", "(x.0 + 1,x.1 * 2)", "(1+2,3+4)"),
+        ("x", "\n    my y = x.0 + 1\n    (y,y)", "(1+2,3+4)"),
+        ("x", "((x.0.0 + 1,x.0.1 * 2),x.1 + 1)", "((1+2,3+4),5+6)"),
+        (
+            "(x:int):int",
+            "\n    my a = x+1\n    my b = a*2\n    a+b",
+            "(1+2)",
+        ),
+    ] {
+        for n in [3, 8] {
+            let source = arithmetic(n, param, body, seed);
+            HITS.set(0);
+            EXPANSIONS.set(0);
+            lib.check_at(source.into(), None, true).unwrap();
+            assert_eq!(EXPANSIONS.get(), n + 1, "{body} depth={n}");
+            assert_eq!(HITS.get(), n, "{body} depth={n}");
+        }
+    }
+}
+
+#[test]
+fn product_check_observes_later_inputs_and_leaves_execution_intact() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f x = (x.0 + 1,x.1 * 2)\nsay: (f (1,2),f (3,4),f (1.5,2.5),f (0.5,1.5))",
+        "pub f x =\n    my v = x+1\n    ((v,v),v*2)\nsay: (f 4,f 8)",
+        "pub f a b = ((a+b,b-a),a*b)\nmy g x = (f x 3).0\nsay: (g 1,g 2)",
+    ] {
+        let (script, types) = lib.inspect_at(source.into(), None).unwrap();
+        HITS.set(0);
+        let (warnings, got) = lib.check_at(source.into(), None, true).unwrap();
+        assert_eq!(warnings, script.warnings());
+        assert_eq!(types, got);
+        assert!(HITS.get() > 0, "{source}");
+        assert_eq!(compare(source), 0);
+    }
+    for source in [
+        "my f x = (x.0+1,x.1*2)\nsay: (f (1,2),f (3,4),f (5,true))",
+        "my f x = (x.0+1,x.1*2)\nsay: (f (1,2),f (3,4),f 5)",
+        "my f x =\n    my v = x+1\n    (v,v)\nsay: f 1\nmy fail:bool = (f 3).1",
+    ] {
+        let want = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(lib.check_at(source.into(), None, true).unwrap_err(), want);
+    }
+}
+
+#[test]
 fn scalar_check_shares_computed_calls() {
     let lib = Prelude::standard().unwrap();
     for (param, body, seed) in [
