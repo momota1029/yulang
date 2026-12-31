@@ -88,7 +88,8 @@ impl<const T: bool> Builder<'_, '_, T> {
         let mut carried = SmallVec::<[usize; 2]>::new();
         if let Some(key) = tail.send {
             let h = self.handler(key)?;
-            carried.extend_from_slice(&[h.value, h.count]);
+            carried.extend(h.value);
+            carried.push(h.count);
         }
         let width = tail.args.count as usize + carried.len();
         let scope = self.available.len();

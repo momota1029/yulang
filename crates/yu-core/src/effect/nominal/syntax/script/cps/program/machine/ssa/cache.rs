@@ -72,7 +72,11 @@ impl Template {
         let mut args = Bindings::default();
         args.state.resize(self.plan.outputs.len(), 0);
         if let Some(h) = self.handler {
-            args.state[h.value] = m.ssa_seed(h.key, h.table)?;
+            match (h.value, m.ssa_seed(h.key, h.table)?) {
+                (Some(slot), Some(seed)) => args.state[slot] = seed,
+                (None, None) => (),
+                _ => return None,
+            }
         }
         // Recheck every distinct reference, including aliases. This keeps
         // both the version partition and the disjointness from local reads.

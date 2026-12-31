@@ -169,6 +169,14 @@ impl<const T: bool> Builder<'_, '_, T> {
             return None;
         }
         if let Term::Array(c, version) = col {
+            // Keep the checked write and use its source, not the write
+            // node (which produces no value). See Dense.saved.
+            if let Some(value) = self
+                .available
+                .forwarded(&self.body.plan.nodes, c, version, i)
+            {
+                return Some(Term::Value(value));
+            }
             let c = self.current_array(c, version)?;
             return Some(Term::Value(self.emit(Kind::Int, Op::Peek(c, i))?));
         }

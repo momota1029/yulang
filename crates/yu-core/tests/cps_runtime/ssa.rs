@@ -366,3 +366,6 @@ mod pairs;
 
 #[path = "ssa/memory.rs"]
 mod memory;
+
+#[path = "ssa/dense.rs"]
+mod dense;

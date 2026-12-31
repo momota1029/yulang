@@ -4,6 +4,9 @@ use super::*;
 
 const BUCKETS: usize = 32;
 const WINDOW: usize = 24;
+// A scoped write is never a bucket head. Its second field records the
+// post-store version instead of a link. Both are bounded by the node cap.
+const WRITE: u8 = BUCKETS as u8;
 
 #[derive(Default)]
 pub(super) struct Available {
@@ -20,8 +23,42 @@ impl Available {
     pub(super) fn truncate(&mut self, scope: usize) {
         while self.len() > scope {
             let (_, old, key) = self.trail.pop().unwrap();
-            self.heads[key as usize] = old;
+            if key != WRITE {
+                self.heads[key as usize] = old;
+            }
         }
+    }
+
+    pub(super) fn written(&mut self, id: Id, version: usize) {
+        self.trail.push((id as u16, version as u16, WRITE));
+    }
+
+    // The same version number alone is insufficient: a branch may have
+    // written the array on only one edge. Only dominating writes remain
+    // on this trail after otherwise(), join() or an inner back edge.
+    pub(super) fn forwarded(
+        &self,
+        nodes: &[Node],
+        array: usize,
+        version: usize,
+        index: Id,
+    ) -> Option<Id> {
+        if version == 0 {
+            return None;
+        }
+        for &(id, v, tag) in self.trail.iter().rev().take(WINDOW) {
+            if tag == WRITE
+                && v as usize == version
+                && let Op::Write(c, at, value) = nodes[id as usize].op
+                && c == array
+                && (at == index
+                    || matches!((nodes[at].op, nodes[index].op),
+                    (Op::Constant(x), Op::Constant(y)) if x == y))
+            {
+                return Some(value);
+            }
+        }
+        None
     }
 
     fn find(&self, key: usize, nodes: &[Node], kind: Kind, op: Op) -> Option<Id> {
