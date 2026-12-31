@@ -423,7 +423,8 @@ fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
             true,
         ),
         (r"\biggl|x\biggr|", "abs(x)", true),
-        (r"\,(\# A)", "thin (\"#\"A)", false),
+        (r"\,(\# A)", "thin (hash A)", false),
+        (r"\#T+\#_i", "hash T+hash_i", false),
     ] {
         let out = translate(tex, false, &mut |_| Ok(None)).unwrap();
         assert_eq!(out.text, expected, "{tex}");

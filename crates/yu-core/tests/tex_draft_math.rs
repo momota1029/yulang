@@ -692,10 +692,14 @@ fn explicit_ams_imports_and_escaped_number_sign_render_together() {
 $\dfrac12+\binom nk+\|x\|+\# A$",
     );
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r##"$ dfrac(1,2)+binom(n,k)+|| x ||+"#"A $"##));
+    assert!(
+        yu.contains("$ dfrac(1,2)+binom(n,k)+|| x ||+hash A $"),
+        "{yu}"
+    );
     let text = render_latex(yu);
     assert!(text.contains(r"\Vert x \Vert"), "{text}");
     assert!(text.contains(r"\#"), "{text}");
+    assert!(!text.contains(r"\text{\#}"), "{text}");
 }
 
 #[test]

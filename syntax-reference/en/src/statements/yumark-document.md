@@ -356,6 +356,10 @@ Inside an argument, `comma` prints a math comma. For example,
 as `,`. Write `$ a,b $` as usual outside an argument. A quoted `","`
 uses text punctuation.
 
+Write `$ hash T $` for the number sign in `\#T`.
+It uses the upright math font even in an italic theorem.
+Quoted `"#"` keeps the surrounding text font.
+
 With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 `overbrace` leave 0.7ex between the expression and the brace and 0.5ex
 outside it. The default is 3pt on each side. TeX export loads `mathtools`

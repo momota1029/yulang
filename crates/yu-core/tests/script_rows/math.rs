@@ -175,6 +175,13 @@ fn amsmath_arrows_and_argument_punctuation_keep_their_math_roles() {
 }
 
 #[test]
+fn math_number_sign_and_text_number_sign_are_distinct() {
+    let ml = output(r##"say ('$hash T "#"$).mathml"##);
+    assert!(ml.contains("<mo>#</mo><mi>T</mi>"), "{ml}");
+    assert!(ml.contains("<mtext>#</mtext>"), "{ml}");
+}
+
+#[test]
 fn named_glyphs_and_ascii_shortcuts_match_their_printed_symbols() {
     let ascii = output(
         r#"say ('$ell^1 subset.eq bb(R) arrow.l.r.double.long alpha * bold(Gamma) bold(italic(X)) <= x <-> y <=> z perp harpoon.tr ast.op.o$).mathml"#,

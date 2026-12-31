@@ -83,7 +83,7 @@ def lookup():
     def add(font, symbols, start):
         names.update((c, (font, start+i)) for i, c in enumerate(symbols))
 
-    for c in ascii_letters+digits+"+=!?:;()[]":
+    for c in ascii_letters+digits+"+=!?:;()[]#":
         add("cmr", c, ord(c))
     add("cmr", "ΓΔΘΛΞΠΣΥΦΨΩ", 0)
     add("cmss", "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹", 65)

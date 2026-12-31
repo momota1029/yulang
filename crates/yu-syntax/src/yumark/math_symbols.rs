@@ -249,6 +249,7 @@ pub fn yumark_math_symbol(name: &str) -> Option<char> {
         "harpoon.rt" => '⇀',
         "harpoon.tl" => '↿',
         "harpoon.tr" => '↾',
+        "hash" => '#',
         "harpoons.rtlb" => '⇌',
         "in" => '∈',
         "in.not" => '∉',
