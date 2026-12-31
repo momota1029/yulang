@@ -389,6 +389,9 @@ TeXには`\dots`と書き出すため、TeX側で次の記号を編集したと�
 TeXに戻すと、それぞれ `\operatorname{arg\,min}`、`\operatorname*{ess\,sup}` になる。
 単語は半角空白1個で区切る。数字や句読点を含む名前は文字列として組む。
 
+余りを求める二項演算子は `$ x bmod n $` と書く。TeX には `x \bmod n` と書き出す。
+添字の中でも演算子の両側に 5mu ずつ空く。名前付きの演算子 `op("mod")` は
+`\operatorname{mod}` に対応する。
 `std::mark::ams::math` の `pmod`、`pod`、`modulo` は、それぞれ
 `\pmod`、`\pod`、`\mod` に対応する。`$ a equiv b pmod(p^2) $` のように書く。
 `brack(n,k)_q` は角括弧の二項係数を表し、TeX には `\genfrac{[}{]}{0pt}{}{n}{k}` と添字を書き出す。

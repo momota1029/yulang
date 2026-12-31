@@ -384,6 +384,9 @@ They export as `\operatorname{arg\,min}` and `\operatorname*{ess\,sup}`.
 Separate words with a single ASCII space. Names containing digits or
 punctuation are set as text.
 
+Write `$ x bmod n $` for the binary operator in `x \bmod n`.
+It has 5mu of space on each side, even in a subscript or superscript.
+The named operator `op("mod")` exports as `\operatorname{mod}`.
 In `std::mark::ams::math`, `pmod`, `pod` and `modulo` correspond to
 `\pmod`, `\pod` and `\mod`. For example, write `$ a equiv b pmod(p^2) $`.
 The square-bracket coefficient `brack(n,k)_q` exports as a

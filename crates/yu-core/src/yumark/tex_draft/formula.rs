@@ -135,8 +135,10 @@ impl<'s> Formula<'s, '_> {
     fn emit(&mut self, text: &str) {
         let out = &mut self.out.text;
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
-            || matches!(text, "colon" | "iff" | "implies" | "impliedby" | "comma")
-                && out.ends_with([')', ']', '′'])
+            || matches!(
+                text,
+                "colon" | "iff" | "implies" | "impliedby" | "comma" | "bmod"
+            ) && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
             || out.ends_with(['-', '=']) && text == ">"

@@ -13,12 +13,14 @@ pub enum MathBreak {
     Wide(u32),
     Relation(u32),
     Binary(u32),
+    /// AMS \bmod has rigid kerns and its own inline penalty.
+    Modulo(u32),
 }
 
 impl MathBreak {
     pub(super) fn space(self) -> u32 {
         match self {
-            Self::Wide(g) | Self::Relation(g) | Self::Binary(g) => g,
+            Self::Wide(g) | Self::Relation(g) | Self::Binary(g) | Self::Modulo(g) => g,
         }
     }
 }
@@ -283,8 +285,11 @@ impl Equation {
                     let (rows, ordinary, binary, cost, _) = best[j];
                     let normal =
                         j < n && !matches!(self.parts[groups[j].start].0, MathBreak::Wide(_));
-                    let bin =
-                        j < n && matches!(self.parts[groups[j].start].0, MathBreak::Binary(_));
+                    let bin = j < n
+                        && matches!(
+                            self.parts[groups[j].start].0,
+                            MathBreak::Binary(_) | MathBreak::Modulo(_)
+                        );
                     (
                         rows + 1,
                         ordinary + usize::from(normal),

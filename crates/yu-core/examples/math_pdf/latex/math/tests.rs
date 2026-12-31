@@ -26,6 +26,18 @@ fn amsmath_implications_are_distinct_from_long_relation_arrows() {
 }
 
 #[test]
+fn binary_modulus_keeps_its_class_and_kerning() {
+    let bin = "<mo lspace='0.277778em' rspace='0.277778em'>mod</mo>";
+    let row = format!("<mrow><mi>x</mi>{bin}<mi>n</mi></mrow>");
+    assert_eq!(formula(&row).unwrap(), r"x \bmod n");
+    let op = "<mo form='prefix' movablelimits='false'>mod</mo>";
+    assert_eq!(formula(op).unwrap(), r"\operatorname{mod}");
+    assert!(formula(&bin.replace("mod", "rem")).is_err());
+    assert!(formula(&bin.replace("0.277778", "0.555556")).is_err());
+    assert!(formula(&bin.replacen("0.277778", "0", 1)).is_err());
+}
+
+#[test]
 fn upright_words_remain_math_even_for_operator_names() {
     for word in ["Sep", "sin", "F", "GL2"] {
         assert_eq!(

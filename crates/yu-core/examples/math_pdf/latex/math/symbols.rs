@@ -9,10 +9,11 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     }
     if n.has_tag_name("mo") && n.has_attribute("lspace") && text != ":" {
         return Ok(match text {
+            "mod" => r"\bmod",
             "⟺" => r"\iff",
             "⟹" => r"\implies",
             "⟸" => r"\impliedby",
-            _ => return Err("expected an implication arrow".into()),
+            _ => return Err("unexpected operator with explicit spacing".into()),
         }
         .into());
     }

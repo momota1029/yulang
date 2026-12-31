@@ -1063,7 +1063,7 @@ my tex_atom(s: str) =
         if bin: "bin" else if rel: "rel" else if large: "limits" else if integral_count s > 0: "op" else: atom_class s
     else: atom_class s
 my normalize_atom prev atom =
-    if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct" or prev == "colon"): "ord"
+    if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "bmod" or prev == "op" or prev == "punct" or prev == "colon"): "ord"
     else: atom
 // TeX also demotes a binary atom at the end of a math list or before
 // punctuation, a closing delimiter or a relation. Resolve its right
@@ -1104,6 +1104,7 @@ my math_quad(f: metrics, level: int) =
     if f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0):
         scaled size: tex_quad: level_points f (maximum 0 (level-1))
     else: size
+my five_mu(f: metrics, level) = std::int::div(5 * math_quad(f, level) + 9, 18)
 // \quad and \qquad use the text font's dimension 6, including in
 // scripts. cmr12 and ec-lmr12 are narrower than a 12pt symbol quad.
 my text_quad(f: metrics) =
@@ -1136,9 +1137,12 @@ my math_gap(f: metrics, level: int, before, after) =
         else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "ord" or right == "inner"): 167
         else if level < 2 and right == "inner" and (left == "ord" or left == "close"): 167
         else: atom_gap level left right
+    // \bmod cancels each medmuskip and puts a rigid 5mu kern in
+    // its place. The kern survives in scripts at their own size.
+    if left == "bmod" or right == "bmod": five_mu f level
     // In jsclasses xkanjiskip is a quarter of the text em, not a mu
     // skip. Do not insert it across explicit blanks or a relation.
-    if level < 2 and kanji_start after and (before == "ord" or before == "close" or before == "paired"): 250
+    else if level < 2 and kanji_start after and (before == "ord" or before == "close" or before == "paired"): 250
     else if level < 2 and kanji_end before and (after == "ord" or after == "open" or after == "paired"): 250
     else if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
     else: gap
@@ -2352,7 +2356,6 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
     else:
         my id = drawing::store: "mlink " + mark + " " + key
         box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
-my implication_gap(f: metrics, level) = std::int::div(5 * math_quad(f, level) + 9, 18)
 my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
@@ -2370,6 +2373,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mn" -> raw
             "mo" -> raw
             "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
+            "mo lspace='0.277778em' rspace='0.277778em'" -> "mo"
             "mo lspace='0.555556em' rspace='0.555556em'" -> "mo"
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
@@ -2453,13 +2457,17 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
                 my id = drawing::store: "shift " + at draw.id (half(width-draw.width)) offset
                 box {id:id,width:width,up:height,down:metric(f,size,index+2),slot:slot}
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:text,cols:0,rows:0}
+        else if raw == "mo lspace='0.277778em' rspace='0.277778em'":
+            if not (text == "mod"): builtin::abort "expected the binary modulus"
+            my b = operator_box f level text
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"bmod",mark:"",cols:0,rows:0}
         else if raw == "mo lspace='0.555556em' rspace='0.555556em'":
             // \iff, \implies and \impliedby are relations with two
             // explicit \; skips. Only the implicit glue goes away in
             // scripts, or when the arrow touches a fence.
             if not (text == any ["⟺","⟹","⟸"]): builtin::abort "expected an implication arrow"
             my arrow = if f.tex: tex_relation f level "mo" text else: token f level "mo" text
-            my gap = implication_gap f level
+            my gap = five_mu f level
             my id = drawing::store: "shift " + at arrow.id gap 0
             my b = box {id:id,width:arrow.width+2*gap,up:arrow.up,down:arrow.down,slot:(-1)}
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"rel",mark:text,cols:0,rows:0}
@@ -3318,16 +3326,16 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         else: break_kind prev p wrap $parents $implicit
         my inner = level == 0 and i > $left and i < $right
         my kind = if inner and candidate == "rel": "" else: candidate
-        // Both sides of a relation or binary operator contain elastic
-        // math glue. Expose the incoming gap without permitting a cut.
-        my after = kind == "rel" or kind == "bin"
+        // Expose elastic incoming glue without permitting a cut. For
+        // \bmod only the outgoing kern needs a separate break point.
+        my after = kind == "rel" or kind == "bin" or kind == "bmod"
         my before = if inline and not after: break_kind prev p wrap $parents $implicit else: ""
         my joined = (before == "rel" or before == "bin") and not (prev.atom == "open")
         // amsmath's two explicit thick spaces stretch with the implicit
         // relation glue. The right one disappears at a cut after \iff.
         // Keep it inside the box until we know a following atom exists.
         my pad = if inline and p.atom == "rel" and word.starts_with "mo lspace='0.555556em'":
-            implication_gap f level
+            five_mu f level
         else: 0
         my lead = if joined or after: pad else: 0
         // TeX displays can use both medium spaces to fit the line.

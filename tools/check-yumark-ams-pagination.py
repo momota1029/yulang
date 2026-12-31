@@ -1435,7 +1435,11 @@ amsart(size=SIZE, lmodern=LM, mathtools=MT, manuscript::get())
 
 def check_congruences(root, yulang, size=10):
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
-    tex += "\\begin{document}\n"
+    tex += r"""\usepackage{amssymb}
+\begin{document}
+Compare $x\bmod n$ with $z_{a\bmod p}$ and $(x+1)\bmod(n+1)$.
+\[x\bmod\mathbb{Z}^m\]
+"""
     yu = r"""use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::ams::article::*
@@ -1443,6 +1447,10 @@ use std::mark::ams::math::{*, brack, pmod, pod, modulo}
 amsart(size=SIZE, manuscript::get())
 
 ...
+
+Compare $ x bmod n $ with $ z_(a bmod p) $ and $ (x+1) bmod (n+1) $.
+
+$$ x bmod bb(Z)^m $$
 
 """.replace("SIZE", str(size))
     for command, suffix in [(r"\pmod{p^2}", "pmod(p^2)"),
@@ -1452,6 +1460,11 @@ amsart(size=SIZE, manuscript::get())
         yu += "Fix the residues $ a equiv b " + suffix + " $ and the modulus.\n\n"
         tex += r"\[ a\equiv b" + command + "\\]\n"
         yu += "$$ a equiv b " + suffix + " $$\n\n"
+    # At 10pt the 900 penalty permits a break immediately after mod.
+    # The right kern must vanish at that break, and stay rigid otherwise.
+    lead = "To compare the given terms in the two expressions compute the residue of "
+    tex += lead + r"$x\bmod p_1 p_2 p_3 p_4 p_5$ and continue." + "\n\n"
+    yu += lead + "$ x bmod p_1 p_2 p_3 p_4 p_5 $ and continue.\n\n"
     tex += r"""Let $ {n\brack k}_q$ be given.
 \[\frac{{n\brack k}_q}{{n\brack r}_q{r\brack k}_q}=A.\]
 Write the next coefficient.
@@ -1463,7 +1476,11 @@ $$ frac(brack(n,k)_q,brack(n,r)_q brack(r,k)_q)=A. $$
 
 Write the next coefficient.
 """
-    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 112, project=text_lines)
+    returned, ref, _ = roundtrip_positions(root, yulang, tex, yu, 264)
+    if size == 10 and not any(line["key"].endswith("xmod") for line in ref[0]["lines"]):
+        raise ValueError("The congruence example did not exercise a break after mod")
+    if returned.count(r"\bmod") != 5:
+        raise ValueError("Binary modulus lost its class in returned article")
     for command in (r"\pmod{", r"\pod{", r"\mod{", r"\genfrac{[}{]}{0pt}{}"):
         if command not in returned:
             raise ValueError(f"Missing {command} in returned article")

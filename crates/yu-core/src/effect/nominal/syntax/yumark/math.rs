@@ -1058,6 +1058,12 @@ impl Output {
             // operator. Keep the distinction for TeX export and spacing.
             "bot" => ("mi", "⊥"),
             "slash" => ("mo", "/"),
+            // AMS \bmod is a binary operator. Unlike op("mod") it has
+            // two fixed 5mu kerns, including in script styles.
+            "bmod" => {
+                self.push("<mo lspace='0.277778em' rspace='0.277778em'>mod</mo>");
+                return Ok(());
+            }
             // amsmath's mapping sign has explicit 2mu and 6mu skips.
             // Keep the distinction from a literal relation in MathML.
             "colon" => {

@@ -1024,7 +1024,7 @@ pub(in super::super) fn layout(
             use super::super::MathBreak::*;
             let w = if p.inline_advances.is_some() {
                 match cut {
-                    Relation(278) => unit * 5. / 18.,
+                    Relation(278) | Modulo(278) => unit * 5. / 18.,
                     Relation(556) => unit * 10. / 18.,
                     Binary(222) => unit * 4. / 18.,
                     _ => f64::from(cut.space()) * unit / 1000.,
@@ -1035,6 +1035,7 @@ pub(in super::super) fn layout(
             let (stretch, shrink, cost) = match cut {
                 Relation(_) => (w, 0., settings.relation),
                 Binary(_) => (w * 0.5, w, settings.binary),
+                Modulo(_) => (0., 0., 900),
                 Wide(_) => (0., 0., 0),
             };
             penalty = break_cost(cost);

@@ -587,6 +587,16 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
 
 #[test]
 fn gaussian_coefficients_and_congruences_keep_their_arguments_and_imports() {
+    for (tex, expected) in [
+        (r"x\bmod n", "x bmod n"),
+        (r"(x+1)\bmod(n+1)", "(x+1) bmod (n+1)"),
+        (r"x\bmod\mathbb{Z}^m", "x bmod bb(Z)^m"),
+        (r"x\operatorname{mod} n", r#"x op("mod")n"#),
+    ] {
+        let body = translate(tex, false, &mut |_| Ok(None)).unwrap();
+        assert_eq!(body.text, expected, "{tex}");
+        assert!(body.ams.is_empty());
+    }
     for (tex, value, name) in [
         (r"{n\brack k}_q", "brack(n,k)_q", "brack"),
         (r"\pmod{p^2}", "pmod(p^2)", "pmod"),

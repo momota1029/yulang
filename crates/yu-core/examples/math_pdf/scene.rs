@@ -1537,6 +1537,7 @@ impl Scene {
                         "wide" => MathBreak::Wide(space),
                         "rel" => MathBreak::Relation(space),
                         "bin" => MathBreak::Binary(space),
+                        "bmod" => MathBreak::Modulo(space),
                         _ => return Err(fail("invalid math break")),
                     };
                     let part = object(&mut words)?;

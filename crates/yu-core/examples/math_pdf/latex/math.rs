@@ -89,13 +89,16 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     if tag == "mo" && (n.has_attribute("minsize") || n.has_attribute("maxsize")) {
         return fixed_delimiter(n).map(|_| ());
     }
-    if tag == "mo"
-        && matches!(n.text(), Some("⟺" | "⟹" | "⟸"))
-        && n.attributes().len() == 2
-        && n.attribute("lspace") == Some("0.555556em")
-        && n.attribute("rspace") == Some("0.555556em")
-    {
-        return Ok(());
+    if tag == "mo" && n.attributes().len() == 2 {
+        let spacing = match n.text() {
+            Some("⟺" | "⟹" | "⟸") => Some("0.555556em"),
+            Some("mod") => Some("0.277778em"),
+            _ => None,
+        };
+        if spacing.is_some() && n.attribute("lspace") == spacing && n.attribute("rspace") == spacing
+        {
+            return Ok(());
+        }
     }
     if tag == "mo"
         && n.text() == Some(":")

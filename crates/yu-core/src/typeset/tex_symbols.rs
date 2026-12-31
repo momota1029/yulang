@@ -12,7 +12,7 @@ pub(crate) fn atom(name: &str) -> Option<&'static str> {
         "nequiv" => "≢",
         "Vert" => "‖",
         "Bbbk" => "bb(k)",
-        "bmod" => "op(\"mod\")",
+        "bmod" => "bmod",
         "varkappa" => "ϰ",
         "Subset" => "⋐",
         "Supset" => "⋑",

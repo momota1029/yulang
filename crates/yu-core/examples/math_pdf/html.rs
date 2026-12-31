@@ -1042,6 +1042,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mo class='varnothing'"
                 | "mo class='dots'"
                 | "mo lspace='0.111111em' rspace='0.333333em'"
+                | "mo lspace='0.277778em' rspace='0.277778em'"
                 | "mo lspace='0.555556em' rspace='0.555556em'"
                 | "mtable class='premises'"
                 | "mover accent='true'"
@@ -1235,6 +1236,14 @@ fn only_fixed_empty_math_spaces_cross_into_html() {
     ] {
         assert!(validate(fragment).is_err(), "{fragment}");
     }
+}
+
+#[test]
+fn binary_modulus_accepts_only_the_fixed_operator_spacing() {
+    let operator = "<mo lspace='0.277778em' rspace='0.277778em'>mod</mo>";
+    assert!(validate(operator).is_ok());
+    assert!(validate(&operator.replacen("0.277778", "2", 1)).is_err());
+    assert!(validate(&operator.replace("rspace", "style")).is_err());
 }
 
 #[test]
