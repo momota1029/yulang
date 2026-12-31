@@ -194,3 +194,41 @@ say: ys.fold 0 \s row -> s+row[1]";
         }
     }
 }
+
+// Observe every answer, including the contribution of the live handler state.
+#[test]
+fn conditional_replies_survive_storage_and_a_second_traversal() {
+    for n in [131, 4096] {
+        let src = send(n, 3 * n)
+            .replace(
+                "-> out::give (x+y)",
+                "-> if std::int::mod x 2 == 0: [x] else: [x,out::give y]",
+            )
+            .replace(
+                "ys.fold 0 \\s x -> s+x",
+                "my add s row = row.fold s \\t v -> t+v\n    ys.fold 0 add",
+            );
+        let replies = n / 2;
+        let expected =
+            (0..n).sum::<usize>() + (0..replies).map(|j| 3 * j + 2).sum::<usize>() + replies;
+        let r = trial(&src, &format!("{expected}\n"));
+        assert_eq!((r.ssa_requests, r.ssa_stops), (replies, 0));
+        let p = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(src.into(), None)
+            .unwrap();
+        for _ in 0..10 {
+            assert_eq!(p.run(65536).unwrap(), format!("{expected}\n").as_bytes());
+        }
+        let (out, r) = p.evaluate_ssa(65536).unwrap();
+        assert_eq!(out, format!("{expected}\n").as_bytes());
+        assert_eq!(
+            (r.ssa_requests, r.ssa_stops, r.ssa_rollbacks),
+            (replies, 0, 0)
+        );
+        #[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+        if n == 4096 {
+            assert_eq!(r.ssa_native_steps, 3 * n);
+        }
+    }
+}
