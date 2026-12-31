@@ -4,7 +4,7 @@ use super::*;
 #[inline]
 fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, usize)) {
     if mode == 2 {
-        for &j in &g.ports[i].before {
+        for &j in &g.before[i] {
             push(j, 2);
         }
         if let Some(bounds) = g.product_bounds.get(&i) {

@@ -92,14 +92,8 @@ impl std::ops::Index<Id> for Successors {
     }
 }
 
-impl AsRef<[Id]> for Port {
-    fn as_ref(&self) -> &[Id] {
-        &self.before
-    }
-}
-
 pub(super) fn transpose(g: &Graph) -> Successors {
-    let (offsets, edges) = crate::recursive::graph::transpose(&g.ports);
+    let (offsets, edges) = crate::recursive::graph::transpose_by(g.ports.len(), |i| &g.before[i]);
     Successors { offsets, edges }
 }
 
@@ -291,7 +285,7 @@ impl Graph {
         for (i, port) in self.ports.iter().enumerate() {
             if !self.leaf(i)
                 || self.product_bounds.contains_key(&i)
-                || (port.before.is_empty() && port.lower == Bound::NEVER)
+                || (self.before[i].is_empty() && port.lower == Bound::NEVER)
             {
                 forbid(i);
             }
@@ -658,9 +652,9 @@ fn outgoing_port_slices_preserve_empty_parallel_and_self_edges() {
     for _ in 0..5 {
         g.port();
     }
-    g.ports[0].before.extend([2, 3, 2]);
-    g.ports[1].before.extend([2, 1]);
-    g.ports[4].before.push(3);
+    g.before.extend(0, [2, 3, 2]);
+    g.before.extend(1, [2, 1]);
+    g.before.push(4, 3);
     let after = transpose(&g);
     assert_eq!(after.len(), 5);
     assert!(after[0].is_empty());

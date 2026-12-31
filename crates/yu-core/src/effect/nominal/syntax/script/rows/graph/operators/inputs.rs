@@ -78,7 +78,7 @@ impl Inputs {
                 }
                 let previous = std::mem::replace(&mut division[out], carrier);
                 if previous != Id::MAX {
-                    g.ports[out].before.push(previous);
+                    g.before.push(out, previous);
                 }
             }
         }
@@ -112,10 +112,7 @@ impl Inputs {
     fn seeds(&mut self, g: &mut Graph) {
         // Only the written structure can expose an input. Do not
         // follow value predecessors through a projected product.
-        let mut hidden = g.rows.empty_buffer();
-        if !g.product_bounds.is_empty() {
-            hidden.extend(g.ports.iter_mut().map(|p| std::mem::take(&mut p.before)));
-        }
+        let hidden = (!g.product_bounds.is_empty()).then(|| std::mem::take(&mut g.before));
         let shared: PortSet = shared::Ports::new(g).leaves.into_iter().collect();
         g.mark_interface(g.members.iter().chain(&g.projections).copied(), |i, pos| {
             if !pos
@@ -129,8 +126,8 @@ impl Inputs {
                 self.entries[i].evidence.live = true;
             }
         });
-        for (port, before) in g.ports.iter_mut().zip(hidden.drain(..)) {
-            port.before = before;
+        if let Some(before) = hidden {
+            g.before = before;
         }
         for &(_, _, item) in &g.elements {
             self.open = true;
@@ -173,7 +170,7 @@ impl Inputs {
             stack.push(enter(&mut self.entries, &mut active, root));
             while let Some(frame) = stack.last_mut() {
                 let i = active[frame.slot];
-                let before = &g.ports[i].before;
+                let before = &g.before[i];
                 let child = before.get(frame.next).copied().or_else(|| {
                     (frame.next == before.len())
                         .then(|| division.get(i).copied())
@@ -222,10 +219,10 @@ impl Inputs {
                 // The same transfer applies to an earlier component
                 // and to a child which has just closed.
                 let parent = stack.last_mut().unwrap();
-                let dst = &g.ports[active[parent.slot]];
+                let dst = active[parent.slot];
                 parent
                     .total
-                    .transfer(completed, dst, parent.next > dst.before.len());
+                    .transfer(completed, &g.ports[dst], parent.next > g.before[dst].len());
             }
         }
     }
@@ -246,9 +243,7 @@ impl Inputs {
         }
         for &i in &self.order {
             let root = self.entries[i].mark;
-            if !self.entries[root].evidence.live
-                && g.ports[i].before.iter().any(|&k| self.get(k).live)
-            {
+            if !self.entries[root].evidence.live && g.before[i].iter().any(|&k| self.get(k).live) {
                 self.entries[root].evidence.live = true;
             }
         }

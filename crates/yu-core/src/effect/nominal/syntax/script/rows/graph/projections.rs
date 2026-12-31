@@ -558,10 +558,8 @@ impl Graph {
         // Previously unshaped aliases of this output may themselves
         // become nominal receivers or functions. Reopen those edges.
         if structural {
-            for (to, port) in self.ports.iter_mut().enumerate() {
-                self.pending
-                    .extend(port.before.drain(..).map(|from| (from, to)));
-            }
+            self.pending.extend(self.before.edges());
+            self.before.reset();
         }
         Some(if changed {
             Discharge::Changed
@@ -689,7 +687,7 @@ impl Graph {
         (s != Id::MAX
             && s != t
             && self.free_leaf(t)
-            && self.ports[t].before.is_empty()
+            && self.before[t].is_empty()
             && self.enum_sites.get(&s) == Some(&true)
             && self.declared_owner(s).is_some()
             && !self.is_reference(s))

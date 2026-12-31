@@ -53,6 +53,9 @@ impl Graph {
 
     pub(in super::super) fn snapshot(&mut self) -> Self {
         self.ports.enable_reuse();
+        if !self.pending.is_empty() {
+            self.before.enable_reuse();
+        }
         if !self.arrows.is_empty() {
             self.arrows.enable_reuse();
         }

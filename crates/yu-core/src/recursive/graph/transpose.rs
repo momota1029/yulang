@@ -3,17 +3,23 @@
 // The last cell is the sentinel. Parallel edges retain their order.
 
 pub(crate) fn transpose(edges: &[impl AsRef<[usize]>]) -> (Vec<usize>, Vec<usize>) {
-    let n = edges.len();
+    transpose_by(edges.len(), |i| edges[i].as_ref())
+}
+
+pub(crate) fn transpose_by<'a>(
+    n: usize,
+    row: impl Fn(usize) -> &'a [usize],
+) -> (Vec<usize>, Vec<usize>) {
     let mut offsets = vec![0usize; n + 1];
-    for &dst in edges.iter().flat_map(AsRef::as_ref) {
+    for &dst in (0..n).flat_map(&row) {
         offsets[dst] += 1;
     }
     for i in 0..n {
         offsets[i + 1] += offsets[i];
     }
     let mut rev = vec![0; offsets[n]];
-    for (i, row) in edges.iter().enumerate().rev() {
-        for &dst in row.as_ref().iter().rev() {
+    for i in (0..n).rev() {
+        for &dst in row(i).iter().rev() {
             offsets[dst] -= 1;
             rev[offsets[dst]] = i;
         }

@@ -37,12 +37,7 @@ impl Graph {
         {
             return None;
         }
-        let values = self
-            .ports
-            .iter()
-            .enumerate()
-            .flat_map(|(to, p)| p.before.iter().map(move |&from| (from, to)))
-            .collect::<Vec<_>>();
+        let values = self.before.edges().collect::<Vec<_>>();
         let rows = self
             .rows
             .iter()

@@ -36,9 +36,9 @@ impl Graph {
                 adjacent[b].push(a);
             }
         };
-        for (i, port) in self.ports.iter().enumerate() {
+        for i in 0..self.ports.len() {
             link(i, self.value_root(i));
-            for &j in &port.before {
+            for &j in &self.before[i] {
                 link(i, j);
             }
         }

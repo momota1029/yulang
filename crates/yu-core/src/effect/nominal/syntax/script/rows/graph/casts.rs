@@ -989,8 +989,7 @@ impl Graph {
             .iter()
             .filter(move |d| alternative(d) && d.to == id)
             .map(|d| &d.from);
-        self.ports[id]
-            .before
+        self.before[id]
             .iter()
             .chain(bounds)
             .chain(defaults)

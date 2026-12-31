@@ -876,7 +876,7 @@ impl Graph {
         } else if !self.product_bounds.is_empty() {
             visit(
                 id,
-                |v| &self.ports[v].before,
+                |v| &self.before[v],
                 |v| {
                     for &alt in self.product_bounds.get(&v).into_iter().flatten() {
                         inspect(alt);

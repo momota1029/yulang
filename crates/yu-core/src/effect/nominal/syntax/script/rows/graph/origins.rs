@@ -116,7 +116,7 @@ impl Graph {
             if self.ports[to].upper != Some(site.bound) {
                 continue;
             }
-            for &from in &self.ports[to].before {
+            for &from in &self.before[to] {
                 if self.ports[from].upper == Some(site.bound)
                     && let std::collections::hash_map::Entry::Vacant(slot) =
                         self.demands.entry(from)
@@ -169,12 +169,7 @@ impl Graph {
                 break (site, next);
             }
             if seen.insert(i) {
-                work.extend(
-                    self.ports[i]
-                        .before
-                        .iter()
-                        .map(|&from| (from, site, Some(i))),
-                );
+                work.extend(self.before[i].iter().map(|&from| (from, site, Some(i))));
             }
         };
         // Only blame a callee if its own input imposed this demand.

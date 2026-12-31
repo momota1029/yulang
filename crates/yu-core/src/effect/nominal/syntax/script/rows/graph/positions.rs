@@ -45,14 +45,14 @@ impl Graph {
                 continue;
             }
             if let Some(arrow) = self.arrow_at(id)
-                && self.ports[arrow.input].before.is_empty()
+                && self.before[arrow.input].is_empty()
             {
                 hidden.insert(arrow.input);
             }
         }
         if !hidden.is_empty() {
-            for p in self.ports.iter() {
-                for from in &p.before {
+            for (i, p) in self.ports.iter().enumerate() {
+                for from in &self.before[i] {
                     hidden.remove(from);
                 }
                 if let Some(a) = p.arrow_in(&self.arrows) {
@@ -179,7 +179,7 @@ impl Graph {
             if non_tuple && shortest != usize::MAX {
                 return Some(PositionConflict::NonTuple);
             }
-            let before = &self.ports[port].before;
+            let before = &self.before[port];
             let bounds = self.product_bounds.get(&port).into_iter().flatten();
             let count = before.len() + self.product_bounds.get(&port).map_or(0, |xs| xs.len());
             if count > budget.saturating_sub(work.len()) {

@@ -539,7 +539,7 @@ fn scalar_walk_does_not_allocate_per_binding_for_disjoint_ports() {
     for _ in 0..256 {
         g.port();
     }
-    g.ports[1].before.push(0);
+    g.before.push(1, 0);
     let mut walk = Walk::default();
     let mut seen = vec![];
     walk.values(&g, 1, |i| seen.push(i));

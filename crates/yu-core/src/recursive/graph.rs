@@ -23,6 +23,8 @@ mod transpose;
 
 pub(crate) use schedule::Schedule;
 pub(crate) use transpose::transpose;
+#[cfg(feature = "syntax")]
+pub(crate) use transpose::transpose_by;
 
 pub(crate) fn partition(
     edges: &[impl AsRef<[usize]>],

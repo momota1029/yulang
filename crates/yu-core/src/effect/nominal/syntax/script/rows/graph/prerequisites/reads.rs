@@ -38,12 +38,12 @@ impl Reads {
             }
         };
         // Literal keys need no table, even when used in isolation.
-        if graph.ports[input].before.is_empty() {
+        if graph.before[input].is_empty() {
             return local(input);
         }
         self.table
             .borrow_mut()
-            .read(input, |i| &graph.ports[i].before, local, Summary::merge)
+            .read(input, |i| &graph.before[i], local, Summary::merge)
     }
 }
 

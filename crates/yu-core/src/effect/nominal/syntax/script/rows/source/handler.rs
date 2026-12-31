@@ -2190,7 +2190,9 @@ pub(super) fn solve_body(
             && !waiting
             && reads.is_empty()
             && positions.is_empty()
-            && chain.finish(d, g, &companions, &pending, schedule).is_some()
+            && chain
+                .finish(d, g, &companions, &pending, schedule)
+                .is_some()
         {
             finished = true;
             break;

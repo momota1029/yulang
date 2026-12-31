@@ -63,7 +63,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
         {
             visible.insert(i);
         }
-        es.extend(p.before.iter().map(|&j| (j, i)));
+        es.extend(g.before[i].iter().map(|&j| (j, i)));
     }
     for (i, r) in g.rows.iter().enumerate() {
         es.extend(r.iter().map(|&j| (offset + j, offset + i)));

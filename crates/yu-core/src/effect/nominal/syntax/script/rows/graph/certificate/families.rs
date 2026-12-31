@@ -22,12 +22,7 @@ impl Graph {
         if links.is_empty() || links.iter().any(|&(x, y)| !self.leaf(x) || !self.leaf(y)) {
             return None;
         }
-        let base: Vec<_> = self
-            .ports
-            .iter()
-            .enumerate()
-            .flat_map(|(i, p)| p.before.iter().map(move |&j| (j, i)))
-            .collect();
+        let base: Vec<_> = self.before.edges().collect();
         let keys: BTreeSet<_> = family
             .requests
             .iter()

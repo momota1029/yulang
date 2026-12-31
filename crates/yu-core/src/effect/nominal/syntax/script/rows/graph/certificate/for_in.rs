@@ -53,14 +53,14 @@ impl Graph {
         let mut values = Vec::new();
         visit(
             item,
-            |i| &self.ports[i].before,
+            |i| &self.before[i],
             |to| {
                 let p = &self.ports[to];
                 plain &= self.leaf(to)
                     && !self.product_bounds.contains_key(&to)
                     && p.upper.is_none()
                     && p.lower == Bound::default();
-                values.extend(p.before.iter().map(|&from| (from, to)));
+                values.extend(self.before[to].iter().map(|&from| (from, to)));
             },
         );
         let result = second.latent;

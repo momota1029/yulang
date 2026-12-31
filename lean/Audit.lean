@@ -1404,6 +1404,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ForkedNames.trace
 #print axioms Yulang.UnifiedInference.ForkedNames.shared
 #print axioms Yulang.UnifiedInference.ForkedNames.sibling
+#print axioms Yulang.UnifiedInference.SparseInputs.tag
+#print axioms Yulang.UnifiedInference.SparseInputs.initial
+#print axioms Yulang.UnifiedInference.SparseInputs.trace
+#print axioms Yulang.UnifiedInference.SparseInputs.restore
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

@@ -259,7 +259,7 @@ fn measure(
         .map(|(k, (x, y))| format!("({k:?},{},{})", lower(*x), lower(*y)))
         .collect::<Vec<_>>()
         .join(",");
-    let before: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
+    let before: Vec<_> = g.before.rows(g.ports.len());
     let bounds = g
         .ports
         .iter()

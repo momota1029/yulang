@@ -1,6 +1,6 @@
 //! Each graph owns its ports. A snapshot may take the empty allocation
 //! left by an earlier snapshot in the same group of declarations.
-use super::{Arrow, Id, Port, Predecessors};
+use super::Predecessors;
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -54,17 +54,6 @@ fn copy_edges(edges: &Predecessors) -> Predecessors {
     }
 }
 
-impl Clone for Ports<Port> {
-    fn clone(&self) -> Self {
-        let mut copy = self.empty_buffer();
-        copy.values.extend(self.values.iter().map(|port| Port {
-            before: copy_edges(&port.before),
-            ..*port
-        }));
-        copy
-    }
-}
-
 impl Clone for Ports<Predecessors> {
     fn clone(&self) -> Self {
         let mut copy = self.empty_buffer();
@@ -73,11 +62,29 @@ impl Clone for Ports<Predecessors> {
     }
 }
 
-impl Clone for Ports<(Id, Arrow)> {
-    fn clone(&self) -> Self {
+impl<T: Copy> Ports<T> {
+    fn duplicate(&self) -> Self {
         let mut copy = self.empty_buffer();
         copy.values.extend_from_slice(&self.values);
         copy
+    }
+}
+
+impl Clone for Ports<super::Port> {
+    fn clone(&self) -> Self {
+        self.duplicate()
+    }
+}
+
+impl Clone for Ports<(super::Id, super::Arrow)> {
+    fn clone(&self) -> Self {
+        self.duplicate()
+    }
+}
+
+impl Clone for Ports<super::Id> {
+    fn clone(&self) -> Self {
+        self.duplicate()
     }
 }
 
@@ -169,16 +176,16 @@ mod tests {
         }
         let sources = [0, 1, 0, 2];
         for i in 0..=sources.len() {
-            graph.ports[i].before.extend_from_slice(&sources[..i]);
+            graph.before.extend(i, sources[..i].iter().copied());
             graph.rows[i].extend_from_slice(&sources[..i]);
         }
         let mut copy = graph.snapshot();
         for i in 0..=sources.len() {
-            assert_eq!(copy.ports[i].before.as_slice(), &sources[..i]);
+            assert_eq!(&copy.before[i], &sources[..i]);
             assert_eq!(copy.rows[i].as_slice(), &sources[..i]);
-            copy.ports[i].before.clear();
+            copy.before.truncate(i, 0);
             copy.rows[i].push(4);
-            assert_eq!(graph.ports[i].before.as_slice(), &sources[..i]);
+            assert_eq!(&graph.before[i], &sources[..i]);
             assert_eq!(graph.rows[i].as_slice(), &sources[..i]);
         }
     }
@@ -194,7 +201,7 @@ mod tests {
             g.include(a, b);
             let mut outer = g.probe();
             outer.supply(x, Bound::scalar(Base::Int));
-            outer.ports[y].before.push(x);
+            outer.before.push(y, x);
             for _ in 0..32 {
                 outer.port();
                 outer.row();
@@ -212,7 +219,7 @@ mod tests {
             assert_eq!(next.ports.len(), 2);
             assert_eq!(next.ports[x].lower, Bound::NEVER);
             assert_eq!(next.ports[x].upper, None);
-            assert!(next.ports[y].before.is_empty());
+            assert!(next.before[y].is_empty());
             assert_eq!(next.rows[b].as_slice(), [a]);
             outer.ports.reserve(next.ports.capacity() + 1);
             outer.rows.reserve(next.rows.capacity() + 1);

@@ -8,7 +8,7 @@ fn compare(g: &Graph, reads: &Reads, root: Id) {
     let mut sources = Vec::new();
     visit(
         root,
-        |i| &g.ports[i].before,
+        |i| &g.before[i],
         |i| {
             let p = &g.ports[i];
             endpoints.push(p.lower, g.assumed.alternatives.get(i).copied().flatten());
@@ -43,7 +43,7 @@ fn all_three_vertex_graphs_match_flat_reads_in_every_request_order() {
         for i in 0..3 {
             for j in 0..3 {
                 if mask & (1 << (3 * i + j)) != 0 {
-                    g.ports[i].before.push(j);
+                    g.before.push(i, j);
                 }
             }
         }
@@ -70,9 +70,9 @@ fn given_needs_one_distinct_origin_even_if_scalar_selection_suspends() {
     let left = g.port();
     let right = g.port();
     let root = g.port();
-    g.ports[root].before.extend([left, right]);
-    g.ports[left].before.push(a);
-    g.ports[right].before.extend([root, a, a]);
+    g.before.extend(root, [left, right]);
+    g.before.push(left, a);
+    g.before.extend(right, [root, a, a]);
     for id in [a, b] {
         g.assumed.inputs.push((
             id,
@@ -104,7 +104,7 @@ fn given_needs_one_distinct_origin_even_if_scalar_selection_suspends() {
     g.lists.insert(left, right);
     assert!(given(&g).is_none());
     g.lists.remove(&left);
-    g.ports[left].before.push(b);
+    g.before.push(left, b);
     assert!(given(&g).is_none());
     assert!(g.output_range(root, &Reads::default()).is_err());
 }
@@ -117,10 +117,10 @@ fn overlapping_prefixes_visit_each_edge_once_and_reopen_on_change() {
     g.assumed.alternatives.push(Some(Bound::scalar(Base::Int)));
     for i in 1..=N {
         g.port();
-        g.ports[i].before.push(i - 1);
+        g.before.push(i, i - 1);
     }
     let unrelated = g.port();
-    g.ports[unrelated].before.push(unrelated);
+    g.before.push(unrelated, unrelated);
     {
         let reads = Reads::default();
         for i in (1..=N).rev() {

@@ -220,7 +220,8 @@ impl Graph {
         let saved: Vec<_> = self
             .ports
             .iter()
-            .map(|p| (p.upper, p.lower, p.dividing, p.before.len()))
+            .enumerate()
+            .map(|(i, p)| (p.upper, p.lower, p.dividing, self.before[i].len()))
             .collect();
         let operators = self.operators.clone();
         let comparisons = self.comparisons.clone();
@@ -245,12 +246,12 @@ impl Graph {
         };
 
         debug_assert_eq!(self.ports.len(), saved.len());
-        for (p, (cap, lower, dividing, n)) in self.ports.iter_mut().zip(saved) {
+        for (i, (p, (cap, lower, dividing, n))) in self.ports.iter_mut().zip(saved).enumerate() {
             p.upper = cap;
             p.lower = lower;
             p.dividing = dividing;
-            debug_assert!(p.before.len() >= n);
-            p.before.truncate(n);
+            debug_assert!(self.before[i].len() >= n);
+            self.before.truncate(i, n);
         }
         self.operators = operators;
         self.comparisons = comparisons;
@@ -371,7 +372,7 @@ impl Graph {
         // also participate in the mixed list/scalar test.
         let mut affected = vec![false; self.ports.len()];
         for &(_, t) in self.pending.range(initial..) {
-            if !self.ports[t].before.is_empty() {
+            if !self.before[t].is_empty() {
                 return false;
             }
             affected[t] = true;
@@ -393,15 +394,20 @@ impl Graph {
         let mut seen = Incoming::new(self.ports.len());
         for &(s, t) in &self.pending {
             if affected[t] && seen.insert(s, t) {
-                self.ports[t].before.push(s);
+                self.before.push(t, s);
             }
         }
         for &(_, t) in self.pending.range(initial..) {
             if std::mem::take(&mut affected[t]) {
-                let row = &mut self.ports[t].before;
-                let saved = &mut aligned.ports[t].before;
-                row.extend(saved.iter().copied().filter(|&s| seen.insert(s, t)));
-                std::mem::swap(row, saved);
+                for &s in &aligned.before[t] {
+                    if seen.insert(s, t) {
+                        self.before.push(t, s);
+                    }
+                }
+                aligned.before.truncate(t, 0);
+                for &s in &self.before[t] {
+                    aligned.before.push(t, s);
+                }
             }
         }
         aligned.defaults.clear();
@@ -580,10 +586,10 @@ mod tests {
         full.flow(other, output);
         assert_eq!(full.solve(), Some(true));
         assert_eq!(g.solve(), Some(true));
-        assert_eq!(g.ports[first].before.as_slice(), &[value, other]);
-        assert_eq!(g.ports[output].before.as_slice(), &[other, value]);
-        for (a, b) in g.ports.iter().zip(full.ports.iter()) {
-            assert_eq!(a.before, b.before);
+        assert_eq!(&g.before[first], &[value, other]);
+        assert_eq!(&g.before[output], &[other, value]);
+        for (i, (a, b)) in g.ports.iter().zip(full.ports.iter()).enumerate() {
+            assert_eq!(g.before[i], full.before[i]);
             assert_eq!(a.upper, b.upper);
             assert_eq!(a.lower, b.lower);
         }
@@ -594,7 +600,7 @@ mod tests {
         let (mut g, value, output) = graph();
         g.alternative(value, output);
         assert_eq!(g.solve(), Some(true));
-        assert_eq!(g.ports[output].before.as_slice(), &[value]);
+        assert_eq!(&g.before[output], &[value]);
     }
 
     #[test]
@@ -628,8 +634,8 @@ mod tests {
             assert_eq!(expected, Some(alternative == Base::Int));
             assert_eq!(g.solve_continuation(open, None, cut), expected);
             assert_eq!(g.ports.len(), reference.ports.len());
-            for (actual, wanted) in g.ports.iter().zip(reference.ports.iter()) {
-                assert_eq!(actual.before, wanted.before);
+            for (i, (actual, wanted)) in g.ports.iter().zip(reference.ports.iter()).enumerate() {
+                assert_eq!(g.before[i], reference.before[i]);
                 assert_eq!(actual.upper, wanted.upper);
                 assert_eq!(actual.lower, wanted.lower);
             }
@@ -673,7 +679,7 @@ mod tests {
                 g.solve()
             };
             assert_eq!(result, Some(true));
-            assert_eq!(g.ports[to].before, full.ports[to].before);
+            assert_eq!(g.before[to], full.before[to]);
             assert_eq!(g.ports[carrier].upper, full.ports[carrier].upper);
         }
     }
@@ -696,8 +702,8 @@ mod tests {
     }
     fn assert_values(actual: &Graph, reference: &Graph) {
         assert_eq!(actual.ports.len(), reference.ports.len());
-        for (p, q) in actual.ports.iter().zip(reference.ports.iter()) {
-            assert_eq!(p.before, q.before);
+        for (i, (p, q)) in actual.ports.iter().zip(reference.ports.iter()).enumerate() {
+            assert_eq!(actual.before[i], reference.before[i]);
             assert_eq!(p.lower, q.lower);
             assert_eq!(p.upper, q.upper);
             assert_eq!(p.dividing, q.dividing);
@@ -734,7 +740,7 @@ mod tests {
         assert_eq!(open.solve_cut(None, &mut cut), Some(true));
         let alignment = cut.unwrap();
         assert_eq!(
-            open.ports[out].before.as_slice(),
+            &open.before[out],
             &[sources[1], sources[0], sources[2], child]
         );
         for d in std::mem::take(&mut g.defaults) {
@@ -746,9 +752,9 @@ mod tests {
         assert_eq!(full.solve_inner(None), Some(true));
         assert_eq!(reference.solve_continuation(full, None, None), Some(true));
         assert_values(&g, &reference);
-        assert_eq!(g.ports[out].before.last(), Some(&child));
-        assert_eq!(g.ports[out].before.len(), 65);
-        assert_eq!(g.ports[second].before.len(), 33);
+        assert_eq!(g.before[out].last(), Some(&child));
+        assert_eq!(g.before[out].len(), 65);
+        assert_eq!(g.before[second].len(), 33);
     }
 
     #[test]
@@ -769,7 +775,7 @@ mod tests {
             let mut cut = None;
             assert_eq!(open.solve_cut(None, &mut cut), Some(true));
             assert!(cut.as_ref().is_some_and(|c| c.saved.is_none()));
-            assert!(open.ports[out].before.is_empty());
+            assert!(open.before[out].is_empty());
             assert!(open.ports[out].dividing);
             assert_eq!(open.ports[out].lower, Bound::NEVER);
             assert_eq!(open.ports[output].upper, None);
@@ -845,7 +851,7 @@ mod tests {
         assert_eq!(open.solve_cut(None, &mut cut), Some(true));
         assert!(cut.is_none());
         assert_eq!(g.solve_continuation(open, None, cut), Some(true));
-        assert_eq!(g.ports[t].before.as_slice(), &[value, other]);
+        assert_eq!(&g.before[t], &[value, other]);
     }
 
     #[test]

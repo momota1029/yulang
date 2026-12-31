@@ -239,7 +239,7 @@ def source : String :=
   "        for (i, port) in self.ports.iter().enumerate() {\n" ++
   "            if let Some(cap) = port.upper {\n" ++
   "                canonical = canonical && cap.scalars == cap.scalars.canonical();\n" ++
-  "                if replay || !port.before.is_empty() {\n" ++
+  "                if replay || !self.before[i].is_empty() {\n" ++
   "                    work.push(i);\n" ++
   "                }\n" ++
   "            }\n" ++
@@ -263,8 +263,7 @@ def source : String :=
   "                t.order.push(i);\n" ++
   "            }\n" ++
   "            let sent = self.ports[i].upper;\n" ++
-  "            for n in 0..self.ports[i].before.len() {\n" ++
-  "                let j = self.ports[i].before[n];\n" ++
+  "            for &j in &self.before[i] {\n" ++
   "                let old = self.ports[j].upper;\n" ++
   "                let merged = Port::meet(old, sent);\n" ++
   program.update.rust "                " ++

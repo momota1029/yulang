@@ -362,7 +362,7 @@ impl Inputs<'_> {
         if captured {
             for (&id, path) in &self.leaves {
                 let p = &g.ports[id];
-                if !p.before.is_empty()
+                if !g.before[id].is_empty()
                     && !p.annotated
                     && p.lower == Bound::NEVER
                     && path.captured()
@@ -1129,11 +1129,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         visit(
             g.value_root(id),
             |i| {
-                if item(i) {
-                    &[]
-                } else {
-                    g.ports[i].before.as_slice()
-                }
+                if item(i) { &[] } else { &g.before[i] }
             },
             |i| {
                 if item(i) {

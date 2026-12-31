@@ -11,7 +11,7 @@ pub(super) fn read(
     accumulated: outputs::Reading,
 ) {
     attached::output_replay::observe(|log| {
-        let edges = g.ports.iter().map(|p| &p.before).collect::<Vec<_>>();
+        let edges = g.before.rows(g.ports.len());
         let snapshot = |freeze: Option<Id>, hide: Option<Id>, drop: Option<Id>| {
             let ports = g
                 .ports

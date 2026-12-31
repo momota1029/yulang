@@ -167,10 +167,8 @@ impl Graph {
             adj[i].push(j);
             adj[j].push(i);
         };
-        for (i, p) in self.ports.iter().enumerate() {
-            for &j in &p.before {
-                link(i, j);
-            }
+        for (j, i) in self.before.edges() {
+            link(i, j);
         }
         for (i, row) in self.rows.iter().enumerate() {
             for &j in row {

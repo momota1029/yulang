@@ -96,8 +96,8 @@ fn fixture() -> Trace {
         },
     );
     g.lists.insert(4, 5);
-    g.ports[5].before = smallvec::smallvec![6, 6];
-    g.ports[6].before = smallvec::smallvec![5, 7];
+    g.before.extend(5, [6, 6]);
+    g.before.extend(6, [5, 7]);
     g.install_arrow(
         7,
         Arrow {

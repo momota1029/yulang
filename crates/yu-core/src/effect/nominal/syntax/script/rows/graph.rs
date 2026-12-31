@@ -17,6 +17,7 @@ mod default_probe;
 mod default_reads;
 mod default_shapes;
 mod incoming;
+mod inputs;
 mod origins;
 mod ports;
 mod positions;
@@ -56,7 +57,7 @@ pub(super) struct Arrow {
     pub latent: Id,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Port {
     result: lists::ResultKind,
     // One-based slot in this graph's declaration order.
@@ -98,7 +99,6 @@ struct Port {
     sequence: arrays::Occurrence,
     lower: Bound,
     upper: Option<Bound>,
-    before: Predecessors,
 }
 
 impl Port {
@@ -201,6 +201,7 @@ pub(super) struct InfixCall {
 #[derive(Default)]
 pub(super) struct Buffers {
     ports: ports::Ports<Port>,
+    before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
     rows: ports::Ports<Predecessors>,
     pending: VecDeque<(Id, Id)>,
@@ -212,15 +213,18 @@ impl Buffers {
             g.ports.is_empty() && g.arrows.is_empty() && g.rows.is_empty() && g.pending.is_empty()
         );
         g.ports = std::mem::take(&mut self.ports);
+        g.before = std::mem::take(&mut self.before);
         g.arrows = std::mem::take(&mut self.arrows);
         g.rows = std::mem::take(&mut self.rows);
         g.pending = std::mem::take(&mut self.pending);
         let result = check(&mut g);
         g.ports.clear();
+        g.before.reset();
         g.arrows.clear();
         g.rows.clear();
         g.pending.clear();
         self.ports = g.ports;
+        self.before = g.before;
         self.arrows = g.arrows;
         self.rows = g.rows;
         self.pending = g.pending;
@@ -287,6 +291,7 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
+    before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
     has_top: bool,
     // A speculative solve normally only reads the source witnesses.
@@ -603,7 +608,7 @@ impl Graph {
             if pos && self.leaf(i) && !self.product_bounds.is_empty() {
                 visit(
                     self.value_root(i),
-                    |j| &self.ports[j].before,
+                    |j| &self.before[j],
                     |j| {
                         work.extend(
                             self.product_bounds
@@ -768,7 +773,7 @@ impl Graph {
             let mut concrete = false;
             visit(
                 id,
-                |i| &self.ports[i].before,
+                |i| &self.before[i],
                 |i| concrete |= self.ports[i].lower != Bound::default(),
             );
             concrete
@@ -864,7 +869,7 @@ impl Graph {
         let mut lower = Bound::default();
         visit(
             i,
-            |k| &self.ports[k].before,
+            |k| &self.before[k],
             |k| {
                 lower = lower.join(self.ports[k].lower);
                 observe(k);
@@ -1581,7 +1586,7 @@ impl Graph {
             } else {
                 for (s, t) in links {
                     if s != t {
-                        self.ports[t].before.push(s);
+                        self.before.push(t, s);
                     }
                 }
             }
@@ -1789,10 +1794,13 @@ impl Graph {
         // may add ports beyond the cached shape table.
         let prefix = prefix.filter(|_| !self.deferred_sequences());
         if prefix.is_none() && self.only_scalar_edges() {
+            if !self.pending.is_empty() {
+                self.before.prepare(self.ports.len());
+            }
             let mut incoming = Incoming::new(self.ports.len());
             for (s, t) in self.pending.drain(..) {
                 if incoming.insert(s, t) {
-                    self.ports[t].before.push(s);
+                    self.before.push(t, s);
                 }
             }
             return Some(true);
@@ -1903,6 +1911,9 @@ impl Graph {
             width.spreads(self, shapes, &mut expanded)?;
         }
         let mut incoming = Incoming::new(self.ports.len());
+        if !self.pending.is_empty() {
+            self.before.prepare(self.ports.len());
+        }
         let mut centers = lists::Centers::default();
         let mut sequence_edges = Vec::new();
         let mut enum_sources = PortMap::<smallvec::SmallVec<[Id; 2]>>::default();
@@ -1980,7 +1991,7 @@ impl Graph {
                 Shape::Product(fields) => {
                     width.align(self, s, t, fields, &mut expanded)?;
                 }
-                Shape::Unknown => self.ports[t].before.push(s),
+                Shape::Unknown => self.before.push(t, s),
                 Shape::Conflict => return None,
             }
         }
@@ -2228,12 +2239,12 @@ impl Graph {
         if !self.decision_only {
             self.trace_demands();
         }
-        for p in self.ports.iter_mut() {
+        for (i, p) in self.ports.iter().enumerate() {
             if p.annotated {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the
                 // signed row graph and the producers' checks intact.
-                p.before.clear();
+                self.before.truncate(i, 0);
             }
         }
         Some(true)
@@ -2424,7 +2435,7 @@ mod alignment_tests {
             assert_eq!(g.pending.capacity(), queue);
             assert!(g.pending.is_empty());
             assert_eq!(g.ports[0].lower, Bound::default());
-            assert!(g.ports[0].before.is_empty() && g.rows[0].is_empty());
+            assert!(g.before[0].is_empty() && g.rows[0].is_empty());
         });
     }
 
@@ -2447,7 +2458,7 @@ mod alignment_tests {
         let actual = g.arrow_at(g.products[&alias][&key]).unwrap();
         assert_ne!(actual.input, input);
         assert_eq!(g.lists[&actual.input], item);
-        assert_eq!(g.ports[actual.output].before.as_slice(), [output]);
+        assert_eq!(&g.before[actual.output], [output]);
         assert_ne!(actual.latent, latent);
         assert_eq!(g.rows[actual.latent].as_slice(), [latent]);
         assert!(g.rows[latent].is_empty());
@@ -2653,7 +2664,7 @@ mod alignment_tests {
         assert_eq!(conflict.probe().solve(), Some(false));
         assert_eq!(conflict.solve(), Some(false));
         assert_eq!(graph.prepare_shapes(None), Some(true));
-        assert_eq!(graph.ports[t].before.as_slice(), [b, a]);
+        assert_eq!(&graph.before[t], [b, a]);
         assert!(graph.pending.is_empty());
     }
 
@@ -2676,8 +2687,8 @@ mod alignment_tests {
         let mut prefix = full.default_prefix().unwrap();
         assert_eq!(full.solve_inner(Some(&mut prefix)), Some(false));
         assert_eq!(g.solve(), Some(false));
-        assert_eq!(g.ports[result].before.as_slice(), [y, x]);
-        assert_eq!(g.ports[result].before, full.ports[result].before);
+        assert_eq!(&g.before[result], [y, x]);
+        assert_eq!(g.before[result], full.before[result]);
     }
 
     #[test]
@@ -2693,8 +2704,8 @@ mod alignment_tests {
         connected.flow(f, target);
         assert!(!connected.only_scalar_edges());
         assert_eq!(connected.prepare_shapes(None), Some(true));
-        assert_eq!(connected.ports[x].before.as_slice(), [a]);
-        assert_eq!(connected.ports[b].before.as_slice(), [y]);
+        assert_eq!(&connected.before[x], [a]);
+        assert_eq!(&connected.before[b], [y]);
 
         let mut cyclic = g.clone();
         cyclic.parameter_arrow(x, Some(f), Some(y));

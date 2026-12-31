@@ -12,7 +12,7 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
         let mut g = Graph::default();
         for row in &edges {
             let id = g.port();
-            g.ports[id].before = row.clone();
+            g.before.extend(id, row.iter().copied());
         }
         for mask in 0..8 {
             let roots = (0..3).filter(|i| mask & (1 << i) != 0);
@@ -71,7 +71,7 @@ fn an_unrelated_open_parameter_still_starts_upper_propagation() {
     let mut g = Graph::default();
     let source = g.port();
     let input = g.port();
-    g.ports[input].before.push(source);
+    g.before.push(input, source);
     let cap = Bound::scalar(Base::Int);
     g.require(input, cap);
     let row = g.row();
@@ -96,14 +96,14 @@ fn structural_evidence_follows_the_declared_interface_only() {
         let source = g.port();
         g.structure_bound(source, callback);
         let alias = g.port();
-        g.ports[alias].before.push(source);
+        g.before.push(alias, source);
         // Only an explicit structural bound on the projection can
         // expose the receiver as an open callback parameter here.
         g.projections.push(if direct { source } else { alias });
         g.request(receiver, receiver, Arithmetic::Add);
         assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
         assert_eq!(g.operators.len(), usize::from(direct));
-        assert_eq!(g.ports[alias].before.as_slice(), [source]);
+        assert_eq!(&g.before[alias], [source]);
     }
 }
 
@@ -118,12 +118,12 @@ fn a_joined_division_supplies_a_comparison_in_sparse_and_dense_graphs() {
         for _ in 0..extra {
             g.port();
         }
-        g.ports[input].before.extend([a, b]);
+        g.before.extend(input, [a, b]);
         g.request(input, out, Arithmetic::Div);
         g.comparisons.push((out, out, Comparison::Equality));
         assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
-        assert_eq!(g.ports[input].before.as_slice(), [a, b]);
-        assert_eq!(g.ports[out].before.as_slice(), [input]);
+        assert_eq!(&g.before[input], [a, b]);
+        assert_eq!(&g.before[out], [input]);
         assert_eq!(g.ports[out].lower, Bound::scalar(Base::Rat));
         assert_eq!(g.ports[out].upper, Some(Bound::scalar(Base::Float)));
         assert!(g.operators.is_empty());
@@ -134,7 +134,9 @@ fn a_joined_division_supplies_a_comparison_in_sparse_and_dense_graphs() {
 // virtual edges, then fold the *original* rows in component order. This
 // deliberately shares no code with the combined DFS or its transfers.
 fn reference(g: &Graph, seeds: &Inputs, division: &[Id]) -> Vec<Evidence> {
-    let mut rows: Vec<_> = g.ports.iter().map(|p| p.before.clone()).collect();
+    let mut rows: Vec<_> = (0..g.ports.len())
+        .map(|i| Predecessors::from_slice(&g.before[i]))
+        .collect();
     for (row, &source) in rows.iter_mut().zip(division) {
         if source != Id::MAX {
             row.push(source);
@@ -164,7 +166,7 @@ fn reference(g: &Graph, seeds: &Inputs, division: &[Id]) -> Vec<Evidence> {
                     total.live = true;
                 }
             }
-            for &j in &g.ports[i].before {
+            for &j in &g.before[i] {
                 total.lower = total.lower.join(answers[j].lower);
                 if !g.ports[i].annotated {
                     total.live |= answers[j].live;
@@ -185,7 +187,8 @@ fn composed_exits_match_a_separate_partition_and_fold() {
         let mut g = Graph::default();
         for i in 0..3 {
             g.port();
-            g.ports[i].before = (0..3).filter(|j| bits & (1 << (3 * i + j)) != 0).collect();
+            g.before
+                .extend(i, (0..3).filter(|j| bits & (1 << (3 * i + j)) != 0));
         }
         for mode in 0..32 {
             g.ports[0].lower = Bound::scalar(Base::Int);
@@ -220,14 +223,14 @@ fn group_reaches_suppliers_through_newly_selected_divisions() {
     g.request(x, y, Arithmetic::Div);
     g.request(x, x, Arithmetic::Add);
     g.request(c, c, Arithmetic::Mul);
-    g.ports[a].before.extend([y, b]);
-    g.ports[b].before.push(a);
-    g.ports[c].before.extend([b, unrelated]);
+    g.before.extend(a, [y, b]);
+    g.before.push(b, a);
+    g.before.extend(c, [b, unrelated]);
     g.supply(x, Bound::scalar(Base::Int));
     let mut inputs = Inputs::new(&mut g);
     assert_eq!(inputs.get(c).lower, Bound::scalar(Base::Rat));
     assert!(!inputs.get(c).live);
-    assert!(g.ports[y].before.is_empty());
+    assert!(g.before[y].is_empty());
     g.operators.remove(0);
     g.numeric_division(x, y);
     inputs.group(&g);
@@ -243,7 +246,7 @@ fn stack_and_edge_visits_are_linear_on_a_deep_cycle() {
     let n = 32768;
     for i in 0..n {
         g.port();
-        g.ports[i].before.extend([(i + 1) % n, (i + 1) % n]);
+        g.before.extend(i, [(i + 1) % n, (i + 1) % n]);
     }
     g.supply(n - 1, Bound::scalar(Base::Int));
     let mut inputs = Inputs::empty(&g);

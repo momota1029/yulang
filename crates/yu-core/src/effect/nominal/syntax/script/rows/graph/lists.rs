@@ -652,7 +652,7 @@ impl Graph {
         let mut todo: Vec<_> = inputs.iter().copied().collect();
         while let Some(i) = todo.pop() {
             if seen.insert(i) {
-                todo.extend_from_slice(&self.ports[i].before);
+                todo.extend_from_slice(&self.before[i]);
             }
         }
         let mut checked = PortSet::default();
@@ -1443,7 +1443,7 @@ impl Graph {
             let mut missing = false;
             visit(
                 source,
-                |i| &self.ports[i].before,
+                |i| &self.before[i],
                 |i| {
                     lower = lower.join(self.ports[i].lower);
                     open |= self.ports[i].waiting(inputs.contains(&i));

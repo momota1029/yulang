@@ -98,7 +98,7 @@ theorem linear (g : Graph) :
 
 private def Scan.rust : Scan → String
   | .histogram =>
-    "    for &dst in edges.iter().flat_map(AsRef::as_ref) {\n" ++
+    "    for &dst in (0..n).flat_map(&row) {\n" ++
     "        offsets[dst] += 1;\n" ++
     "    }\n"
   | .prefixSum =>
@@ -107,8 +107,8 @@ private def Scan.rust : Scan → String
     "    }\n"
   | .allocate => "    let mut rev = vec![0; offsets[n]];\n"
   | .scatter =>
-    "    for (i, row) in edges.iter().enumerate().rev() {\n" ++
-    "        for &dst in row.as_ref().iter().rev() {\n" ++
+    "    for i in (0..n).rev() {\n" ++
+    "        for &dst in row(i).iter().rev() {\n" ++
     "            offsets[dst] -= 1;\n" ++
     "            rev[offsets[dst]] = i;\n" ++
     "        }\n" ++
@@ -119,7 +119,11 @@ def source :=
   "// Offset i advances to its row end, then retreats to its start.\n" ++
   "// The last cell is the sentinel. Parallel edges retain their order.\n\n" ++
   "pub(crate) fn transpose(edges: &[impl AsRef<[usize]>]) -> (Vec<usize>, Vec<usize>) {\n" ++
-  "    let n = edges.len();\n" ++
+  "    transpose_by(edges.len(), |i| edges[i].as_ref())\n}\n\n" ++
+  "pub(crate) fn transpose_by<'a>(\n" ++
+  "    n: usize,\n" ++
+  "    row: impl Fn(usize) -> &'a [usize],\n" ++
+  ") -> (Vec<usize>, Vec<usize>) {\n" ++
   "    let mut offsets = vec![0usize; n + 1];\n" ++
   String.join (program.map Scan.rust) ++
   "    (offsets, rev)\n}\n"

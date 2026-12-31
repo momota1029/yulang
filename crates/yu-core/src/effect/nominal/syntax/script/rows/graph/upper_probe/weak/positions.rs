@@ -37,7 +37,7 @@ pub(in super::super) fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
         .value_roots
         .get(i)
         .map_or("none".to_owned(), |x| format!("some {x}"));
-    format!("⟨{shape}, {:?}, {bounds:?}, {root}⟩", p.before)
+    format!("⟨{shape}, {:?}, {bounds:?}, {root}⟩", &g.before[i])
 }
 
 impl Read {
@@ -126,8 +126,8 @@ pub(super) fn cyclic() {
         .insert(p, [(Field::Index(0), a), (Field::Index(1), b)].into());
     g.required.entry(p).or_default().insert(Field::Index(0));
     g.lists.insert(list, r);
-    g.ports[r].before.extend([s, s]);
-    g.ports[s].before.extend([tmp, r]);
+    g.before.extend(r, [s, s]);
+    g.before.extend(s, [tmp, r]);
     g.install_arrow(
         tmp,
         Arrow {
@@ -203,7 +203,7 @@ fn check_weak_displays_mixed_polarities() {
                     _ => {}
                 }
                 for _ in 0..pick(4) {
-                    g.ports[i].before.push(pick(n));
+                    g.before.push(i, pick(n));
                 }
                 if pick(3) == 0 {
                     g.product_bounds.insert(i, vec![pick(n), pick(n)]);
@@ -274,7 +274,7 @@ fn shared_cones() {
         for i in 0..n {
             assert_eq!(g.literal(Bound::scalar(Base::Int)), i);
             if i > 0 {
-                g.ports[i].before.push(i - 1);
+                g.before.push(i, i - 1);
             }
             roots.push((i, Formatting::Display));
             roots.push((i, Formatting::Debug));

@@ -88,8 +88,8 @@ impl Graph {
                 if !elements.is_empty()
                     || self.ports[key].lower != int
                     || self.ports[key].upper != Some(int)
-                    || (item != read && self.ports[read].before.as_slice() != [item])
-                    || (read != a.output && self.ports[a.output].before.as_slice() != [read])
+                    || (item != read && &self.before[read] != [item])
+                    || (read != a.output && &self.before[a.output] != [read])
                 {
                     return None;
                 }
@@ -139,7 +139,7 @@ impl Graph {
         let mut plain = true;
         visit(
             *item,
-            |i| &self.ports[i].before,
+            |i| &self.before[i],
             |to| {
                 let p = &self.ports[to];
                 plain &= p.upper.is_none()
@@ -149,7 +149,7 @@ impl Graph {
                     && !self.lists.contains_key(&to)
                     && !self.variants.contains_key(&to)
                     && !self.product_bounds.contains_key(&to);
-                values.extend(p.before.iter().map(|&from| (from, to)));
+                values.extend(self.before[to].iter().map(|&from| (from, to)));
             },
         );
         let result = a.latent;

@@ -7,8 +7,8 @@ mod trie;
 
 // Direct reads of these roots cost at most two edges per request.
 fn shallow(g: &Graph, root: Id) -> bool {
-    let inputs = &g.ports[root].before;
-    inputs.len() <= 2 && inputs.iter().all(|&i| g.ports[i].before.is_empty())
+    let inputs = &g.before[root];
+    inputs.len() <= 2 && inputs.iter().all(|&i| g.before[i].is_empty())
 }
 
 impl Boundary {
@@ -23,7 +23,7 @@ impl Boundary {
                 let mut found = false;
                 visit(
                     root,
-                    |i| &g.ports[i].before,
+                    |i| &g.before[i],
                     |i| found |= self.values.contains_key(&i),
                 );
                 if !found {
@@ -51,7 +51,7 @@ impl Boundary {
         };
         let mut selected = Vec::new();
         for (pos, (root, carrier)) in roots().enumerate() {
-            let earliest = ranks.read(root, |i| &g.ports[i].before, rank, |a, b| *a = (*a).min(b));
+            let earliest = ranks.read(root, |i| &g.before[i], rank, |a, b| *a = (*a).min(b));
             if earliest == pos + 1 {
                 selected.push((root, carrier));
             }
@@ -130,7 +130,7 @@ impl Batch {
                 {
                     &[]
                 } else {
-                    &g.ports[i].before
+                    &g.before[i]
                 }
             },
             |i| {

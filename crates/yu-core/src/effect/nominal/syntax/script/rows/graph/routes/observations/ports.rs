@@ -121,8 +121,8 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
             {
                 roots.push((i, root));
             }
-            if !port.before.is_empty() {
-                before.push((i, &port.before));
+            if !g.before[i].is_empty() {
+                before.push((i, &g.before[i]));
             }
             if let Some(xs) = g.product_bounds.get(&i) {
                 bounds.push((i, xs));

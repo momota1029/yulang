@@ -32,7 +32,7 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
     REPORT.with_borrow_mut(|report| {
         let r = report.as_mut()?;
         r.skipped |= table.is_none();
-        let before: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
+        let before: Vec<_> = g.before.rows(g.ports.len());
         let mut open = None;
         let mut ports = Vec::new();
         let mut targets = Vec::new();
@@ -40,7 +40,7 @@ pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
             let alternative = match g.assumed.alternatives.get(i).copied().flatten() {
                 None => "none".to_string(),
                 Some(b) => {
-                    if p.before.is_empty() {
+                    if g.before[i].is_empty() {
                         open = Some(i);
                     }
                     format!("some {}", lower(b))
@@ -303,7 +303,7 @@ fn outgoing(rows: &[Vec<Id>]) -> Successors {
     }
     for (i, destinations) in rows.iter().enumerate() {
         for &j in destinations {
-            g.ports[j].before.push(i);
+            g.before.push(j, i);
         }
     }
     let after = transpose(&g);

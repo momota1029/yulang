@@ -236,6 +236,7 @@ import Yulang.SequenceSupport
 import Yulang.LeafExtension
 import Yulang.ConstructorIndex
 import Yulang.ForkedNames
+import Yulang.SparseInputs
 import Yulang.UpperExtension
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree

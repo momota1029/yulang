@@ -31,9 +31,9 @@ impl Graph {
             parts.push((root, split[&root].1.concat()));
         }
         let mut links = Vec::new();
-        for (i, p) in self.ports.iter().enumerate() {
+        for i in 0..self.ports.len() {
             links.extend(
-                p.before
+                self.before[i]
                     .iter()
                     .copied()
                     .chain([self.value_root(i)])

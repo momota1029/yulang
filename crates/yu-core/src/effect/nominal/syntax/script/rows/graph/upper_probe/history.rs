@@ -536,7 +536,7 @@ fn check_upper_history() {
     let mut g = Graph::default();
     let a = g.port();
     let b = g.port();
-    g.ports[b].before.push(a);
+    g.before.push(b, a);
     g.require(b, Bound::scalar(Base::Float));
     g.propagate_upper_bounds();
     let d = g.forced_value(a);

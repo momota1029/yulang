@@ -42,7 +42,7 @@ impl Wave<'_> {
 
         attached::output_replay::observe(|log| {
             let g = self.graph;
-            let edges: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
+            let edges: Vec<_> = g.before.rows(g.ports.len());
             let seed = g
                 .ports
                 .iter()
@@ -90,7 +90,7 @@ impl Wave<'_> {
         let mut need = HashSet::new();
         let mut blocked = false;
         let mut pins = Vec::new();
-        let before = |i: Id| self.graph.ports[i].before.as_slice();
+        let before = |i: Id| &self.graph.before[i];
         visit(source, before, |i| {
             blocked |= self.blocked.contains(&i);
             if self.formal.contains(&i) {

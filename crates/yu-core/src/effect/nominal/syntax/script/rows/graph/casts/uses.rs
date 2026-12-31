@@ -72,7 +72,7 @@ impl Graph {
         let named = casts.trace.names.iter().any(|&(_, _, id)| id == value);
         let join = casts.branches.contains_key(&value)
             || casts.trace.aliases.contains(&value)
-            || self.ports[value].before.len() > 1
+            || self.before[value].len() > 1
             || self.joined(value);
         if !named || !join || self.ports[value].arrow.is_some() {
             return value;

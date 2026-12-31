@@ -96,11 +96,7 @@ impl Graph {
         for id in ports.rows {
             tails[id] = true;
         }
-        let mut edges: Vec<_> = self
-            .ports
-            .iter_mut()
-            .map(|p| std::mem::take(&mut p.before))
-            .collect();
+        let mut edges = self.before.take_rows(self.ports.len());
         #[cfg(test)]
         let sweep = routes::observations::scc::Before::read(&edges, &values);
         self.value_roots = collapse(&mut edges, &values);
@@ -115,8 +111,8 @@ impl Graph {
                 .or_default()
                 .extend(sources);
         }
-        for (i, before) in edges.into_iter().enumerate() {
-            self.ports[i].before = before;
+        self.before.install(edges);
+        for i in 0..self.ports.len() {
             let j = self.value_roots[i];
             self.ports[j].lower = self.ports[j].lower.join(self.ports[i].lower);
         }
@@ -224,7 +220,7 @@ impl Graph {
                         .values(self, id, |p| found |= named(p));
                     found
                 } else {
-                    provided.read(id, |i| &self.ports[i].before, named, |a, b| *a |= b)
+                    provided.read(id, |i| &self.before[i], named, |a, b| *a |= b)
                 };
                 (!found).then_some((id, var))
             })
@@ -1147,7 +1143,7 @@ impl Boundary {
             let mut products = Vec::new();
             visit(
                 g.value_root(i),
-                |k| &g.ports[k].before,
+                |k| &g.before[k],
                 |k| {
                     if let Some(ids) = g.product_bounds.get(&k) {
                         products.extend_from_slice(ids);
@@ -1249,7 +1245,7 @@ impl Boundary {
                     if stops.contains(&p) {
                         &[]
                     } else {
-                        &g.ports[p].before
+                        &g.before[p]
                     }
                 },
                 add,

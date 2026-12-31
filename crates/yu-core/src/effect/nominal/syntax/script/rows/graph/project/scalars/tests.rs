@@ -8,7 +8,7 @@ fn three(mask: usize) -> Graph {
     for i in 0..3 {
         for j in 0..3 {
             if mask & (1 << (3 * i + j)) != 0 {
-                g.ports[i].before.push(j);
+                g.before.push(i, j);
             }
         }
     }
@@ -38,7 +38,7 @@ fn minimum_rank_names_the_same_carriers_as_ordered_insertion() {
                     let mut found = false;
                     visit(
                         root,
-                        |i| &g.ports[i].before,
+                        |i| &g.before[i],
                         |i| found |= expected.contains_key(&i),
                     );
                     if !found {
@@ -92,7 +92,7 @@ fn repeated_arithmetic_inputs_stay_in_one_word_across_a_long_chain() {
     let mut queries = Vec::new();
     for _ in 0..8192 {
         let next = g.port();
-        g.ports[next].before.extend([head, y]);
+        g.before.extend(next, [head, y]);
         head = next;
         queries.push(head);
     }
@@ -113,10 +113,10 @@ fn symbolic_overflow_preserves_shared_diamonds_cycles_and_renamed_buckets() {
         g.port();
         env.values.insert(i, vec![400 - i, i % 5]);
         if i >= 2 {
-            g.ports[i].before.extend([i - 2, i - 1]);
+            g.before.extend(i, [i - 2, i - 1]);
         }
     }
-    g.ports[140].before.push(150);
+    g.before.push(140, 150);
     let mut batch = Batch::default();
     for i in 0..160 {
         assert_eq!(batch.project(&env, &g, i), env.scalar(&g, i));

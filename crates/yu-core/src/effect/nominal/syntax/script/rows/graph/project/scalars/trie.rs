@@ -251,7 +251,7 @@ mod tests {
         for i in 0..N {
             g.port();
             if i > 0 {
-                g.ports[i].before.push(i - 1);
+                g.before.push(i, i - 1);
             }
             env.values.insert(i, vec![usize::MAX]);
         }
@@ -289,7 +289,7 @@ mod tests {
             env.values
                 .insert(i, (0..256).rev().map(|j| 64 * j + i).collect());
         }
-        g.ports[1].before.push(0);
+        g.before.push(1, 0);
         let mut batch = Batch::default();
         assert_eq!(batch.project(&env, &g, 0), env.scalar(&g, 0));
         assert!(matches!(batch.sharing, Sharing::Once));
@@ -309,7 +309,7 @@ mod tests {
         env.values.insert(0, (0..64).rev().collect());
         env.values.insert(1, vec![usize::MAX, 10, 10, 72]);
         env.values.insert(2, vec![0, 72, 64, 65]);
-        g.ports[2].before.extend([1, 0]);
+        g.before.extend(2, [1, 0]);
         let mut batch = Batch::default();
         for i in [0, 1, 2, 1, 2] {
             assert_eq!(batch.project(&env, &g, i), env.scalar(&g, i));

@@ -49,14 +49,14 @@ impl<'g> ReceiverFacts<'g> {
         let ports = &self.graph.ports;
         // A local value or a direct use of one supplier needs no
         // table. This lookahead is bounded independently of fan-in.
-        match ports[i].before.as_slice() {
+        match &self.graph.before[i] {
             [] => return ports[i].lower.join(Bound::NEVER),
-            &[j] if ports[j].before.is_empty() => return ports[i].lower.join(ports[j].lower),
+            &[j] if self.graph.before[j].is_empty() => return ports[i].lower.join(ports[j].lower),
             _ => (),
         }
         self.cones.read(
             i,
-            |v| &ports[v].before,
+            |v| &self.graph.before[v],
             |v| ports[v].lower.join(Bound::NEVER),
             |a, b| *a = a.join(b),
         )
@@ -104,7 +104,7 @@ mod tests {
             let mut last = start;
             for _ in 0..n {
                 let next = g.port();
-                g.ports[next].before.push(last);
+                g.before.push(next, last);
                 last = next;
             }
             let mut facts = g.receiver_facts();
@@ -128,7 +128,7 @@ mod tests {
             for i in 0..3 {
                 for j in 0..3 {
                     if mask & (1 << (3 * i + j)) != 0 {
-                        g.ports[i].before.push(j);
+                        g.before.push(i, j);
                     }
                 }
             }
@@ -139,7 +139,10 @@ mod tests {
                     assert_eq!(facts.record_kind(i), g.record_kind(i));
                     assert_eq!(facts.unknown_tuple(i), g.unconstrained(i));
                 }
-                assert!(facts.cones.edges <= g.ports.iter().map(|p| p.before.len()).sum::<usize>());
+                assert!(
+                    facts.cones.edges
+                        <= (0..g.ports.len()).map(|i| g.before[i].len()).sum::<usize>()
+                );
             }
         }
     }

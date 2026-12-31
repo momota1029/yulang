@@ -48,7 +48,7 @@ impl Graph {
         let mut work = self.tuple_reads.clone();
         while let Some(id) = work.pop() {
             if projected.insert(id) {
-                work.extend_from_slice(&reads.ports[id].before);
+                work.extend_from_slice(&reads.before[id]);
             }
         }
         receivers.retain(|center| {

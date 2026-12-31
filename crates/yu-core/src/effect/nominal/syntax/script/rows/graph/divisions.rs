@@ -61,7 +61,7 @@ impl Plan {
         }
         let mut missing = 0;
         let mut positive = p.lower != Bound::NEVER;
-        for &source in &p.before {
+        for &source in &g.before[i] {
             let gate = self.gates.entry(source).or_insert_with(|| {
                 self.work.push(source);
                 Gate::default()
@@ -131,7 +131,7 @@ impl Plan {
 impl Graph {
     pub(super) fn numeric_division(&mut self, carrier: Id, out: Id) {
         let p = &mut self.ports[out];
-        p.before.push(carrier);
+        self.before.push(out, carrier);
         p.lower = p.lower.join(Bound::scalar(Base::Rat));
     }
 }

@@ -79,7 +79,7 @@ impl Graph {
         // join leaves without a cap at the destination, so no upper
         // bound can travel. The real solve still checks every operation.
         self.ports.iter().enumerate().all(|(i, p)| {
-            p.before.is_empty()
+            self.before[i].is_empty()
                 && p.accepts_lower()
                 && p.arrow_in(&self.arrows).is_none_or(|a| {
                     a.input < i && a.output < i && p.upper.is_none() && p.lower == Bound::NEVER
@@ -438,7 +438,7 @@ impl Graph {
                             continue;
                         }
                         let owner = owners.entry((op, i)).or_insert_with(|| {
-                            work.extend_from_slice(&self.ports[i].before);
+                            work.extend_from_slice(&self.before[i]);
                             carrier
                         });
                         if *owner != carrier {
@@ -468,13 +468,13 @@ impl Graph {
                     if let Some(sites) = locations.remove(&x) {
                         locations.entry(a).or_default().extend(sites);
                     }
-                    self.ports[a].before.push(x);
-                    self.ports[x].before.push(a);
+                    self.before.push(a, x);
+                    self.before.push(x, a);
                     upper.changed(self, a);
                     upper.changed(self, x);
                     if op == Arithmetic::Div {
-                        self.ports[b].before.push(y);
-                        self.ports[y].before.push(b);
+                        self.before.push(b, y);
+                        self.before.push(y, b);
                         upper.changed(self, b);
                         upper.changed(self, y);
                     }
@@ -501,7 +501,7 @@ fn operator_edges_can_use_and_release_a_discarded_row_buffer() {
     assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
     // Only the permanent numeric edge remains. The temporary edge was
     // removed, and neither edge was written to a live effect row.
-    assert_eq!(g.ports[out].before.as_slice(), [carrier]);
+    assert_eq!(&g.before[out], [carrier]);
     assert!(g.rows[a].is_empty());
     assert_eq!(g.rows[b].as_slice(), [a]);
     let next = g.snapshot();

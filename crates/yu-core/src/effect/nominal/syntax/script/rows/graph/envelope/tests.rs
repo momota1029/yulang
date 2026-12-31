@@ -22,8 +22,8 @@ fn model_preserves_the_direction_of_leaf_edges() {
     let frame = Envelope::build(&g).unwrap();
     assert!(frame.shapes.unstructured(t));
     assert_eq!(g.solve(), Some(true));
-    assert!(g.ports[c].before.contains(&s));
-    assert!(!g.ports[s].before.contains(&c));
+    assert!(g.before[c].contains(&s));
+    assert!(!g.before[s].contains(&c));
 }
 
 fn nested(depth: usize) -> Graph {
@@ -118,10 +118,10 @@ fn compare(g: Graph) {
     assert_eq!(current.product_bounds, baseline.product_bounds);
     assert_eq!(current.lists, baseline.lists);
     assert_eq!(current.sequence_consumers, baseline.sequence_consumers);
-    for (a, b) in current.ports.iter().zip(baseline.ports.iter()) {
+    for (i, (a, b)) in current.ports.iter().zip(baseline.ports.iter()).enumerate() {
         assert_eq!(a.upper, b.upper);
         assert_eq!(a.lower, b.lower);
-        assert_eq!(a.before, b.before);
+        assert_eq!(current.before[i], baseline.before[i]);
     }
 }
 
