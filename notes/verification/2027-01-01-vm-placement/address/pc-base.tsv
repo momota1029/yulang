@@ -1,0 +1,147 @@
+name	before_pc	after_pc	before_size	after_size	same_page_offset
+__rustc::__rust_alloc	0xa289e0	0xa2c560	6	6	0
+__rustc::__rust_dealloc	0xa289e8	0xa2c568	6	6	0
+__rustc::__rust_no_alloc_shim_is_unstable_v2	0xa2bbb8	0xa2f738	1	1	0
+mi_bin	0xa2bd70	0xa2f8f0	86	86	0
+_mi_bin	0xa31130	0xa34cb0	9	9	0
+_mi_bin_size	0xa31140	0xa34cc0	24	24	0
+mi_good_size	0xa31160	0xa34ce0	123	123	0
+mi_free	0xa3e170	0xa41cf0	173	173	0
+mi_theap_malloc_zero_aligned_at_generic	0xa3e740	0xa422c0	359	359	0
+mi_find_page	0xa3fe00	0xa43980	297	297	0
+_mi_malloc_generic	0xa3ff30	0xa43ab0	609	609	0
+_mi_page_malloc_zero	0xa401a0	0xa43d20	114	114	0
+mi_theap_malloc_aligned	0xa40220	0xa43da0	99	99	0
+mi_malloc_aligned	0xa40290	0xa43e10	26	26	0
+_mi_theap_malloc_zero	0xa40a40	0xa445c0	146	146	0
+mi_theap_malloc_zero_aligned_at_overalloc	0xa40ae0	0xa44660	256	256	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::batch::Source>::from	0xdbe580	0xfd6940	1106	711	0
+<alloc::vec::Vec<usize> as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global>	0xf18930	0xda7780	856	856	0
+<alloc::vec::Vec<core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::value::V>>>::extend_with	0xf23a00	0xdb13b0	294	294	0
+<alloc::vec::Vec<yu_core::effect::nominal::syntax::script::cps::program::value::V> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<yu_core::effect::nominal::syntax::script::cps::program::value::V, core::iter::adapters::map::Map<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>>, <yu_core::effect::nominal::syntax::script::cps::program::value::V>::pack>>>::from_iter	0xf87230	0xe14aa0	205	205	0
+<alloc::vec::Vec<(usize, core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::Runner>)> as core::ops::drop::Drop>::drop	0xfa5010	0xe327f0	178	178	0
+<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<yu_core::recursive::branch::Value, yu_core::effect::nominal::syntax::script::cps::program::value::V, (), <yu_core::effect::nominal::syntax::script::cps::program::value::V>::pack, core::iter::traits::iterator::Iterator::for_each::call<yu_core::effect::nominal::syntax::script::cps::program::value::V, <alloc::vec::Vec<yu_core::effect::nominal::syntax::script::cps::program::value::V>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>>, <yu_core::effect::nominal::syntax::script::cps::program::value::V>::pack>>::{closure#0}>::{closure#0}>::{closure#0}>	0xffee40	0xe8ca20	577	577	0
+<alloc::raw_vec::RawVec<(usize, usize, yu_core::effect::nominal::syntax::script::rows::graph::Comparison)>>::grow_one	0x102ef90	0xebe040	100	100	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::bounds::Analysis<false>>::run	0x10c29b0	0x167c9a0	3827	3827	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::run::<yu_core::effect::nominal::syntax::script::cps::program::machine::execute<false>::{closure#0}>	0x1613640	0x129d960	89082	83577	0
+core::ptr::drop_glue::<yu_core::recursive::branch::vm::primitive::TextState>	0x164a5c0	0x12d4790	379	379	0
+core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::machine::numeric::calls::Stack>	0x164c6a0	0x12d6900	218	218	0
+yu_core::effect::nominal::syntax::script::cps::program::machine::execute::<false>	0x164cfd0	0x12d7230	4918	4918	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<true>>::read_other	0x166bb10	0x12f49b0	538	538	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::consume	0x166bd30	0x12f4bd0	202	202	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::returned	0x166be00	0x12f4ca0	479	479	0
+<yu_core::effect::nominal::syntax::script::cps::program::terminal::Invocation>::finish	0x166bfe0	0x12f4e80	676	676	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::render	0x166e500	0x12f6ea0	6167	5475	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::cell	0x167aaf0	0x13034c0	415	415	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::pop	0x16a5280	0x1331270	571	571	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::push	0x16a5690	0x1331680	1015	1015	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::mobile	0x16ae420	0x133a0f0	187	187	0
+<yu_core::effect::nominal::syntax::script::cps::program::terminal::Invocation as yu_core::effect::nominal::syntax::script::cps::program::terminal::Provider>::write	0x16e2d40	0x1365aa0	252	252	0
+<yu_core::effect::nominal::syntax::script::cps::Program>::invoke	0x1753ba0	0x17d0620	476	476	0
+<core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::value::V> as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global>	0x1805e40	0x1027670	255	255	0
+<u64 as itoa::Unsigned>::fmt	0x1fff4d0	0x2013790	575	575	0
+__rustc::__rust_realloc	0xa289f0	0xa2c570	9	9	0
+__rustc::__rust_alloc_zeroed	0xa28a00	0xa2c580	6	6	0
+mi_zalloc_aligned	0xa402b0	0xa43e30	131	131	0
+mi_theap_umalloc	0xa40340	0xa43ec0	87	87	0
+_mi_theap_realloc_zero	0xa403a0	0xa43f20	571	571	0
+mi_realloc_aligned	0xa40be0	0xa44760	523	523	0
+<std::sync::poison::mutex::Mutex<alloc::vec::Vec<alloc::boxed::Box<regex_automata::meta::regex::Cache>>>>::try_lock	0xb2b9b0	0xdb1ff0	97	97	0
+<yu_core::effect::call::Permission>::allows	0xb2f500	0xb325a0	206	206	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::Template>::permits::<false>	0xc6d890	0x121aad0	210	210	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::available::Available>::find	0xcc2220	0x126d4b0	321	321	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::Template>::evaluate	0xcd15a0	0x127fe30	1469	1469	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::native::cache::Executable>::lookup	0xcd5100	0x1283640	901	889	0
+yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::run	0xce2220	0x12918e0	7472	7477	0
+yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::prepare	0xce3f50	0x1293620	2713	2713	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::Op as core::cmp::PartialEq>::eq	0xcea2d0	0x1298e60	110	110	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::batch::Source>::word	0xdbe9e0	0xfd6c10	333	333	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::entry::RangeCache>::get	0xf1e890	0xdabed0	343	373	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::entry::RangeCache>::remember	0xf1e9f0	0xdac050	698	698	0
+<alloc::vec::Vec<alloc::sync::Arc<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::Template>>>::truncate	0xf248a0	0xdb2490	160	160	0
+<alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::ops::range::Range<usize>, yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::build<true>::{closure#2}>>>::from_iter	0xf5a250	0xde7980	404	404	0
+<alloc::vec::Vec<alloc::sync::Arc<[alloc::sync::Arc<str>]>> as core::ops::drop::Drop>::drop	0xf9b9f0	0xe29220	160	160	0
+<alloc::vec::Vec<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::functions::Callee> as core::ops::drop::Drop>::drop	0xfa1040	0xe2e820	106	106	0
+<alloc::raw_vec::RawVec<i64>>::grow_one	0x102ed60	0xebde10	100	100	0
+<alloc::raw_vec::RawVec<(u64, yu_core::method::block::Head)>>::grow_one	0x102ee40	0xebdef0	100	100	0
+<alloc::raw_vec::RawVec<(usize, u64, yu_core::effect::nominal::syntax::script::attached::evidence::InputKey)>>::grow_one	0x102f150	0xebe200	100	100	0
+<alloc::vec::into_iter::IntoIter<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::memory::Buffer> as core::ops::drop::Drop>::drop	0x106a600	0xf01b70	314	314	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::bounds::Analysis<false>>::read	0x10c39e0	0x167d9d0	946	946	0
+<smallvec::SmallVec<[(yu_core::effect::nominal::syntax::script::cps::program::Src, yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Term); 2]>>::reserve_one_unchecked	0x11237e0	0x1104790	503	503	0
+<smallvec::SmallVec<[(usize, yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::entry::Choice); 1]>>::insert	0x112a8c0	0x110b870	255	255	0
+<smallvec::SmallVec<[yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Continuation; 2]> as core::ops::drop::Drop>::drop	0x1137ba0	0x1118b00	261	261	0
+<smallvec::SmallVec<[yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::columns::Column; 2]> as core::ops::drop::Drop>::drop	0x1137cb0	0x1118c10	437	437	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::collect::Output>::new	0x1213260	0x19229d0	878	878	0
+<core::option::Option<u32>>::filter::<<yu_core::effect::nominal::syntax::script::cps::program::Function>::enter::{closure#0}>	0x1610440	0x129a9e0	84	84	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::translate_range::<true>	0x1629710	0x12b24b0	1267	1267	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::traverse_numeric::<true>	0x162b290	0x12b4030	4622	4622	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Continuation>::bind::<false>	0x16440a0	0x12ce340	442	442	0
+core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Continuation>	0x164c160	0x12d63c0	66	66	0
+core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::collect::Output>	0x164c240	0x12d64a0	162	162	0
+<core::slice::iter::Windows<u64> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::all::check<&[u64], <yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::extend_guards::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>	0x1661360	0x12eb0c0	111	111	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::execute_ssa::{closure#0}	0x1666560	0x12efe70	189	189	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::enter_range::{closure#0}	0x16678c0	0x12f1260	343	343	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::enter_range::{closure#1}	0x1667c90	0x12f1630	119	119	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::checked_index	0x1670d90	0x12f9480	1205	1205	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::at	0x1671250	0x12f9940	220	220	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::len	0x1671330	0x12f9a20	127	127	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::index	0x1672070	0x12fa760	261	261	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::completed	0x1674b40	0x12fc820	123	123	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::lexical_owners	0x16757b0	0x12fe180	676	676	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::call	0x1676050	0x12fea20	7477	7477	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::enter	0x1677d90	0x1300760	9087	9087	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::unwind	0x167a110	0x1302ae0	552	552	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::patch	0x167ac90	0x1303660	3380	3380	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::silent_interval	0x167bc00	0x13045d0	150	150	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::number_operand	0x167bf30	0x1304900	524	524	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::execute_ssa	0x16803a0	0x1308cb0	3443	3443	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::merge_fields	0x168b590	0x1313bb0	2418	2418	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::exits_loop	0x168bf40	0x1314560	331	331	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::alternative	0x168c2c0	0x13148e0	482	482	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::merge_state	0x168c4b0	0x1314ad0	790	790	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::segment	0x168cb90	0x13151b0	16124	16124	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::iteration	0x1690a90	0x13190b0	537	537	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<true>>::parameter	0x1690e40	0x1319460	258	258	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::handler	0x1690f50	0x1319570	481	481	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<true>>::input	0x1692a50	0x131b070	1102	1102	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::reduce_calls	0x1694020	0x131c640	523	523	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::map_pairs	0x169da40	0x1326060	1673	1673	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::wrap	0x169fe90	0x132ce20	2174	2174	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::can_transfer	0x16a3910	0x132f900	83	83	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::detached	0x16a6510	0x1332500	247	247	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::patch_fill	0x16a6960	0x1332950	451	451	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::detach_fill	0x16a6b30	0x1332b20	359	359	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::repeated_int	0x16a6ca0	0x1332c90	330	330	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::cell	0x16a7110	0x1333100	298	298	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<true>>::read	0x16a72d0	0x13332c0	312	312	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::root	0x16a7410	0x1333400	549	549	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<true>>::binary	0x16a7640	0x1333630	979	979	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<false>>::location	0x16a7a70	0x1333a60	268	268	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::extend_guards	0x16a8f90	0x1334e90	646	646	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::enter_range	0x16a93f0	0x13352f0	1619	1720	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::prepared_range	0x16a9a50	0x13359b0	383	383	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::V>::cross	0x16aa280	0x13361e0	10183	10183	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::Sequence>::get	0x16c4a40	0x13490a0	1742	1742	0
+<yu_core::effect::nominal::syntax::script::cps::program::value::Sequence>::len	0x16c5110	0x1349770	270	270	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::ssa_plan	0x16c9ba0	0x134e200	13766	13766	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ordered::lower::State>::prefix	0x16d13e0	0xeca150	1304	1304	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Builder<true>>::value	0x16d2ff0	0x1356d20	627	627	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::ssa_commit	0x16d44d0	0x1358200	177	177	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::send_target	0x16d4590	0x13582c0	1914	1914	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::sent_column	0x16d4d10	0x1358a40	1371	1371	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::ssa_handler	0x16d5270	0x1358fa0	339	339	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::commit_sends	0x16d53d0	0x1359100	483	483	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::advance_sends	0x16d58c0	0x13595f0	494	494	0
+<alloc::rc::Rc<yu_core::effect::nominal::syntax::script::cps::program::value::Sequence>>::drop_slow	0x1782150	0x17f82b0	662	662	0
+<alloc::rc::Rc<(yu_core::effect::nominal::syntax::script::cps::program::value::GuardRun, yu_core::effect::nominal::syntax::script::cps::program::value::V)>>::drop_slow	0x1785a50	0x17fba80	81	81	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::effects::Arm>::read::<false>	0x17dfc70	0x1001780	264	264	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::effects::Arm>::tail::<false>	0x17dfd80	0x1001890	352	352	0
+<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::effects::Arm>::apply::<false>	0x17dfee0	0x10019f0	459	459	0
+yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::fuse::guarded	0x1874d30	0xfec190	501	501	0
+yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::fuse::resolve	0x1874f30	0xfec390	1766	1766	0
+<std::sync::once_lock::OnceLock<core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::Prepared>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::Prepared>>>::get_or_init<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::run::{closure#0}>::{closure#0}, !>	0x196dc23	0x168c573	73	73	0
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::Prepared>>>::initialize<<std::sync::once_lock::OnceLock<core::option::Option<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::Prepared>>>::get_or_init<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::portable::run::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}	0x19b2e80	0x16d2560	106	106	0
+<alloc::raw_vec::RawVec<(u32, usize)>>::grow_one	0x1a45c30	0x1a59f20	100	100	0
+<std::sys::sync::once::futex::Once>::call	0x2138d80	0x214d040	584	584	0
+std::sys::thread_local::destructors::linux_like::register	0x21546f0	0x21689b0	338	338	0
+<alloc::vec::Vec<alloc::vec::Vec<yu_core::effect::nominal::syntax::script::cps::program::machine::ssa::lower::Term>> as core::ops::drop::Drop>::drop	0xf9a690	0xe27ec0	77	77	0
