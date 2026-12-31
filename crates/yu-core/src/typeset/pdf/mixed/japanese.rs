@@ -383,6 +383,7 @@ pub struct BlockStyle {
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
     lua: bool,
+    js_text: bool,
     emergency_stretch: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
@@ -2265,6 +2266,7 @@ impl PageStyle {
     fn style(&self, p: &mut Paragraph, roman: bool, fonts: super::SlideFonts) {
         use Role::*;
         p.composition.lua = self.lua;
+        p.composition.js_text = self.xe == 0 && !self.bx_xe && self.article_font.is_none();
         let role = p.composition.role;
         let body = matches!(
             role,

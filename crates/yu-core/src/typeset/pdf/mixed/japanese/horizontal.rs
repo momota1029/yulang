@@ -776,9 +776,12 @@ pub(in super::super) fn layout(
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
-                } else if text == "–" && p.script_mark_at(item.text_range.start) {
-                    // A literal upTeX en dash occupies one zw even
-                    // when it separates two Latin words.
+                } else if text == "–" && p.script_mark_at(item.text_range.start)
+                    || p.composition.js_text
+                        && text.starts_with(super::super::spacing::is_japanese_arrow)
+                {
+                    // A literal jsclasses arrow, like a Japanese en dash,
+                    // occupies one zw. In (a)⇒(b) both sides get xkanjiskip.
                     Ja
                 } else if text == "§"
                     && (p.composition.xe

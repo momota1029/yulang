@@ -145,7 +145,8 @@ impl Metrics {
         };
         // In Japanese prose jsclasses measures the JIS arrows as text.
         // Entering math mode would change the face and both boundaries.
-        let arrow = |c: char| self.native_mag.is_some() && matches!(c, '←' | '↑' | '→' | '↓');
+        let arrow =
+            |c: char| self.native_mag.is_some() && yu_core::typeset::pdf::is_japanese_arrow(c);
         if !s.contains(['■', '　'])
             && !s.contains(arrow)
             && !s.match_indices(' ').any(|(i, _)| space(i))

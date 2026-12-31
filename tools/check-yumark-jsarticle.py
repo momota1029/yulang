@@ -3032,6 +3032,37 @@ See \section_sign;4 and \section_sign;a. Keep §6.""")
             raise ValueError((pdf, wanted, got))
 
 
+def check_js_text_arrows(root, tool):
+    # jsclasses puts xkanjiskip on both sides of a Japanese arrow
+    # between Latin parentheses. The same shape in math stays a relation.
+    signs = "←↑→↓↔↖↗↘↙⇐⇒⇔"
+    body = "\n\n".join("(x)" + c + "(y)" for c in signs)
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", r"""\usepackage{amsmath}
+\usepackage[haranoaji,noalphabet]{pxchfon}
+\begin{document}\pagestyle{empty}""")
+    tex = tex.replace("BODY", body + "\n\n" + r"同値⇒条件 $P\Rightarrow Q$ と $P\implies Q$。")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", body + "\n\n" + "同値⇒条件 $ P => Q $ と $ P implies Q $。")
+    original, _, exported = typeset(root, tool, yu, tex)
+    for part in [*["(x)" + c + "(y)" for c in signs], "同値⇒条件", r"\Rightarrow", r"\implies"]:
+        if part not in exported:
+            raise ValueError((part, exported[-800:]))
+    check_export_rows(root, original)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [(c.get("c"), float(c.get("x"))) for c in ET.fromstring(data).iter("char")
+                if c.get("c") in signs + "y"]
+
+    expected = positions("original.pdf")
+    if len(expected) != 2 * len(signs) + 3:
+        raise ValueError(expected)
+    for pdf in ("native.pdf", "export.pdf"):
+        for (c, x), (d, u) in zip(expected, positions(pdf), strict=True):
+            if c != d or abs(x - u) > .08:
+                raise ValueError((pdf, c, x, d, u))
+
+
 def check_ja_dash(root, tool):
     tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
 \section*{A–B}
@@ -3575,6 +3606,8 @@ def main():
         check_lua_description(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_text_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))

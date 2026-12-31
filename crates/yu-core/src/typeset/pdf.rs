@@ -12,7 +12,9 @@ mod shape;
 pub use shape::{FormulaShaper, FormulaText};
 mod spacing;
 pub(crate) mod words;
-pub use spacing::{JAPANESE_CLOSE, JAPANESE_OPEN, is_letter as is_japanese_letter};
+pub use spacing::{
+    JAPANESE_CLOSE, JAPANESE_OPEN, is_japanese_arrow, is_letter as is_japanese_letter,
+};
 
 /// Dimensions in PDF points. Margins are symmetric on each axis.
 #[derive(Debug, Clone, Deserialize)]

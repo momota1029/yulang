@@ -334,6 +334,11 @@ for an en dash with a Japanese advance of one full character.
 TeX export keeps the literal `–` for upLaTeX. The usual `--` and `–`
 between Latin words keep their Latin spacing and export as `--`.
 
+In jsclasses prose, the arrows `← ↑ → ↓ ↔ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇔` use the Japanese font.
+For example, `(a)⇒(b)` has inter-script spacing on each side of the full-width
+arrow and exports as written. In math, `$ P => Q $` uses `\Rightarrow` and
+`$ P implies Q $` uses `\implies`.
+
 In AMS articles, `article` and the Japanese js classes, a literal `:` in math
 is a relation. For example, `jsarticle` sets `$ f:X arrow.r Y $` as TeX's
 `$f:X\to Y$`. Write `$ f colon X arrow.r Y $` for `\colon`.
