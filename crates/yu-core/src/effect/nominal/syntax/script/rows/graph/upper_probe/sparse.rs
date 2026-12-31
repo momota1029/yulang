@@ -133,6 +133,9 @@ fn check_sparse_interface() {
         "my id x=x\nmy render (x:list _)=x.debug\nour p=id render\np [1]",
         "our pair {a=1} x=(a,x)\npair(2,a=true)",
         "our first (xs:list int) = xs[0]\nfirst [1,2]",
+        // A range has a concrete scalar traversal. It must still ask
+        // for the waiting set before committing the item's lower bound.
+        "our total n = (0..<n).fold 0 (\\s i -> s+i)\ntotal 3",
         "our render (xs:list _) = (xs.debug, (if true: xs[0] else: 1).debug)\nrender [2]",
         "our callback (f,x) = (f x, x.debug)\ncallback (\\a -> a,2)",
     ] {
