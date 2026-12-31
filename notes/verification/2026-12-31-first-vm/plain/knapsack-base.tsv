@@ -1,0 +1,20 @@
+self_ir	function
+10030582	total
+9741165	yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::portable::run
+85837	__memset_avx2_unaligned_erms
+79338	run
+11607	__memcpy_avx_unaligned_erms
+11120	run_local
+6301	enter_range
+6300	number_operand
+5962	core::ptr::drop_glue
+5064	push
+4897	<yu_core::effect::nominal::syntax::script::cps::program::machine::batch::Source>::from
+4283	pop
+4002	<yu_core::effect::nominal::syntax::script::cps::program::machine::bounds::Analysis<false>>::run
+3640	yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::memory::bind
+3594	<yu_core::effect::nominal::syntax::script::cps::program::machine::bounds::Analysis<false>>::read
+3200	<core::iter::adapters::map::Map<core::slice::iter::Iter<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::Vector>, yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::memory::bind::columns<1>::{closure#0}> as core::iter::traits::iterator::Iterator>::try_fold
+3162	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::step
+3000	<smallvec::SmallVec<[yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::memory::Column; 4]> as core::iter::traits::collect::Extend<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::memory::Column>>::extend
+3000	<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::Window>::new

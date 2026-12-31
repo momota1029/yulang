@@ -1,0 +1,20 @@
+self_ir	function
+7197388	total
+2653204	run
+789360	read_at
+672230	write
+375064	push
+318043	pop
+279513	core::ptr::drop_glue
+276278	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::join_text
+276168	cell
+276078	<yu_core::effect::nominal::syntax::script::cps::program::value::V as core::clone::Clone>::clone
+230692	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::join_text::{closure#1}
+210069	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::step
+186000	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::display
+156060	__memcpy_avx_unaligned_erms
+84493	<u64 as itoa::Unsigned>::fmt
+81000	number_operand
+78000	mixed_binary
+78000	<smallvec::SmallVec<[yu_core::effect::nominal::syntax::script::cps::program::value::V; 2]> as core::ops::drop::Drop>::drop
+78000	unwind

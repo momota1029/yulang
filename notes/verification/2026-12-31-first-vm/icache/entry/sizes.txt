@@ -1,0 +1,6 @@
+case lines pages selected
+tiny 62 8 60
+init 178 23 176
+shared 223 26 221
+offset 198 24 196
+resume 225 26 223
