@@ -182,6 +182,7 @@ pub(super) struct Buffers {
     ports: ports::Ports<Port>,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
+    stages: ports::Ports<(Id, Arrow)>,
     rows: inputs::Rows,
     pending: VecDeque<(Id, Id)>,
 }
@@ -194,17 +195,21 @@ impl Buffers {
         g.ports = std::mem::take(&mut self.ports);
         g.before = std::mem::take(&mut self.before);
         g.arrows = std::mem::take(&mut self.arrows);
+        debug_assert!(!g.has_direct());
+        g.direct.stages = std::mem::take(&mut self.stages);
         g.rows = std::mem::take(&mut self.rows);
         g.pending = std::mem::take(&mut self.pending);
         let result = check(&mut g);
         g.ports.clear();
         g.before.reset();
         g.arrows.clear();
+        g.direct.stages.clear();
         g.rows.clear();
         g.pending.clear();
         self.ports = g.ports;
         self.before = g.before;
         self.arrows = g.arrows;
+        self.stages = g.direct.stages;
         self.rows = g.rows;
         self.pending = g.pending;
         result

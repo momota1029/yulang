@@ -34,7 +34,7 @@ impl Graph {
         // dispatching on the enclosing record.
         let formal = match root {
             CallTarget::Value(i) => self.arrow_at(i).map_or(i, |a| a.input),
-            CallTarget::Direct(a) => a.input,
+            CallTarget::Direct(i) => self.direct.stages[i].1.input,
         };
         for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
             if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {

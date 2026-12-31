@@ -5,7 +5,8 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(in super::super) enum CallTarget {
     Value(Id),
-    Direct(Arrow),
+    // Index in the append-only stages of this graph, never a value ID.
+    Direct(usize),
 }
 
 impl From<Id> for CallTarget {
@@ -25,14 +26,14 @@ impl CallTarget {
     pub(in super::super) fn arrow(self, g: &Graph) -> Option<Arrow> {
         match self {
             Self::Value(i) => g.arrow_at(i),
-            Self::Direct(a) => Some(a),
+            Self::Direct(i) => Some(g.direct.stages[i].1),
         }
     }
 
     pub(in super::super) fn callable(self, g: &mut Graph) -> Arrow {
         match self {
             Self::Value(i) => g.callable(i),
-            Self::Direct(a) => a,
+            Self::Direct(i) => g.direct.stages[i].1,
         }
     }
 }
@@ -40,10 +41,10 @@ impl CallTarget {
 #[derive(Clone, Default)]
 pub(super) struct Direct {
     // Number of real ports at the point of each omitted declaration.
-    stages: sites::SiteTable<Vec<(Id, Arrow)>>,
+    pub(super) stages: ports::Ports<(Id, Arrow)>,
     // Only created if a shifted key actually reaches a collection whose
     // traversal order controls a shared structural search budget.
-    order: Option<Box<Order>>,
+    order: Option<Rc<Order>>,
 }
 
 #[derive(Clone, Default)]
@@ -60,7 +61,10 @@ impl Direct {
         physical: &'a mut PortMap<Id>,
         mut root: impl FnMut(Id) -> Id,
     ) -> &'a mut PortMap<Id> {
-        if let Some(old) = self.order.as_mut().and_then(|o| o.lists.as_mut()) {
+        if let Some(old) = self.order.as_mut()
+            && old.lists.is_some()
+        {
+            let old = Rc::make_mut(old).lists.as_mut().unwrap();
             for item in physical.values_mut() {
                 *item = root(*item);
             }
@@ -76,14 +80,9 @@ impl Graph {
         #[cfg(test)]
         tests::ELIDED.set(tests::ELIDED.get() + 1);
         self.ports[a.input].sequence.mark_domain();
-        self.direct.stages.edit().push((self.ports.len(), a));
-        CallTarget::Direct(a)
-    }
-
-    pub(super) fn share_stages(&mut self) {
-        if self.has_direct() {
-            self.direct.stages.share();
-        }
+        let index = self.direct.stages.len();
+        self.direct.stages.push((self.ports.len(), a));
+        CallTarget::Direct(index)
     }
 
     pub(super) fn has_direct(&self) -> bool {
@@ -130,10 +129,7 @@ impl Graph {
         if key == id && self.direct.order.as_ref().is_none_or(|o| o.lists.is_none()) {
             return None;
         }
-        let mirror = self
-            .direct
-            .order
-            .get_or_insert_default()
+        let mirror = Rc::make_mut(self.direct.order.get_or_insert_default())
             .lists
             .get_or_insert_with(|| self.lists.clone());
         Some((mirror, key))
@@ -172,9 +168,7 @@ impl Graph {
                     .as_ref()
                     .is_some_and(|o| o.joins.is_some())
             {
-                self.direct
-                    .order
-                    .get_or_insert_default()
+                Rc::make_mut(self.direct.order.get_or_insert_default())
                     .joins
                     .get_or_insert_with(|| self.covariant_joins.clone())
                     .insert(key);

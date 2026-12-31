@@ -91,3 +91,45 @@ fn hash_walk_and_budget_match_a_graph_with_real_roots() {
         assert_eq!(g.structural_budget(), full.structural_budget());
     }
 }
+
+#[test]
+fn pending_call_and_list_layout_belong_to_their_own_graph() {
+    let mut buffers = Buffers::default();
+    let (mut copy, f) = buffers.use_for(Graph::default(), |g| {
+        let input = g.port();
+        let output = g.port();
+        let latent = g.row();
+        let f = g.direct_stage(Arrow {
+            input,
+            output,
+            latent,
+        });
+        let list = g.port();
+        g.insert_list(list, input);
+        g.insert_join(list);
+        let copy = g.snapshot();
+        g.insert_list(list, output);
+        g.insert_join(input);
+        assert!(g.ordered_items().copied().eq([output]));
+        (copy, f)
+    });
+    buffers.use_for(Graph::default(), |g| {
+        assert!(!g.has_direct());
+        assert_eq!(g.structural_budget(), TREE_LIMIT);
+        assert_eq!(g.ordered_items().count(), 0);
+        let output = g.port();
+        let input = g.port();
+        let latent = g.row();
+        let next = g.direct_stage(Arrow {
+            input,
+            output,
+            latent,
+        });
+        assert_eq!(next.callable(g).input, input);
+    });
+    let old = f.callable(&mut copy);
+    assert_eq!(old.input, 0);
+    assert_eq!(old.output, 1);
+    assert!(copy.ordered_items().copied().eq([old.input]));
+    assert!(copy.ordered_joins().eq([2]));
+}

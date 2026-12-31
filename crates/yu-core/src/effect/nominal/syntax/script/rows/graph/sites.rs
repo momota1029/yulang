@@ -53,7 +53,9 @@ impl Graph {
 
     pub(in super::super) fn snapshot(&mut self) -> Self {
         self.ports.enable_reuse();
-        self.share_stages();
+        if self.has_direct() {
+            self.direct.stages.enable_reuse();
+        }
         if !self.pending.is_empty() {
             self.before.enable_reuse();
         }
@@ -77,7 +79,7 @@ impl Graph {
 }
 
 impl<T: Default> SiteTable<T> {
-    pub(super) fn share(&mut self) {
+    fn share(&mut self) {
         if let Self::Local(sites) = self {
             *self = Self::Shared(Rc::new(std::mem::take(sites)));
         }
