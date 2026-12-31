@@ -2268,7 +2268,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
     ) -> Option<()> {
         use super::super::super::{children, expressions::strip};
         let head = pattern.first_child();
-        let cell = head.as_ref().is_some_and(references::cell_identifier);
+        let plain = head
+            .as_ref()
+            .and_then(|h| bindings::plain_local(&pattern, h));
+        let cell = plain.is_none() && head.as_ref().is_some_and(references::cell_identifier);
         let bare = strip(&rhs).ok().and_then(|chain| single(&chain).ok());
         let id = self.scoped(env).ordered(*now, |s, r| {
             // A fresh cell stores the actual value. Its reads go through
@@ -2286,10 +2289,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             if let Some((template, args)) = s.local_template(&rhs) {
                 let f = if args.len() == 0
-                    && pattern
-                        .children()
-                        .map(|n| n.kind())
-                        .eq([K::IdentifierPattern])
+                    && (plain.is_some()
+                        || pattern
+                            .children()
+                            .map(|n| n.kind())
+                            .eq([K::IdentifierPattern]))
                 {
                     let port = template.capture_port(s.g);
                     if let Some(node) = &bare
@@ -2332,15 +2336,17 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 });
         }
         self.g.bind_value(id);
-        if let Some(head) = head
+        if plain.is_none()
+            && let Some(head) = head.as_ref()
             && head.kind() == K::IdentifierPattern
             && spellings(&head.green()).next()?.0 == K::SigilIdentifier
         {
-            self.reference_binding(env, &head, id, now)?;
+            self.reference_binding(env, head, id, now)?;
             return Some(());
         }
-        if let Ok([head, ann]) =
-            children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
+        if plain.is_none()
+            && let Ok([head, ann]) =
+                children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
         {
             // §4.2. Retain the check even if the annotated
             // binding is discarded before the next statement.
@@ -2372,15 +2378,29 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.general_empty.insert(id);
         }
         let mut defaults = Vec::new();
-        self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
-        if let Some(bindings) = &mut self.g.simple_value_bindings
-            && let Ok(head) = one(&pattern, K::IdentifierPattern)
-            && has_tokens(&head, [K::Identifier])
-            && let Ok(name) = identifier(&head)
-            && name != "_"
-            && let Some(&bound) = env.get(&name)
-        {
-            bindings.push((item.text_range(), bound));
+        if let Some(name) = plain {
+            // A direct local has no projection origin, nested aliases,
+            // type ascription or deferred fallback. Keep the alias port.
+            if matches!(name, "true" | "false") {
+                return None;
+            }
+            if name != "_" {
+                env.insert(name.to_owned(), id);
+                if let Some(bindings) = &mut self.g.simple_value_bindings {
+                    bindings.push((item.text_range(), id));
+                }
+            }
+        } else {
+            self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
+            if let Some(bindings) = &mut self.g.simple_value_bindings
+                && let Ok(head) = one(&pattern, K::IdentifierPattern)
+                && has_tokens(&head, [K::Identifier])
+                && let Ok(name) = identifier(&head)
+                && name != "_"
+                && let Some(&bound) = env.get(&name)
+            {
+                bindings.push((item.text_range(), bound));
+            }
         }
         members::binding(self.d, self.g, &pattern, env);
         self.local_values(&pattern, env);

@@ -31,6 +31,10 @@ fn compare_different_instantiations_restrictions_and_failures() {
         "my f x = { my y=x; my z: int=y; z }\nsay: (f 1,f true)",
         "my f x = { my y=x; my _=say y; y+1 }\nsay: f true",
         "my f x = { my y=x; my z=abort \"fail\"; y }\nsay: f 3",
+        "my f x = { my g = \\y -> (y,x); my h=g; (h true,h x) }\nsay: f 2",
+        "my f x = { my a=[]; my b=a; my _=x; ([a,[1]], [b,[true]]) }\nsay: f 2",
+        "my f x = { my z=x; my z=(z,false); my (a,b)=z; (b,a) }\nsay: f 1",
+        "my f x = { my true=x; x }\nsay: f false",
     ] {
         let run = |open| {
             OPEN.set(open);

@@ -527,6 +527,19 @@ pub(super) enum ValuePattern {
     Bind(smol_str::SmolStr),
 }
 
+// LocalBlock.one. The caller has already identified the first child
+// of the pattern. A following child would be an annotation or alias.
+pub(super) fn plain_local<'a>(pattern: &Node, head: &'a Node) -> Option<&'a str> {
+    #[cfg(test)]
+    if local_block::OPEN.get() {
+        return None;
+    }
+    if !has_children(pattern, [K::IdentifierPattern]) || !has_children(head, []) {
+        return None;
+    }
+    plain_identifier(head).filter(|name| !name.starts_with('$'))
+}
+
 impl LocalStep {
     pub(super) fn read(stmt: &Node) -> Check<Self> {
         let item = single(stmt)?;
@@ -565,20 +578,11 @@ impl LocalStep {
         {
             return;
         }
-        let Ok(id) = one(pat, K::IdentifierPattern) else {
-            return;
-        };
-        if id.first_child().is_none()
-            && let Some(name) = plain_identifier(&id)
-            && !name.starts_with('$')
+        if let Some(id) = pat.first_child()
+            && let Some(name) = plain_local(pat, &id)
         {
             #[cfg(test)]
-            {
-                if local_block::OPEN.get() {
-                    return;
-                }
-                local_block::PREPARED.update(|n| n + 1);
-            }
+            local_block::PREPARED.update(|n| n + 1);
             *target = ValuePattern::Bind(name.into());
         }
     }
