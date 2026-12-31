@@ -1848,9 +1848,10 @@ my finish(f: metrics, p: frame) = {
     else if b.id < 0 and (p.tag == "mi" or p.tag == "mn" or p.tag == "mo" or p.tag == "mtext"): a
     else:
         my size = em_at f p.level
-        if is_arrow p and p.tag == "munder" and b.id < 0: wide_arrow f size p.mark empty a
-        else if is_arrow p: wide_arrow f size p.mark a b
-        else: finish_annotation f p size a b
+        // Keep the two dispatch paths separate. In particular a radical
+        // may need a full glyph assembly and has no annotation to finish.
+        if is_annotation p: finish_annotation f p size a b
+        else: finish_atom f p size a b
 }
 my overprint(p: frame, size, a: box, b: box) =
     if b.id < 0 or p.c.id > (-1): builtin::abort "expected one overscript"
@@ -1884,20 +1885,23 @@ my tex_brace(f: metrics, size, a: box, mark: str) =
     my id = pair(a.id, half(width-a.width), 0, b.id, half(width-b.width), y)
     box {id:id,width:width,up:if above: a.up+height else: a.up,down:if above: a.down else: a.down+height,slot:(-1)}
 my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
-    if stacked p: overprint p size a b
+    if is_arrow p and p.tag == "munder" and b.id < 0: wide_arrow f size p.mark empty a
+    else if is_arrow p: wide_arrow f size p.mark a b
+    else if stacked p: overprint p size a b
     // amsmath sets the note as a limit of a zero-kern math operator.
     // Its minimum rise and outer padding affect the next display too.
-    else if (p.mark == "brace-note" or (p.mark == "note" and f.tex)) and is_annotation p:
+    else if p.mark == "brace-note" or (p.mark == "note" and f.tex):
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
         my (lower,upper) = if p.tag == "mover": (empty,b) else: (b,empty)
         limits f size 0 a lower upper
-    else if p.mark == "note" and is_annotation p:
+    else if p.mark == "note":
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
         annotated(a, b, scaled size 100, p.tag == "mover")
-    else if (p.mark == "⏞" or p.mark == "⏟") and is_annotation p:
+    else if p.mark == "⏞" or p.mark == "⏟":
         if f.tex: tex_brace f size a p.mark
         else: annotated(a, wide f size p.mark a.width, scaled size 100, p.tag == "mover")
-    else: finish_atom f p size a b
+    else if b.id < 0: decorate f size p.level a p.mark
+    else: builtin::abort: "extra child in " + p.tag
 }
 my cancel_mark(f: metrics, size, a: box) = {
     my slash = glyph f size: find_slot "/"
@@ -1921,8 +1925,7 @@ my frame_rule(f: metrics, a: box) =
     my id = pair(pair horizontal 0 0 verticals 0 0, 0, 0, a.id, gap, 0)
     box {id:id,width:w,up:u,down:d,slot:(-1)}
 my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
-    if b.id < 0 and is_annotation p: decorate f size p.level a p.mark
-    else if b.id < 0:
+    if b.id < 0:
         case p.tag:
             "menclose" -> if p.mark == "box": frame_rule f a else: cancel_mark f size a
             "msqrt" -> radical(f, size, p.level == 0, a)
