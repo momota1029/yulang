@@ -248,6 +248,8 @@ import Yulang.DirectStages
 import Yulang.DirectStageRank
 import Yulang.JoinOrder
 import Yulang.PortFlags
+import Yulang.SingleTable
+import Yulang.ShortIndex
 import Yulang.ProjectionSupport
 import Yulang.OperandDemand
 import Yulang.LocalBlock

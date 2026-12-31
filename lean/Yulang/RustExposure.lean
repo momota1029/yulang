@@ -41,7 +41,7 @@ private def casesFor (pad : String) (positive : Bool) :=
   let endCase := if (plan positive .atom).isEmpty then "" else
       pad ++ "} else if !skip {\n" ++ steps .atom
   pad ++ "if let Some(arrow) = g.arrow_at(i) {\n" ++ steps .arrow ++
-  pad ++ "} else if let Some(&child) = g.lists.get(&i) {\n" ++ steps .child ++
+  pad ++ "} else if let Some(child) = g.list_center(i) {\n" ++ steps .child ++
   pad ++ "} else if let Some(&(_, child)) = g.variants.get(&i) {\n" ++ steps .child ++
   pad ++ "} else if let Some(fields) = g.products.get(&i) {\n" ++ steps .product ++
   endCase ++ pad ++ "}\n"
