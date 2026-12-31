@@ -395,7 +395,7 @@ impl Conditions {
             };
             if let Some(mode) = rows::Formatting::named(&name, binding.lib) {
                 binding.displays.push((input()?, mode));
-            } else if let Some(op) = catalog.operator_role(&name) {
+            } else if let Some(op) = catalog.operator_role(&name, goal) {
                 binding.operators.push((input()?, op));
             } else {
                 return Err(error(goal, Cause::Unknown(name)));

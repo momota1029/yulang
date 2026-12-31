@@ -37,7 +37,7 @@ pub(in super::super) struct Catalog {
     local_operations: HashMap<usize, Node>,
     // Source visibility belongs to the original declaration. Aliases
     // and re-exports may rename a family but do not widen its members.
-    authored: HashMap<u64, AuthoredAct>,
+    script_acts: HashMap<u64, ScriptAct>,
     pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
     // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
@@ -58,9 +58,10 @@ pub(in super::super) struct Catalog {
     return_rows: HashMap<usize, Box<[rows::Operation]>>,
 }
 
+// §2.2. The `our` operations and functions of an act in source.
 #[derive(Clone)]
-struct AuthoredAct {
-    band: usize,
+struct ScriptAct {
+    access: Access,
     operations: std::collections::HashSet<usize>,
     methods: std::collections::HashSet<String>,
 }
@@ -523,11 +524,11 @@ impl Catalog {
             let key = key.as_deref().unwrap_or(&name);
             self.register(&head, key, base, params.len())?
         };
-        if script_act && let Some(band) = self.modules.band(node) {
-            self.authored.insert(
+        if script_act {
+            self.script_acts.insert(
                 parent,
-                AuthoredAct {
-                    band,
+                ScriptAct {
+                    access: Access::Band(self.modules.bands.of(node)),
                     operations: Default::default(),
                     methods: Default::default(),
                 },
@@ -549,9 +550,9 @@ impl Catalog {
                 .first_child()
                 .is_some_and(|header| tokens(&header).any(|t| t.kind() == K::OurKw));
             if let Some(body) = body {
-                if band_local && let Some(access) = self.authored.get_mut(&parent) {
+                if band_local && let Some(act) = self.script_acts.get_mut(&parent) {
                     let id = pat.first_child().ok_or_else(|| unsupported(&pat))?;
-                    access.methods.insert(identifier(&id)?);
+                    act.methods.insert(identifier(&id)?);
                 }
                 if pat
                     .children()
@@ -763,8 +764,8 @@ impl Catalog {
                     self.local_operations
                         .insert(self.ops.len(), node.ancestors().last().unwrap());
                 }
-                if let Some(access) = self.authored.get_mut(&parent) {
-                    access.operations.insert(self.ops.len());
+                if let Some(act) = self.script_acts.get_mut(&parent) {
+                    act.operations.insert(self.ops.len());
                 }
             }
             self.ops.push(Signature {
@@ -977,7 +978,7 @@ impl Catalog {
             .names
             .get(name)
             .copied()
-            .filter(|(parent, _)| !self.authored.contains_key(parent));
+            .filter(|(parent, _)| !self.authored(*parent));
         if local.is_none() {
             match name {
                 "net_err" => return self.names.get(net::ERROR).copied(),
@@ -1064,7 +1065,7 @@ impl Catalog {
         let name = identifier(&op)?;
         let authored = self
             .family(&owner_id, &op)
-            .is_some_and(|(parent, _)| self.authored.contains_key(&parent));
+            .is_some_and(|(parent, _)| self.authored(parent));
         let written = if authored {
             // A resolved source family cannot fall back to a bundled
             // export when a member is absent or outside its band.
@@ -1123,18 +1124,25 @@ impl Catalog {
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
     }
 
+    /// Whether a program declares the act, rather than the library.
+    fn authored(&self, parent: u64) -> bool {
+        self.script_acts
+            .get(&parent)
+            .is_some_and(|act| matches!(act.access, Access::Band(Some(_))))
+    }
+
     fn operation_visible(&self, parent: u64, id: usize, site: &Node) -> bool {
         self.local_operations
             .get(&id)
             .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
-            && self.authored.get(&parent).is_none_or(|access| {
-                !access.operations.contains(&id) || self.modules.band(site) == Some(access.band)
+            && self.script_acts.get(&parent).is_none_or(|act| {
+                !act.operations.contains(&id) || act.access.reaches(site, &self.modules.bands)
             })
     }
 
     pub(super) fn method_visible(&self, parent: u64, name: &str, site: &Node) -> bool {
-        self.authored.get(&parent).is_none_or(|access| {
-            !access.methods.contains(name) || self.modules.band(site) == Some(access.band)
+        self.script_acts.get(&parent).is_none_or(|act| {
+            !act.methods.contains(name) || act.access.reaches(site, &self.modules.bands)
         })
     }
 

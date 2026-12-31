@@ -1352,12 +1352,12 @@ pub(super) fn operator(
     left: Id,
     right: Id,
     op: Infix,
-    site: u32,
+    (origin, site): (&Node, u32),
     order: Option<graph::Comparison>,
 ) -> Option<Id> {
     if let Some(order) = order {
         Some(g.comparison(left, right, order))
-    } else if op == Infix::Eq && d.attached.arithmetic("eq").is_none() {
+    } else if op == Infix::Eq && d.attached.arithmetic("eq", origin).is_none() {
         Some(g.comparison(left, right, graph::Comparison::Equality))
     } else {
         g.arithmetic(left, right, op, site)
@@ -1373,16 +1373,18 @@ fn ordinary_infix(d: &Driver<'_>, g: &mut Graph) -> Option<bool> {
             call.left,
             call.right,
             call.op,
-            call.site,
+            (&call.node, call.site),
             matches!(call.op, Infix::Less | Infix::Greater).then(|| {
                 let methods = d
                     .methods
                     .named(call.op.method().unwrap())
-                    .filter(|(owner, f)| d.shapes.contains_key(*owner) && f.visible_at(&call.node))
+                    .filter(|(owner, f)| {
+                        d.shapes.contains_key(*owner) && f.visible_at(&call.node, &d.attached.bands)
+                    })
                     .map(|(owner, _)| owner.clone())
                     .collect();
                 graph::Comparison::Order {
-                    site: Some(call.node),
+                    site: Some(call.node.clone()),
                     methods: Some(methods),
                 }
             }),
@@ -1514,11 +1516,11 @@ pub(super) fn solve_body(
             if dot.index.is_some() {
                 if (g.products.is_empty() || g.list_center(dot.value).is_some())
                     && d.attached
-                        .explicit_index()
+                        .explicit_index(&dot.node)
                         .is_none_or(|(_, c)| c.wrapper.is_none())
                 {
                     return dot
-                        .select_keyed(g, d.attached.explicit_index(), &d.attached)
+                        .select_keyed(g, d.attached.explicit_index(&dot.node), &d.attached)
                         .is_none();
                 }
                 return true;
@@ -1707,7 +1709,7 @@ pub(super) fn solve_body(
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
                 && let Some(method) = d.methods.get(owner, call.op.method()?)
-                && method.visible_at(&call.node)
+                && method.visible_at(&call.node, &d.attached.bands)
             {
                 g.enter_module(&call.node);
                 let method = schedule.reference(g, locals, call.owner, method, None)?;
@@ -1728,7 +1730,8 @@ pub(super) fn solve_body(
             && dots.iter().any(|dot| {
                 dot.index.is_some()
                     || matches!(&dot.key, Field::Name(name)
-                        if d.attached.fold_method(name) || d.fold_default(name).is_some())
+                        if d.attached.fold_method(name, &dot.node)
+                            || d.fold_default(name, &dot.node).is_some())
             });
         let mut companion = None;
         for mut dot in dots {
@@ -1908,13 +1911,13 @@ pub(super) fn solve_body(
                 continue;
             }
             if dot.index.is_some() {
-                dot.select_keyed(g, d.attached.explicit_index(), &d.attached)?;
+                dot.select_keyed(g, d.attached.explicit_index(&dot.node), &d.attached)?;
                 projected = true;
                 continue;
             }
             if let Some(owner) = solved.declared_owner(dot.value)
                 && let Some(method) = d.methods.get(owner, name)
-                && method.visible_at(&dot.node)
+                && method.visible_at(&dot.node, &d.attached.bands)
                 && (d.bundled.defining_scope(owner, &dot.node)
                     || schedule.candidate(method).is_some())
             {
@@ -1940,7 +1943,7 @@ pub(super) fn solve_body(
             if name == "debug"
                 && d.lib.standard_entry
                 && solved.constructor_value(dot.value)
-                && !d.attached.has(name)
+                && !d.attached.has(name, &dot.node)
             {
                 g.supply(dot.result, Bound::scalar(Base::Str));
                 g.include(dot.action, dot.now);
@@ -1965,8 +1968,8 @@ pub(super) fn solve_body(
                     && !matches!(owner.as_str(), "str" | "float" | "list" | "result" | "opt")
                     && (!d.bundled.has_structure(owner)
                         || solved.declared_owner(dot.value) == Some(owner))
-                    && f.visible_at(&dot.node)
-            }) && !d.attached.has(name)
+                    && f.visible_at(&dot.node, &d.attached.bands)
+            }) && !d.attached.has(name, &dot.node)
             {
                 if matches!(name.as_str(), "show" | "say")
                     && !d.effects.catalog.has_method_at(name, &dot.node)
@@ -1991,7 +1994,7 @@ pub(super) fn solve_body(
                             d.bundled.in_console(&f.body) && schedule.published(f).is_some()
                         }) && solved.declared_field(dot.value, "show").is_none()
                             && d.methods.get(owner, "show").is_none()
-                            && !d.attached.has("show")))
+                            && !d.attached.has("show", &dot.node)))
                 {
                     // There is no standard Display of a named record.
                     // The .say default delegates to .show; do not decide
@@ -2027,27 +2030,27 @@ pub(super) fn solve_body(
                     continue;
                 }
             }
-            let default = d.fold_default(name);
-            if default.is_some() || d.attached.fold_method(name) {
+            let default = d.fold_default(name, &dot.node);
+            if default.is_some() || d.attached.fold_method(name, &dot.node) {
                 // A previous projection in this wave can still reveal a
                 // nominal override. Only select the role once it settles.
                 folds.push((dot, default));
                 continue;
             }
-            if (d.attached.index_method(name) || d.attached.has(name))
+            if (d.attached.index_method(name, &dot.node) || d.attached.has(name, &dot.node))
                 && (!ordinary_method(d, name, &dot.node)
                     // A method of some other nominal type cannot be a
                     // candidate for this statically known scalar.
                     || (d.attached.scalar_methods.enabled()
                         && solved.receiver_bound(dot.value).scalars.sole_atom().is_some_and(|b| {
-                            let role = d.attached.signature(name).map_or(attached::INDEX, |(r, _)| r.id);
+                            let role = d.attached.signature(name, &dot.node).map_or(attached::INDEX, |(r, _)| r.id);
                             d.attached.scalar_methods.has_receiver(b, role)
                         })))
             {
-                let signature = if d.attached.index_method(name) {
+                let signature = if d.attached.index_method(name, &dot.node) {
                     None
                 } else {
-                    let Some(role) = d.attached.signature(name) else {
+                    let Some(role) = d.attached.signature(name, &dot.node) else {
                         schedule.invalid = Some(
                             d.locate(&dot.node, error(&dot.node, Cause::Ambiguous(name.clone()))),
                         );
@@ -2059,7 +2062,7 @@ pub(super) fn solve_body(
                 projected = true;
                 continue;
             }
-            if let Some(op) = d.attached.arithmetic(name) {
+            if let Some(op) = d.attached.arithmetic(name, &dot.node) {
                 arithmetic.push((dot, op));
                 continue;
             }
@@ -2503,11 +2506,11 @@ fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {
 fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     name == "throw"
         || formatting_role(d, name).is_some()
-        || d.fold_default(name).is_some()
-        || d.attached.fold_method(name)
-        || d.attached.index_method(name)
-        || d.attached.arithmetic(name).is_some()
-        || d.attached.has(name)
+        || d.fold_default(name, site).is_some()
+        || d.attached.fold_method(name, site)
+        || d.attached.index_method(name, site)
+        || d.attached.arithmetic(name, site).is_some()
+        || d.attached.has(name, site)
         || ordinary_method(d, name, site)
 }
 

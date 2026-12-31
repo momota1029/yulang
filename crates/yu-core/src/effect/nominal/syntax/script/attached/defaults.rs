@@ -51,14 +51,15 @@ impl Driver<'_> {
                     .transpose()
                     .map_err(|e| self.locate(&m.pattern, e))?;
                 match self.default_contract(&sig, &m.receiver, argument.as_deref(), &m.expr) {
-                    Ok(contract) => {
+                    Ok(mut contract) => {
+                        contract.access = member_access(&m.pattern, &self.attached.bands);
                         let role = self.attached.roles.get_mut(&sig.name).unwrap();
                         role.methods.insert(m.name.clone(), contract);
                         self.attached
                             .methods
                             .entry(m.name)
-                            .and_modify(|slot| *slot = None)
-                            .or_insert_with(|| Some(sig.name.clone()));
+                            .or_default()
+                            .push(sig.name.clone());
                     }
                     Err(e) => {
                         failure.get_or_insert_with(|| self.locate(&m.expr, e));

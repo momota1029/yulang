@@ -141,7 +141,8 @@ impl Imports {
         &mut self,
         lib: &Prelude,
         node: &Node,
-        owners: &HashMap<String, HashMap<String, String>>,
+        owners: &super::super::script::result_members::Keys,
+        bands: &super::super::access::Bands,
     ) -> Result<bool, Diagnostic> {
         let Request {
             names,
@@ -156,6 +157,11 @@ impl Imports {
         let Some(keys) = owners.get(owner) else {
             return Ok(false);
         };
+        let keys: HashMap<_, _> = keys
+            .iter()
+            .filter(|(_, (_, access))| access.reaches(node, bands))
+            .map(|(name, (key, _))| (name.clone(), key.clone()))
+            .collect();
         named_imports(node, single, end, |name, alias| {
             let key = keys
                 .get(&name)
@@ -164,7 +170,7 @@ impl Imports {
             self.bind_as(node, name, alias, key)
         })?;
         if let Some(glob) = glob {
-            self.open_glob(lib, keys.clone(), &glob)?;
+            self.open_glob(lib, keys, &glob)?;
         }
         Ok(true)
     }

@@ -32,6 +32,8 @@ fn change() -> Plan {
 
 fn window(first: i64, len: usize) -> Window {
     let mut w = Window {
+        offset: 0,
+        reaches_end: true,
         first,
         len,
         finite: true,

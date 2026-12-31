@@ -43,7 +43,7 @@ impl Checked {
             }
             let decl = k.declaration.as_ref()?;
             if decl.unary.is_some() {
-                if !Arc::ptr_eq(decl, d.attached.join_inline()?.0) {
+                if !Arc::ptr_eq(decl, d.attached.join_inline(item)?.0) {
                     return None;
                 }
                 join = Some(decl.clone());
@@ -53,7 +53,7 @@ impl Checked {
             name: name.clone(),
             scheme: s.clone(),
             slots: Slots::read(d, item, doc, index)
-                .and_then(|(x, keys)| x.matches(d, s, &keys).then_some(x)),
+                .and_then(|(x, keys)| x.matches(d, s, item, &keys).then_some(x)),
             join,
         })
     }
@@ -83,10 +83,10 @@ impl Checked {
         ))
     }
 
-    fn valid(&self, d: &Driver<'_>) -> bool {
+    fn valid(&self, d: &Driver<'_>, item: &Node) -> bool {
         self.join.as_ref().is_none_or(|sig| {
             d.attached
-                .join_inline()
+                .join_inline(item)
                 .is_some_and(|(current, _)| current == sig)
         })
     }
@@ -103,7 +103,7 @@ impl Revision<'_> {
             return d.check_root(item, Some(index));
         };
         if let Some(old) = self.old.quotes.get(&index)
-            && old.valid(d)
+            && old.valid(d, item)
         {
             let mut patch = None;
             let checked = if let Some(Change::Text(token)) = &self.change {

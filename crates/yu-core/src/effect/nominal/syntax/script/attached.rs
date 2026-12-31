@@ -47,6 +47,13 @@ pub(in super::super) use arithmetic::operator_contract;
 pub(in super::super) use fold::fold_contract;
 pub(super) use fold::{FoldType, Item, Traversal};
 
+// The keyword of a member stands before its pattern.
+fn member_access(pattern: &Node, bands: &Bands) -> Access {
+    pattern
+        .parent()
+        .map_or(Access::Open, |header| Access::declared(&header, bands))
+}
+
 // One shared index for the solver. Layouts contain declaration IDs only,
 // so a role returning its own receiver does not create an Arc cycle.
 pub(super) type OutputLayouts = Rc<HashMap<usize, (Arc<str>, Arc<Layout>)>>;
@@ -68,8 +75,10 @@ pub(super) struct Catalog {
     // collection can still update a layout in place.
     layout_names: Vec<Arc<str>>,
     pub projected_fields: HashSet<String>,
-    // None records a collision, to be diagnosed at the method use.
-    methods: super::super::modules::NameMap<Option<String>>,
+    pub bands: Bands,
+    // Every role with a member of this name. A collision between those
+    // that a use can see is diagnosed there.
+    methods: super::super::modules::NameMap<Vec<String>>,
     fold: bool,
     pub standard_display: bool,
     pub index: bool,
@@ -501,9 +510,29 @@ impl Catalog {
             .then_some(signature)
     }
 
-    pub fn signature(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
-        let role = self.roles.get(self.methods.get(method)?.as_ref()?)?;
-        Some((&role.signature, role.methods.get(method)?))
+    // §2.2. The members of this name that a use at `site` can select.
+    fn visible(&self, method: &str, site: &Node) -> impl Iterator<Item = (&Role, &Contract)> {
+        self.methods
+            .get(method)
+            .into_iter()
+            .flatten()
+            .filter_map(move |name| {
+                let role = self.roles.get(name)?;
+                let contract = role.methods.get(method)?;
+                contract
+                    .access
+                    .reaches(site, &self.bands)
+                    .then_some((role, contract))
+            })
+    }
+
+    pub fn signature(&self, method: &str, site: &Node) -> Option<(&Arc<Signature>, &Contract)> {
+        let mut found = self.visible(method, site);
+        let (role, contract) = found.next()?;
+        found
+            .next()
+            .is_none()
+            .then_some((&role.signature, contract))
     }
 
     pub(super) fn names_role(&self, name: &str) -> bool {
@@ -514,17 +543,17 @@ impl Catalog {
         self.type_roles.has_block_output()
             && !self.roles.contains_key("Render")
             && !self.type_roles.contains("Render")
-            && !self.has("render")
+            && !self.methods.contains_key("render")
     }
 
-    pub fn renderer(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
+    pub fn renderer(&self, method: &str, site: &Node) -> Option<(&Arc<Signature>, &Contract)> {
         let (name, field) = match method {
             "render_inline" => ("RenderInline", "inline"),
             "render_block" => ("RenderBlock", "block"),
             "render" => ("Render", "block"),
             _ => return None,
         };
-        self.signature(method).filter(|(role, _)| {
+        self.signature(method, site).filter(|(role, _)| {
             role.name == name
                 && role
                     .projection
@@ -535,14 +564,14 @@ impl Catalog {
 
     // Both a call and a where clause recognize the same derived
     // dictionary. Only the call may evaluate the manuscript.
-    fn manuscript_renderer(&self) -> Option<&Signature> {
-        let (role, contract) = self.renderer("render")?;
+    fn manuscript_renderer(&self, site: &Node) -> Option<&Signature> {
+        let (role, contract) = self.renderer("render", site)?;
         (!contract.projected_pair && contract.slots.len() == 1 && role.unary.is_none())
             .then_some(role)
     }
 
-    pub fn join_inline(&self) -> Option<(&Arc<Signature>, &Contract)> {
-        self.signature("join_inline").filter(|(role, c)| {
+    pub fn join_inline(&self, site: &Node) -> Option<(&Arc<Signature>, &Contract)> {
+        self.signature("join_inline", site).filter(|(role, c)| {
             c.projected_pair
                 && role.name == "JoinInline"
                 && role
@@ -552,15 +581,15 @@ impl Catalog {
         })
     }
 
-    pub fn explicit_index(&self) -> Option<(&Arc<Signature>, &Contract)> {
-        self.signature("index")
+    pub fn explicit_index(&self, site: &Node) -> Option<(&Arc<Signature>, &Contract)> {
+        self.signature("index", site)
             .filter(|(role, _)| role.name == "Index")
     }
 
-    pub fn index_method(&self, name: &str) -> bool {
+    pub fn index_method(&self, name: &str, site: &Node) -> bool {
         self.index
             && name == "index"
-            && !self.methods.contains_key(name)
+            && !self.has(name, site)
             && self
                 .roles
                 .get("Index")
@@ -729,6 +758,7 @@ impl Catalog {
             }
             let method = identifier(&field)?;
             let mut declared = Contract::signature(effects, &sig, &result, &rows)?;
+            declared.access = member_access(&pat, &self.bands);
             declared.wrapper = wrapper;
             declared.projected_pair = pair;
             declared.receiver_result = receiver_result;
@@ -749,10 +779,7 @@ impl Catalog {
             if methods.insert(method.clone(), declared).is_some() {
                 return Err(error(&field, Cause::Duplicate(method)));
             }
-            self.methods
-                .entry(method)
-                .and_modify(|slot| *slot = None)
-                .or_insert_with(|| Some(name.clone()));
+            self.methods.entry(method).or_default().push(name.clone());
         }
         for (i, decl) in outputs.iter().enumerate() {
             if !methods.values().any(|c| c.slots.contains(&i)) {
@@ -793,12 +820,15 @@ impl Catalog {
             .is_none_or(|p| self.type_roles.lookup(p, owner, site).is_ok())
     }
 
-    pub fn method_names(&self) -> impl Iterator<Item = &str> {
-        self.methods.keys().map(String::as_str)
+    pub fn method_names(&self, site: &Node) -> impl Iterator<Item = &str> {
+        self.methods
+            .keys()
+            .map(String::as_str)
+            .filter(|name| self.has(name, site))
     }
 
-    pub fn has(&self, method: &str) -> bool {
-        self.methods.contains_key(method)
+    pub fn has(&self, method: &str, site: &Node) -> bool {
+        self.visible(method, site).next().is_some()
     }
 
     pub fn keyed_receiver(&self, value: &Data) -> bool {
@@ -814,7 +844,7 @@ impl Catalog {
         key: &Data,
         site: &Node,
     ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
-        self.select_with(Keyed::Record(owner), method, key, site, None)
+        self.select_with(Keyed::Record(owner), (method, site), key, site, None)
     }
 
     fn input_key(&self, key: &Data, list: Option<Upper>, site: &Node) -> Check<InputKey> {
@@ -834,28 +864,31 @@ impl Catalog {
         })
     }
 
+    // `named` spells the member. A delegated call has its own spelling,
+    // while an issue is still reported for the whole call at `site`.
     fn select_with(
         &self,
         owner: Keyed<&str>,
-        method: &str,
+        (method, named): (&str, &Node),
         key: &Data,
         site: &Node,
         list: Option<Upper>,
     ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
-        let role = if self.index_method(method) {
-            "Index"
+        let declaration = if self.index_method(method, named) {
+            self.roles
+                .get("Index")
+                .ok_or_else(|| error(site, Cause::Unknown("Index".into())))?
         } else {
-            self.methods
-                .get(method)
-                .ok_or_else(|| error(site, Cause::Unknown(method.into())))?
-                .as_deref()
-                .ok_or_else(ambiguous)?
+            let mut found = self.visible(method, named).map(|(role, _)| role);
+            let role = found
+                .next()
+                .ok_or_else(|| error(site, Cause::Unknown(method.into())))?;
+            if found.next().is_some() {
+                return Err(ambiguous());
+            }
+            role
         };
-        let declaration = self
-            .roles
-            .get(role)
-            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?;
         // The callee receives the entire value. Only the parameter
         // column named by its signature participates in selection.
         let contract = declaration
@@ -885,7 +918,7 @@ impl Catalog {
         }
         .map_err(|e| match e {
             Selection::Ambiguous => ambiguous(),
-            _ => error(site, Cause::Unknown(role.into())),
+            _ => error(site, Cause::Unknown(declaration.signature.name.clone())),
         })?;
         selected
             .bodies

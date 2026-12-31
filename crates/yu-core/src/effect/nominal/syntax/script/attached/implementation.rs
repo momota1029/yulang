@@ -584,7 +584,7 @@ impl Catalog {
                 return Err(unsupported(&pat));
             }
             let label = identifier(&method)?;
-            let Some(declared) = role.methods.get(&label) else {
+            let Some(declared) = role.member(&label, &method, &self.bands) else {
                 return Err(error(&method, Cause::Unknown(label)));
             };
             let body = rhs.ok_or_else(|| unsupported(&pat))?;
@@ -683,6 +683,14 @@ impl Catalog {
 }
 
 impl Role {
+    // §2.2 and §6.2. An impl cannot name a member that its band does not
+    // see. The body of a default comes from the declaring band.
+    fn member(&self, name: &str, site: &Node, bands: &Bands) -> Option<&Contract> {
+        self.methods
+            .get(name)
+            .filter(|contract| contract.access.reaches(site, bands))
+    }
+
     fn answers(
         &self,
         catalog: &Catalog,
@@ -841,8 +849,7 @@ impl Catalog {
             let receiver = receiver_name(&this, argument_name)?;
             let label = identifier(&method)?;
             let declared = role
-                .methods
-                .get(&label)
+                .member(&label, &method, &self.bands)
                 .ok_or_else(|| error(&method, Cause::Unknown(label.clone())))?;
             let second = if declared.projected_pair {
                 let tail = parts

@@ -6,10 +6,11 @@ act label:
     our posted: (str, str) -> ()
 
 // One instance per name in its declaring file. The projection substitutes
-// target in identifiers and literals and keeps register private.
+// target in identifiers and literals. It renames register to a name that a
+// program cannot write, so only a labelled block calls it.
 act target:
-    our post: str -> ()
-    our register() = catch target::post(label::named()):
+    pub post: str -> ()
+    pub register() = catch target::post(label::named()):
         target::post text, k -> { label::posted ("target", text); k() }
         v -> v
-    our get() = layout::reference "target"
+    pub get() = layout::reference "target"

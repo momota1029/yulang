@@ -42,7 +42,7 @@ impl Cache {
         if old.start != n.text_range().start() || old.owner != owner || old.depth != d.depth {
             return None;
         }
-        format.text(d, "render_inline")?;
+        format.text(d, "render_inline", n)?;
         let count = old.code.len().div_ceil(2);
         let (mut first, mut len, mut k) = (0, count, edit.index);
         if k >= count {

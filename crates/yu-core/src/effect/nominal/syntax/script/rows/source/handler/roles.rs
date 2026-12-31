@@ -67,12 +67,12 @@ impl<'a> Source<'a, '_> {
         value: Id,
     ) -> Option<(&'a Contract, &'a attached::UnaryInstance)> {
         let Field::Name(name) = key else { return None };
-        let (role, contract) = self.d.attached.signature(name)?;
+        let (role, contract) = self.d.attached.signature(name, field)?;
         if role.unary.is_none() || contract.projected_pair || contract.wrapper.is_some() {
             return None;
         }
         let instance = self.g.closed_instance(value, role)?;
-        if !uncontested(self.d, name)
+        if !uncontested(self.d, name, field)
             || self.d.local_library_field(name, field)
             || self.d.attached.inherited(&role.name).next().is_some()
             || self
@@ -99,9 +99,9 @@ pub(super) fn uniform<'a>(
     let Field::Name(name) = &first.key else {
         return None;
     };
-    let signature = d.attached.signature(name)?;
+    let signature = d.attached.signature(name, &first.node)?;
     if first.index.is_some()
-        || !uncontested(d, name)
+        || !uncontested(d, name, &first.node)
         || !g.spreads.is_empty()
         || !g.defaults.is_empty()
         || !g.pending_calls.is_empty()
@@ -123,14 +123,14 @@ pub(super) fn uniform<'a>(
 
 // Reject even potentially visible competitors. Neither the result nor
 // the number of implementations establishes priority over a field.
-fn uncontested(d: &Driver<'_>, name: &str) -> bool {
+fn uncontested(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     !matches!(
         name,
         "get" | "run" | "update" | "throw" | "debug" | "show" | "index"
     ) && !d.attached.projected_fields.contains(name)
-        && !d.attached.fold_method(name)
-        && d.fold_default(name).is_none()
-        && d.attached.arithmetic(name).is_none()
+        && !d.attached.fold_method(name, site)
+        && d.fold_default(name, site).is_none()
+        && d.attached.arithmetic(name, site).is_none()
         && d.methods.named(name).next().is_none()
         && !d
             .interfaces

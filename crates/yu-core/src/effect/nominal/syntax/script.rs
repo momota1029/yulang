@@ -1,5 +1,6 @@
 //! Specialize closed scripts with known product shapes into ordered
 //! UnionFlow cells. The host only sees committed output and root slots.
+use super::access::{Access, Bands};
 use super::{
     Cause, Diagnostic, K, Node, Prelude, error, has_tokens, identifier, identifier_text,
     identifier_token, one, plain_identifier, spellings, tokens, unsupported,
@@ -903,6 +904,7 @@ impl Prelude {
         d.attached.aliases = aliases;
         if let Some(link) = link {
             d.attached.annotations = link.annotations.clone();
+            d.attached.bands = link.bands.clone();
         }
         // The suspended tail can affect arbitrary earlier roots. The
         // expression cache does not yet track this backwards dependency.

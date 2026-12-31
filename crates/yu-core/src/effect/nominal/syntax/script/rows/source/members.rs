@@ -291,11 +291,11 @@ fn complete(
             names.insert(name.as_str());
         }
     }
-    names.extend(d.attached.method_names());
+    names.extend(d.attached.method_names(site));
     names.extend(
         d.lib
             .fold_defaults()
-            .filter(|n| d.fold_default(n).is_some()),
+            .filter(|n| d.fold_default(n, site).is_some()),
     );
     names.extend(
         d.effects
@@ -303,16 +303,16 @@ fn complete(
             .method_names()
             .filter(|name| d.effects.catalog.has_method_at(name, site)),
     );
-    if d.attached.fold_method("fold") {
+    if d.attached.fold_method("fold", site) {
         names.insert("fold");
     }
-    if d.attached.index_method("index") {
+    if d.attached.index_method("index", site) {
         names.insert("index");
     }
     names.extend(
         ["add", "sub", "mul", "div", "eq"]
             .into_iter()
-            .filter(|n| d.attached.arithmetic(n).is_some()),
+            .filter(|n| d.attached.arithmetic(n, site).is_some()),
     );
     names.insert("show");
     if d.lib.standard_entry {

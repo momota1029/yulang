@@ -69,6 +69,9 @@ role Doc 'r:
 ```
 
 - `role` も companion module を作る。
+- `pub role` でも、`our` の member は同じ `band` の内側でだけ使える（[章2.2](02-declarations.md)、確定、2026-12-31 のユーザー決定）。
+  receiver の無い member にも当てはまる。`where` で `role` を要求した関数の中でも同じで、別の `band` では `pub` の member だけを呼べる。
+  見えない member は候補に入らず、同じ名前の member を持つ別の `role` と曖昧にならない。
 
 出典: `main:web/docs/ja/reference/structs.md` §Role
 
@@ -103,7 +106,10 @@ impl Index str int:
 - role 名の直後の型が最初の型引数を埋め、後ろの型が残りを埋める。
 - `impl` の本体は `:` または `{` で始まる。本体を省くと、`;`、同じか浅い字下げへの改行、またはファイル末尾で宣言が終わる。深い字下げへの改行は通常の継続規則に従い、head の続きを読む。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
 - `impl` の中の `our` が候補として公開される。`my` は `impl` の中の helper。
+  候補の method を選べる範囲は、`impl` に書いた語ではなく、`role` の側の member の可視性で決まる（[章2.2](02-declarations.md)）。
 - 足りない method、role にない method は検査で報告される。
+  別の `band` の `role` を実装するとき、見えない member は role にないものとして扱う。default があればそれを使い、上書きはできない。
+  default のない `our` の member を持つ `role` は、別の `band` では実装できない。別の `band` に実装させる member には `pub` を付ける〔仮採用、2026-12-31〕。
 - `struct` の `with:` の中にも `impl` を書ける。その場合、外側の struct が role の最初の型引数として前に足される。
 
 ```yuami

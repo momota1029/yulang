@@ -196,7 +196,7 @@ impl Driver<'_> {
         site: &Node,
         public: &exports::Public,
     ) -> Check<()> {
-        self.stored.index_visible = self.attached.index_method("index");
+        self.stored.index_visible = self.attached.index_method("index", site);
         if self.stored.uses.is_empty() {
             return Ok(());
         }

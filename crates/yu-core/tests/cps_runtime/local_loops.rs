@@ -8,6 +8,8 @@ mod forward;
 mod long;
 #[path = "local_loops/ordered.rs"]
 mod ordered;
+#[path = "local_loops/resumed.rs"]
+mod resumed;
 
 #[test]
 fn signed_division_preserves_truncation_and_widens_at_the_operation() {
