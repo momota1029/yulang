@@ -43,7 +43,9 @@ impl Catalog {
                 let cause = match self.roles.get(name) {
                     Some(r) if r.signature.unary.is_some() => return None,
                     Some(_) => Cause::Arity,
-                    None if self.operator_role(name).is_some() => return Some(unsupported(node)),
+                    None if self.operator_role(name, node).is_some() => {
+                        return Some(unsupported(node));
+                    }
                     None => Cause::Unknown(name.clone()),
                 };
                 Some(error(node, cause))

@@ -128,7 +128,11 @@ impl<'a> Values<'a, '_> {
         let (first, rest) = path.split_first()?;
         let (owner, leaf) = linked::member(name, first.clone(), rest.iter().cloned()).ok()?;
         let name = identifier(&leaf).ok()?;
-        if let Some(sig) = d.attached.results.member(&owner, &name) {
+        if let Some(sig) = d
+            .attached
+            .results
+            .member(&owner, &name, head, &d.attached.bands)
+        {
             return Some(Qualified::Member(ValuePrefix::new(
                 sig.inputs.iter().map(|_| true),
             )));

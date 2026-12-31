@@ -213,6 +213,7 @@ pub(super) struct Receiver {
     pub owner: String,
     pub inherited: Box<[attached::FixedReceiver]>,
     private: Option<Node>,
+    access: Access,
 }
 
 impl Definition {
@@ -271,12 +272,15 @@ impl Definition {
     }
 
     // §2.2. A private companion method is selectable only inside that
-    // companion, including nested expressions and delayed calls.
-    pub(super) fn visible_at(&self, site: &Node) -> bool {
-        self.receiver
-            .as_ref()
-            .and_then(|r| r.private.as_ref())
-            .is_none_or(|scope| site.ancestors().any(|node| &node == scope))
+    // companion, including nested expressions and delayed calls. An `our`
+    // method is selectable in the files of its band.
+    pub(super) fn visible_at(&self, site: &Node, bands: &Bands) -> bool {
+        self.receiver.as_ref().is_none_or(|r| {
+            r.access.reaches(site, bands)
+                && r.private
+                    .as_ref()
+                    .is_none_or(|scope| site.ancestors().any(|node| &node == scope))
+        })
     }
 }
 
@@ -904,7 +908,7 @@ impl Driver<'_> {
     ) -> Check<()> {
         let (method, def) =
             self.binding(&mut Env::at(position), binding, Some((name, inherited)))?;
-        if name.is_empty() && self.attached.has(&method) {
+        if name.is_empty() && self.attached.has(&method, binding) {
             return Err(error(binding, Cause::Ambiguous(method)));
         }
         let Data::Function(f) = def else {
@@ -1123,13 +1127,20 @@ impl Driver<'_> {
                 .next()
                 .filter(|n| n.kind() == K::PatternFieldTail)
                 .ok_or_else(|| unsupported(pattern))?;
+            let private = tokens(&syntax.head).any(|t| t.kind() == K::MyKw);
+            let scope = node
+                .ancestors()
+                .find(|n| matches!(n.kind(), K::DeclarationCompanion | K::ImplDeclaration));
             Some(Receiver {
                 inherited: inherited.into(),
-                private: if tokens(&syntax.head).any(|t| t.kind() == K::MyKw) {
-                    node.ancestors()
-                        .find(|n| n.kind() == K::DeclarationCompanion)
-                } else {
-                    None
+                private: scope.as_ref().filter(|_| private).cloned(),
+                // §6.2. The role settles who can select the member that an
+                // impl supplies, not the keyword written in the impl.
+                access: match &scope {
+                    Some(n) if !private && n.kind() == K::DeclarationCompanion => {
+                        Access::declared(&syntax.head, &self.attached.bands)
+                    }
+                    _ => Access::Open,
                 },
                 owner: owner.into(),
                 name: std::mem::replace(&mut name, identifier(&field)?),

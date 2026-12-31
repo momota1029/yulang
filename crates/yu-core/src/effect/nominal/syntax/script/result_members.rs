@@ -16,8 +16,14 @@ pub(super) struct Catalog {
 struct Role {
     declaration: Node,
     parameters: Arc<[String]>,
-    signatures: HashMap<String, Arc<Signature>>,
+    members: HashMap<String, Member>,
     mixed: bool,
+}
+
+#[derive(Clone)]
+struct Member {
+    access: Access,
+    signature: Arc<Signature>,
 }
 
 #[cfg_attr(
@@ -80,8 +86,18 @@ impl Catalog {
         self.roles.is_empty()
     }
 
-    pub fn member(&self, owner: &str, name: &str) -> Option<&Arc<Signature>> {
-        self.roles.get(owner)?.signatures.get(name)
+    pub fn member(
+        &self,
+        owner: &str,
+        name: &str,
+        site: &Node,
+        bands: &Bands,
+    ) -> Option<&Arc<Signature>> {
+        let member = self.roles.get(owner)?.members.get(name)?;
+        member
+            .access
+            .reaches(site, bands)
+            .then_some(&member.signature)
     }
 
     pub fn imported(
@@ -100,7 +116,7 @@ impl Catalog {
         };
         Ok(key
             .and_then(|k| k.rsplit_once("::"))
-            .and_then(|(owner, short)| self.member(owner, short)))
+            .and_then(|(owner, short)| self.member(owner, short, site, &d.attached.bands)))
     }
 
     pub fn value(&self, i: usize) -> &Data {
@@ -188,17 +204,18 @@ impl Driver<'_> {
         {
             return Ok(());
         }
-        let keys = member_keys(roles)?;
+        let keys = member_keys(roles, &self.attached.bands)?;
         if keys.is_empty() {
             return Ok(());
         }
         for item in std::mem::take(statements) {
             if item.kind() == K::UseDeclaration
-                && self
-                    .attached
-                    .results
-                    .imports
-                    .companion(self.lib, &item, &keys)?
+                && self.attached.results.imports.companion(
+                    self.lib,
+                    &item,
+                    &keys,
+                    &self.attached.bands,
+                )?
             {
                 continue;
             }
@@ -242,6 +259,7 @@ impl Driver<'_> {
         let mut signatures = HashMap::new();
         for (item, pat) in members {
             let label = name(&pat)?;
+            let access = Access::declared(&child(&item, K::BindingHeader)?, &self.attached.bands);
             if item.children().any(|n| n.kind() == K::BindingBody) {
                 return Err(unsupported(&item));
             }
@@ -267,21 +285,22 @@ impl Driver<'_> {
             } else {
                 Vec::new()
             };
-            let sig = Signature {
+            let signature = Arc::new(Signature {
                 name: format!("{owner}::{label}"),
                 parameters: parameters.clone(),
                 inputs,
                 result,
                 effects: attached::Row::Fixed(effects.into()),
-            };
-            if signatures.insert(label.clone(), Arc::new(sig)).is_some() {
+            });
+            let member = Member { access, signature };
+            if signatures.insert(label.clone(), member).is_some() {
                 return Err(error(&pat, Cause::Duplicate(label)));
             }
         }
         let entry = Role {
             declaration: role.clone(),
             parameters,
-            signatures,
+            members: signatures,
             mixed,
         };
         if self
@@ -326,7 +345,7 @@ impl Driver<'_> {
             return Err(error(&head, Cause::Arity));
         }
         kinds::implementation(self, &role.declaration, &head)?;
-        let mut pending = role.signatures.clone();
+        let mut pending = role.members.clone();
         for stmt in acts::statements(&block) {
             let Some((node, pat)) = binding(&stmt) else {
                 if signature_only {
@@ -337,7 +356,9 @@ impl Driver<'_> {
             let label = name(&pat)?;
             let signature = pending
                 .remove(&label)
-                .ok_or_else(|| error(&pat, Cause::Unknown(label.clone())))?;
+                .filter(|m| m.access.reaches(item, &self.attached.bands))
+                .ok_or_else(|| error(&pat, Cause::Unknown(label.clone())))?
+                .signature;
             if !modules::function(&node) {
                 return Err(error(&pat, Cause::Arity));
             }
@@ -427,20 +448,27 @@ impl Data {
     }
 }
 
-pub(in super::super) fn member_keys(
-    roles: &[Node],
-) -> Check<HashMap<String, HashMap<String, String>>> {
+/// The members of each role that has some without a receiver.
+pub(in super::super) type Keys = HashMap<String, HashMap<String, (String, Access)>>;
+
+pub(in super::super) fn member_keys(roles: &[Node], bands: &Bands) -> Check<Keys> {
     let mut keys = HashMap::new();
     for role in roles.iter().filter(|n| n.kind() == K::RoleDeclaration) {
         let Some(block) = role.last_child() else {
             continue;
         };
-        for (_, pat) in acts::statements(&block).filter_map(|s| binding(&s)) {
+        for (item, pat) in acts::statements(&block).filter_map(|s| binding(&s)) {
             let owner = identifier(&child(role, K::TypeExpression)?)?;
             let member = name(&pat)?;
             keys.entry(owner.clone())
                 .or_insert_with(HashMap::new)
-                .insert(member.clone(), format!("{owner}::{member}"));
+                .insert(
+                    member.clone(),
+                    (
+                        format!("{owner}::{member}"),
+                        Access::declared(&child(&item, K::BindingHeader)?, bands),
+                    ),
+                );
         }
     }
     Ok(keys)

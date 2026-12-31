@@ -76,8 +76,8 @@ pub(in super::super) enum Item {
 impl<'lib> Driver<'lib> {
     // The bundled Fold default is an exact forwarding definition.
     // Both dispatch paths apply the same resolved function to the receiver.
-    pub(in super::super) fn fold_default(&self, name: &str) -> Option<&'lib str> {
-        if !self.attached.fold || self.attached.methods.contains_key(name) {
+    pub(in super::super) fn fold_default(&self, name: &str, site: &Node) -> Option<&'lib str> {
+        if !self.attached.fold || self.attached.has(name, site) {
             return None;
         }
         let path = self.lib.fold_default(name)?;
@@ -94,8 +94,8 @@ impl Catalog {
         self.fold = true;
     }
 
-    pub(in super::super) fn fold_method(&self, name: &str) -> bool {
-        name == "fold" && self.fold && !self.methods.contains_key(name)
+    pub(in super::super) fn fold_method(&self, name: &str, site: &Node) -> bool {
+        name == "fold" && self.fold && !self.has(name, site)
     }
 
     pub(in super::super) fn fold_item(&self, owner: &str) -> Option<(usize, &Item)> {

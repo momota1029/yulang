@@ -103,7 +103,7 @@ impl Link {
         let mut unopened = Vec::new();
         // A module merges with the companion of the enum that it names.
         let mut both = Vec::new();
-        let keys = super::super::script::result_members::member_keys(&self.headers)?;
+        let keys = super::super::script::result_members::member_keys(&self.headers, &self.bands)?;
         for site in pending {
             let node = site.node.clone();
             let owner = site.owner;
@@ -116,11 +116,12 @@ impl Link {
                 && self
                     .lexical_module(self.import_start(owner, &node), name)
                     .is_none()
-                && self
-                    .result_imports
-                    .entry(owner)
-                    .or_default()
-                    .companion(lib, &node, &keys)?
+                && self.result_imports.entry(owner).or_default().companion(
+                    lib,
+                    &node,
+                    &keys,
+                    &self.bands,
+                )?
             {
                 continue;
             }

@@ -14,8 +14,9 @@ impl Catalog {
         d: &Driver<'_>,
         owner: &str,
         method: &str,
+        site: &Node,
     ) -> Option<Rc<TextMember>> {
-        let (role, contract) = self.renderer(method)?;
+        let (role, contract) = self.renderer(method, site)?;
         if contract.wrapper.is_some() || role.unary.is_some() {
             return None;
         }
@@ -40,9 +41,10 @@ impl Catalog {
         &self,
         d: &Driver<'_>,
         owner: &str,
+        site: &Node,
     ) -> Option<Rc<TextMember>> {
         let layout = self.layouts.get(owner)?;
-        let (join, _) = self.join_inline()?;
+        let (join, _) = self.join_inline(site)?;
         if self.inherited(&join.name).next().is_some() {
             return None;
         }

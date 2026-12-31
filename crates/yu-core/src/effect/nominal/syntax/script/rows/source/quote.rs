@@ -208,9 +208,9 @@ impl Source<'_, '_> {
             Draw::Block | Draw::Blocks => "render_block",
         };
         let signature = if draw == Draw::Join {
-            self.d.attached.join_inline()
+            self.d.attached.join_inline(site)
         } else {
-            self.d.attached.renderer(method)
+            self.d.attached.renderer(method, site)
         };
         let Some(signature) = signature else {
             self.schedule.invalid = Some(self.d.locate(site, unsupported(site)));

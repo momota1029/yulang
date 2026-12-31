@@ -71,19 +71,19 @@ impl Catalog {
         self.num = true;
     }
 
-    pub(super) fn operator_role(&self, name: &str) -> Option<Arithmetic> {
-        let op = self.arithmetic(&name.to_ascii_lowercase())?;
+    pub(super) fn operator_role(&self, name: &str, site: &Node) -> Option<Arithmetic> {
+        let op = self.arithmetic(&name.to_ascii_lowercase(), site)?;
         (op.role() == name).then_some(op)
     }
 
-    pub(in super::super) fn arithmetic(&self, name: &str) -> Option<Arithmetic> {
+    pub(in super::super) fn arithmetic(&self, name: &str, site: &Node) -> Option<Arithmetic> {
         let op = Arithmetic::method(name)?;
         let visible = if op == Arithmetic::Eq {
             self.cmp && !self.roles.contains_key(op.role())
         } else {
             self.num
         };
-        (visible && !self.methods.contains_key(name)).then_some(op)
+        (visible && !self.has(name, site)).then_some(op)
     }
 }
 

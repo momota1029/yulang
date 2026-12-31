@@ -433,10 +433,12 @@ impl Source<'_, '_> {
                         .module_path(self.position, &name, &call.head)
                         .is_none() =>
             {
-                self.d
-                    .attached
-                    .results
-                    .member(&name, &identifier(path).ok()?)?
+                self.d.attached.results.member(
+                    &name,
+                    &identifier(path).ok()?,
+                    &call.head,
+                    &self.d.attached.bands,
+                )?
             }
             [] if !env.contains_key(&name)
                 && self

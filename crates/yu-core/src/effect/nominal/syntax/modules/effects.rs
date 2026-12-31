@@ -1,6 +1,7 @@
 //! §2.4, §5. An act or an error belongs to the module that declares it.
 //! Its name is a path to its operations, so it hides no value of the same
 //! spelling. Exports and imports keep such a name in brackets.
+use super::super::access;
 use super::*;
 
 /// The declaration that a spelling denotes in one module.
@@ -29,14 +30,10 @@ pub(in super::super) struct Names {
     outer: rustc_hash::FxHashMap<Node, Node>,
     // Band identity is the loaded root scope, not its spelling or realm
     // label. Every source tree of a band shares that identity.
-    bands: rustc_hash::FxHashMap<Node, usize>,
+    pub bands: access::Bands,
 }
 
 impl Names {
-    pub fn band(&self, site: &Node) -> Option<usize> {
-        self.bands.get(&site.ancestors().last()?).copied()
-    }
-
     pub fn slot(&self, name: &str, site: &Node) -> Option<&Slot> {
         let owners = self.slots.get(name)?;
         let mut site = site.clone();
@@ -153,16 +150,14 @@ impl Link {
             return Ok(());
         }
         self.shorten_paths();
-        let mut names = Names::default();
+        let mut names = Names {
+            bands: self.bands.clone(),
+            ..Names::default()
+        };
         for (id, frame) in self.scopes.iter().enumerate() {
             let Some(site) = &frame.type_scope_root else {
                 continue;
             };
-            if let Some(band) = frame.band
-                && let Some(root) = site.ancestors().last()
-            {
-                names.bands.insert(root, band);
-            }
             let parent = frame
                 .parent
                 .and_then(|i| self.scopes[i].type_scope_root.as_ref());

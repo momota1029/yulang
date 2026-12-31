@@ -28,7 +28,10 @@ impl Driver<'_> {
             if f.inferred.get().is_none() {
                 return Err(unsupported(&f.body));
             }
-            if f.receiver.as_ref().is_some_and(|_| f.visible_at(item)) {
+            if f.receiver
+                .as_ref()
+                .is_some_and(|_| f.visible_at(item, &self.attached.bands))
+            {
                 let key = format!("{owner}.{name}");
                 exports.push((key, Export::Method(f.clone())));
             }
