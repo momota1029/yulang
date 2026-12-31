@@ -47,6 +47,7 @@ def Extends (a b : G) : Prop :=
 
 structure Valid (a : G) : Prop where
   before : ∀ i p, a.lookup i = some p → i < a.size ∧ Closed i p
+  dense : ∀ i, i < a.size → ∃ p, a.lookup i = some p
   total : ∀ u : Fin k → C, ∃ v, a.Fits v ∧ (fun i => v (.inl i)) = u
 
 def empty : G := {}
@@ -54,6 +55,7 @@ def empty : G := {}
 theorem valid_empty : (empty : G).Valid := by
   constructor
   · simp [lookup, empty]
+  · simp [empty]
   · intro u
     exact ⟨Sum.elim u (fun _ => (.bottom, [])), by simp [Fits, lookup, empty], rfl⟩
 
@@ -94,6 +96,12 @@ theorem Valid.push (h : a.Valid) {p : P} (hp : Closed a.size p) : (a.push p).Val
       exact ⟨Nat.lt_succ_self _, hp⟩
     · have r := h.before i q get
       exact ⟨Nat.lt_succ_of_lt r.1, r.2⟩
+  · intro i lt
+    change i < a.size + 1 at lt
+    rw [push_lookup]
+    split
+    · exact ⟨p, rfl⟩
+    · exact h.dense i (by omega)
   · intro u
     obtain ⟨v, hv, rfl⟩ := h.total u
     let w : X → C := fun

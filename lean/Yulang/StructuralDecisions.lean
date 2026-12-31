@@ -1,4 +1,4 @@
-import Yulang.StructuralReference
+import Yulang.StructuralFocusExact
 
 /-!
 # Executable decisions on finite types with signed rows
@@ -12,13 +12,16 @@ namespace Yulang.StructuralDecisions
 /-- This entry point needs no supplied subtype relation or row solver. Every
 signed occurrence, including negative balances, participates in inclusion. -/
 def checkSigned [DecidableEq Key] (source target : SignedStructural.Ty n Key) : Bool :=
-  check signedRowCheck source target
+  Focus.scan Focus.plain source target
 
 theorem checkSigned_exact [DecidableEq Key] (source target : SignedStructural.Ty n Key) :
-    checkSigned source target = true ↔ SignedStructural.Subtype source target := by
-  apply check_exact signedRowCheck signedRowCheck_exact
-  intro a b c first second occurrence member
-  exact second occurrence (first occurrence member)
+    checkSigned source target = true ↔ SignedStructural.Subtype source target :=
+  Focus.scan_plain source target
+
+theorem checkSigned_reference [DecidableEq Key] (source target : SignedStructural.Ty n Key) :
+    checkSigned source target = check signedRowCheck source target := by
+  rw [Bool.eq_iff_iff, checkSigned_exact, check_exact signedRowCheck signedRowCheck_exact
+    (fun ab bc o h => bc o (ab o h))]
 
 theorem checkSigned_rejects [DecidableEq Key] (source target : SignedStructural.Ty n Key) :
     checkSigned source target = false ↔ ¬ SignedStructural.Subtype source target := by

@@ -30,6 +30,38 @@ private def peelVector : (n : Nat) → C → Option (Vector C n × C)
 def peel (n : Nat) (c : C) : Option ((Fin n → C) × C) :=
   (peelVector n c).map fun (args, result) => (fun i => args[i.val], result)
 
+private theorem peelVector_all {P Q : C → Prop}
+    (step : ∀ a r b u s, Q (.arrow a r b u, s) → P (a,r) ∧ Q (b,u))
+    {args : Vector C n} {c t : C} (h : Q c) (hit : peelVector n c = some (args,t)) :
+    (∀ i : Fin n, P args[i.val]) ∧ Q t := by
+  induction n generalizing c with
+  | zero =>
+    cases hit
+    exact ⟨fun i => Fin.elim0 i, h⟩
+  | succ k ih =>
+    obtain ⟨type, row⟩ := c
+    cases type <;> simp only [peelVector] at hit <;> try contradiction
+    obtain ⟨⟨inner, result⟩, rest, eq⟩ := Option.map_eq_some_iff.mp hit
+    cases eq
+    obtain ⟨first, tail⟩ := step _ _ _ _ _ h
+    obtain ⟨previous, final⟩ := ih tail rest
+    refine ⟨fun i => ?_, final⟩
+    rw [Vector.getElem_push]
+    split
+    · rename_i hi
+      exact previous ⟨i.val, hi⟩
+    · exact first
+
+/-- Propagate a domain condition and a residual demand through the direct
+arrow path, preserving the de Bruijn order of the inputs. -/
+theorem peel_all {P Q : C → Prop}
+    (step : ∀ a r b u s, Q (.arrow a r b u, s) → P (a,r) ∧ Q (b,u))
+    {v : Fin n → C} {c t : C} (h : Q c) (hit : peel n c = some (v,t)) :
+    (∀ i, P (v i)) ∧ Q t := by
+  obtain ⟨⟨args, result⟩, found, eq⟩ := Option.map_eq_some_iff.mp hit
+  cases eq
+  exact peelVector_all step h found
+
 variable [DecidableEq K] {s : Op → Signature (model d K) K}
   {Γ : List (Binding (model d K) Op K (Fin d))}
   {body : Expr Op K (Fin d)} {c t : Comp (model d K)}

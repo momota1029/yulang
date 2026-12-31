@@ -20,17 +20,17 @@ local notation "C" => Comp (model d K)
 local notation "P" => Port (ι ⊕ Nat) d K
 local notation "A" => Test (ι ⊕ Nat) d K
 
-private structure Answers (d : Nat) (K : Type) where
+structure Answers (d : Nat) (K : Type) where
   yes : Seen d K
   no : Seen d K
 
 local notation "S" => Answers d K
 local notation "R" => Option (Bool × S × Nat)
 
-private def record (s : S) (i : Nat) (x : Need d K) (b : Bool) : S :=
+def record (s : S) (i : Nat) (x : Need d K) (b : Bool) : S :=
   if b then ⟨s.yes.add i x, s.no⟩ else ⟨s.yes, s.no.add i x⟩
 
-private def run (atom : A → S → R) : Circuit A → S → R
+def run (atom : A → S → R) : Circuit A → S → R
   | .yes, s => some (true, s, 0)
   | .no, s => some (false, s, 0)
   | .atom x, s => atom x s
@@ -49,12 +49,12 @@ private def run (atom : A → S → R) : Circuit A → S → R
 
 variable [DecidableEq K]
 
-private def cached (miss : Nat → Need d K → S → R) (i : Nat) (x : Need d K) (s : S) : R :=
+def cached (miss : Nat → Need d K → S → R) (i : Nat) (x : Need d K) (s : S) : R :=
   if s.yes.has i x then some (true, s, 0)
   else if s.no.has i x then some (false, s, 0)
   else miss i x s
 
-private def dispatch (w : ι → C) (miss : Nat → Need d K → S → R) : A → S → R
+def dispatch (w : ι → C) (miss : Nat → Need d K → S → R) : A → S → R
   | .lo (.inl i) c, s => some (checkComp c (w i), s, 0)
   | .value (.inl i) t, s => some (checkSigned (w i).1 t, s, 0)
   | .row (.inl i) r, s => some (signedRowCheck (w i).2 r, s, 0)
@@ -62,7 +62,7 @@ private def dispatch (w : ι → C) (miss : Nat → Need d K → S → R) : A �
   | .value (.inr i) t, s => cached miss i (.value t) s
   | .row (.inr i) r, s => cached miss i (.row r) s
 
-private def resolveTest (lookup : Nat → Option P) (w : ι → C) : Nat → A → S → R
+def resolveTest (lookup : Nat → Option P) (w : ι → C) : Nat → A → S → R
   | 0 => dispatch w fun _ _ _ => none
   | fuel + 1 => dispatch w fun i x s => do
     let p ← lookup i

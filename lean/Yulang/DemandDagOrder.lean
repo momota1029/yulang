@@ -1,10 +1,10 @@
 import Yulang.DemandDagLinear
-import Yulang.DemandDagEarlier
+import Yulang.DemandDagReady
 
 /-!
 # Allocation order bounds all port references
 
-The table and the result may use any existing cell. The defining port
+The table, result and guard may use any existing cell. The defining port
 of a cell may refer only to strictly smaller register numbers. This is
 a syntactic bound, including references beneath masks and boundaries.
 -/
@@ -66,18 +66,19 @@ private theorem linked {p : P} {i : Nat} (hp : Earlier n p) (lt : i < n) :
     split <;> first | exact lt | (rename_i eq; rw [eq] at hfx; exact hfx)
 
 private theorem pin_order (le : n ≤ a.size) (ha : Ordered a) (hp : Earlier a.size p.port)
-    (hit : some (pin a p) = some (b, q)) :
-    n ≤ b.size ∧ Ordered b ∧ Earlier b.size q.port := by
+    (guard : Ready a.size p.guard) (hit : some (pin a p) = some (b, q)) :
+    n ≤ b.size ∧ Ordered b ∧ Earlier b.size q.port ∧ Ready b.size q.guard := by
   unfold pin at hit
   split at hit
   · cases hit
-    exact ⟨le, ha, hp⟩
+    exact ⟨le, ha, hp, guard⟩
   split at hit
   · rename_i i get
     cases hit
-    exact ⟨le, ha, linked hp (ha i _ (Arena.find_ok get)).1⟩
+    exact ⟨le, ha, linked hp (ha i _ (Arena.find_ok get)).1, guard⟩
   · cases hit
-    refine ⟨Nat.le_succ_of_le le, ?_, linked (hp.weaken (Nat.le_succ _)) (Nat.lt_succ_self _)⟩
+    refine ⟨Nat.le_succ_of_le le, ?_, linked (hp.weaken (Nat.le_succ _)) (Nat.lt_succ_self _),
+      guard.weaken (Nat.le_succ _)⟩
     intro i t get
     rw [Arena.push_lookup] at get
     split at get
@@ -108,18 +109,20 @@ private theorem combine {x y : Footprint (Fin k ⊕ Nat) d K} (l : EarlierFx n x
   · exact ⟨l, r⟩
 
 private theorem call [DecidableEq K] {f : Local (Fin k ⊕ Nat) d K}
-    (hf : Earlier n (localPort f)) (hit : f.call p = some q) : Earlier n q.port := by
+    (hf : Earlier n (localPort f)) (hp : Earlier n p.port) (hg : Ready n p.guard)
+    (hit : f.call p = some q) : Earlier n q.port ∧ Ready n q.guard := by
   unfold Local.call at hit
   split at hit <;> try contradiction
   · cases hit
-    exact hf
+    exact ⟨hf, hg.conj (hp.test_ready _)⟩
   · cases hit
-    exact ⟨trivial, combine hf.2 trivial⟩
+    exact ⟨⟨trivial, combine hf.2 trivial⟩, hg.conj (hp.test_ready _)⟩
 
 private theorem selection {first : Bool} (ha : Ordered a) (hp : Earlier a.size p.port)
-    (hit : select a first p = some q) : Earlier a.size q.port := by
+    (hg : Ready a.size p.guard) (hit : select a first p = some q) :
+    Earlier a.size q.port ∧ Ready a.size q.guard := by
   obtain ⟨lr, get, rfl, _⟩ := selected hit
-  refine ⟨?_, hp.2⟩
+  refine ⟨⟨?_, hp.2⟩, hg⟩
   unfold pairOutputs at get
   split at get <;> try contradiction
   · cases get
@@ -135,7 +138,7 @@ private theorem selection {first : Bool} (ha : Ordered a) (hp : Earlier a.size p
 
 private theorem build_order [DecidableEq K] (ha : Ordered a) (env : Env a.size tbl)
     (h : build s tbl a x = some (b,p)) :
-    a.size ≤ b.size ∧ Ordered b ∧ Earlier b.size p.port := by
+    a.size ≤ b.size ∧ Ordered b ∧ Earlier b.size p.port ∧ Ready b.size p.guard := by
   induction tbl, a, x using build.induct s generalizing b p with
   | case1 =>
     rw [build] at h
@@ -145,72 +148,76 @@ private theorem build_order [DecidableEq K] (ha : Ordered a) (env : Env a.size t
     split at load <;> try contradiction
     rename_i _ found
     cases load
-    exact ⟨Nat.le_refl _, ha, env _ _ found⟩
+    exact ⟨Nat.le_refl _, ha, env _ _ found, trivial⟩
   | case2 | case3 =>
     cases h
-    exact ⟨Nat.le_refl _, ha, trivial, trivial⟩
+    exact ⟨Nat.le_refl _, ha, ⟨trivial, trivial⟩, trivial⟩
   | case4 _ _ _ _ ix iy | case5 _ _ _ _ ix iy | case6 _ _ _ _ ix iy =>
     rw [build] at h
     obtain ⟨u, hx, tail⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨w, hy, eq⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨ab, hb, l⟩ := ix ha env hx
-    obtain ⟨bc, hc, r⟩ := iy u hb (env.weaken ab) hy
+    obtain ⟨ab, hb, l, gl⟩ := ix ha env hx
+    obtain ⟨bc, hc, r, gr⟩ := iy u hb (env.weaken ab) hy
     have left := l.weaken bc
-    refine pin_order (Nat.le_trans ab bc) hc ⟨?_, combine left.2 r.2⟩ eq
+    refine pin_order (Nat.le_trans ab bc) hc ⟨?_, combine left.2 r.2⟩ ((gl.weaken bc).conj gr) eq
     first | exact left.1 | exact r.1 | exact ⟨left.1, r.1⟩
   | case7 _ _ _ _ ix | case8 _ _ _ _ ix | case9 _ _ _ _ ix =>
     rw [build] at h
     obtain ⟨u, hx, eq⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨ab, hb, l⟩ := ix ha env hx
-    refine pin_order ab hb ?_ eq
-    first | exact ⟨l.1, l.2⟩ | exact ⟨trivial, combine l.2 trivial⟩
+    obtain ⟨ab, hb, l, gl⟩ := ix ha env hx
+    refine pin_order ab hb ?_ ?_ eq
+    · first | exact ⟨l.1, l.2⟩ | exact ⟨trivial, combine l.2 trivial⟩
+    · first | exact gl | exact gl.conj (l.1.ready _)
   | case10 _ _ _ _ _ ig ix iy =>
     rw [build] at h
     obtain ⟨t, hg, rest⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨u, hx, tail⟩ := Option.bind_eq_some_iff.mp rest
     obtain ⟨w, hy, eq⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨ab, hb, g⟩ := ig ha env hg
-    obtain ⟨bc, hc, l⟩ := ix t hb (env.weaken ab) hx
-    obtain ⟨cd, hd, r⟩ := iy u hc (env.weaken (Nat.le_trans ab bc)) hy
+    obtain ⟨ab, hb, g, gg⟩ := ig ha env hg
+    obtain ⟨bc, hc, l, gl⟩ := ix t hb (env.weaken ab) hx
+    obtain ⟨cd, hd, r, gr⟩ := iy u hc (env.weaken (Nat.le_trans ab bc)) hy
     have bd := Nat.le_trans bc cd
     have left := l.weaken cd
-    exact pin_order (Nat.le_trans ab bd) hd
-      ⟨merge left.1 r.1, combine (g.weaken bd).2 (combine left.2 r.2)⟩ eq
+    refine pin_order (Nat.le_trans ab bd) hd
+      ⟨merge left.1 r.1, combine (g.weaken bd).2 (combine left.2 r.2)⟩ ?_ eq
+    exact ((gg.weaken bd).conj ((g.weaken bd).1.ready _)).conj ((gl.weaken cd).conj gr)
   | case11 _ _ _ _ ix iy =>
     rw [build] at h
     obtain ⟨u, hx, tail⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨w, hy, eq⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨ab, hb, l⟩ := ix ha env hx
-    obtain ⟨bc, hc, r⟩ := iy u hb ((env.weaken ab).push ⟨l.1, trivial⟩) hy
-    refine pin_order (Nat.le_trans ab bc) hc ?_ eq
+    obtain ⟨ab, hb, l, gl⟩ := ix ha env hx
+    obtain ⟨bc, hc, r, gr⟩ := iy u hb ((env.weaken ab).push ⟨l.1, trivial⟩) hy
+    refine pin_order (Nat.le_trans ab bc) hc ?_ ((gl.weaken bc).conj gr) eq
     exact ⟨r.1, combine (l.weaken bc).2 r.2⟩
   | case12 _ _ _ _ ix iy =>
     rw [build] at h
     obtain ⟨u, hx, tail⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨w, hy, eq⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨ab, hb, l⟩ := ix ha env hx
-    obtain ⟨bc, hc, r⟩ := iy u hb ((env.weaken ab).push l) hy
-    refine pin_order (Nat.le_trans ab bc) hc ?_ eq
+    obtain ⟨ab, hb, l, gl⟩ := ix ha env hx
+    obtain ⟨bc, hc, r, gr⟩ := iy u hb ((env.weaken ab).push l) hy
+    refine pin_order (Nat.le_trans ab bc) hc ?_ ((gl.weaken bc).conj gr) eq
     exact r
   | case13 _ _ _ _ ix =>
     rw [build] at h
     obtain ⟨f, get, rest⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨u, hx, tail⟩ := Option.bind_eq_some_iff.mp rest
     obtain ⟨_, ok, eq⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨ab, hb, _⟩ := ix ha env hx
-    exact pin_order ab hb (call ((env _ f get).weaken ab) ok) eq
+    obtain ⟨ab, hb, l, gl⟩ := ix ha env hx
+    obtain ⟨pout, guard⟩ := call ((env _ f get).weaken ab) l gl ok
+    exact pin_order ab hb pout guard eq
   | case14 _ _ op _ _ _ ig ix iy =>
     rw [build] at h
     obtain ⟨t, hg, rest⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨u, hx, tail⟩ := Option.bind_eq_some_iff.mp rest
     obtain ⟨w, hy, eq⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨ab, hb, g⟩ := ig ha env hg
-    obtain ⟨bc, hc, l⟩ := ix t hb ((env.weaken ab).push ⟨g.1, trivial⟩) hx
+    obtain ⟨ab, hb, g, gg⟩ := ig ha env hg
+    obtain ⟨bc, hc, l, gl⟩ := ix t hb ((env.weaken ab).push ⟨g.1, trivial⟩) hx
     have res := (env.weaken ab).push (l := .resume (Comp.pure M (s op).output) t.2.port) g
-    obtain ⟨cd, hd, r⟩ := iy t u hc ((res.weaken bc).push ⟨trivial, trivial⟩) hy
+    obtain ⟨cd, hd, r, gr⟩ := iy t u hc ((res.weaken bc).push ⟨trivial, trivial⟩) hy
     have bd := Nat.le_trans bc cd
     have left := l.weaken cd
-    refine pin_order (Nat.le_trans ab bd) hd ⟨merge left.1 r.1, ?_⟩ eq
+    refine pin_order (Nat.le_trans ab bd) hd ⟨merge left.1 r.1, ?_⟩
+      ((gg.weaken bd).conj ((gl.weaken cd).conj gr)) eq
     apply combine
     · exact (g.weaken bd).2
     · exact combine left.2 r.2
@@ -220,19 +227,25 @@ private theorem build_order [DecidableEq K] (ha : Ordered a) (env : Env a.size t
     obtain ⟨⟨b, u⟩, hx, tail⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨_, sel, eq⟩ := Option.bind_eq_some_iff.mp tail
     cases eq
-    obtain ⟨ab, hb, l⟩ := ix ha env hx
-    exact ⟨ab, hb, selection hb l sel⟩
+    obtain ⟨ab, hb, l, gl⟩ := ix ha env hx
+    exact ⟨ab, hb, selection hb l gl sel⟩
   | case17 => simp_all only [build, reduceCtorEq]
 
+private theorem empty : Ordered (Arena.empty : G) := by
+  intro i t get
+  simp [Arena.empty, Arena.lookup] at get
+
 end Order
+
+theorem build_ready [DecidableEq K] {ctx : Locals C}
+    (h : build s (start k ctx) .empty x = some (a,p)) :
+    Ready a.size p.guard :=
+  (Order.build_order Order.empty (Order.initial k ctx) h).2.2.2
 
 theorem build_earlier [DecidableEq K] {ctx : Locals C}
     (h : build s (start k ctx) .empty x = some (a,p)) :
     Earlier a.size p.port ∧ ∀ i t, a.lookup i = some t → Earlier i t := by
-  have empty : Order.Ordered (Arena.empty : G) := by
-    intro i t get
-    simp [Arena.empty, Arena.lookup] at get
-  obtain ⟨_, ha, hp⟩ := Order.build_order empty (Order.initial k ctx) h
+  obtain ⟨_, ha, hp, _⟩ := Order.build_order Order.empty (Order.initial k ctx) h
   exact ⟨hp, fun i t hit => (ha i t hit).2⟩
 
 end Yulang.Demand.Interface.Dag
