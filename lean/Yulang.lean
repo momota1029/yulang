@@ -221,6 +221,7 @@ import Yulang.AssociatedOutputs
 import Yulang.OutputShare
 import Yulang.CarrierShare
 import Yulang.ConeWork
+import Yulang.ProductSources
 import Yulang.ScalarShare
 import Yulang.ScalarTrie
 import Yulang.OrderedCalls
@@ -742,6 +743,9 @@ import Yulang.ValueBoundEliminationExamples
 import Yulang.ValueUpperBounds
 import Yulang.ValueUpperBoundsExamples
 import Yulang.ValueBoundSchemes
+import Yulang.BoundaryEntailment
+import Yulang.BoundaryBasis
+import Yulang.BoundaryFactors
 import Yulang.ValueBoundSchemeInference
 import Yulang.TypeSimplification
 import Yulang.TypeSimplificationExamples
@@ -974,6 +978,7 @@ import Yulang.MethodResolutionIndex
 import Yulang.InferenceSubstitutionCost
 import Yulang.ProducerContextualNormalForm
 import Yulang.ModuleInterfaceCache
+import Yulang.HeadDemand
 import Yulang.TypeSimplificationSize
 import Yulang.ProducerContextualRecord
 import Yulang.PresenceTailElimination

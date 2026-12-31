@@ -15777,3 +15777,34 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.declared_fields
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.field_worklist
+
+#print axioms Yulang.BoundaryEntailment.allowed_iff
+#print axioms Yulang.BoundaryEntailment.forced_iff
+#print axioms Yulang.BoundaryEntailment.entails_iff
+#print axioms Yulang.BoundaryEntailment.alias_iff
+#print axioms Yulang.BoundaryEntailment.projection_iff
+#print axioms Yulang.BoundaryEntailment.refines_iff
+#print axioms Yulang.BoundaryEntailment.boundary_iff
+
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.build_count
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.Job.early_exact
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.Job.cost
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.Job.absent
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.Job.blocked
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.Job.asleep_iff
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.Job.sleeping_exact
+#print axioms Yulang.ModuleInterfaceCache.HeadDemand.chain
+
+#print axioms Yulang.UnifiedInference.ProductSources.summary_exact
+#print axioms Yulang.UnifiedInference.ProductSources.decode_iff
+#print axioms Yulang.UnifiedInference.ProductSources.sources_iff
+#print axioms Yulang.UnifiedInference.ProductSources.ordered_exact
+
+#print axioms Yulang.BoundaryEntailment.of_covers
+#print axioms Yulang.BoundaryEntailment.separating_assignment
+#print axioms Yulang.BoundaryEntailment.basis_iff
+
+#print axioms Yulang.BoundaryFactors.distinguish
+#print axioms Yulang.BoundaryFactors.shared_iff
+#print axioms Yulang.BoundaryFactors.factor_iff
+#print axioms Yulang.BoundaryFactors.rectangle

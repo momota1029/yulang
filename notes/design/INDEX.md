@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [内部変数の消去と未確定の呼び出し](2027-01-01-instance-quotient.md) — Draft。境界の完全不変量と最初の要求。
 - [供給と要求の交差で制約を検査する](2027-01-01-signed-closure.md) — Draft。到達する要求、検査候補、既定値の辺。
 - [関数本体の判定を入力への要求に射影する](2027-01-01-body-constraints.md) — Draft。解決済み演算と捕捉の具体化。
 - [呼び出し先の式と引数の射影を共有する](2027-01-01-expression-sharing.md) — Draft。入力番号と組構築の合成、照合と再利用。
