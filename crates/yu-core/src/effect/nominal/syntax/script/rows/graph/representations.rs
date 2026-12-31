@@ -14,8 +14,10 @@ mod packed;
 #[cfg(not(target_family = "wasm"))]
 pub(in super::super) mod portable;
 mod scalars;
+mod symbolic;
 mod transport;
 use packed::Flags;
+use symbolic::Incoming;
 pub(in super::super::super) use transport::Arguments;
 pub(in super::super) use transport::{Links, closed_calls};
 
@@ -120,7 +122,7 @@ impl Table {
         self.flags(i).key()
     }
 
-    fn read(&self, incoming: &Table, i: Id) -> Option<Base> {
+    fn read(&self, incoming: &Incoming, i: Id) -> Option<Base> {
         self.flags(i).add(incoming.flags(i)).key()
     }
 }
@@ -245,6 +247,7 @@ impl Graph {
         }
         open.then(|| {
             Arc::new(Cache {
+                columns: symbolic::Columns::fresh(),
                 after,
                 #[cfg(test)]
                 snapshot,
@@ -358,6 +361,8 @@ impl Site {
     derive(serde::Serialize, serde::Deserialize)
 )]
 pub(in super::super) struct Cache {
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    columns: symbolic::Columns,
     after: Successors,
     #[cfg(test)]
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
@@ -385,7 +390,7 @@ pub(in super::super) struct Bindings {
 pub(in super::super::super) struct Instance {
     cache: Arc<Cache>,
     delta: i64,
-    incoming: Table,
+    incoming: Incoming,
     #[cfg(test)]
     path: Option<String>,
     shared: Option<Box<groups::Choices>>,
@@ -467,7 +472,23 @@ impl Bindings {
             observations::instance(&s.cache, entries(), supplied, None);
             return;
         }
-        let incoming = Table::receive(&s.cache.after, entries(), transferred());
+        let facts = entries()
+            .map(|(i, b)| (i, Flags::concrete(b)))
+            .chain(transferred());
+        let dense = || Table::receive(&s.cache.after, entries(), transferred());
+        let incoming = s
+            .cache
+            .columns
+            .interpret(&s.cache.after, &s.cache.base, facts)
+            .unwrap_or_else(|| Incoming::Dense(dense()));
+        #[cfg(test)]
+        {
+            let full = dense();
+            for i in 0..s.cache.after.len() {
+                let base = s.cache.base.flags(i);
+                assert_eq!(base.add(incoming.flags(i)), base.add(full.flags(i)));
+            }
+        }
         #[cfg(test)]
         let path = observations::instance(&s.cache, entries(), supplied, Some(&incoming));
         local.representations = Some(Rc::new(Instance {

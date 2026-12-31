@@ -29,7 +29,11 @@ impl Table {
         Self::propagate(after, |i| ports[i])
     }
 
-    pub(super) fn transmit(&self, extra: Option<&Table>, links: &[(Id, Id)]) -> Vec<(Id, Flags)> {
+    pub(super) fn transmit(
+        &self,
+        extra: Option<&Incoming>,
+        links: &[(Id, Id)],
+    ) -> Vec<(Id, Flags)> {
         let mut values = Vec::new();
         for &(j, i) in links {
             let base = self.flags(j);

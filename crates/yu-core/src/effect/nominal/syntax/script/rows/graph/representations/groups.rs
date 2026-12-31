@@ -283,7 +283,7 @@ impl Shared {
     pub(super) fn select(
         &self,
         base: &Table,
-        incoming: &Table,
+        incoming: &Incoming,
         sent: Option<&HashMap<usize, Base>>,
     ) -> Box<Choices> {
         let keys = self

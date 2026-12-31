@@ -101,7 +101,7 @@ impl Links {
     pub(super) fn send(
         &self,
         base: &Table,
-        extra: Option<&Table>,
+        extra: Option<&Incoming>,
         #[cfg(test)] parent: Option<&str>,
     ) -> Option<Arguments> {
         let values = base.transmit(extra, &self.names);

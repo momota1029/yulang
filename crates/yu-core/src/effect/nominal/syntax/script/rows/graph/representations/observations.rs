@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 mod chain;
+mod columns;
 pub(super) use chain::{Sent, sent};
 
 #[derive(Default)]
@@ -104,7 +105,7 @@ pub(super) fn instance(
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
     supplied: Option<&Arguments>,
-    incoming: Option<&Table>,
+    incoming: Option<&Incoming>,
 ) -> Option<String> {
     let snapshot = cache.snapshot.as_deref()?;
     REPORT.with_borrow_mut(|report| {
@@ -119,7 +120,7 @@ fn observe(
     cache: &Cache,
     entries: impl Iterator<Item = (Id, Base)>,
     supplied: Option<&Arguments>,
-    incoming: Option<&Table>,
+    incoming: Option<&Incoming>,
 ) -> String {
     let mut facts: Vec<_> = supplied.into_iter().flat_map(|args| args.iter()).collect();
     let mut path = chain::Frame::new(supplied, &facts);
@@ -399,7 +400,7 @@ fn compiled_delivery_keeps_exclusions_and_repeated_ports() {
     assert_eq!(later.get(0), Some(Base::Float));
     assert_eq!(later.get(1), None);
     assert_eq!(later.get(2), Some(Base::Float));
-    let all = received.transmit(Some(&later), &links);
+    let all = received.transmit(Some(&Incoming::Dense(later)), &links);
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].1.key(), Some(Base::Float));
     assert_eq!(all[1].1.key(), None);

@@ -46,6 +46,7 @@ impl Dispatch {
             return None;
         };
         let Cache {
+            columns: _,
             after,
             base,
             has_wide,
@@ -153,6 +154,7 @@ impl Dispatch {
             inputs: self.inputs,
             shared: None,
             cache: Arc::new(Cache {
+                columns: Default::default(),
                 after: Successors {
                     offsets: self.offsets,
                     edges: self.edges,
