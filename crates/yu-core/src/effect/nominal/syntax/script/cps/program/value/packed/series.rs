@@ -27,8 +27,26 @@ pub(in super::super::super) struct Window<'a> {
 }
 
 impl V {
+    // For consumers that may demand a slice of contiguous memory. Never
+    // expand more than twice the visible span for a short tail or prefix.
+    pub(in super::super::super) fn pair_owner(&self) -> Option<(Self, usize)> {
+        let rows = self.pair_rows()?;
+        let len = rows.len();
+        if let PairRows::Series(w) = rows
+            && len < w.source.len - len
+            && w.source.dense.get().is_none()
+        {
+            let fields = w.source.fields.map(|f| Progression {
+                first: f.numerator(w.start),
+                ..f
+            });
+            return Some((Self::pair_series(fields, len), len));
+        }
+        Some((self.clone(), len))
+    }
+
     // The producer checked every intermediate, including discarded
-    // expressions. The stored endpoints suffice for subsequent reads.
+    // expressions. Only the first values and strides need to survive.
     pub(in super::super::super) fn pair_series(fields: [Progression; 2], len: usize) -> Self {
         let series = Series {
             fields,
@@ -135,13 +153,61 @@ impl<'a> Window<'a> {
 
 impl Progression {
     #[inline]
-    fn at(self, i: usize) -> i64 {
+    fn numerator(self, i: usize) -> i64 {
         // Differences can exceed i64. Both endpoints fit, so computing
         // the multiply-add modulo 2^64 gives the exact signed result.
-        let n = self.first.wrapping_add(self.step.wrapping_mul(i as i64));
+        self.first.wrapping_add(self.step.wrapping_mul(i as i64))
+    }
+
+    #[inline]
+    fn at(self, i: usize) -> i64 {
+        let n = self.numerator(i);
         match self.division {
             None => n,
             Some((op, d)) => op.checked(n, d).expect("checked progression endpoints"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use real::IntegerDivision::{Quotient, Remainder};
+
+    #[test]
+    fn slices_share_checked_values_but_small_windows_expand_only_visible_rows() -> Run<()> {
+        let fields = [Quotient, Remainder].map(|op| Progression {
+            first: 397,
+            step: -7,
+            division: Some((op, -9)),
+        });
+        let source = V::pair_series(fields, 128);
+        let expected: Vec<_> = (0..128)
+            .map(|i| {
+                let x = 397 - 7 * i;
+                [x / -9, x % -9]
+            })
+            .collect();
+        let outer = source.project(&Projection::Rest(7, 17))?;
+        let inner = outer.project(&Projection::Rest(45, 43))?;
+        let PairRows::Series(root) = source.pair_rows().unwrap() else {
+            panic!()
+        };
+        for (v, range) in [(&inner, 52..68), (&outer, 7..111), (&source, 0..128)] {
+            let (owner, n) = v.pair_owner().unwrap();
+            let PairRows::Series(w) = owner.pair_rows().unwrap() else {
+                panic!()
+            };
+            assert_eq!(n, range.len());
+            assert_eq!(w.get(n), None);
+            assert!(w.slice(0..n + 1).is_none());
+            assert_eq!(w.slice(n..n).unwrap().iter().count(), 0);
+            assert!(w.iter().eq(expected[range.clone()].iter().copied()));
+            assert_eq!(w.contiguous().unwrap(), &expected[range]);
+            assert!(w.source.len <= 2 * n);
+            assert_eq!(root.source.dense.get().is_some(), n >= 64);
+        }
+        assert_eq!(inner.integer_pairs().unwrap(), &expected[52..68]);
+        Ok(())
     }
 }

@@ -22,9 +22,10 @@ impl Column {
     // One borrowed column, two adjacent words per logical index.
     // Keep its guard distinct from an ordinary integer vector.
     pub(super) fn pairs(value: &V) -> Option<Self> {
-        let len = value.pair_rows()?.len().checked_mul(2)?;
+        let (owner, n) = value.pair_owner()?;
+        let len = n.checked_mul(2)?;
         Some(Self {
-            storage: Storage::Pairs(value.clone()),
+            storage: Storage::Pairs(owner),
             kind: Kind::Int,
             len,
         })
