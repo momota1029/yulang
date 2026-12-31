@@ -159,9 +159,11 @@ pub(super) fn check_value_arity(d: &Driver<'_>, ty: &Node) -> Check<()> {
     }
     if let Some(head) = Constructor::at(d, ty)
         && (head != Constructor::List || standard_list_head(d, ty))
-        && arguments(ty).count() != head.arity(d)
     {
-        return Err(error(ty, Cause::Arity));
+        let (takes, written) = (head.arity(d), arguments(ty).count());
+        if takes != written {
+            return Err(Diagnostic::type_arity(ty, takes, written));
+        }
     }
     Ok(())
 }
@@ -284,8 +286,9 @@ impl Context {
                 }
             }
         } else if let Some(template) = d.attached.aliases.applied_at(ty) {
-            if arguments(ty).count() != template.params.len() {
-                return Err(error(ty, Cause::Arity));
+            let (takes, written) = (template.params.len(), arguments(ty).count());
+            if takes != written {
+                return Err(Diagnostic::type_arity(ty, takes, written));
             }
             let params = self
                 .aliases

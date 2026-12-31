@@ -687,6 +687,7 @@ read (rtype {run: \f -> {f 7; ()}})"#;
             good.stdout,
             "31\n11\n31\n(1, 2)\n7\n()\n8\n41\n42\n7\n7\n[3, 4]\n5\n()\n9\n"
         );
+        let expected = good.stdout.to_string();
         let invalid = source.replace(
             ":outer (:inner false) -> 2\n    _ -> {say 99; 3}",
             ":outer (:inner false) if true -> 2",
@@ -700,7 +701,7 @@ read (rtype {run: \f -> {f 7; ()}})"#;
         );
         let repaired = engine.evaluate(source);
         assert!(repaired.error.is_none(), "{}", repaired.encode());
-        assert_eq!(repaired.stdout, good.stdout);
+        assert_eq!(repaired.stdout, expected);
     }
 
     #[test]

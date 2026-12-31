@@ -112,8 +112,9 @@ impl Term {
             let actual = arguments(ty)
                 .map(|arg| Self::read(d, &arg))
                 .collect::<Check<Vec<_>>>()?;
-            if actual.len() != template.params.len() {
-                return Err(error(ty, Cause::Arity));
+            let (takes, written) = (template.params.len(), actual.len());
+            if takes != written {
+                return Err(Diagnostic::type_arity(ty, takes, written));
             }
             let body = d
                 .attached

@@ -1000,8 +1000,10 @@ impl Link {
             }
             count += 1;
         }
-        if decl.arity.is_some_and(|arity| count != arity) {
-            return Err(error(ty, Cause::Arity));
+        if let Some(arity) = decl.arity
+            && count != arity
+        {
+            return Err(Diagnostic::type_arity(ty, arity, count));
         }
         Ok((
             Some(StructureAnnotation::Applied(decl.name.clone())),

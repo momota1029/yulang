@@ -486,7 +486,7 @@ fn nested_value_names_follow_resolved_and_visible_arguments() {
         ),
         (
             "struct spare 'h 'a {v:'a}\n",
-            "our f(x:box (spare list int))=7",
+            "our f(x:box (spare int int))=7",
         ),
         (
             "struct wrap 'h 'a {v:'h 'a}\n",
@@ -502,6 +502,61 @@ fn nested_value_names_follow_resolved_and_visible_arguments() {
         prints(&format!("{file}\nsay 3"), None, "3\n");
         prints("mod s;\nsay 3", Some(&file), "3\n");
     }
+    // Spec 4.2 gives a parameter that no field uses the kind Type.
+    let file =
+        format!("struct spare 'h 'a {{v:'a}}\n{shape}our f(x:box (spare list int))=7\nsay 3");
+    for (main, child) in [
+        (file.as_str(), None),
+        ("mod s;\nsay 3", Some(file.as_str())),
+    ] {
+        let issue = refused(main, child);
+        assert_eq!(&file[issue.range], "list");
+        let Cause::InconsistentKinds {
+            expected, actual, ..
+        } = issue.cause
+        else {
+            panic!("{:?}", issue.cause);
+        };
+        assert_eq!((&*expected, &*actual), ("Type", "(Type -> Type)"));
+    }
+}
+
+#[test]
+fn a_wrong_number_of_type_arguments_is_explained() {
+    let box_type = "pub struct box 'a {v:'a}\n";
+    for (body, at, hint) in [
+        (
+            "our f(x: list)=7",
+            "list",
+            "`list` takes 1 type argument, but none are written here.",
+        ),
+        (
+            "our f(x: int int)=7",
+            "int int",
+            "`int` takes no type arguments, but 1 is written here.",
+        ),
+        (
+            "our f(x: box int int)=7",
+            "box int int",
+            "`box` takes 1 type argument, but 2 are written here.",
+        ),
+    ] {
+        let file = format!("{box_type}{body}\nsay 3");
+        for (main, child) in [
+            (file.as_str(), None),
+            ("mod s;\nsay 3", Some(file.as_str())),
+        ] {
+            let issue = refused(main, child);
+            assert_eq!(issue.cause, Cause::Arity);
+            assert_eq!(issue.unsupported_hint().as_deref(), Some(hint));
+            assert_eq!(&file[issue.range], at);
+        }
+    }
+    let issue = refused("mod s;\nour f(x: s::box)=7\nsay 3", Some(box_type));
+    assert_eq!(
+        issue.unsupported_hint().as_deref(),
+        Some("`s::box` takes 1 type argument, but none are written here.")
+    );
 }
 
 #[test]
