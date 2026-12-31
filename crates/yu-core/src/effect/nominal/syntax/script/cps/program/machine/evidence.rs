@@ -161,6 +161,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.columns[key].last().map(|&rank| self.positions[rank])
     }
 
+    // Scheduling hint only. A plan can outlive the current installation.
+    // The actual SSA binding must still check lookup, crossings and depth.
+    pub(super) fn direct_response(&self, key: usize) -> bool {
+        let Some(i) = self.nearest(key) else {
+            return false;
+        };
+        let Mark::Handler { table, .. } = self.marks[i] else {
+            return false;
+        };
+        self.p.handlers[table]
+            .arms
+            .iter()
+            .find(|a| a.operation == key && a.keep)
+            .and_then(|a| a.transfer)
+            .is_some_and(|id| !self.p.transfers[id as usize].retained)
+    }
+
     // A handler that does not bind a continuation cannot inspect the
     // omitted suffix. The actual cut and arm still run in the VM.
     pub(super) fn abortive_table(&self, key: usize) -> Option<usize> {

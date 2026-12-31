@@ -165,15 +165,21 @@ struct Plan {
     exits: Vec<Exit>,
 }
 
+enum Request {
+    None,
+    Unit(usize),
+    Value,
+}
+
 struct Runner {
     plan: Plan,
-    request: bool,
+    request: Request,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     site: native::Site,
 }
 
 impl Runner {
-    fn new(plan: Plan, request: bool) -> Self {
+    fn new(plan: Plan, request: Request) -> Self {
         Self {
             plan,
             request,
@@ -312,7 +318,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let runner = engine.local.runner(self, item, exit - 2);
         // Committing even one local item would prevent SSA from running
         // a closed handler across the send and the remaining suffix.
-        let first = runner.as_ref().is_some_and(|r| r.request);
+        let first = !TRACE
+            && !self.debugging
+            && runner.as_ref().is_some_and(|r| match r.request {
+                Request::None => false,
+                // Do not lower a whole loop just to rediscover a multi-shot
+                // handler. Keep the local prefix and re-enter on each shot.
+                Request::Unit(key) => self.direct_response(key),
+                Request::Value => true,
+            });
         if first && let Some(result) = try_whole(self) {
             self.lanes = Some(engine);
             return result;

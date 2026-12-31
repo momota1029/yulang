@@ -148,3 +148,29 @@ fn a_saved_index_must_match_both_the_array_and_the_version() {
     let r = trial(&src, "2172\n");
     assert_eq!(r.ssa_steps, 0);
 }
+
+#[test]
+fn alternating_one_and_two_replies_rechecks_the_live_installation() {
+    let r = trial(
+        r#"act ask:
+    our get: () -> int
+my run n =
+    my $s = 0
+    for i in 0..<n:
+        if i == 5: &s += ask::get ()
+        else: &s += i
+    $s
+my fixed (f:[ask] _) = catch f:
+    ask::get (), k -> fixed (k 10)
+    x -> x
+my both (f:[ask] _) = catch f:
+    ask::get (), k -> both (k 10) + both (k 20)
+    x -> x
+say: fixed (run 128)
+say: both (run 128)
+say: fixed (run 128)"#,
+        "8133\n16276\n8133\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_requests), (256, 2));
+    assert_eq!((r.local_steps, r.resumed_steps), (5 + 2 * 122, 2 * 122));
+}
