@@ -172,7 +172,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         self.parent.len()
     }
 
-    fn root(&mut self, mut i: Id) -> Id {
+    pub(super) fn root(&mut self, mut i: Id) -> Id {
         while self.parent[i] != i {
             self.parent[i] = self.parent[self.parent[i]];
             i = self.parent[i];
@@ -380,6 +380,29 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         if x == y {
             return Some(());
         }
+        self.merge_roots(x, y, work)
+    }
+
+    // Keep intermediate representatives local while a queue of list
+    // equations is closing. The caller compresses and checks cycles
+    // once after the last observation. No spreads or top fields here.
+    pub(super) fn close_readers(
+        &mut self,
+        work: &mut VecDeque<(Id, Id)>,
+        mut notify: impl FnMut(Id, Id, bool),
+    ) -> Option<()> {
+        debug_assert!(self.top.is_empty());
+        while let Some((x, y)) = work.pop_front() {
+            let (x, y) = (self.root(x), self.root(y));
+            if x != y {
+                self.merge_roots(x, y, work)?;
+                notify(x, y, !self.unstructured(x));
+            }
+        }
+        Some(())
+    }
+
+    fn merge_roots(&mut self, x: Id, y: Id, work: &mut VecDeque<(Id, Id)>) -> Option<()> {
         self.parent[y] = x;
         match (self.shape[x], self.shape[y]) {
             (_, Shape::Unknown) => return Some(()),

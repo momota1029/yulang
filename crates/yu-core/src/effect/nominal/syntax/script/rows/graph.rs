@@ -8,6 +8,7 @@ use std::collections::{HashSet, VecDeque};
 
 mod cones;
 pub(super) mod constructors;
+mod envelope;
 use cones::Cones;
 mod default_members;
 #[cfg(test)]
@@ -1768,8 +1769,23 @@ impl Graph {
             }
             return Some(true);
         }
-        // First close the *shape* equations. Do not unfold a recursive
-        // arrow, and never equate its two endpoints' effect rows.
+        if prefix.is_none()
+            && let Some(model) = envelope::Envelope::build(self)
+        {
+            let shapes = model.install(self);
+            return self.expand_shapes(width, &shapes, cut);
+        }
+        self.align_separate(width, prefix, cut)
+    }
+
+    // Keep alternative sources apart when a common constructor model
+    // cannot certify all the picks. Retain the ordered conflict walk.
+    fn align_separate(
+        &mut self,
+        width: &mut width::Width,
+        prefix: Option<&mut shape::Prefix>,
+        cut: Option<&mut default_shapes::Cut>,
+    ) -> Option<bool> {
         self.split_join_bounds();
         self.split_fixed_product_joins();
         if !self.prepare_dense() {
@@ -1817,6 +1833,15 @@ impl Graph {
             }
             return self.shape_demands(shapes).conflict().then_some(false);
         }
+        self.expand_shapes(width, shapes, cut)
+    }
+
+    fn expand_shapes(
+        &mut self,
+        width: &mut width::Width,
+        shapes: &shape::Classes,
+        cut: Option<&mut default_shapes::Cut>,
+    ) -> Option<bool> {
         if let Some(cut) = cut {
             cut.observe(self, shapes);
         }

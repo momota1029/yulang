@@ -1343,6 +1343,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind_bool
 #print axioms Yulang.UnifiedInference.ReceiverLayers.layers
 #print axioms Yulang.UnifiedInference.ReceiverLayers.exact_run
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.same
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.head
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.unique
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.exclude
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.descend
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.below_join
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.acyclic
+#print axioms Yulang.UnifiedInference.Readers.update
+#print axioms Yulang.UnifiedInference.Readers.wake
+#print axioms Yulang.UnifiedInference.Readers.exact_waves
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

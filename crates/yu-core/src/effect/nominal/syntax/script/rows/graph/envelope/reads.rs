@@ -1,0 +1,136 @@
+//! Delayed list observations. The shape closure owns no graph ports.
+//! Commit the demands only after the whole model has been checked.
+use super::*;
+use smallvec::SmallVec;
+
+type Indices = SmallVec<[usize; 8]>;
+
+#[derive(Default)]
+pub(super) struct Reads {
+    order: Indices,
+}
+
+impl Reads {
+    pub(super) fn close(g: &Graph, shapes: &mut shape::Classes) -> Option<Self> {
+        let mut plan = Self::default();
+        if g.elements.is_empty() || g.lists.is_empty() && g.variants.is_empty() {
+            return Some(plan);
+        }
+        let mut equations = VecDeque::new();
+        let mut unknown = false;
+        for (i, (source, key, _)) in g.elements.iter().enumerate() {
+            if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
+                continue;
+            }
+            if shapes.unstructured(*source) {
+                unknown = true;
+            } else {
+                plan.observe(g, shapes, i, &mut equations)?;
+            }
+        }
+        if equations.is_empty() {
+            return Some(plan);
+        }
+        // With no outstanding readers one ordinary close suffices.
+        if !unknown {
+            shapes.close(equations, &g.spreads)?;
+            return Some(plan);
+        }
+        let mut waiting = Waiting::new(g, shapes);
+        let mut ready = Indices::new();
+        while !equations.is_empty() {
+            shapes.close_readers(&mut equations, |left, right, known| {
+                waiting.merge(left, right, known, &mut ready);
+            })?;
+            // A read can gain a list head through the child equation
+            // of a different read. Preserve the previous wave boundary.
+            ready.sort_unstable();
+            for i in ready.drain(..) {
+                plan.observe(g, shapes, i, &mut equations)?;
+            }
+        }
+        shapes.compress();
+        shapes.acyclic()?;
+        Some(plan)
+    }
+
+    fn observe(
+        &mut self,
+        g: &Graph,
+        shapes: &mut shape::Classes,
+        i: usize,
+        equations: &mut VecDeque<(Id, Id)>,
+    ) -> Option<()> {
+        let (source, key, item) = &g.elements[i];
+        let root = shapes.root(*source);
+        if let Some(child) = shapes.list(root) {
+            self.order.push(i);
+            if child != *item {
+                equations.push_back((child, *item));
+            }
+        } else if key.is_none() && shapes.variant(root).is_some() {
+            // Associated Fold outputs may introduce a fresh graph.
+            return None;
+        }
+        Some(())
+    }
+
+    pub(super) fn install(self, g: &mut Graph) {
+        if self.order.is_empty() {
+            return;
+        }
+        let mut elements = std::mem::take(&mut g.elements);
+        for i in self.order {
+            let (source, key, item) = &mut elements[i];
+            g.connect_element(*source, key.as_ref(), *item);
+            // A vector index never occupies the sentinel. Keep every
+            // remaining constraint and its original insertion order.
+            *source = Id::MAX;
+        }
+        elements.retain(|&(source, ..)| source != Id::MAX);
+        g.elements = elements;
+    }
+}
+
+// Readers.update. Each suspended index belongs to exactly one root.
+// Concatenate two nonempty lists by changing a single tail link.
+struct Waiting {
+    roots: PortMap<(usize, usize)>,
+    next: Vec<usize>,
+}
+
+impl Waiting {
+    fn new(g: &Graph, shapes: &shape::Classes) -> Self {
+        let mut roots = PortMap::default();
+        let mut next = vec![usize::MAX; g.elements.len()];
+        for (i, (source, key, _)) in g.elements.iter().enumerate() {
+            if shapes.unstructured(*source) && key.as_ref().is_none_or(|k| k.declaration.is_none())
+            {
+                let root = shapes.representative(*source);
+                if let Some((first, _)) = roots.get_mut(&root) {
+                    next[i] = std::mem::replace(first, i);
+                } else {
+                    roots.insert(root, (i, i));
+                }
+            }
+        }
+        Self { roots, next }
+    }
+
+    fn merge(&mut self, left: Id, right: Id, known: bool, ready: &mut Indices) {
+        if let Some((first, last)) = self.roots.remove(&right) {
+            if let Some((_, tail)) = self.roots.get_mut(&left) {
+                self.next[*tail] = first;
+                *tail = last;
+            } else {
+                self.roots.insert(left, (first, last));
+            }
+        }
+        if known && let Some((mut i, _)) = self.roots.remove(&left) {
+            while i != usize::MAX {
+                ready.push(i);
+                i = self.next[i];
+            }
+        }
+    }
+}

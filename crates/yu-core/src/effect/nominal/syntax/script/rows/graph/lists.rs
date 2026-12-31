@@ -1324,28 +1324,32 @@ impl Graph {
 
     // Neither for nor Index fixes a receiver's constructor. A resolved
     // element may supply a list witness for a subsequent demand.
+    pub(super) fn connect_element(&mut self, source: Id, key: Option<&Selector>, item: Id) {
+        if let Some(key) = key {
+            debug_assert!(key.declaration.is_none());
+            self.require(key.port, Bound::scalar(Base::Int));
+            #[cfg(test)]
+            self.reads.push((source, key.port, item));
+        }
+        self.sequence_consumers.insert(source);
+        // Only the shape is shared. The demand at this receiver uses
+        // its actual center, preserving width and value direction.
+        let center = *self.lists.entry(source).or_insert(item);
+        self.flow(center, item);
+    }
+
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
         while !self.elements.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
             let mut equations = VecDeque::new();
             for (source, key, item) in std::mem::take(&mut self.elements) {
                 if let Some(element) = shapes.list(source) {
-                    if let Some(key) = key {
-                        // The list's Index impl cannot discharge an unrelated role.
-                        if key.declaration.is_some() {
-                            self.elements.push((source, Some(key), item));
-                            continue;
-                        }
-                        self.require(key.port, Bound::scalar(Base::Int));
-                        #[cfg(test)]
-                        self.reads.push((source, key.port, item));
+                    // The list's Index impl cannot discharge an unrelated role.
+                    if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
+                        self.elements.push((source, key, item));
+                        continue;
                     }
-                    self.sequence_consumers.insert(source);
+                    self.connect_element(source, key.as_ref(), item);
                     equations.push_back((element, item));
-                    // The skeleton only determines the shape. Attach
-                    // the demand at this particular receiver, so width
-                    // and value flow select its own actual center.
-                    let center = *self.lists.entry(source).or_insert(item);
-                    self.flow(center, item);
                 } else if let Some(key) = key {
                     self.elements.push((source, Some(key), item));
                 } else if let Some((head, _)) = shapes.variant(source)
