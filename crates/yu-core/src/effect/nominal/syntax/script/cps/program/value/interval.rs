@@ -65,10 +65,12 @@ impl V {
         {
             Interval::Small(Bounds::open(first, exclude))
         } else {
-            Interval::Wide(Bounds::open(
-                self.integer()? + usize::from(exclude),
-                exclude,
-            ))
+            // Excluding the predecessor of i64::MIN enters the word range.
+            let first = self.integer()? + usize::from(exclude);
+            match i64::try_from(&first) {
+                Ok(n) => Interval::Small(Bounds::open(n, exclude)),
+                Err(_) => Interval::Wide(Bounds::open(first, exclude)),
+            }
         };
         Ok(V::Range(Rc::new(span)))
     }
@@ -122,5 +124,37 @@ impl Interval {
             return None;
         }
         Some(V::pack(Value::Num(x)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_ranges_choose_storage_after_the_exclusion() {
+        let below = V::pack(Value::Num(BigInt::from(i64::MIN) - 1));
+        let V::Range(span) = below.open_range(true).unwrap() else {
+            panic!()
+        };
+        assert!(matches!(&*span, Interval::Small(b) if b.first == i64::MIN));
+        assert!(matches!(span.step(1), Some(V::Small(n)) if n == i64::MIN + 1));
+        let V::Range(span) = V::Small(i64::MAX).open_range(true).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            span.step(0).unwrap().integer().unwrap(),
+            BigInt::from(i64::MAX) + 1
+        );
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn the_last_offset_can_fit_even_when_the_length_does_not() {
+        let V::Range(span) = V::Small(i64::MIN).range(&V::Small(i64::MAX), true).unwrap() else {
+            panic!()
+        };
+        assert!(span.sequence().is_err());
+        assert!(matches!(span.step(usize::MAX), Some(V::Small(i64::MAX))));
     }
 }
