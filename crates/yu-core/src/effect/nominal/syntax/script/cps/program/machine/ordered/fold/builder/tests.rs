@@ -197,4 +197,12 @@ fn fresh_pairs_continue_with_a_shared_tree_at_the_limit() {
     let updated = next.finish();
     assert_eq!(tree.metrics(&root).unwrap().1, CAPACITY as i64);
     assert_eq!(tree.metrics(&updated).unwrap().1, CAPACITY as i64 + 1);
+    for (map, expected) in [(&root, 1), (&updated, 33)] {
+        let mut budget = PATH;
+        let Some(Target::Hit(n)) = tree.seek(map, Query::Integer(0), Less, &mut budget, |_, _| {})
+        else {
+            panic!("missing key at checkpoint");
+        };
+        assert!(matches!(n.item.1, V::Small(v) if *v == expected));
+    }
 }
