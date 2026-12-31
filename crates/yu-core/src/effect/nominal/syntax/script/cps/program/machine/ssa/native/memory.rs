@@ -22,7 +22,7 @@ pub(super) struct Buffer {
 impl Layout {
     pub(super) fn of(column: &Column) -> Option<Self> {
         Some(match column.view()? {
-            View::Words(_) => Self::Words(column.kind()),
+            View::Words(_) | View::Pairs(_) => Self::Words(column.kind()),
             View::Range(..) => Self::Range,
             View::Flat(..) => return None,
         })
@@ -42,7 +42,11 @@ pub(super) fn bind(layouts: &[Layout], columns: &[Column]) -> Option<SmallVec<[B
     }
     let mut table = SmallVec::new();
     for (&layout, column) in layouts.iter().zip(columns) {
-        table.push(match (layout, column.view()?) {
+        let view = match column.view()? {
+            View::Pairs(w) => View::Words(w.contiguous()?.as_flattened()),
+            other => other,
+        };
+        table.push(match (layout, view) {
             (Layout::Words(kind), View::Words(xs)) if kind == column.kind() => Buffer {
                 data: xs.as_ptr(),
                 len: xs.len(),

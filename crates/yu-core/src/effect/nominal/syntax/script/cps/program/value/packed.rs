@@ -14,14 +14,17 @@ pub(in super::super) struct Packed {
 enum Storage {
     Vector(Vec<i64>),
     Pairs(Vec<[i64; 2]>),
+    Series(Rc<series::Series>),
     Products(Rc<ProductColumn>),
     Rows(Rc<Vec<i64>>, NonZeroUsize),
     Row(Rc<Vec<i64>>, usize, usize),
 }
 
 mod layout;
+mod series;
 use layout::ProductColumn;
 pub(in super::super) use layout::{Row, RowLayout};
+pub(in super::super) use series::{PairRows, Progression};
 
 impl Sequence {
     // A dense value can keep a whole immutable vector or rectangle.
@@ -37,7 +40,9 @@ impl Sequence {
         let words = match storage {
             Storage::Vector(words) => words,
             Storage::Rows(words, _) => words.as_ref(),
-            Storage::Row(..) | Storage::Pairs(_) | Storage::Products(_) => return None,
+            Storage::Row(..) | Storage::Pairs(_) | Storage::Series(_) | Storage::Products(_) => {
+                return None;
+            }
         };
         if words.capacity() > 2 * words.len() {
             return None;
@@ -95,18 +100,23 @@ impl V {
     }
 
     // Offsets and prefix bounds count pairs, including after multiple slices.
-    pub(in super::super) fn integer_pairs(&self) -> Option<&[[i64; 2]]> {
+    pub(in super::super) fn pair_rows(&self) -> Option<PairRows<'_>> {
         let Self::List(skip, sequence) = self else {
             return None;
         };
-        let Sequence::Packed(Packed {
-            storage: Storage::Pairs(rows),
-            ..
-        }) = sequence.storage()
-        else {
+        let Sequence::Packed(Packed { storage, .. }) = sequence.storage() else {
             return None;
         };
-        rows.get(*skip as usize..sequence.len())
+        let bounds = *skip as usize..sequence.len();
+        match storage {
+            Storage::Pairs(rows) => Some(PairRows::Dense(rows.get(bounds)?)),
+            Storage::Series(series) => Some(PairRows::Series(series.window(bounds)?)),
+            _ => None,
+        }
+    }
+
+    pub(in super::super) fn integer_pairs(&self) -> Option<&[[i64; 2]]> {
+        self.pair_rows()?.contiguous()
     }
 
     pub(in super::super) fn real_rows(&self) -> Option<(usize, &[i64])> {
@@ -132,7 +142,9 @@ impl Packed {
         let xs = match &self.storage {
             Storage::Vector(xs) => xs.as_slice(),
             Storage::Row(xs, start, end) => &xs[*start..*end],
-            Storage::Rows(..) | Storage::Pairs(_) | Storage::Products(_) => return None,
+            Storage::Rows(..) | Storage::Pairs(_) | Storage::Series(_) | Storage::Products(_) => {
+                return None;
+            }
         };
         Some((self.base, xs))
     }
@@ -142,7 +154,7 @@ impl Packed {
             // Widening can change a leaf or project a record. The checked
             // conversion must still visit every row in the visible slice.
             Storage::Products(_) => false,
-            Storage::Pairs(_) => matches!(item, Shape::Tuple(fields)
+            Storage::Pairs(_) | Storage::Series(_) => matches!(item, Shape::Tuple(fields)
                 if fields.len() == 2 && fields.iter().all(|f| matches!(f, None | Some(Shape::Number(Base::Int))))),
             Storage::Rows(..) => {
                 matches!(item, Shape::List(row) if matches!(row.as_ref(), Shape::Number(t) if *t == self.base))
@@ -153,7 +165,9 @@ impl Packed {
 
     pub(super) fn kind(&self) -> Elements {
         match self.storage {
-            Storage::Rows(..) | Storage::Pairs(_) | Storage::Products(_) => Elements::Plain,
+            Storage::Rows(..) | Storage::Pairs(_) | Storage::Series(_) | Storage::Products(_) => {
+                Elements::Plain
+            }
             _ => Elements::Numbers(self.base),
         }
     }
@@ -162,6 +176,7 @@ impl Packed {
         match &self.storage {
             Storage::Vector(data) => data.len(),
             Storage::Pairs(rows) => rows.len(),
+            Storage::Series(rows) => rows.len(),
             Storage::Products(data) => data.words.len() / data.layout.width,
             Storage::Rows(data, width) => data.len() / width.get(),
             Storage::Row(_, start, end) => end - start,
@@ -174,8 +189,11 @@ impl Packed {
             let row = data.words.chunks_exact(width).nth(i).ok_or(Invalid)?;
             return data.layout.root.expand(&mut row.iter());
         }
-        if let Storage::Pairs(rows) = &self.storage {
-            let &[a, b] = rows.get(i).ok_or(Invalid)?;
+        if let Some([a, b]) = match &self.storage {
+            Storage::Pairs(rows) => Some(*rows.get(i).ok_or(Invalid)?),
+            Storage::Series(rows) if i < rows.len() => Some(rows.at(i)),
+            _ => None,
+        } {
             return Ok(V::components(smallvec::smallvec![V::Small(a), V::Small(b)]));
         }
         if let Storage::Rows(data, width) = &self.storage {

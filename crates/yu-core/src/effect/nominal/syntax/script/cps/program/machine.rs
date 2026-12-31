@@ -725,9 +725,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     let seq = self.read(seq)?;
                     let item = if !TRACE
                         && !self.debugging
-                        && let Some(rows) = seq.integer_pairs()
+                        && let Some(rows) = seq.pair_rows()
                     {
-                        rows.get(i as usize).map(|&row| self.pair_item(row))
+                        rows.get(i as usize).map(|row| self.pair_item(row))
                     } else {
                         seq.step(i as usize)?
                     };

@@ -22,7 +22,7 @@ impl Column {
     // One borrowed column, two adjacent words per logical index.
     // Keep its guard distinct from an ordinary integer vector.
     pub(super) fn pairs(value: &V) -> Option<Self> {
-        let len = value.integer_pairs()?.len().checked_mul(2)?;
+        let len = value.pair_rows()?.len().checked_mul(2)?;
         Some(Self {
             storage: Storage::Pairs(value.clone()),
             kind: Kind::Int,
@@ -120,7 +120,7 @@ impl Column {
             Storage::Single(x) => View::Words(std::slice::from_ref(x).get(..self.len)?),
             Storage::Range(first) => View::Range(*first, self.len),
             Storage::Checked(words) => View::Words(words),
-            Storage::Pairs(value) => View::Words(value.integer_pairs()?.as_flattened()),
+            Storage::Pairs(value) => View::Pairs(value.pair_rows()?),
             Storage::Products(value) => View::Words(value.product_words()?.1),
             Storage::Shared(value) => match Source::from(value)?.0 {
                 Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) => View::Words(xs),
@@ -133,6 +133,7 @@ impl Column {
 
 pub(super) enum View<'a> {
     Words(&'a [i64]),
+    Pairs(super::value::PairRows<'a>),
     Range(i64, usize),
     Flat(&'a VecDeque<V>, usize, usize, Kind),
 }
@@ -143,6 +144,7 @@ impl View<'_> {
         let i = usize::try_from(index).ok()?;
         match *self {
             Self::Words(xs) => xs.get(i).copied(),
+            Self::Pairs(w) => Some(w.get(i / 2)?[i % 2]),
             Self::Range(first, len) => (i < len).then(|| first + index),
             Self::Flat(xs, skip, len, expected) => {
                 if i >= len {

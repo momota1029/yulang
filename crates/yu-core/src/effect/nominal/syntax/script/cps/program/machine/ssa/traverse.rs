@@ -43,7 +43,7 @@ impl<const T: bool> Machine<'_, T> {
         exit: usize,
     ) -> Option<Run<()>> {
         let rows = self.read(sequence).ok()?;
-        let len = match rows.integer_pairs() {
+        let len = match rows.pair_rows() {
             Some(pairs) => pairs.len(),
             None => {
                 let (layout, words) = rows.product_words()?;
