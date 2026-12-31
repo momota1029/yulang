@@ -288,6 +288,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
     let mut inputs = Vec::new();
     let mut carried = Vec::new();
     let mut index = None;
+    let mut control = false;
     let mut code = Vec::with_capacity(n);
     // Plans have at most 384 definitions. Check offsets and counts too.
     let short = |x: usize| u16::try_from(x).ok();
@@ -317,6 +318,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Repeat(x, true, back) => If(short(x)?, short(back + 1)?),
             Op::Repeat(x, false, back) => Unless(short(x)?, short(back + 1)?),
             Op::Back(header) => {
+                control = true;
                 let Op::Header(width) = plan.nodes.get(header)?.op else {
                     return None;
                 };
@@ -331,11 +333,17 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Size(c) => Size(short(c)?),
             Op::Write(c, i, x) => Write(short(c)?, short(i)?, short(x)?),
             Op::Push(c, x) => Push(short(c)?, short(x)?),
-            Op::BreakIf(x, installs) => BreakIf(short(x)?, short(installs)?),
+            Op::BreakIf(x, installs) => {
+                control = true;
+                BreakIf(short(x)?, short(installs)?)
+            }
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
             Op::Require(x) => Require(short(x)?),
-            Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
+            Op::If(test, alt) => {
+                control = true;
+                If(short(test)?, short(alt + 1)?)
+            }
             Op::Else(end) => Jump(short(end + 1)?),
             Op::Phi(test, yes, no) => Phi(short(test)?, short(yes)?, short(no)?),
             Op::Stop {
@@ -371,7 +379,10 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
         };
         code.push((short(i)?, op));
     }
-    fuse::resolve(plan, &mut code)?;
+    // Every Else belongs to an If and every Repeat has a Back.
+    if control {
+        fuse::resolve(plan, &mut code)?;
+    }
     Some(Prepared {
         initial: initial.into_boxed_slice(),
         inputs,

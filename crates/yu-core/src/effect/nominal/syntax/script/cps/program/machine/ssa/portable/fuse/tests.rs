@@ -114,3 +114,16 @@ fn a_fused_break_keeps_the_install_count_and_skips_the_suffix() {
     ));
     assert_eq!(result, [0, 0, -1, -1]);
 }
+
+#[test]
+fn last_label_at_the_definition_limit_is_the_exit() {
+    let mut ops = vec![Index, Constant(0), Binary(Eq, 0, 1), If(2, MAX_NODES - 2)];
+    ops.resize(MAX_NODES - 2, Not(2));
+    ops.extend([Else(MAX_NODES - 1), End]);
+    let body = template(&ops, &[2]);
+    let mut result = [-1; 2];
+    rows(&body, &mut result);
+    assert_eq!(result, [1, 0]);
+    let code = &body.prepared.get().unwrap().as_ref().unwrap().code;
+    assert!(matches!(code[0].1, Code::EqIf(_, _, end) if end as usize == code.len()));
+}

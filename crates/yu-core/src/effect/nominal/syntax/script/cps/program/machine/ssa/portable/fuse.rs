@@ -76,7 +76,11 @@ fn row_prefix(code: &[(u16, Code)]) -> bool {
 /// the next executable operation, including the one-past-the-end exit.
 pub(super) fn resolve(plan: &Plan, code: &mut Vec<(u16, Code)>) -> Option<()> {
     let pair = row_prefix(code);
-    let mut labels = super::SmallVec::<[u16; 32]>::with_capacity(plan.nodes.len() + 1);
+    // The plan builder caps all definitions, including non-executable
+    // nodes. Fill each label once without growing a second instruction list.
+    let mut table = [0u16; super::MAX_NODES + 1];
+    let labels = table.get_mut(..=plan.nodes.len())?;
+    let mut next = 0;
     let mut n = 0;
     for i in 0..code.len() {
         let (id, op) = code[i];
@@ -94,12 +98,15 @@ pub(super) fn resolve(plan: &Plan, code: &mut Vec<(u16, Code)>) -> Option<()> {
                 continue;
             }
         }
-        labels.resize(id as usize + 1, u16::try_from(n).ok()?);
+        while next <= id as usize {
+            labels[next] = n as u16;
+            next += 1;
+        }
         code[n] = (id, op);
         n += 1;
     }
     code.truncate(n);
-    labels.resize(plan.nodes.len() + 1, u16::try_from(n).ok()?);
+    labels[next..].fill(n as u16);
     for (_, op) in code {
         if let If(_, target)
         | Unless(_, target)

@@ -198,7 +198,7 @@ impl<const T: bool> Builder<'_, '_, T> {
     fn emit(&mut self, kind: Kind, op: Op) -> Option<Id> {
         let nodes = &mut self.body.plan.nodes;
         let id = nodes.len();
-        if id >= 384 {
+        if id >= MAX_NODES {
             return None;
         }
         nodes.push(Node { kind, op });
