@@ -2284,13 +2284,14 @@ fn tall_accents_do_not_resize_plain_tex_norms_and_parentheses() {
 $\lVert(z-\widehat R_n)^{-1}\rVert$ and $\left\lVert\widetilde R\right\rVert$.",
     );
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains("lr(|| (z-widehat(R)_n)^(-1) ||)"), "{yu}");
+    assert!(yu.contains("fixed(|| (z-widehat(R)_n)^(-1) ||)"), "{yu}");
     assert!(yu.contains("lr(|| widetilde(R) ||)"), "{yu}");
     let tex = render_latex(yu);
     assert!(
         tex.contains(r"\lVert(z - {\widehat{R}}_{n})^{- 1}\rVert"),
         "{tex}"
     );
+    assert!(tex.contains(r"\left\|\widetilde{R}\right\|"), "{tex}");
 }
 
 #[test]

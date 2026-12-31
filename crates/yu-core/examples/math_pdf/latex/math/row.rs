@@ -329,6 +329,12 @@ fn evaluation_bar(body: Element<'_>, right: Element<'_>) -> bool {
     body.has_tag_name("mrow") && fence(right) == "|" && right.attribute("stretchy") == Some("true")
 }
 
+fn scalable_norm(left: Element<'_>, right: Element<'_>) -> bool {
+    [left, right]
+        .iter()
+        .all(|&n| fence(n) == "‖" && n.attribute("stretchy") == Some("true"))
+}
+
 pub(super) fn plain_fences(base: Element<'_>) -> bool {
     if !base.has_tag_name("mrow") || base.attributes().len() != 0 {
         return false;
@@ -338,7 +344,11 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
         [child] => plain_fences(*child),
         [body, right] if evaluation_bar(*body, *right) => true,
         [left, middle @ .., right] => {
-            delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(middle))
+            // An explicit \left ... \right pair already forms its own
+            // nucleus. Extra braces would change Inner to Ord.
+            scalable_norm(*left, *right)
+                || delimiters(*left, *right).is_some()
+                    && (fixed(*left, *right) || !needs_height(middle))
         }
         _ => false,
     }
@@ -423,6 +433,9 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     let Some((l, r, env)) = delimiters(*left, *right) else {
         return sequence(items);
     };
+    if scalable_norm(*left, *right) {
+        return Ok(format!(r"\left\|{}\right\|", sequence(middle)?));
+    }
     if matches!(fence(*left), "|" | "‖")
         && let Some(parts) = separate_bars(items, fence(*left))
     {

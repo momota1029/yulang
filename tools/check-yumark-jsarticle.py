@@ -2943,13 +2943,14 @@ End $ p_6 $.""")
 
 
 def check_norm_spacing(root, tool):
-    # The two TeX spellings have different atom classes. Check the
+    # The three TeX spellings have different atom classes. Check the
     # original class as well as the positions after both print paths.
     cases = [
         (r"\nK{\cdot}", "nK(dot)"),
         (r"\|\cdot\|_{K,E}", "|| dot ||_(K,E)"),
         (r"\sum_i\|x_i\|^2", "sum_i || x_i ||^2"),
-        (r"\sum_i\lVert x_i\rVert^2", "sum_i lr(|| x_i ||)^2"),
+        (r"\sum_i\lVert x_i\rVert^2", "sum_i fixed(|| x_i ||)^2"),
+        (r"\sum_i\left\|x_i\right\|^2", "sum_i lr(|| x_i ||)^2"),
         (r"\mathbb E[\|T\|^2;\,b\|T\|>u]", "bb(E)[|| T ||^2;thin b || T ||>u]"),
         # Compare widths between the same two Japanese glyphs. The two
         # PDF backends encode the norm bars with different Unicode values.
@@ -3011,6 +3012,7 @@ $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
     run(root, tool, "article.yu", "-o", "export.tex")
     out = (root / "export.tex").read_text(encoding="utf8")
     for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert",
+                    r"\sum_{i} \left\|",
                     r"x \Bigm| y", r"x \Big| y", r"t \operatorname{Ent}_{m}",
                     r"\operatorname*{ess\,sup}", r"\operatorname{arg\,min}"):
         if pattern not in out:

@@ -255,7 +255,10 @@ impl Formula<'_, '_> {
         } else {
             self.emit(right);
         }
-        if fixed {
+        // lr(|| ... ||) explicitly requests a scalable norm. Keep
+        // paired \lVert ... \rVert at character height. Raw \| pairs
+        // that need a wrapper for commas or nested bars stay short too.
+        if fixed || prefix.is_none() && left == "lr(|| " {
             self.fix_pair(start, first_use, left);
         }
         Ok(())

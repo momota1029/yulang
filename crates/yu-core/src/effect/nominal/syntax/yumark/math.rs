@@ -952,6 +952,19 @@ impl Output {
                     "infer" => self.inference(g, &inner)?,
                     "array" => self.array(g, &inner)?,
                     "lr" => {
+                        // A paired norm is a single scalable group, even
+                        // when its glyphs fit at the ordinary text size.
+                        // Keep the closing bar inside the script nucleus.
+                        if let [first, body @ .., last] = inner.as_slice()
+                            && !body.is_empty()
+                            && matches!(symbol(first), "||" | "‖")
+                            && matches!(symbol(last), "||" | "‖")
+                        {
+                            self.push("<mrow><mo stretchy='true'>‖</mo>");
+                            self.row(g, body)?;
+                            self.push("<mo stretchy='true'>‖</mo></mrow>");
+                            return Ok(());
+                        }
                         // Only an explicit lr group can supply an invisible
                         // left edge. Keep literal pairs and x|_0 unchanged.
                         if let [body @ .., last] = inner.as_slice()

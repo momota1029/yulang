@@ -379,6 +379,13 @@ when this option is enabled. For fixed-size parentheses, write
 `Big(bar)` corresponds to `\Big|`. Both bars come in four sizes,
 `big`, `Big`, `bigg` and `Bigg`.
 
+For norms, `|| x ||` corresponds to the ordinary symbols in `\|x\|`.
+Use `fixed(|| x ||)` for the opening and closing delimiters in `\lVert x\rVert`.
+Use `lr(|| x ||)` to scale both bars with the contents, as in `\left\|x\right\|`.
+In `lr(|| x ||)_((d))` the subscript `(d)` attaches to the entire norm.
+Existing `lr(|| x ||)` expressions also scale. Change them to `fixed(|| x ||)`
+to keep the bars at text height.
+
 `op("arg min")` and `limits("ess sup")` put 3mu between words.
 They export as `\operatorname{arg\,min}` and `\operatorname*{ess\,sup}`.
 Separate words with a single ASCII space. Names containing digits or

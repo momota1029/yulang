@@ -228,12 +228,12 @@ def definition_signs(tex, yu, lmodern):
                 rf"Write $X_{{a\coloneqq b}}$ for the interval they determine." + "\n\n")
         yu += (f"Let $ a_{i}:=b_{i} $ and $ c_{i}=:d_{i} $ be two given numbers. "
                "Write $ X_(a:=b) $ for the interval they determine.\n\n")
-    # Short delimiter rows and an equivalent user function must expose
-    # the same elastic binary-operator spaces to the line breaker.
+    # Keep the elastic binary spaces inside short pairs and user
+    # functions. A scalable group is indivisible even at text size.
     yu = yu.replace("amsart(", "my norm arg = '$lr(|| \\arg; ||)$\namsart(")
     yu = yu.replace("amsart(", "my fixednorm arg = '$fixed(|| \\arg; ||)$\namsart(")
-    for term, value in [(r"\norm{X_i-Y_i}_2", "norm(X_i-Y_i)_2"),
-                        (r"\norm{X_i-Y_i}_2", "lr(|| X_i-Y_i ||)_2"),
+    for term, value in [(r"\left\|X_i-Y_i\right\|_2", "norm(X_i-Y_i)_2"),
+                        (r"\norm{X_i-Y_i}_2", "fixed(|| X_i-Y_i ||)_2"),
                         (r"\norm{X_i-Y_i}_2", "fixednorm(X_i-Y_i)_2"),
                         (r"\lvert X_i-Y_i\rvert_2", "fixed(| X_i-Y_i |)_2"),
                         (r"\lvert X_i-Y_i\rvert_2", "abs(X_i-Y_i)_2")]:
@@ -2612,7 +2612,7 @@ $$ || dot ||_2,quad N=|| dot ||_p,quad M=| dot |. $$
 
 The following line uses a different convention.
 
-$$ lr(|| dot ||)_2,quad N=lr(|| dot ||)_p,quad M=abs(dot). $$
+$$ fixed(|| dot ||)_2,quad N=fixed(|| dot ||)_p,quad M=abs(dot). $$
 """
     returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 240)
     for pattern in (r"\Vert \cdot \Vert", r"\lVert\cdot\rVert", r"(\int", r": \operatorname{Range}"):
@@ -2668,6 +2668,46 @@ amsart(lmodern=true, microtype=true, manuscript::get())
 """ + text + "\n"
     _, ref, _ = roundtrip_positions(root, yulang, tex, yu, 115)
     assert any(line["key"] == "family" for line in ref[0]["lines"]), ref
+
+
+def check_scalable_norms(root, yulang, size=11):
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += r"""\begin{document}
+Test $a\left\|x\right\|b$ and $a\lVert x\rVert b$ between two variables.
+\[(a)\left\|x\right\|_p(b)+\left\|a\right\|\lVert b\rVert\left\|c\right\|\]
+Pairs next to a scalable norm keep their thin spaces.
+\[\left\|(I-H_{n,d})A\right\|_{(d)}\leq \lVert T\rVert_{(p)}\]
+The index belongs to the box on the left.
+\[\left\|\frac{x}{y}\right\|_p+\lVert\frac{x}{y}\rVert_p\]
+The last pair has a fixed height.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Test $ a lr(|| x ||)b $ and $ a fixed(|| x ||)b $ between two variables.
+
+$$ (a)lr(|| x ||)_p (b)+lr(|| a ||)fixed(|| b ||)lr(|| c ||) $$
+
+Pairs next to a scalable norm keep their thin spaces.
+
+$$ lr(|| (I-H_(n,d))A ||)_((d)) <= fixed(|| T ||)_((p)) $$
+
+The index belongs to the box on the left.
+
+$$ lr(|| frac(x,y) ||)_p+fixed(|| frac(x,y) ||)_p $$
+
+The last pair has a fixed height.
+""".replace("SIZE", str(size))
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 145)
+    assert returned.count(r"\left\|") == returned.count(r"\right\|") == 6
+    assert returned.count(r"\lVert") == returned.count(r"\rVert") == 4
+    assert r"\right\|_{(d)}" in returned
 
 
 def check_ams_ties(root, yulang):
@@ -3594,7 +3634,7 @@ if __name__ == "__main__":
                      check_end_display_ink,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_scripted_fences, check_power_fences, check_long_arrow_limits,
+                     check_scripted_fences, check_power_fences, check_scalable_norms, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,

@@ -28,6 +28,20 @@ fn evaluation_bar_is_scoped_to_lr_and_never_reinterprets_a_pair() {
         "{out}"
     );
     assert!(out.contains("<msub><mo>|</mo><mn>0</mn></msub>"), "{out}");
+    assert_eq!(
+        out.matches("<mo stretchy='true'>‖</mo>").count(),
+        2,
+        "{out}"
+    );
+}
+
+#[test]
+fn fixed_and_scalable_norms_can_nest_inside_explicit_scripts() {
+    let ml = output(r#"say ('$lr(|| fixed(|| A ||)_2 ||)_p + || B ||$).mathml"#);
+    assert_eq!(ml.matches("<mo stretchy='true'>‖</mo>").count(), 2, "{ml}");
+    assert_eq!(ml.matches("<mo stretchy='false'>‖</mo>").count(), 2, "{ml}");
+    assert_eq!(ml.matches("<mo>‖</mo>").count(), 2, "{ml}");
+    assert!(ml.contains("<msub><mrow><mo stretchy='true'>‖"), "{ml}");
 }
 
 #[test]
@@ -36,7 +50,10 @@ fn single_and_double_delimiters_use_the_paragraph_context() {
     assert_eq!(out.matches("<math ").count(), 4);
     assert_eq!(out.matches("display='block'").count(), 3);
     assert!(out.contains("<p>ベクトルのノルムの二乗 <math "));
-    assert!(out.contains("<mo>‖</mo><mrow><mi>x</mi></mrow><mo>‖</mo>"));
+    assert!(
+        out.contains("<mo stretchy='true'>‖</mo><mrow><mi>x</mi></mrow><mo stretchy='true'>‖</mo>"),
+        "{out}"
+    );
     assert!(out.contains(" を成分で表す。</p><math "));
     assert!(out.contains("</math><p>各成分の二乗を足すと、</p><math "));
     assert!(out.contains("<msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup>"));

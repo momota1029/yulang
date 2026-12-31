@@ -1134,8 +1134,10 @@ my math_gap(f: metrics, level: int, before, after) =
         // The relation/relation entry of TeX's math spacing table is
         // zero. In particular, <: is two relations, with glue outside.
         else if f.tex and left == "rel" and right == "rel": 0
-        else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "ord" or right == "inner"): 167
-        else if level < 2 and right == "inner" and (left == "ord" or left == "close"): 167
+        // At the other edge a paired row behaves like a closing
+        // delimiter. Inner groups get a thin space on either side.
+        else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "paired" or right == "ord" or right == "inner"): 167
+        else if level < 2 and right == "inner" and (left == "ord" or left == "close" or left == "paired"): 167
         else: atom_gap level left right
     // \bmod cancels each medmuskip and puts a rigid 5mu kern in
     // its place. The kern survives in scripts at their own size.
@@ -1998,6 +2000,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
+            else if f.tex and p.tag == "mrow" and p.atom == "stretch-norm": "inner"
             else if p.tag == "mtext" and parent.tag == "mrow": p.atom
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
@@ -2050,7 +2053,7 @@ my power_rise(words: list str, i: int) =
             $kind
         _ -> 1
 my tall_atom(p: frame) = case p.tag:
-    "mo" -> p.mark == "fixed" or p.atom == "limits" or integral_count p.mark > 0
+    "mo" -> p.mark == "fixed" or p.atom == "limits" or p.atom == "stretch-norm" or integral_count p.mark > 0
     "mover" -> has_note p or p.mark == "⏞" or p.mark == "‾"
     "munder" -> true
     "mfrac" -> true
@@ -2089,6 +2092,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         else: a
         my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
+            else if p.atom == "stretch-norm": "stretch-norm"
             else if f.tex and (atom_class(left) == "open" or (left == "‖" and (not tall or p.atom == "plain-fence"))): "paired"
             else: "close"
         push(f, start parent.tag parent.level parent.tight, body, kind)
@@ -2625,6 +2629,8 @@ my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > 
 my open_child(f: metrics, p: frame, word: str, heavy, sans) =
     if word == "mo stretchy='true'>|" and p.tag == "mrow" and p.mark == "" and p.a.id > (-1):
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"evaluation",mark:"|",cols:0,rows:0}
+    else if word == "mo stretchy='true'>‖" and p.tag == "mrow":
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"stretch-norm",mark:"‖",cols:0,rows:0}
     else if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}

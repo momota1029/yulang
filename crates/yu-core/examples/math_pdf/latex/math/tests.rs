@@ -380,8 +380,29 @@ fn a_script_on_an_ordinary_bar_ends_that_norm_before_the_next_one() {
                  <mo>=</mo><mo>‖</mo><mi>T</mi><mo stretchy='true'>‖</mo>";
     assert_eq!(
         formula(outer).unwrap(),
-        r"\left\Vert S \Vert^{2} = \Vert T \right\Vert"
+        r"\left\|S \Vert^{2} = \Vert T\right\|"
     );
+}
+
+#[test]
+fn explicit_scalable_norms_keep_their_class_and_script_nucleus() {
+    for (body, tex) in [
+        ("<mi>x</mi>", "x"),
+        ("<mfrac><mi>x</mi><mi>y</mi></mfrac>", r"\frac{x}{y}"),
+    ] {
+        let bar = "<mo stretchy='true'>‖</mo>";
+        let row = format!("<msub><mrow>{bar}<mrow>{body}</mrow>{bar}</mrow><mi>p</mi></msub>");
+        assert_eq!(
+            formula(&row).unwrap(),
+            format!(r"\left\|{tex}\right\|_{{p}}")
+        );
+        let fixed = row.replace("'true'", "'false'");
+        let gap = if tex.starts_with('\\') { "" } else { " " };
+        assert_eq!(
+            formula(&fixed).unwrap(),
+            format!(r"\lVert{gap}{tex}\rVert_{{p}}")
+        );
+    }
 }
 
 #[test]
