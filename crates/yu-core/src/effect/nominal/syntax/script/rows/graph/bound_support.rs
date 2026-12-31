@@ -140,14 +140,25 @@ mod tests {
         g.require(193, int);
         g.supply(63, Bound::scalar(Base::Str));
         g.require(63, int);
+        // Only the earlier conflict reports a pinned list element.
+        g.ports[63].set_list_pin(true);
         g.annotate(5, int);
         g.before.push(5, 3);
+        // This annotation has never had an upper bound.
+        g.annotate_top(256);
+        g.before.push(256, 202);
         assert_eq!(g.check_bounds(), Some(false));
+        assert!(matches!(g.product_error.take(), Some(ProductError::Type)));
         assert_eq!(&g.before[5], &[3]);
+        assert_eq!(&g.before[256], &[202]);
         g.ports[63].upper = None;
         assert_eq!(g.check_bounds(), Some(false));
+        assert!(g.product_error.is_none());
+        assert_eq!(&g.before[5], &[3]);
+        assert_eq!(&g.before[256], &[202]);
         g.ports[193].upper = None;
         assert_eq!(g.check_bounds(), Some(true));
         assert!(g.before[5].is_empty());
+        assert!(g.before[256].is_empty());
     }
 }

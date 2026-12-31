@@ -60,7 +60,11 @@ impl UpperDelta {
             None,
         ));
         #[cfg(test)]
-        upper_probe::compare_resumed(g, before);
+        {
+            // A cold replay could itself register a missing cap.
+            g.assert_support();
+            upper_probe::compare_resumed(g, before);
+        }
     }
 }
 
