@@ -6,30 +6,7 @@ use super::*;
 const OPS: usize = 12;
 const PARAMS: usize = 4;
 
-// Keep the temporary block and its drop paths out of the interpreter's
-// stack frame. None declines before mutation. A failed run, Some(None),
-// must discard the private state instead of interpreting the loop twice.
-#[inline(never)]
-pub(in super::super) fn try_run(
-    body: &Template,
-    prepared: &Prepared,
-    values: &[i64],
-    start: i64,
-    len: usize,
-    state: &mut [i64],
-    buffer: &mut memory::Buffer,
-) -> Option<Option<Outcome>> {
-    if body.can_break
-        || body.stop.is_some()
-        || !matches!(body.arrays.as_slice(), [a] if a.writes == 1 && a.pushes == 1)
-    {
-        return None;
-    }
-    let block = Append::bind(&body.plan, prepared, values, start, buffer.len())?;
-    Some(block.run(start, len, values, state, buffer))
-}
-
-struct Append {
+pub(in super::super) struct Append {
     index: u8,
     reads: SmallVec<[(u8, usize); 4]>,
     lengths: SmallVec<[(u8, usize); 2]>,
@@ -42,7 +19,13 @@ impl Append {
     // Rebind to this invocation: offsets, length and even whether a
     // read consumes the value just appended may change between calls.
     #[inline(never)]
-    fn bind(plan: &Plan, p: &Prepared, values: &[i64], start: i64, initial: usize) -> Option<Self> {
+    pub(in super::super) fn bind(
+        plan: &Plan,
+        p: &Prepared,
+        values: &[i64],
+        start: i64,
+        initial: usize,
+    ) -> Option<Self> {
         if !plan.mapped.is_empty()
             || plan.nodes.len() > 256
             || p.code.len() > OPS
@@ -113,11 +96,11 @@ impl Append {
     }
 
     #[inline(never)]
-    fn run(
+    pub(in super::super) fn run(
         &self,
         start: i64,
         len: usize,
-        values: &[i64],
+        bank: &mut Bank,
         state: &mut [i64],
         buffer: &mut memory::Buffer,
     ) -> Option<Outcome> {
@@ -125,8 +108,6 @@ impl Append {
             return None;
         }
         let words = buffer.append_window(len)?;
-        let mut bank: Bank = [0; 256];
-        bank[..values.len()].copy_from_slice(values);
         for j in 0..len {
             bank[self.index as usize] = start + j as i64;
             for &(dst, at) in &self.reads {
@@ -138,7 +119,7 @@ impl Append {
             for (&(dst, _), &x) in self.transfer.iter().zip(state.iter()) {
                 bank[dst as usize] = x;
             }
-            Step::run(&self.arithmetic, &mut bank)?;
+            Step::run(&self.arithmetic, bank)?;
             words.push(bank[self.value as usize]);
             for (&(_, src), dst) in self.transfer.iter().zip(state.iter_mut()) {
                 *dst = bank[src as usize];

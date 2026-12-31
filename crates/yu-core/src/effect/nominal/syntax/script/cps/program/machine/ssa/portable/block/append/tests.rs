@@ -45,13 +45,14 @@ fn the_same_read_can_select_the_new_word_or_the_old_prefix() {
         &[8],
     );
     let p = prepare(&plan).unwrap();
-    let mut values = p.initial.clone();
+    let mut values = [0; 256];
+    values[..p.initial.len()].copy_from_slice(&p.initial);
     for (shift, expected) in [(2, 12), (1, 4), (0, 11)] {
         let mut m = buffer(&[2, 10], 4);
         let mut state = [0];
         values[1] = shift;
         let block = Append::bind(&plan, &p, &values, 0, m.len()).unwrap();
-        block.run(0, 4, &values, &mut state, &mut m).unwrap();
+        block.run(0, 4, &mut values, &mut state, &mut m).unwrap();
         assert_eq!(m.words, [2, 10, 3, 11, 4, 12]);
         assert_eq!(state, [expected]);
     }
@@ -81,9 +82,10 @@ fn count_both_versions_and_move_the_registers_in_parallel() {
     let mut m = buffer(&[1], 4097);
     let mut state = [10, 20, 0, 0];
     let block = Append::bind(&plan, &p, &p.initial, 0, m.len()).unwrap();
-    assert!(block.run(0, 4098, &p.initial, &mut state, &mut m).is_none());
+    let mut bank = [0; 256];
+    assert!(block.run(0, 4098, &mut bank, &mut state, &mut m).is_none());
     assert_eq!(m.words, [1]);
-    block.run(0, 4097, &p.initial, &mut state, &mut m).unwrap();
+    block.run(0, 4097, &mut bank, &mut state, &mut m).unwrap();
     assert_eq!(state, [20, 10, 4097, 4098]);
     assert_eq!(&m.words[4096..], &[20, 10]);
 }
