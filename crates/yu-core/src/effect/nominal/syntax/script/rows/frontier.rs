@@ -12,17 +12,18 @@ use crate::effect::nominal::syntax::modules;
 
 fn cuts(graph: &[Vec<usize>], need: &[usize]) -> Vec<usize> {
     let mut ready = vec![0; graph.len()];
-    for members in partition(graph, std::iter::empty()).members {
+    for group in CallOrder::new(graph, None).iter() {
+        let members = group.as_ref();
         // Every internal entry is still zero. Only earlier SCCs can
         // supply an external time. Publish after the complete reduction.
         let mut cut = 0;
-        for &i in &members {
+        for &i in members {
             cut = cut.max(need[i]);
             for &j in &graph[i] {
                 cut = cut.max(ready[j]);
             }
         }
-        for i in members {
+        for &i in members {
             ready[i] = cut;
         }
     }

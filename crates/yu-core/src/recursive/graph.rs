@@ -18,8 +18,10 @@ mod finish;
 mod publish;
 #[cfg(test)]
 pub(super) mod replay;
+mod schedule;
 mod transpose;
 
+pub(crate) use schedule::Schedule;
 pub(crate) use transpose::transpose;
 
 pub(crate) fn partition(

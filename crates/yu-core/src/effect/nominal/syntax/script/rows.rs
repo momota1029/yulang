@@ -7,7 +7,7 @@ use super::{
     *,
 };
 use crate::effect::call::Permission;
-use crate::recursive::graph::partition;
+use crate::recursive::graph::{Schedule as CallOrder, partition};
 use graph::{Graph, Id};
 
 pub(super) mod arithmetic;
@@ -41,6 +41,7 @@ pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
+mod output_inputs;
 #[cfg(not(target_family = "wasm"))]
 mod portable;
 mod product;
@@ -1511,6 +1512,7 @@ impl Scheme {
 #[derive(Default)]
 struct Instance<'a> {
     arithmetic: &'a [Requirement],
+    derived: output_inputs::Derived<'a>,
     stored: Option<usize>,
     values: HashMap<Id, Id>,
     lists: HashMap<Id, Id>,
@@ -1996,20 +1998,13 @@ impl Instance<'_> {
                 if inputs.len() > 1 && *lower == Bound::NEVER {
                     g.note_branch_join(id);
                 }
-                for i in inputs {
-                    // The projection exposes both the derived carrier and
-                    // its lower bounds. The carrier already receives the
-                    // inputs when the requirement opens. Repeating those
-                    // edges here would force a product operand's shape on
-                    // the result before the dictionary can be selected.
-                    if inputs.len() > 1
-                        && self.arithmetic.iter().any(|d| {
-                            // Boundary::scalar sorts both projections.
-                            d.derived()
-                                && inputs.binary_search(&d.carrier).is_ok()
-                                && d.inputs.binary_search(i).is_ok()
-                        })
-                    {
+                // Keep the original arity for branch joins and forwarding.
+                // A derived result already receives its operands when the
+                // requirement opens. A second edge can force a product
+                // shape before dictionary selection.
+                let skip = self.derived.hidden(self.arithmetic, inputs);
+                for (position, i) in inputs.iter().enumerate() {
+                    if skip.get(position) == Some(&true) {
                         continue;
                     }
                     let from = self.value(g, *i);
@@ -2179,15 +2174,9 @@ impl Driver<'_> {
         loop {
             schedule.changed = false;
             let saved = initial.take();
-            let fresh;
-            let order = match &saved {
-                Some(order) => order.as_slice(),
-                None => {
-                    fresh = partition(&schedule.edges, std::iter::empty()).members;
-                    &fresh
-                }
-            };
-            for component in order {
+            let order = CallOrder::new(&schedule.edges, saved.as_ref().map(|v| v.as_slice()));
+            for component in order.iter() {
+                let component = component.as_ref();
                 if schedule.scheme(&group[component[0]]).is_some() {
                     continue;
                 }

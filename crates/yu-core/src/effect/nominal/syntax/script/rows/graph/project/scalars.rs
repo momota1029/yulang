@@ -3,6 +3,8 @@
 //! then shares the unions of the resulting variable buckets.
 use super::*;
 
+mod trie;
+
 // Direct reads of these roots cost at most two edges per request.
 fn shallow(g: &Graph, root: Id) -> bool {
     let inputs = &g.ports[root].before;
@@ -105,6 +107,7 @@ struct Batch {
     cones: Cones<(u64, Terms, Bound)>,
     slots: smallvec::SmallVec<[Id; 4]>,
     unions: Vec<(Terms, Terms)>,
+    sharing: trie::Sharing,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -131,18 +134,18 @@ impl Batch {
                 }
             },
             |i| {
-                // The local contribution is requested exactly once per
-                // vertex. Give the first 64 nonempty buckets dense bits
-                // so a long chain of additions of the same inputs stays
-                // constant in size even when the port numbers are large.
-                let (word, terms) = if env.values.get(&i).is_none_or(Vec::is_empty) {
-                    (0, Terms::Empty)
-                } else if self.slots.len() < u64::BITS as usize {
-                    let bit = 1u64 << self.slots.len();
-                    self.slots.push(i);
-                    (bit, Terms::Empty)
-                } else {
-                    (0, Terms::Bucket(i))
+                // Bound the whole inline expansion to 64 variable IDs.
+                // A many-to-one renaming can otherwise hide an arbitrarily
+                // large bucket behind a single bit.
+                let (word, terms) = match env.values.get(&i).map(Vec::as_slice) {
+                    None | Some([]) => (0, Terms::Empty),
+                    Some(ids) if ids.len() <= 64 - self.slots.len() => {
+                        let start = self.slots.len();
+                        self.slots.extend_from_slice(ids);
+                        let mask = (u64::MAX >> (64 - ids.len())) << start;
+                        (mask, Terms::Empty)
+                    }
+                    Some(_) => (0, Terms::Bucket(i)),
                 };
                 (word, terms, Bound::NEVER.join(g.ports[i].lower))
             },
@@ -163,23 +166,28 @@ impl Batch {
         (self.variables(env, word, terms), lower)
     }
 
-    // Materialize only the requested column. A shared diamond may have
-    // exponentially many paths, so expand each union and bucket once.
-    fn variables(&self, env: &Boundary, mut word: u64, root: Terms) -> Vec<Id> {
-        let mut vars = Vec::new();
+    fn variables(&mut self, env: &Boundary, mut word: u64, root: Terms) -> Vec<Id> {
+        let mut vars = Vec::with_capacity(word.count_ones() as usize);
         while word != 0 {
-            let slot = self.slots[word.trailing_zeros() as usize];
-            vars.extend_from_slice(&env.values[&slot]);
+            vars.push(self.slots[word.trailing_zeros() as usize]);
             word &= word - 1;
         }
-        if root != Terms::Empty {
-            self.expand(env, root, &mut vars);
+        vars.sort_unstable();
+        vars.dedup();
+        if root == Terms::Empty {
+            return vars;
         }
+        if let Some(ids) = self.sharing.read(env, &self.unions, root, &vars) {
+            return ids;
+        }
+        self.expand(env, root, &mut vars);
         vars.sort_unstable();
         vars.dedup();
         vars
     }
 
+    // Direct read for a single request or after the sharing budget
+    // is exhausted. A diamond may have exponentially many paths.
     fn expand(&self, env: &Boundary, root: Terms, vars: &mut Vec<Id>) {
         let mut joins = VisitMarks::default();
         let mut buckets = VisitMarks::default();
