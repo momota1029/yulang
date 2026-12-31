@@ -1,17 +1,36 @@
-//! ScalarCheckDAG. The first expansion stays in the program for the
-//! ordinary solver and instruction checks. Later applications with the
-//! same fixed inputs only need the exact result type during checking.
+//! ScalarCheckDAG and MixedProduct. The first expansion stays in the
+//! program for the ordinary solver and instruction checks. On later
+//! checks preserve argument leaves and allocate distinct private cells.
 use super::*;
 
-// The i-th distinct private read in the result becomes coordinate i.
-// Keep repeated occurrences tied, without retaining the original slots.
-pub(super) struct Product {
-    cells: Vec<Base>,
-    tree: Projection,
+mod origin;
+use origin::Origin;
+
+#[derive(Clone, Copy)]
+enum Source {
+    Input(usize),
+    Cell(usize),
 }
 
-impl Output {
-    fn private(
+pub(super) struct Product {
+    cells: Vec<Base>,
+    shape: Shape,
+    slots: Vec<Source>,
+}
+
+// No unverified input coordinates enter the summary. Keep the observed
+// leaves only until the syntax walk has certified their origins.
+enum Candidate {
+    Scalar(Base),
+    Product {
+        shape: Shape,
+        leaves: Vec<Data>,
+        trace: bool,
+    },
+}
+
+impl Candidate {
+    fn inspect(
         d: &Driver<'_>,
         value: &Data,
         annotation: Option<&Node>,
@@ -29,41 +48,90 @@ impl Output {
         let mut leaves = Vec::new();
         let mut budget = MAX_SHAPE;
         let shape = Shape::input(d, value, &mut leaves, &mut budget)?;
-        if leaves.is_empty() || annotation.is_some_and(|ty| !shape.exact(d, ty)) {
+        if annotation.is_some_and(|ty| !shape.exact(d, ty)) {
             return None;
         }
-        let mut cells = Vec::new();
-        let mut slots = Vec::with_capacity(leaves.len());
-        let mut index = FxHashMap::default();
-        for leaf in leaves {
-            let Data::Scalar(base, Expr::Read(slot)) = leaf else {
-                return None;
-            };
-            if !private(slot) {
-                return None;
+        let mut trace = false;
+        let mut computed = false;
+        for leaf in &leaves {
+            match leaf {
+                Data::Scalar(_, Expr::Read(i)) if private(*i) => computed = true,
+                Data::Scalar(_, Expr::Read(i)) if *i <= start.cell => trace = true,
+                Data::Scalar(_, Expr::Literal(_)) => trace = true,
+                _ => return None,
             }
-            let id = *index.entry(slot).or_insert_with(|| {
-                cells.push(base);
-                cells.len() - 1
-            });
-            if cells[id] != base {
-                return None;
-            }
-            slots.push(id);
         }
-        Some(Self::Product(Box::new(Product {
-            cells,
-            tree: Projection { shape, slots },
-        })))
+        computed.then_some(Self::Product {
+            shape,
+            leaves,
+            trace,
+        })
     }
 
-    pub(super) fn witness(&self, d: &mut Driver<'_>) -> Data {
+    fn certify(self, args: &[Data], start: Position, origin: Origin) -> Option<Output> {
+        match self {
+            Self::Scalar(base) => Some(Output::Scalar(base)),
+            Self::Product {
+                shape,
+                leaves,
+                trace,
+            } => {
+                let mut inputs = Vec::new();
+                if trace {
+                    origin.flatten(&shape, &mut inputs);
+                }
+                let mut cells = Vec::new();
+                let mut slots = Vec::with_capacity(leaves.len());
+                let mut index = FxHashMap::default();
+                for (position, leaf) in leaves.iter().enumerate() {
+                    if let Data::Scalar(base, Expr::Read(slot)) = leaf
+                        && *slot > start.cell
+                    {
+                        // Only the distinct private reads need fresh slots.
+                        let id = *index.entry(*slot).or_insert_with(|| {
+                            cells.push(*base);
+                            cells.len() - 1
+                        });
+                        if cells[id] != *base {
+                            return None;
+                        }
+                        slots.push(Source::Cell(id));
+                    } else {
+                        let input = inputs[position]?;
+                        if !same_leaf(args.get(input)?, leaf) {
+                            return None;
+                        }
+                        slots.push(Source::Input(input));
+                    }
+                }
+                Some(Output::Product(Box::new(Product {
+                    cells,
+                    shape,
+                    slots,
+                })))
+            }
+        }
+    }
+}
+
+impl Product {
+    fn read(&self, input: &[Data], cells: &[Data]) -> Data {
+        self.shape
+            .assemble(&mut self.slots.iter().map(|source| match *source {
+                Source::Input(i) => input[i].clone(),
+                Source::Cell(i) => cells[i].clone(),
+            }))
+    }
+}
+
+impl Output {
+    pub(super) fn witness(&self, d: &mut Driver<'_>, input: &[Data]) -> Data {
         let mut fresh = |b| d.store(b, Expr::Literal(Driver::filler(b)));
         match self {
             Self::Scalar(base) => fresh(*base),
             Self::Product(product) => {
                 let cells: Vec<_> = product.cells.iter().copied().map(fresh).collect();
-                product.tree.read(&cells)
+                product.read(input, &cells)
             }
             Self::Project(_) => unreachable!("a projection uses the current arguments"),
         }
@@ -84,7 +152,7 @@ impl Input {
         if !self.shape.scalars() {
             return None;
         }
-        let output = Output::private(d, result, f.result.as_ref(), start, end)?;
+        let candidate = Candidate::inspect(d, result, f.result.as_ref(), start, end)?;
 
         let mut code = Private {
             args: &self.leaves,
@@ -105,14 +173,17 @@ impl Input {
         code.until(d, end)?;
         let mut syntax = Syntax {
             parameters: &self.parameters,
+            inputs: matches!(candidate, Candidate::Product { trace: true, .. })
+                .then(|| Origin::inputs(&self.shape)),
             locals: Vec::new(),
             children: children.iter(),
             remaining: MAX_TRACE,
         };
-        syntax.expr(d, &f.body)?;
+        let origin = syntax.expr(d, &f.body)?;
         if syntax.children.next().is_some() {
             return None;
         }
+        let output = candidate.certify(&self.leaves, start, origin)?;
         Some(Rc::new(Summary {
             _owner: f.clone(),
             input: self.shape,
@@ -203,28 +274,46 @@ impl Private<'_> {
 // same site. In particular a cached lowering cannot hide its depth.
 struct Syntax<'a> {
     parameters: &'a [Formal],
-    locals: Vec<String>,
+    inputs: Option<Origin>,
+    locals: Vec<(String, Origin)>,
     children: std::slice::Iter<'a, Child>,
     remaining: usize,
 }
 
 impl Syntax<'_> {
-    fn expr(&mut self, d: &Driver<'_>, n: &Node) -> Option<()> {
+    fn expr(&mut self, d: &Driver<'_>, n: &Node) -> Option<Origin> {
         self.remaining = self.remaining.checked_sub(1)?;
         match n.kind() {
             K::OperatorChain => match &*d.chains.get(n)? {
                 expression::Chain::Group(g) => self.group(d, g),
                 expression::Chain::Application { nodes, .. } => self.application(d, nodes),
             },
-            K::IntegerLiteral | K::FloatLiteral => Some(()),
+            K::IntegerLiteral | K::FloatLiteral => Some(Origin::Unknown),
             K::IdentifierExpression => {
                 let name = plain_identifier(n)?;
-                (self.locals.iter().any(|s| s == name)
-                    || self.parameters.iter().any(|p| p.name == name))
-                .then_some(())
+                if let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| s == name) {
+                    return Some(value.clone());
+                }
+                let index = self.parameters.iter().position(|p| p.name == name)?;
+                Some(
+                    self.inputs
+                        .as_ref()
+                        .map_or(Origin::Unknown, |v| v.field(index)),
+                )
             }
             K::ParenthesizedExpression if product::comma(n) => {
-                n.children().try_for_each(|child| self.expr(d, &child))
+                let mut fields = Vec::new();
+                for child in n.children() {
+                    let field = self.expr(d, &child)?;
+                    if self.inputs.is_some() {
+                        fields.push(field);
+                    }
+                }
+                Some(if self.inputs.is_some() {
+                    Origin::Tuple(fields.into())
+                } else {
+                    Origin::Unknown
+                })
             }
             K::ParenthesizedExpression => self.expr(d, &single(n).ok()?),
             K::IndentedStatementBlock => self.block(d, n),
@@ -234,7 +323,8 @@ impl Syntax<'_> {
                     super::super::super::super::branch::condition::split_if(n).ok()?;
                 self.expr(d, &test)?;
                 self.expr(d, &left)?;
-                self.expr(d, &right)
+                self.expr(d, &right)?;
+                Some(Origin::Unknown)
             }
             _ => None,
         }
@@ -242,7 +332,7 @@ impl Syntax<'_> {
 
     // Only immutable, unannotated value bindings in the order actually
     // checked by Driver::sequence. Never skip a definition or a marker.
-    fn block(&mut self, d: &Driver<'_>, n: &Node) -> Option<()> {
+    fn block(&mut self, d: &Driver<'_>, n: &Node) -> Option<Origin> {
         let outer = self.locals.len();
         let mut statements = n
             .children()
@@ -255,13 +345,13 @@ impl Syntax<'_> {
                     if matches!(name.as_str(), "_" | "true" | "false") {
                         return None;
                     }
-                    self.expr(d, rhs)?;
-                    self.locals.push(name.to_string());
+                    let value = self.expr(d, rhs)?;
+                    self.locals.push((name.to_string(), value));
                 }
                 bindings::LocalStep::Expr(last) if statements.peek().is_none() => {
-                    self.expr(d, last)?;
+                    let value = self.expr(d, last)?;
                     self.locals.truncate(outer);
-                    return Some(());
+                    return Some(value);
                 }
                 _ => return None,
             }
@@ -269,40 +359,53 @@ impl Syntax<'_> {
         None
     }
 
-    fn group(&mut self, d: &Driver<'_>, group: &SavedGroup) -> Option<()> {
+    fn group(&mut self, d: &Driver<'_>, group: &SavedGroup) -> Option<Origin> {
         self.remaining = self.remaining.checked_sub(1)?;
         match group {
             Tree::Operand(nodes) => self.application(d, nodes),
             Tree::Binary(op, left, right) if op.method().is_some() => {
                 self.group(d, left)?;
-                self.group(d, right)
+                self.group(d, right)?;
+                Some(Origin::Unknown)
             }
             _ => None,
         }
     }
 
-    fn application(&mut self, d: &Driver<'_>, nodes: &[Node]) -> Option<()> {
-        let (head, args) = nodes.split_first()?;
+    fn application(&mut self, d: &Driver<'_>, nodes: &[Node]) -> Option<Origin> {
+        let (head, tail) = nodes.split_first()?;
         // Numeric selectors from a tuple have no method dispatch. The
         // producer was checked at this shape, including every argument.
-        let mut args = args;
+        let mut args = tail;
         while let [rest @ .., field] = args {
             if field.kind() != K::FieldTail {
                 break;
             }
             self.remaining = self.remaining.checked_sub(1)?;
-            product::index(field)?;
             args = rest;
         }
-        let Some(last) = args.last() else {
-            return self.expr(d, head);
+        let mut value = if let Some(last) = args.last() {
+            self.call(d, head, args, last)?
+        } else {
+            self.expr(d, head)?
         };
+        for field in &tail[args.len()..] {
+            value = value.field(product::index(field)?);
+        }
+        Some(value)
+    }
+
+    fn call(&mut self, d: &Driver<'_>, head: &Node, args: &[Node], last: &Node) -> Option<Origin> {
         plain_identifier(head)?;
         let mut arity = 0;
+        let mut origins = Vec::new();
         for node in args {
             match node.kind() {
                 K::MlArgument => {
-                    self.expr(d, &single(node).ok()?)?;
+                    let value = self.expr(d, &single(node).ok()?)?;
+                    if self.inputs.is_some() {
+                        origins.push(value);
+                    }
                     arity += 1;
                 }
                 K::CallTail => {
@@ -312,7 +415,10 @@ impl Syntax<'_> {
                     }
                     arity += supplied.items.len();
                     for (_, arg) in supplied.items {
-                        self.expr(d, &arg)?;
+                        let value = self.expr(d, &arg)?;
+                        if self.inputs.is_some() {
+                            origins.push(value);
+                        }
                     }
                 }
                 _ => return None,
@@ -322,6 +428,52 @@ impl Syntax<'_> {
         let Shape::Tuple(params) = child.summary.input.as_ref() else {
             return None;
         };
-        (child.site == *last && params.len() == arity).then_some(())
+        if child.site != *last || params.len() != arity {
+            return None;
+        }
+        Some(if self.inputs.is_some() {
+            Origin::call(origins, &child.summary)
+        } else {
+            Origin::Unknown
+        })
     }
+}
+
+#[test]
+fn mixed_product_coordinates_survive_changing_aliases_and_literal_payloads() {
+    let read = |i| Data::Scalar(Base::Int, Expr::Read(i));
+    let literal = |n: i32| Data::literal(Value::Num(n.into()));
+    let tag = Shape::Read(Base::Int);
+    let shape = Shape::Tuple(vec![
+        tag.clone(),
+        tag.clone(),
+        Shape::Literal(Base::Int),
+        tag.clone(),
+        tag,
+    ]);
+    let candidate = Candidate::Product {
+        shape,
+        leaves: vec![read(1), read(3), literal(2), read(1), read(3)],
+        trace: true,
+    };
+    let args = [read(1), read(1), literal(2)];
+    let sources = Origin::Tuple(Rc::from([
+        Origin::Input(1),
+        Origin::Unknown,
+        Origin::Input(2),
+        Origin::Input(0),
+        Origin::Unknown,
+    ]));
+    let Some(Output::Product(p)) = candidate.certify(&args, Position { cell: 2, pc: 0 }, sources)
+    else {
+        panic!("the two equal arguments have different origins");
+    };
+    assert_eq!(p.cells.len(), 1);
+    let input = [read(7), read(11), literal(19)];
+    let Data::Tuple(leaves) = p.read(&input, &[read(23)]) else {
+        unreachable!();
+    };
+    let expected = [read(11), read(23), literal(19), read(7), read(23)];
+    assert_eq!(leaves.len(), expected.len());
+    assert!(leaves.iter().zip(&expected).all(|(a, b)| same_leaf(a, b)));
 }

@@ -110,9 +110,9 @@ impl Driver<'_> {
                 Output::Scalar(_) | Output::Product(_) => {
                     #[cfg(test)]
                     tests::SCALARS.update(|k| k + 1);
-                    // ScalarCheckDAG, ProductCheck. Only fresh private reads escape.
+                    // MixedProduct.replay. Rebind external leaves at this call.
                     // No runnable script is built from a check-only driver.
-                    saved.output.witness(self)
+                    saved.output.witness(self, &input.leaves)
                 }
             };
             let end = Position::here(self);

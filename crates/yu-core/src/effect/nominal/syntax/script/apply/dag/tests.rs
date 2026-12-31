@@ -344,3 +344,60 @@ fn scalar_sharing_in_clients() {
         eprintln!("{name} scalar summaries reused: {}", SCALARS.get());
     }
 }
+
+#[test]
+fn mixed_products_compose_across_nested_applications() {
+    let lib = Prelude::standard().unwrap();
+    for (body, seed) in [
+        ("(x.0,x.1 + 1)", "(1,2+3)"),
+        ("(x.0,x.1 + 1)", "(1+2,3+4)"),
+        ("\n    my y = x.0\n    (y,x.1 + 1)", "(1,2+3)"),
+    ] {
+        for depth in [3, 8] {
+            let source = arithmetic(depth, "x", body, seed);
+            HITS.set(0);
+            EXPANSIONS.set(0);
+            lib.check_at(source.into(), None, true).unwrap();
+            assert_eq!(EXPANSIONS.get(), depth + 1, "{body} seed={seed}");
+            assert_eq!(HITS.get(), depth, "{body} seed={seed}");
+        }
+    }
+}
+
+#[test]
+fn mixed_products_preserve_diagnostics_and_leave_execution_alone() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f x = (x,x+1,x)\nsay: (f 2,f 3,f 1.5,f 2.5)",
+        "pub f x =\n    my y = x+1\n    ((x,y),y,x)\nsay: (f 2,f 3)",
+        "pub f x y = (y,x+y,x)\nsay: (f 1 1,f 3 4)",
+    ] {
+        let (script, types) = lib.inspect_at(source.into(), None).unwrap();
+        HITS.set(0);
+        let (warnings, got) = lib.check_at(source.into(), None, true).unwrap();
+        assert_eq!(warnings, script.warnings());
+        assert_eq!(types, got);
+        assert!(HITS.get() > 0, "{source}");
+        assert_eq!(compare(source), 0);
+    }
+    for source in [
+        "my f x = (x,x+1)\nsay: (f 1,f 2,f true)",
+        "my f x = (x,x+1)\nsay: f 1\nmy fail:bool = (f 2).0",
+        "my f x = (x,x/2)\nsay: f 1\nmy fail:int = (f 2).1",
+    ] {
+        let expected = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            lib.check_at(source.into(), None, true).unwrap_err(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn an_equal_constant_does_not_certify_an_argument_coordinate() {
+    let lib = Prelude::standard().unwrap();
+    HITS.set(0);
+    let source = "my f x = (1,x+1)\nsay: (f 1,f 2)";
+    lib.check_at(source.into(), None, true).unwrap();
+    assert_eq!(HITS.get(), 0);
+}
