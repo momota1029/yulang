@@ -157,6 +157,7 @@ pub(super) enum Guard {
     Seed(Kind, usize),
     Column(Kind),
     Pairs,
+    Products(Arc<RowLayout>),
     Function(u32, usize),
     Partial(usize),
     Object,
@@ -183,6 +184,11 @@ impl Guard {
                 .then_some(())?;
             }
             Self::Pairs => args.columns.push(Column::pairs(value)?),
+            Self::Products(ref layout) => {
+                let c = Column::products(value)?;
+                Arc::ptr_eq(layout, c.layout()?).then_some(())?;
+                args.columns.push(c);
+            }
             Self::Column(expected) => {
                 if value.mobile() {
                     return None;

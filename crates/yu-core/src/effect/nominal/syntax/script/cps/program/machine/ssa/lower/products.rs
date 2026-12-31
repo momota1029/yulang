@@ -68,7 +68,7 @@ impl<const T: bool> Builder<'_, '_, T> {
     pub(super) fn collect(&mut self, result: Term) -> Option<()> {
         match result {
             Term::Value(id) => self.body.plan.mapped.push(id),
-            Term::Tuple(i) if self.products[i].len() == 2 => {
+            Term::Tuple(i) if self.products[i].len() == 2 && self.scalar_fields(i) => {
                 for field in &self.products[i] {
                     let id = field.id()?;
                     if self.kind(id) != Kind::Int {
@@ -76,6 +76,14 @@ impl<const T: bool> Builder<'_, '_, T> {
                     }
                     self.body.plan.mapped.push(id);
                 }
+            }
+            Term::List(_) | Term::Tuple(_) | Term::Record(..) => {
+                let root = self.row_layout(result, &mut 32)?;
+                let width = self.body.plan.mapped.len();
+                if !(1..=16).contains(&width) {
+                    return None;
+                }
+                self.body.layout = Some(Arc::new(RowLayout { width, root }));
             }
             _ => return None,
         }
@@ -94,6 +102,19 @@ impl<const T: bool> Builder<'_, '_, T> {
                     values.push(self.read(k, x)?);
                 }
                 Term::List(n)
+            }
+            Product::Record(fields) if fields.len() <= 16 => {
+                let mut names = Vec::new();
+                for (key, x) in fields {
+                    let name = key.as_ref()?;
+                    if names.contains(name) {
+                        return None;
+                    }
+                    names.push(name.clone());
+                    values.push(self.read(k, *x)?);
+                }
+                self.names.push(names.into());
+                Term::Record(n, self.names.len() - 1)
             }
             Product::Tuple(args) if args.count <= 16 => {
                 for &x in args.slice(self.p) {
@@ -116,7 +137,7 @@ impl<const T: bool> Builder<'_, '_, T> {
     ) -> Option<usize> {
         let (pos, exit, rows, enter) = match self.p.code[step] {
             Instr::Step(dst, seq, Src::Local(pos), exit) if dst == pos + 1 => {
-                let Term::List(items) = self.read(k, seq)? else {
+                let (Term::List(items) | Term::Range(items)) = self.read(k, seq)? else {
                     return None;
                 };
                 let mut enter = step + 1;
@@ -216,7 +237,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         {
             return None;
         }
-        let Term::List(i) = self.read(k, seq)? else {
+        let (Term::List(i) | Term::Range(i)) = self.read(k, seq)? else {
             return None;
         };
         let target = self.read(k, fun)?;

@@ -59,7 +59,7 @@ impl Executable {
         // checks the visible bound, and range code uses no data pointer.
         // State, the four stop words and the private map output are
         // disjoint from each other and from all inputs. Each output store
-        // uses pos < len, a checked width of 1 or 2 and a field < width.
+        // uses pos < len, a checked width in 1..=16 and a field < width.
         // Zero width emits no stores. The length check above accounts
         // for exactly the rows of this call, even after a prefix. The module and
         // columns live through this synchronous call. No pointer escapes.
@@ -154,12 +154,10 @@ fn compile(
     )?;
     let width = plan.mapped.len();
     if width != 0 {
-        let shift = match width {
-            1 => 3,
-            2 => 4,
-            _ => return None,
-        };
-        let bytes = f.ins().ishl_imm_u(pos, shift);
+        if width > 16 {
+            return None;
+        }
+        let bytes = f.ins().imul_imm_s(pos, i64::from(offset(width)?));
         let row = f.ins().iadd(mapped, bytes);
         for (j, &id) in plan.mapped.iter().enumerate() {
             f.ins()

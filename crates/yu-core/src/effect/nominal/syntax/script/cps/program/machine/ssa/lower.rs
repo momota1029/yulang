@@ -10,6 +10,7 @@ use cache::{Guard, Location};
 use functions::Callee;
 mod effects;
 mod products;
+mod rows;
 
 pub(super) fn build<const TRACE: bool>(
     m: &Machine<'_, TRACE>,
@@ -31,6 +32,7 @@ pub(super) fn build<const TRACE: bool>(
         roots: Vec::new(),
         inputs: Vec::new(),
         products: Vec::new(),
+        names: Vec::new(),
         handlers: Vec::new(),
         budget: 512,
         response: None,
@@ -101,6 +103,7 @@ struct Builder<'m, 'p, const TRACE: bool> {
     functions: Vec<Callee>,
     stack: Vec<usize>,
     products: Vec<Vec<Term>>,
+    names: Vec<Arc<[Arc<str>]>>,
     handlers: Vec<usize>,
     response: Option<linear::Response<'m>>,
     available: Vec<Id>,
@@ -122,7 +125,10 @@ enum Term {
     Column(usize),
     Function(usize),
     Tuple(usize),
+    Record(usize, usize),
     List(usize),
+    // Finite range expansion is private to unrolling, never a list result.
+    Range(usize),
     Unit,
     // A value whose representation is not available after the join.
     // It must be overwritten before any instruction can inspect it.

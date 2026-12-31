@@ -1,0 +1,9 @@
+case	steps	native	requests	stops	rollbacks
+boxed	4096	4096	0	0	0
+many	8192	8192	0	0	0
+nested	16376	16376	0	0	0
+nonlinear	8192	8192	0	0	0
+record	8192	8192	0	0	0
+record_fold	12288	12288	0	0	0
+retain	8192	8192	0	0	0
+triple	8192	8192	0	0	0
