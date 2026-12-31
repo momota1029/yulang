@@ -120,3 +120,43 @@ fn first_write_shares_the_untouched_subtree_and_failed_edits_leave_the_seed() {
         assert_eq!(shape(&seed), before);
     }
 }
+
+#[test]
+fn a_full_batch_preserves_the_old_root_across_publication_and_rollback() {
+    let tree = Layout {
+        empty: &tag("empty"),
+        node: &tag("node"),
+    };
+    let seed = V::tagged(tree.empty.clone(), None);
+    let mut builder = Builder::new(&tree, &seed);
+    let mut n = 0;
+    while !builder.full() {
+        assert!(n < CAPACITY);
+        let k = V::Small(n as i64);
+        builder
+            .apply(k.clone(), Less, PATH, |old| {
+                assert!(old.is_none());
+                Some(k)
+            })
+            .unwrap();
+        n += 1;
+    }
+    let checkpoint = builder.finish();
+    assert_eq!(tree.metrics(&checkpoint).unwrap().1, n as i64);
+    let mut failed = Builder::new(&tree, &checkpoint);
+    failed
+        .apply(V::Small(-1), Less, PATH, |_| Some(V::Small(17)))
+        .unwrap();
+    assert!(failed.apply(V::Small(0), Less, PATH, |_| None).is_none());
+    drop(failed);
+    let mut next = Builder::new(&tree, &checkpoint);
+    next.apply(V::Small(-1), Less, PATH, |old| {
+        assert!(old.is_none());
+        Some(V::Small(18))
+    })
+    .unwrap();
+    let result = next.finish();
+    assert_eq!(tree.metrics(&result).unwrap().1, n as i64 + 1);
+    assert_eq!(tree.metrics(&checkpoint).unwrap().1, n as i64);
+    assert!(tree.empty(&seed));
+}
