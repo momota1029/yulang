@@ -271,6 +271,9 @@ def check_scripted_pairs(root, tool):
         ("F((r-c)^2)_i", "F((r-c)^2)_i"),
         ("x_(r-c)", "x_{r-c}"),
         ("exp(-K(r-c)_+^2 slash 2)", r"\exp(-K(r-c)_+^2/2)"),
+        ("|r-c|", "|r-c|"),
+        ("|r-c| |x-y|", "|r-c| |x-y|"),
+        ("|r-c|W^2", "|r-c|W^2"),
     ]
 
     def body(index):
@@ -2436,12 +2439,22 @@ def check_norm_spacing(root, tool):
         (r"\sum_i\|x_i\|^2", "sum_i || x_i ||^2"),
         (r"\sum_i\lVert x_i\rVert^2", "sum_i lr(|| x_i ||)^2"),
         (r"\mathbb E[\|T\|^2;\,b\|T\|>u]", "bb(E)[|| T ||^2;thin b || T ||>u]"),
+        # Compare widths between the same two Japanese glyphs. The two
+        # PDF backends encode the norm bars with different Unicode values.
+        (r"\|r-c\|", "||r-c||"),
+        (r"\operatorname{Ent}(x)", 'op("Ent")(x)'),
+        (r"x\operatorname{Ent}(y)", r"x \Ent;(y)"),
+        (r"\max_i|\operatorname{Ent}(x)-\operatorname{Ent}(y)|",
+         r'limits("max")_i|\Ent;(x)-\Ent;(y)|'),
+        (r"\log\bigl(2x\bigr)", 'op("log") big(paren.l) 2x big(paren.r)'),
+        (r"\log\bigl(-x\bigr)", 'op("log") big(paren.l) -x big(paren.r)'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
     tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}
 \newcommand{\nK}[1]{\|#1\|_{K,E}}
 \begin{document}""")
     yu = YU.replace("width=83", "width=160").replace("@", "0").replace("jsarticle(", r"""my nK arg = '$|| \arg; ||_(K,E)$
+my Ent = '$op("Ent")$
 jsarticle(""")
     def lines(seq):
         return "\n\n".join("始$ " + s + " $終" for s in seq)

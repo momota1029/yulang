@@ -368,7 +368,9 @@ my token(f: metrics, level, tag: str, s: str) =
         if f.tex: tex_italic s else: math_italic s
     else: s
     my $out = empty
-    my upright = tag == "mn" and text.len > 1 and f.tex and is_ams f.alphabet and tex_word text
+    // jsclasses and the AMS articles share OT1 operator letters.
+    // Their pair kern affects both the glyph positions and the line break.
+    my upright = tag == "mn" and text.len > 1 and f.tex and (is_ams f.alphabet or f.alphabet == "") and tex_word text
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
@@ -399,7 +401,7 @@ my token(f: metrics, level, tag: str, s: str) =
             my italic = metric f size: data[f.offset+18]+4*alt+3
             box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
         my old = $out
-        my kern = if i > 0 and tag == "mn" and f.tex and is_ams f.alphabet:
+        my kern = if i > 0 and upright:
             roman_kern f level size text i ch
         else: 0
         &out = if i == 0: next else: beside old kern next
@@ -1003,6 +1005,9 @@ my ends_binary(words: list str, next_at: int) =
     else:
         my token = words[next_at]
         if token == "/mrow>": true
+        else if token.starts_with "mo minsize=":
+            my (_,_,text) = builtin::str_partition token ">"
+            atom_class text == "close"
         else if token.starts_with "mo>":
             my (_,_,text) = builtin::str_partition token ">"
             my atom = tex_atom: operator_glyph text
@@ -2321,7 +2326,11 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if fixed > 0:
             my b = fixed_delimiter f level text fixed
-            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"fixed",cols:0,rows:0}
+            // As in the LaTeX writer, \bigl and \bigr retain their
+            // opening/closing classes. A fixed vertical bar is ordinary.
+            my side = atom_class text
+            my kind = if f.tex and (side == "open" or side == "close"): side else: "ord"
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"fixed",cols:0,rows:0}
         else if tag == "link" or tag == "link-page":
             my b = caption_reference f level text (tag == "link-page")
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
@@ -2663,6 +2672,8 @@ my set_delimiter(word: str) =
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
+my operator_row(words: list str, i: int, count: int) =
+    i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
 my group_close(word: str, inline: bool) = case word:
     "mo>{" -> "mo>}"
     "mo stretchy='false'>{" -> "mo stretchy='false'>}"
@@ -2693,7 +2704,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
             if w == "mrow>":
                 // A named operator can have one enclosing row from the
                 // author's macro. Do not open arbitrary grouped expressions.
-                my named = j+3 < count and prefix_name words[j+1] and words[j+2] == "/mo>" and words[j+3] == "/mrow>"
+                my named = operator_row words j count
                 if not script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
                 &depth = $depth+1
                 next
@@ -2771,13 +2782,13 @@ my scripted_bar(words: list str, i: int, count: int) =
 // A function adds a row around the pair. A fixed delimiter and its
 // argument can each add a row around the body. Unwrap only matching
 // spans. A nested pair or tall material needs ordinary fence sizing.
-my flexible_norm(words: list str, i: int, count: int) =
+my flexible_norm(words: list str, i: int, count: int, bare: bool) =
     my $right = 0
-    my outer = i+1 < count and words[i+1] == "mrow>"
-    my left = if outer: i+2 else: i+1
+    my outer = not bare and i+1 < count and words[i+1] == "mrow>"
+    my left = if bare: i else if outer: i+2 else: i+1
     my inner = if not (left+2 < count and words[left+2] == "mrow>"): 0
         else if left+3 < count and words[left+3] == "mrow>": 2 else: 1
-    if left+7 < count and words[i] == "mrow>" and norm_bar words[left] and words[left+1] == "/mo>":
+    if left+7 < count and (bare or words[i] == "mrow>") and norm_bar words[left] and words[left+1] == "/mo>":
         my begin = left+2+inner
         my $elastic = false
         my $script = false
@@ -2786,7 +2797,7 @@ my flexible_norm(words: list str, i: int, count: int) =
             if not $script and w == (if inner > 0: "/mrow>" else: words[left]):
                 if inner == 2 and not (j+1 < count and words[j+1] == "/mrow>"): last
                 my end = j+inner
-                if $elastic and end+2 < count and words[end] == words[left] and words[end+1] == "/mo>" and words[end+2] == "/mrow>":
+                if $elastic and end+1 < count and words[end] == words[left] and words[end+1] == "/mo>" and (bare or (end+2 < count and words[end+2] == "/mrow>")):
                     if not outer or (end+3 < count and words[end+3] == "/mrow>"): &right = end
                 last
             if norm_bar w: last
@@ -2863,6 +2874,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0
+    my $bare_bars = false
     my $outer_row = false
     my $inner_rows = 0
     my $group_end = 0
@@ -2884,7 +2896,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my group_child = i < $group_end and builtin::length $parents == (if $implicit: 0 else: 1)
         if group_child and (word == "mrow>" or word == "/mrow>"): next
         if $right > 0:
-            if i < $left or i == $right+2 or ($outer_row and i == $right+3): next
+            if i < $left or (not $bare_bars and i == $right+2) or ($outer_row and i == $right+3): next
             if $inner_rows > 0:
                 if i > $left+1 and i < $left+2 + $inner_rows: next
                 if i < $right and not (i + $inner_rows < $right): next
@@ -2919,9 +2931,20 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if adjust and i > $right and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1):
             my row = word == "mrow>"
             my scripted = word == "msub>" or word == "msup>" or word == "msubsup>"
-            if row or scripted:
+            // Bare bars are siblings of the other atoms in the line.
+            // Keep the row and the atom immediately following the pair,
+            // which can itself start the next pair in |a-b| |c-d|.
+            if level == 1 and norm_bar word:
+                my (end,_,argument) = flexible_norm words i count true
+                if end > 0:
+                    &left = i
+                    &right = end
+                    &bare_bars = true
+                    &outer_row = false
+                    &inner_rows = argument
+            else if row or scripted:
                 my start = if row: i else: script_base words i count
-                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,0)
+                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count false else: (0,false,0)
                 // TeX attaches the exponent in (a+b)^2 to the closing
                 // parenthesis. The interior keeps both flexible spaces,
                 // and a line of prose may break after the plus sign.
@@ -2937,6 +2960,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                     &moves = if row: moves else: moves + [(end,i)]
                     &left = if bar_end > 0 and extra: start+2 else: start+1
                     &right = end
+                    &bare_bars = false
                     &outer_row = bar_end > 0 and extra
                     &inner_rows = if pair > 0 and bar_end == 0: 1 else: argument
                     next
@@ -2989,6 +3013,12 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"rel",mark:atom.mark,cols:atom.cols,rows:atom.rows}
         else if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"ord",mark:atom.mark,cols:atom.cols,rows:atom.rows}
+        // A math value containing just op("Ent") adds one transparent
+        // row. Preserve the operator's thin space after an ordinary atom.
+        // A longer expression ending in an operator stays grouped.
+        else if f.tex and closing and atom.atom == "op" and i >= 3 and operator_row words (i-3) count
+            and builtin::length $parents > 0 and $parents[0].outer.tag == "mrow":
+            frame {tag:"mo",level:atom.level,tight:atom.tight,a:atom.a,b:empty,c:empty,atom:"op",mark:"",cols:0,rows:0}
         else: atom
         if p.tag == "mpadded":
             // Only the mark survives reducing the child into its frame.
