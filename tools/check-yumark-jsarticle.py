@@ -1942,6 +1942,49 @@ F & Sample item root tree qm-space data.\\\hline
     check_export_rows(root, a)
 
 
+def check_rule_before_heading(root, tool):
+    # The rule resets prevdepth. A following heading may stay on this
+    # page or break after the rule and its closing medskip.
+    for height in (90, 50.2):
+        tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+        tex = tex.replace("BODY", r"""\pagestyle{empty}
+一行目。\par 二行目。\par 三行目。\par 四行目。
+\par 五行目。\par 六行目。\par 七行目。\par 八行目。
+\par\medskip\hrule\medskip
+\subsection*{次の項目}
+最後の行。""")
+        yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+        yu = yu.replace("BODY", r"""一行目。
+
+二行目。
+
+三行目。
+
+四行目。
+
+五行目。
+
+六行目。
+
+七行目。
+
+八行目。
+
+\medskip()
+
+\hrule()
+
+\medskip()
+
+\subsection_title[次の項目]
+
+最後の行。""")
+        a, _, _ = typeset(root, tool, yu, tex)
+        if len(a) != 10 or a[7][0] != 0 or a[8][0] != int(height < 60):
+            raise ValueError(a)
+        check_export_rows(root, a)
+
+
 def check_named_skip_before_heading(root, tool):
     # The section penalty follows \bigskip. At that breakpoint TeX
     # counts both the glue and the depth of the last body line.
@@ -3258,6 +3301,7 @@ def main():
         check_inference_rules(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_skip_before_heading(Path(folder), str(Path(tool).resolve()))
+        check_rule_before_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_spanning_header(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

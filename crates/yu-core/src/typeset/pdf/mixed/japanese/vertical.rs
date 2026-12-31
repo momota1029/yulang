@@ -665,8 +665,19 @@ impl PageStyle {
                             | SmallSection
                     ))
             {
-                r.locked =
-                    !(role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
+                // A closing \hrule followed by a skip and a heading
+                // can end the page. Keep the line with the preceding
+                // material and let the heading penalty score the cut.
+                let closing_rule = self.xe == 0
+                    && !self.custom
+                    && before == Rule
+                    && ps[prev.paragraph].composition.bare_rule
+                    && p.composition.gap > 0
+                    && p.composition.skip_flex != 0
+                    && (matches!(role, Section | Subsection | SmallSection)
+                        || role == Rule && p.composition.bare_rule);
+                r.locked = !(closing_rule
+                    || role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
             }
             // In article.cls the author is a top-aligned tabular. Its
             // final strut still contributes depth when the date is empty.
@@ -728,6 +739,17 @@ impl PageStyle {
                     step = extent;
                     if !ps[prev.paragraph].composition.bare_rule {
                         v += self.rule_after;
+                    } else if self.xe == 0
+                        && !self.columns
+                        && !self.custom
+                        && matches!(role, Section | Subsection | SmallSection)
+                        && p.composition.heading_style.is_none()
+                    {
+                        // \hrule resets \prevdepth. The null box at the
+                        // start of a jsclasses heading gets no baseline
+                        // glue, but the negative body baseline remains.
+                        step = pitch;
+                        v -= self.leading;
                     }
                 } else if role == Display {
                     let short = self.short_display(r, Some(prev), ps, shaped);
