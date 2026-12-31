@@ -559,6 +559,19 @@ fn display_skips_track_the_class_even_when_the_baseline_is_the_same() {
 }
 
 #[test]
+fn final_display_keeps_its_glue_and_shrink_exactly_once() {
+    let mut layout = Cursor {
+        base: 27098,
+        depth: 5216,
+        below_display: Some(display_gap(11000, 13549, true)),
+        ..Default::default()
+    };
+    assert_eq!(layout.frame_extent(), (38790, 2989));
+    layout.below_display = None;
+    assert_eq!(layout.frame_extent(), (32314, 0));
+}
+
+#[test]
 fn text_height_and_foot_rule_limit_stay_separate() {
     let read =
         |spec: &str| Setting::read(&mut spec.split_whitespace(), 10000, (453.5433, 255.1181));
@@ -629,8 +642,15 @@ impl Cursor {
             self.depth = depth;
         }
     }
-    fn height(&self) -> u64 {
-        self.base + self.depth + self.after
+    fn frame_extent(&self) -> (u64, u64) {
+        // A display at the end of the frame still contributes its
+        // \belowdisplayskip to the vbox used for centring. Earlier
+        // displays transfer it to the next paragraph in add().
+        let (gap, shrink) = self.below_display.unwrap_or_default();
+        (
+            self.base + self.depth + self.after + gap,
+            self.shrink + self.after_shrink + shrink,
+        )
     }
     fn add(
         &mut self,
@@ -1143,8 +1163,7 @@ pub(super) fn stack(
     }
     // A vbox with a negative glue ratio uses the finite minus components
     // of topsep, itemsep, parsep and display skips before scaling the frame.
-    let used = layout.height();
-    let capacity = layout.shrink + layout.after_shrink;
+    let (used, capacity) = layout.frame_extent();
     // A trailing list/center skip can run out of the frame without
     // moving any ink. TeX clamps the finite glue ratio to one in this
     // case. Only rescale if the actual last box would cross the boundary.
