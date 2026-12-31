@@ -8,6 +8,7 @@ use std::num::NonZeroU8;
 
 mod lower;
 mod memory;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
 use memory::Memory;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
