@@ -184,12 +184,16 @@ impl Texts {
                 ("rm12".to_owned(), 12),
             ]);
         }
-        // JS theorems set body 2 without spelling \textit. A standalone
+        // JS theorems, proof titles and emphasis can all set body 2. A standalone
         // \text{on } must use the same optical italic as a mixed run.
         // The renderer still selects the face locally for each occurrence.
         let italic = source.contains(r"\tex_italic[")
             || source.contains(r"\textit[")
-            || !slides && (source.contains(r"\italic[") || source.contains("newtheorem"));
+            || !slides
+                && (source.contains(r"\italic[")
+                    || source.contains(r"\emph[")
+                    || source.contains(r"\proof_title[")
+                    || source.contains("newtheorem"));
         if (italic || mixed)
             && let Some(start) = extended.italic
         {
