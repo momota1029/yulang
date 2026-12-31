@@ -85,6 +85,7 @@ struct Measure {
     columns: u32,
     measure: f64,
     display_margin: u32,
+    display_shift: u32,
     list_inset: u32,
     size: f32,
     scale: f32,
@@ -123,6 +124,7 @@ impl Pass<'_> {
             } else {
                 0
             },
+            display_shift: if p.display_math { geo.display_shift } else { 0 },
             list_inset: marker.map_or(0, |m| m.inset),
             size: geo.settings.size,
             scale: geo.scale,

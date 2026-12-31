@@ -582,7 +582,8 @@ pub(super) fn reflow<'a>(
             .checked_add((right_pad / geo.scale).round() as u32)
             .ok_or(Error::Geometry)?;
     }
-    let full = if geo.display_margin != 0
+    let mut display_shift = 0;
+    let full = if (geo.display_margin != 0 || geo.display_shift != 0)
         && p.display_math
         && p.slide.is_none()
         && side == 0
@@ -593,7 +594,22 @@ pub(super) fn reflow<'a>(
         && p.composition.full_display()
     {
         if let Some(eq) = &p.equation {
-            eq.display_measure(full, geo.display_margin, dims[0].0)
+            // Use the right margin first. Only an unnumbered equation
+            // can borrow the minimum remaining distance from the left.
+            // A multi-line fallback must still use the original measure.
+            let shift = if shaped.label.is_none()
+                && p.callouts.is_empty()
+                && p.multicol.is_none()
+                && area.is_none()
+            {
+                geo.display_shift
+            } else {
+                0
+            };
+            let room =
+                eq.display_measure(full, geo.display_margin.saturating_add(shift), dims[0].0);
+            display_shift = room.saturating_sub(full.saturating_add(geo.display_margin));
+            room
         } else if p.unbreakable_alignment()
             && let Content::Object(obj) = p.runs[0].content
         {
@@ -1289,7 +1305,7 @@ pub(super) fn reflow<'a>(
         } else {
             0.
         };
-        let inset = inset - left - hang;
+        let inset = inset - left - hang - display_shift as f32;
         if line_no == 0 {
             shaped.edges[0] = inset / base as f32;
         }

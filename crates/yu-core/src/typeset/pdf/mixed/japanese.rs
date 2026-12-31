@@ -39,10 +39,34 @@ pub(super) fn table_margin(book: &Book) -> f32 {
     )
 }
 
+/// At most one em of movement, only in automatic mode. Even when the
+/// two faces have different origins the same row must fit either face.
+pub(super) fn display_shift(book: &Book) -> f32 {
+    if book.policy().line_settings.overfull != super::book::Overfull::Auto {
+        return 0.;
+    }
+    let Some((left, right, em)) = paper_margins(book) else {
+        return 0.;
+    };
+    if right < em {
+        0.
+    } else {
+        (left - em).max(0.).min(em)
+    }
+}
+
 fn outer_margin(book: &Book, to_edge: bool) -> f32 {
+    let Some((_, right, em)) = paper_margins(book) else {
+        return 0.;
+    };
+    let inset = if to_edge { 0. } else { em };
+    (right - inset).max(0.)
+}
+
+fn paper_margins(book: &Book) -> Option<(f32, f32, f32)> {
     use super::book::BreakAlgorithm;
     if book.columns.is_some() {
-        return 0.;
+        return None;
     }
     let policy = book.policy();
     let choice = policy.line_settings.display_breaks;
@@ -52,16 +76,20 @@ fn outer_margin(book: &Book, to_edge: bool) -> f32 {
                 || (js.custom || js.xe > 0 && js.article_font.is_none()) && choice.is_none()
                 || choice == Some(BreakAlgorithm::Yumark)
             {
-                return 0.;
+                return None;
             }
             js.em
         }
         None if choice.unwrap_or(policy.lines) == BreakAlgorithm::Tex => book.settings.size,
-        None => return 0.,
+        None => return None,
     };
-    let left = book.left(0).max(book.left(1));
-    let inset = if to_edge { 0. } else { em };
-    (book.settings.width - left - book.width() as f32 - inset).max(0.)
+    let a = book.left(0);
+    let b = book.left(1);
+    Some((
+        a.min(b),
+        book.settings.width - a.max(b) - book.width() as f32,
+        em,
+    ))
 }
 
 // Vector diagrams and tables have their own geometry. A manuscript can

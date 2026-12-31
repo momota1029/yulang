@@ -1075,6 +1075,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
     geo.breaks = book.policy();
     geo.display_margin = (japanese::display_margin(book) / geo.scale).floor() as u32;
+    geo.display_shift = (japanese::display_shift(book) / geo.scale).floor() as u32;
     if book.composition.is_some() {
         // A full-width rule and a row of whole ems round upwards in the
         // shaper. Use the same unit and rounding for fractional frames.

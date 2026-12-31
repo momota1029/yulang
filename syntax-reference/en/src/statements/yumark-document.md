@@ -323,9 +323,9 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
-When a single display can use the outer margin, it normally leaves 1em
-at the paper edge. Use `jsarticle(overfull="tex", manuscript::get())`
-to let it use that last em if it fits on both left and right pages.
+When a single display can use the margins, it normally leaves 1em on each side of the paper.
+If using the right margin alone would force a line break, an unnumbered formula moves left by the minimum needed, up to 1em, to fit on one line at its original size.
+Use `jsarticle(overfull="tex", manuscript::get())` to keep the left edge fixed and use the last em on the right if the formula fits on both left and right pages.
 This setting also controls overfull lines in TeX paragraphs.
 It leaves tables, framed displays, columns and `display_breaks="yumark"` unchanged.
 

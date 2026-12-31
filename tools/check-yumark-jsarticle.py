@@ -1102,8 +1102,9 @@ def check_display_edge(root, tool):
     # At 10pt, 98 digits and four compact plus signs leave about 5pt
     # on A4. Two more digits extend beyond the paper even after tightening.
     yu = YU.replace("@", "0").replace("width=83,", 'width=160, folio="none",')
-    for setting, count, lines in (("", 18, 2), ('overfull="tex",', 18, 1),
-                                  ('overfull="tex",', 20, 2)):
+    for setting, count, lines in (("", 17, 1), ("", 18, 1), ("", 20, 2),
+                                  ('overfull="reflow",', 18, 2),
+                                  ('overfull="tex",', 18, 1), ('overfull="tex",', 20, 2)):
         formula = "+".join([c * 20 for c in "1234"] + ["5" * count])
         sample = yu.replace("folio=", setting + ' display_breaks="tex", folio=')
         sample = sample.replace("BODY", "導入。\n\n$$ " + formula + " $$\n\n末尾。")
@@ -1115,9 +1116,16 @@ def check_display_edge(root, tool):
         if lines == 1:
             data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "edge.pdf")
             page = ET.fromstring(data).find("page")
-            right = max(float(x) for ch in page.iter("char") for x in ch.get("quad").split()[::2])
-            if not 0 < float(page.get("width")) - right < 10:
-                raise ValueError((setting, right))
+            xs = [float(x) for ch in page.iter("char") if ch.get("c").isdigit()
+                  for x in ch.get("quad").split()[::2]]
+            shift = 25 * 72 / 25.4 - min(xs)
+            margin = float(page.get("width")) - max(xs)
+            em = 10 * 72 / 72.27
+            if not setting and count == 18:
+                if not 0 < shift <= em or abs(margin - em) > .05:
+                    raise ValueError((setting, shift, margin))
+            elif abs(shift) > .05 or margin <= 0 or (margin < em) != bool(setting):
+                raise ValueError((setting, shift, margin))
 
 
 def check_wide_tabular(root, tool):
@@ -3450,6 +3458,7 @@ def main():
         check_rule_page(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_labelled_break(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_depth_before_newpage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_reserved_lines(Path(folder), str(Path(tool).resolve()))

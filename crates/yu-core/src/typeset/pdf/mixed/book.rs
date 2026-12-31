@@ -773,7 +773,7 @@ mod tests {
 
     #[test]
     fn display_overhang_uses_the_smaller_margin_on_both_faces() {
-        use super::super::japanese::{display_margin, table_margin};
+        use super::super::japanese::{display_margin, display_shift, table_margin};
         let mut book = Book::symmetric(Settings {
             width: 612.,
             margin_x: 72.,
@@ -782,10 +782,13 @@ mod tests {
         });
         book.outside = 32.;
         assert_eq!(display_margin(&book), 0.);
+        assert_eq!(display_shift(&book), 0.);
         book.style = PageStyle::AmsArticle;
         for first in [1, 2] {
             book.first = first;
             assert_eq!(display_margin(&book), 21.);
+            assert_eq!(display_shift(&book), 11.);
+            assert_eq!(table_margin(&book), 21.);
         }
         let mut policy = BreakPolicy::TEX;
         policy.line_settings.overfull = Overfull::Tex;
@@ -793,29 +796,41 @@ mod tests {
         for first in [1, 2] {
             book.first = first;
             assert_eq!(display_margin(&book), 32.);
+            assert_eq!(display_shift(&book), 0.);
             assert_eq!(table_margin(&book), 21.);
         }
         policy.line_settings.display_breaks = Some(BreakAlgorithm::Yumark);
         book.breaks = Some(policy);
         assert_eq!(display_margin(&book), 0.);
+        assert_eq!(display_shift(&book), 0.);
         policy.line_settings.overfull = Overfull::Auto;
         policy.lines = BreakAlgorithm::Yumark;
         policy.line_settings.display_breaks = Some(BreakAlgorithm::Tex);
         book.breaks = Some(policy);
         assert_eq!(display_margin(&book), 21.);
+        book.settings.margin_x = 15.;
+        for first in [1, 2] {
+            book.first = first;
+            assert_eq!(display_margin(&book), 4.);
+            assert_eq!(display_shift(&book), 4.);
+        }
         book.settings.margin_x = 8.;
         assert_eq!(display_margin(&book), 0.);
+        assert_eq!(display_shift(&book), 0.);
         policy.line_settings.overfull = Overfull::Tex;
         book.breaks = Some(policy);
         assert_eq!(display_margin(&book), 8.);
         assert_eq!(table_margin(&book), 0.);
         book.settings.margin_x = 72.;
+        policy.line_settings.overfull = Overfull::Auto;
+        book.breaks = Some(policy);
         book.columns = Some(Columns {
             start: 0,
             gutter: 12.,
             before: 0,
         });
         assert_eq!(display_margin(&book), 0.);
+        assert_eq!(display_shift(&book), 0.);
     }
 
     #[test]
