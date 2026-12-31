@@ -323,8 +323,9 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
-In an AMS article, the colon in `$ f:X arrow.r Y $` is a relation, like
-TeX's literal `:`. Write `$ f colon X arrow.r Y $` for `\colon`.
+In AMS articles, `article` and the Japanese js classes, a literal `:` in math
+is a relation. For example, `jsarticle` sets `$ f:X arrow.r Y $` as TeX's
+`$f:X\to Y$`. Write `$ f colon X arrow.r Y $` for `\colon`.
 It keeps 2mu on the left and 6mu on the right even in scripts.
 In older manuscripts, change `:` to `colon` where the previous mapping
 spacing is intended. The symbols `:=` and `=:` each remain a single atom.

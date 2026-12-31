@@ -335,7 +335,8 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
-AMS 論文では、`$ f:X arrow.r Y $` の `:` は TeX の `:` と同じ関係記号になる。
+AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は TeX の `:` と同じ関係記号になる。
+たとえば `jsarticle` では `$ f:X arrow.r Y $` を `$f:X\to Y$` として組む。
 写像の `\colon` に対応する書き方は `$ f colon X arrow.r Y $`。
 後者は左に 2mu、右に 6mu の空きを入れる。この空きは添字の中でも残る。
 従来の原稿で写像の空きを保ちたい箇所は `:` を `colon` に書き換える。

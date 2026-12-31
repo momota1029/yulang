@@ -2886,9 +2886,44 @@ def check_arrays(root, tool, inline):
             tex.replace("BODY", "\n\n".join(original)))
 
 
+def check_js_colons(root, tool):
+    # A relation loses its glue in a script. The explicit skips of
+    # amsmath's mapping colon instead use the script symbol font's quad.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""同じ写像 $f:X\to Y$ と $g\colon X\to Y$ の字間を比べる。
+\[
+  f:X\to Y,\quad g\colon X\to Y
+\]
+添字 $A_{1:k}$ と $B_{a\colon b}$ を比べる。
+
+条件 $\{x:x\in X\}$ と $\{y\colon y\in Y\}$ を比べる。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""同じ写像 $ f:X arrow.r Y $ と $ g colon X arrow.r Y $ の字間を比べる。
+
+$$ f:X arrow.r Y, quad g colon X arrow.r Y $$
+
+添字 $ A_(1:k) $ と $ B_(a colon b) $ を比べる。
+
+条件 $ fixed(brace.l x:x in X brace.r) $ と $ fixed(brace.l y colon y in Y brace.r) $ を比べる。
+"""
+    _, _, exported = typeset(root, tool, yu, tex)
+    if exported.count(r"\colon") != 4 or exported.count(" : ") != 4:
+        raise ValueError(exported)
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(c, float(ch.get("x"))) for ch in ET.fromstring(xml).iter("char")
+                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in (":", "X", "b", "k", "を")]
+
+    ref, actual = positions("original"), positions("native")
+    if sum(c == ":" for c, _ in ref) != 8 or len(ref) != len(actual) or any(
+            c != d or abs(x-y) > .05 for (c, x), (d, y) in zip(ref, actual)):
+        raise ValueError((ref, actual))
+
+
 def check_overlined_set(root, tool):
     # A rule over a set with a wide accent changes the required delimiter
-    # size. The colon separating the condition is a relation, unlike f: X → Y.
+    # size. The condition uses a relation, unlike an explicit \colon.
     before, after = "次で定義する。", "これでよい。"
     inner = r"A,\overline{\{\widehat x|_D:x\in E\}}^{\mathrm{op}}"
     source = 'A,overline(lr(brace.l widehat(x)|_D:x in E brace.r))^("op")'
@@ -3206,6 +3241,8 @@ def main():
     for inline in (False, True):
         with TemporaryDirectory() as folder:
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
+    with TemporaryDirectory() as folder:
+        check_js_colons(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_overlined_set(Path(folder), str(Path(tool).resolve()))
     print("jsarticle mixed lines, page breaks, theorem lists, displays, arrays and fences OK")

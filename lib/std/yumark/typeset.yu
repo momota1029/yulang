@@ -178,6 +178,11 @@ my physical(f: metrics, n: int) =
     my raw = if f.tex: n*1000 else: n
     std::int::div(raw + half pt, pt)
 my is_ams(name: str) = name == "ams" or name == "ams-lmodern"
+// For TeX documents the empty alphabet selects jsclasses, or xearticle
+// when the article pitch is present. Only the latter keeps contextual
+// colons. article.cls and amsart both use the AMS math alphabet.
+my tex_math_spacing(alphabet: str, article: bool) =
+    is_ams alphabet or (alphabet == "" and not article)
 // cmex7..10 fontdimens 8, 12 and 13. amsfonts uses cmex7 below 7.5pt.
 my cm_extension(pt: int) =
     if pt < 7500: (49,611,143)
@@ -1031,8 +1036,11 @@ my tex_quad(pt: int) =
     if design == 0: 1472 else if design == 1: 1278 else if design == 2: 1171 else if design == 3: 1063 else if design == 4: 1028 else: 1000
 my math_quad(f: metrics, level: int) =
     my size = em_at f level
-    if not (is_ams f.alphabet): size
-    else: scaled size: tex_quad: level_points f (maximum 0 (level-1))
+    // Explicit mu skips, including the two sides of a mapping colon,
+    // scale with cmsy7 or cmsy5 in jsclasses scripts.
+    if f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0):
+        scaled size: tex_quad: level_points f (maximum 0 (level-1))
+    else: size
 // \quad and \qquad use the text font's dimension 6, including in
 // scripts. cmr12 and ec-lmr12 are narrower than a 12pt symbol quad.
 my text_quad(f: metrics) =
@@ -1820,7 +1828,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
         my dots = f.tex and not slide and (text == "…" or text == "⋯")
         my atom = if tag == "mi" and text == "⊥": "ord"
-            else if tag == "mo" and text == ":" and is_ams f.alphabet: "rel"
+            else if tag == "mo" and text == ":" and f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0): "rel"
             else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
@@ -2412,7 +2420,9 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
     // Math spaces are expressed in eighteenth-em units (mu). A bare
     // negative kern must not turn a complete box into a negative width.
     my level = next_level p
-    my em = if text and is_ams f.alphabet: text_quad f else: math_quad f level
+    my em = if not text: math_quad f level
+        else if is_ams f.alphabet: text_quad f
+        else: em_at f level
     my width = if units < 0:
         if p.tag == "mrow": maximum(0 - p.a.width, 0 - std::int::div(3 * em + 9, 18))
         else: 0
@@ -5652,7 +5662,7 @@ our table_target(line:float, pt:float, p:span) =
 
 my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
     my $js = false
-    my $relation_colon = ams
+    my $literal_colon = ams
     my $inks = [black]
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
@@ -5673,7 +5683,10 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             if part.kind == "paper":
                 my (found,prefix,_) = builtin::str_partition t.name "js-v1 "
                 &js = found and prefix == "" and t.family == "layout"
-                &relation_colon = ams or ($js and t.name.contains(" article_font="))
+                &literal_colon = if $js:
+                    my (_,_,alphabet,stretch) = design_scale t.name
+                    tex_math_spacing alphabet (stretch > 0)
+                else: ams
             // A heading with an explicit TeX page break carries the full
             // page skip on its opening paragraph, before the heading span.
             if $js and part.kind == "paragraph" and part.font.paragraph.before == 842:
@@ -5725,7 +5738,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             my text: str = if skip: t.level.show else: (builtin::str_split part.content "\r\n").join "\n"
             // AMS and article.cls use TeX's plain relation, even in a map.
             // Explicit mapping signs already carry their own spacing.
-            my content: str = if $relation_colon and (part.kind == "inline" or part.kind == "display"):
+            my content: str = if $literal_colon and (part.kind == "inline" or part.kind == "display"):
                 (text.split "<mo>:</mo>").join "<mo form='infix'>:</mo>"
             else: text
             print_job::line: "|" + (content.split "\n").join "\n|"
