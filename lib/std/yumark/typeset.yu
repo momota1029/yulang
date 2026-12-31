@@ -1895,7 +1895,7 @@ my operator_words(text: str) =
         for word in words:
             if not (word_in word "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"): &ok = false
         if $ok: words else: []
-my operator_box(f: metrics, level, text: str) =
+my operator_body(f: metrics, level, text: str) =
     my words = operator_words text
     if f.tex and tex_word text: token f level "mn" text
     else if builtin::length words > 0:
@@ -1914,6 +1914,15 @@ my operator_box(f: metrics, level, text: str) =
         else: ""
         if not (extra == ""): measured_text size extra
         else: text_box (if f.tex and f.roman > 1: 0 else: f.roman) size text
+// TeX packs the operator name before adjusting the surrounding line.
+// Keep a nested box at its original baseline so the optical pass can
+// still adjust adjacent digits and parentheses independently.
+my operator_box(f: metrics, level, text: str) =
+    my b = operator_body f level text
+    if f.tex and level == 1 and is_ams f.alphabet and b.id > (-1):
+        my id = drawing::store: "shift " + at b.id 0 0
+        box {id:id,width:b.width,up:b.up,down:b.down,slot:b.slot}
+    else: b
 // A measured variable is a single character, not a composite box (-1).
 // Slots below -1 carry the italic correction that TeX cancels for a
 // subscript; the actual text run is referenced by the drawing command.

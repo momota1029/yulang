@@ -2956,6 +2956,20 @@ def check_reference_expansion(root, yulang):
     assert returned.count(r"\eqref{") == 4
 
 
+def check_operator_expansion(root, yulang):
+    tex, yu = optical_article()
+    # Keep operator names packed while expanding the digits and
+    # parentheses on either side of them.
+    text = ("Consider both EXPR1 and EXPR2. The simple triangle inequality provides "
+            "an immediate upper bound on the total length of these paths.\n")
+    tex += text.replace("EXPR1", r"$2\operatorname{dist}(A,B)$").replace(
+        "EXPR2", r"$3\operatorname{dist}(B,C)$")
+    yu += text.replace("EXPR1", '$ 2 op("dist")(A,B) $').replace(
+        "EXPR2", '$ 3 op("dist")(B,C) $')
+    returned, _, _ = roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 105)
+    assert returned.count(r"\operatorname{dist}") == 2
+
+
 def check_ligature_breaks(root, yulang):
     # An unbroken word keeps its original ligatures. Near the right
     # margin the same ff/ffi can become f- followed by f or fi.
@@ -3857,7 +3871,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_compound_slashes, check_reference_expansion,
+                     check_compound_slashes, check_reference_expansion, check_operator_expansion,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:
