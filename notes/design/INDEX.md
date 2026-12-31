@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [列の捕捉元を必要な葉で展開する](2027-01-01-delayed-origins.md) — Draft。束縛環境の遅延読み出しと優先順。
 - [仮検査が参照するポートと元のグラフ](2027-01-01-bound-observations.md) — Draft。上限と注釈の被覆、決定前のグラフの共有。
 - [条件が変わった要求だけを再判定する](2027-01-01-solve-sharing.md) — Draft。未解決要求の順序と制約の再検査。
 - [親の判定と入れ子の宣言の自由参照を共有する](2026-12-31-syntax-walk.md) — Draft。構文位置の状態と自由参照の深さ。
