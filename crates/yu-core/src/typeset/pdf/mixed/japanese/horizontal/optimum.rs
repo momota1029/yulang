@@ -74,7 +74,10 @@ impl Paths {
     ) -> [(f64, usize); CLASSES] {
         std::array::from_fn(|fit| {
             let mut best = (f64::INFINITY, NORMAL);
-            for (k, link) in self.0[start].iter().enumerate() {
+            // TeX visits very loose, loose, decent and tight, replacing
+            // the predecessor on a tie. Our class numbers run the other
+            // way. Preserve the active-list order across classes too.
+            for (k, link) in self.0[start].iter().enumerate().rev() {
                 if link.divisions >= limit {
                     continue;
                 }
@@ -268,6 +271,28 @@ mod tests {
         );
         paths.extend(3, NORMAL, NORMAL, false, line(4, 50.));
         assert_eq!(paths.divided_parents(4, 0, 1), None);
+    }
+
+    #[test]
+    fn equal_demerits_prefer_the_later_active_class_at_one_break() {
+        let mut paths = Paths::new(2);
+        // Two adjacent lines swap badness 5 and 23. The following
+        // loose line can come from either path with no extra penalty.
+        let loose = fitness(0.61, 23.);
+        for fit in [NORMAL, loose] {
+            paths.consider(
+                0,
+                fit,
+                NORMAL,
+                Choice {
+                    cost: 225. + 1089.,
+                    next: 1,
+                    ratio: if fit == NORMAL { 0.37 } else { 0.61 },
+                    columns: 50,
+                },
+            );
+        }
+        assert_eq!(paths.parents(1, 10_000)[loose], (1314., NORMAL));
     }
 
     #[test]
