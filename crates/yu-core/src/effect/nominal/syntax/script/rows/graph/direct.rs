@@ -52,6 +52,25 @@ struct Order {
     joins: Option<PortSet>,
 }
 
+impl Direct {
+    // After unification both maps contain the same representatives.
+    // Visit the old layout for any order-sensitive side effects.
+    pub(super) fn centers<'a>(
+        &'a mut self,
+        physical: &'a mut PortMap<Id>,
+        mut root: impl FnMut(Id) -> Id,
+    ) -> &'a mut PortMap<Id> {
+        if let Some(old) = self.order.as_mut().and_then(|o| o.lists.as_mut()) {
+            for item in physical.values_mut() {
+                *item = root(*item);
+            }
+            old
+        } else {
+            physical
+        }
+    }
+}
+
 impl Graph {
     pub(in super::super) fn direct_stage(&mut self, a: Arrow) -> CallTarget {
         #[cfg(test)]

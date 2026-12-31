@@ -110,7 +110,7 @@ impl Graph {
         let mut heads = PortMap::default();
         let mut budget = self.structural_budget();
         let mut path = Vec::new();
-        for &item in self.lists.values() {
+        for &item in self.ordered_items() {
             if self.ports[item].item_origin != ItemOrigin::Declaration {
                 continue;
             }

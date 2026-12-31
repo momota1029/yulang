@@ -535,14 +535,14 @@ impl Graph {
     // product fields and option payloads. A list center is invariant
     // and an arrow input would reverse the direction of the bound.
     fn join_input_tops(&self, centers: &PortSet, probe: &mut Graph) {
-        let mut inputs = PortMap::<ProductLinks>::default();
+        let mut inputs = joins::JoinMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
             if centers.contains(&to) {
-                inputs.entry(to).or_default().push(from);
+                inputs.entry(self.join_key(to)).or_default().push(from);
             }
         }
         let marked = probe.top_paths_from(inputs.values().flatten().copied(), false);
-        let mut work: Vec<_> = inputs.into_iter().collect();
+        let mut work: Vec<_> = inputs.into_iter().map(|(k, v)| (k.port, v)).collect();
         let mut remaining = TREE_LIMIT;
         while let Some((to, sources)) = work.pop() {
             if probe.ports[to].top() {
@@ -1530,8 +1530,8 @@ impl Centers {
                 g.port()
             }
         };
-        g.lists.insert(from, item);
-        g.lists.insert(to, item);
+        g.insert_list(from, item);
+        g.insert_list(to, item);
         Some(())
     }
 
@@ -1542,7 +1542,8 @@ impl Centers {
         #[cfg(test)]
         let before = declarations::before(g, &self);
         let mut rows = Vec::new();
-        for item in g.lists.values_mut() {
+        let centers = g.direct.centers(&mut g.lists, |i| self.root(i));
+        for item in centers.values_mut() {
             let root = self.root(*item);
             if root != *item {
                 g.ports[root].item_origin =
@@ -1619,5 +1620,46 @@ impl Centers {
             before.finish(g);
         }
         true
+    }
+}
+
+#[test]
+fn direct_stages_do_not_change_which_product_fits_the_top_budget() {
+    fn selected(skip: bool, count: usize) -> [bool; 2] {
+        let mut g = Graph::default();
+        let top = g.port();
+        g.annotate_top(top);
+        let source = g.port();
+        let fields = (0..=TREE_LIMIT / 2)
+            .map(|i| (Field::Index(i), top))
+            .collect();
+        g.product(source, fields, true);
+        let mut centers = PortSet::default();
+        let first = g.port();
+        let latent = g.row();
+        for _ in 0..count {
+            if skip {
+                g.direct_stage(Arrow {
+                    input: top,
+                    output: source,
+                    latent,
+                });
+            } else {
+                g.arrow(top, source, latent);
+            }
+        }
+        let second = g.port();
+        for dest in [first, second] {
+            centers.insert(dest);
+            g.flow(source, dest);
+        }
+        let mut probe = g.snapshot();
+        g.join_input_tops(&centers, &mut probe);
+        [first, second].map(|i| probe.products.contains_key(&i))
+    }
+    for count in 1..=4 {
+        let expected = selected(false, count);
+        assert_ne!(expected[0], expected[1]);
+        assert_eq!(selected(true, count), expected);
     }
 }

@@ -4,16 +4,16 @@
 use super::{Graph, Id};
 use std::hash::{Hash, Hasher};
 
-pub(super) type JoinMap<V> = rustc_hash::FxHashMap<Key, V>;
+pub(in super::super) type JoinMap<V> = rustc_hash::FxHashMap<Key, V>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Key {
-    pub(super) port: Id,
+pub(in super::super) struct Key {
+    pub(in super::super) port: Id,
     logical: Id,
 }
 
 impl Graph {
-    pub(super) fn join_key(&self, port: Id) -> Key {
+    pub(in super::super) fn join_key(&self, port: Id) -> Key {
         let logical = if self.has_direct() {
             self.logical_id(port)
         } else {
