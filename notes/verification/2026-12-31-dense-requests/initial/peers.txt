@@ -1,0 +1,16 @@
+case engine median_us min_us max_us
+every1 yuami 6.9908 6.415 7.115
+every1 node 6.2075 4.456 9.1512
+every1 python 148.369 138.8907 149.827
+every2 yuami 6.1178 6.089 6.8885
+every2 node 4.2157 4.0442 4.482
+every2 python 117.6935 117.327 134.4443
+every64 yuami 7.5585 6.2683 9.514
+every64 node 4.926 4.4815 6.4185
+every64 python 121.4905 95.2592 163.7685
+intStateSaved yuami 8.1907 7.313 8.6705
+intStateSaved node 6.644 5.9517 7.7032
+intStateSaved python 175.0635 149.6347 189.8582
+double yuami 5.2012 5.076 5.7397
+double node 6.13 6.0065 6.9502
+double python 137.137 134.2972 158.9545
