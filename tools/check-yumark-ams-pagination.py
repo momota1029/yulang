@@ -2891,12 +2891,12 @@ def check_extension_ink(root, double):
     if len(lines) < 8:
         raise ValueError((glyph, lines))
 
-    def widths(name):
+    def strokes(name):
         gray = run(root, "mutool", "draw", "-q", "-r", str(72*scale), "-F", "pgm", "-o", "-", name, "1")
-        header = re.match(rb"P5\s+(\d+)\s+\d+\s+255\s", gray)
+        header = re.match(rb"P5\s+(\d+)\s+(\d+)\s+255\s", gray)
         if not header:
             raise ValueError("expected a grayscale PGM")
-        width = int(header[1])
+        width, height = map(int, header.groups())
         result = []
         for x, y in lines:
             start = header.end() + int(y)*width + round(x)
@@ -2905,12 +2905,26 @@ def check_extension_ink(root, double):
             if not mass:
                 raise ValueError((name, x, y, "missing stem"))
             center = sum((i+.5-scale)*v for i,v in enumerate(values))/(scale*mass)
-            result.append((mass/(255*scale), center))
+            # The ends of a CMEX stack protrude past its box. Scan in a
+            # one-bp strip to catch both shortened caps and gaps at joins.
+            def ink(row):
+                pos = header.end() + row*width + round(x) - scale//2
+                return min(gray[pos:pos+scale]) < 128
+
+            top = bottom = int(y)
+            while top > 0 and ink(top-1):
+                top -= 1
+            while bottom+1 < height and ink(bottom+1):
+                bottom += 1
+            result.append((mass/(255*scale), center, top, bottom))
         return result
 
-    for (w,x), (v,u) in zip(widths("ref.pdf"), widths("article.pdf")):
+    for (w,x,t,b), (v,u,p,q) in zip(strokes("ref.pdf"), strokes("article.pdf")):
         if abs(w-v) > .07 or abs(x-u) > .13:
             raise ValueError((glyph, w, v, x, u))
+        # Each end is quantized to one pixel at 576 dpi.
+        if max(abs(t-p), abs(b-q), abs((b-t)-(q-p))) > 2:
+            raise ValueError((glyph, "vertical extent", t, b, p, q))
 
 
 def check_align_columns(root, yulang, size=11):

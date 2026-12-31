@@ -1328,7 +1328,10 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
         // and centre spacing as the number of 0.6em pieces grows.
         my weight = scaled size [51,48,45,43][design]
         my step = if symbol == "|": 0 else: scaled size [245,235,227,222][design]
-        my command = "bars " + at f.slot (find_slot "|") size + " " + at total weight step
+        // CMEX7..10 pieces overlap at both ends. Only the ink of the
+        // outermost caps extends beyond the stack of 0.6em advances.
+        my cap = scaled size [26,24,23,21][design]
+        my command = "bars " + at f.slot (find_slot "|") size + " " + at (total+2*cap) weight step
         my glyph = drawing::store command
         my id = drawing::store: "shift " + at glyph (half(width-step)) (0-axis)
         box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
