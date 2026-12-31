@@ -55,6 +55,12 @@ pub(super) struct PrimitivePlan {
     names: Option<Box<[NameArgument]>>,
 }
 
+impl PrimitivePlan {
+    pub(super) fn at(&self, position: Option<usize>) -> Option<Primitive> {
+        (self.position == position).then_some(self.op)
+    }
+}
+
 // Reuse only the operand syntax that the ordinary application already
 // resolved. Both representation sites and callback protection still run.
 pub(super) struct NameArgument {
@@ -946,6 +952,15 @@ impl Driver<'_> {
             Some(t) => self.store(t, expr),
             None => self.inferred(expr),
         })
+    }
+
+    // Certify only the literal case already decoded by string().
+    // Interpolations must observe the environment again.
+    pub(super) fn fixed_string(&self, n: &Node) -> bool {
+        matches!(
+            self.strings.get(n).map(AsRef::as_ref),
+            Some([Part::Text(_)])
+        )
     }
 
     fn string(&mut self, env: &mut Env, n: &Node) -> Check<Data> {

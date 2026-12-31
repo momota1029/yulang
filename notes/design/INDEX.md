@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [関数本体の判定を入力への要求に射影する](2027-01-01-body-constraints.md) — Draft。解決済み演算と捕捉の具体化。
 - [呼び出し先の式と引数の射影を共有する](2027-01-01-expression-sharing.md) — Draft。入力番号と組構築の合成、照合と再利用。
 - [列の捕捉元を必要な葉で展開する](2027-01-01-delayed-origins.md) — Draft。束縛環境の遅延読み出しと優先順。
 - [仮検査が参照するポートと元のグラフ](2027-01-01-bound-observations.md) — Draft。上限と注釈の被覆、決定前のグラフの共有。

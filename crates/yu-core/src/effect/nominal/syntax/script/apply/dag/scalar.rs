@@ -3,6 +3,8 @@
 //! checks preserve argument leaves and allocate distinct private cells.
 use super::*;
 
+use crate::recursive::branch::primitive::Op as Primitive;
+
 mod origin;
 use origin::Origin;
 
@@ -159,6 +161,7 @@ impl Input {
             start,
             end,
             position: start,
+            primitives: smallvec::SmallVec::new(),
             remaining: MAX_TRACE,
         };
         let mut frames = 1;
@@ -172,6 +175,8 @@ impl Input {
         }
         code.until(d, end)?;
         let mut syntax = Syntax {
+            position: f.position,
+            primitives: code.primitives.iter(),
             parameters: &self.parameters,
             inputs: matches!(candidate, Candidate::Product { trace: true, .. })
                 .then(|| Origin::inputs(&self.shape)),
@@ -180,11 +185,12 @@ impl Input {
             remaining: MAX_TRACE,
         };
         let origin = syntax.expr(d, &f.body)?;
-        if syntax.children.next().is_some() {
+        if syntax.children.next().is_some() || syntax.primitives.next().is_some() {
             return None;
         }
         let output = candidate.certify(&self.leaves, start, origin)?;
         Some(Rc::new(Summary {
+            inferred: f.inferred.get().is_some(),
             wide: false,
             _owner: f.clone(),
             input: self.shape,
@@ -212,6 +218,7 @@ struct Private<'a> {
     start: Position,
     end: Position,
     position: Position,
+    primitives: smallvec::SmallVec<[Primitive; 2]>,
     remaining: usize,
 }
 
@@ -256,6 +263,30 @@ impl Private<'_> {
                     self.expr(cells.next()?)?;
                     self.position.cell += 1;
                 }
+                // Primitive inputs are zero-based slots. Its contiguous
+                // outputs have private typed initializers and no Eval.
+                Step::Primitive(call) if call.result == self.position.cell => {
+                    let op = call.op;
+                    let (args, outputs) = op.signature();
+                    if op.list_result()
+                        || op.source_arity() != args.len()
+                        || args
+                            .iter()
+                            .enumerate()
+                            .any(|(i, _)| op.list_input(i) || !self.read(call.args[i] + 1))
+                    {
+                        return None;
+                    }
+                    for _ in outputs {
+                        if !matches!(d.publish.get(self.position.cell), Some(Event::Private))
+                            || !matches!(cells.next()?, Expr::Literal(_))
+                        {
+                            return None;
+                        }
+                        self.position.cell += 1;
+                    }
+                    self.primitives.push(op);
+                }
                 Step::Unless { test, target }
                     if forward.contains(target) && self.read(*test + 1) =>
                 {
@@ -274,6 +305,8 @@ impl Private<'_> {
 // applications. Every nested call must have its own certificate at the
 // same site. In particular a cached lowering cannot hide its depth.
 struct Syntax<'a> {
+    position: Option<usize>,
+    primitives: std::slice::Iter<'a, Primitive>,
     parameters: &'a [Formal],
     inputs: Option<Origin>,
     locals: Vec<(String, Origin)>,
@@ -287,11 +320,24 @@ impl Syntax<'_> {
         match n.kind() {
             K::OperatorChain => match &*d.chains.get(n)? {
                 expression::Chain::Group(g) => self.group(d, g),
-                expression::Chain::Application { nodes, .. } => {
+                expression::Chain::Application { nodes, primitive } => {
+                    if let Some(op) = primitive.get().and_then(|p| p.at(self.position)) {
+                        // BodyRequirements.compose. The resolver saved
+                        // the entire application. Validate each child
+                        // before matching its parent's actual transfer.
+                        if nodes.len() != op.source_arity() + 2 {
+                            return None;
+                        }
+                        for i in 2..nodes.len() {
+                            self.expr(d, &nodes.at(i).single().ok()?)?;
+                        }
+                        return (*self.primitives.next()? == op).then_some(Origin::Unknown);
+                    }
                     self.application(d, View::Saved(nodes))
                 }
             },
             K::IntegerLiteral | K::FloatLiteral => Some(Origin::Unknown),
+            K::StringLiteral if d.fixed_string(n) => Some(Origin::Unknown),
             K::IdentifierExpression => {
                 let name = plain_identifier(n)?;
                 if let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| s == name) {

@@ -99,10 +99,16 @@ impl Driver<'_> {
             self.calls.as_mut().unwrap().recording = None;
             return self.expand_call(f, local, bound, site);
         };
+        // A receiver or a captured binding belongs to this invocation.
+        // Its caller did not record those extra arguments.
+        if input.isolated {
+            self.calls.as_mut().unwrap().recording = None;
+        }
         let start = Position::here(self);
         let key = (Rc::as_ptr(f), input.shape.clone());
         let table = self.calls.as_mut().unwrap();
         if let Some(saved) = table.ready.get(&key)
+            && saved.inferred == f.inferred.get().is_some()
             && saved.numeric == local.numeric
             && self.depth + saved.frames <= bindings::CALL_LIMIT
         {
@@ -164,6 +170,7 @@ impl Driver<'_> {
 }
 
 struct Summary {
+    inferred: bool,
     wide: bool,
     _owner: Rc<Definition>,
     input: Rc<Shape>,
@@ -325,13 +332,36 @@ enum Annotation {
 }
 
 impl Parameters {
-    fn read(f: &Rc<Definition>) -> Self {
+    fn read(f: &Rc<Definition>, local: &Env, isolated: bool) -> Self {
         #[cfg(test)]
         tests::PREPARATIONS.update(|k| k + 1);
         Self {
             _owner: f.clone(),
-            plan: f.params.iter().map(Formal::read).collect(),
+            plan: if isolated {
+                Self::scope(f, local)
+            } else {
+                f.params.iter().map(Formal::read).collect()
+            },
         }
+    }
+
+    // Keep the names, never the cells or the order of a hash table.
+    // Later applications must supply all names and the same cardinality.
+    fn scope(f: &Definition, local: &Env) -> Option<Rc<[Formal]>> {
+        let mut names = f
+            .params
+            .iter()
+            .map(Formal::read)
+            .collect::<Option<Vec<_>>>()?;
+        for name in local.names.keys() {
+            if !names.iter().any(|p| p.name == name) {
+                names.push(Formal {
+                    name: name.to_owned(),
+                    annotation: Annotation::None,
+                });
+            }
+        }
+        (names.len() == local.names.len()).then(|| names.into())
     }
 }
 
@@ -376,6 +406,7 @@ fn bare_scalar(ty: &Node) -> Option<Base> {
 }
 
 struct Input {
+    isolated: bool,
     wide: bool,
     parameters: Rc<[Formal]>,
     shape: Rc<Shape>,
@@ -384,23 +415,22 @@ struct Input {
 
 impl Input {
     fn bind(d: &mut Driver<'_>, f: &Rc<Definition>, local: &Env) -> Option<Self> {
-        if !f.module_binding
-            || !(f.body.kind() == K::OperatorChain
-                || (d.calls.as_ref()?.check_only
-                    && matches!(
-                        f.body.kind(),
-                        K::IndentedStatementBlock | K::BracedStatementBlockExpression
-                    )))
+        let isolated = !f.module_binding || f.receiver.is_some();
+        if !(f.body.kind() == K::OperatorChain
+            || (d.calls.as_ref()?.check_only
+                && matches!(
+                    f.body.kind(),
+                    K::IndentedStatementBlock | K::BracedStatementBlockExpression
+                )))
             || f.recursive.get()
-            || f.receiver.is_some()
+            || f.local_loop.is_some()
             || f.erased().is_some()
             || !f.clauses.is_empty()
             || !d.casts.is_empty()
             || d.cps.is_some()
             || d.effects.in_box
-            || local.names.len() != f.params.len()
-            || f.params.is_empty()
-            // Shape::input spends at least one unit per parameter.
+            || local.names.is_empty()
+            || local.names.len() > MAX_SHAPE
             || f.params.len() > MAX_SHAPE
             || local.role_slots.is_some()
             || (local.numeric.is_some() && !d.calls.as_ref()?.check_only)
@@ -409,6 +439,24 @@ impl Input {
             || local.slot_stamp.is_some()
             || local.marker.is_some()
             || local.result_choices.is_some()
+        {
+            return None;
+        }
+        if isolated {
+            if !d.calls.as_ref()?.check_only
+                || f.lifted.get().is_some()
+                || f.inferred.get().is_some_and(|s| {
+                    !s.pure_call(f.params.len() + usize::from(f.receiver.is_some()))
+                })
+                || local.position != f.position
+                || !local
+                    .names
+                    .values()
+                    .all(|v| matches!(v, Data::Scalar(_, Expr::Read(_) | Expr::Literal(_))))
+            {
+                return None;
+            }
+        } else if local.names.len() != f.params.len()
             || !f.inferred.get()?.pure_call(f.params.len())
         {
             return None;
@@ -418,9 +466,12 @@ impl Input {
             .as_mut()?
             .parameters
             .entry(Rc::as_ptr(f))
-            .or_insert_with(|| Parameters::read(f))
+            .or_insert_with(|| Parameters::read(f, local, isolated))
             .plan
             .clone()?;
+        if parameters.len() != local.names.len() {
+            return None;
+        }
         // Ordinary calls keep the small signature without a tuple table.
         // At the flat limit restart on a graph of the current arguments.
         let mut budget = MAX_SHAPE;
@@ -455,6 +506,7 @@ impl Input {
                     })
                     .collect::<Option<_>>()?;
                 return Some(Self {
+                    isolated,
                     parameters,
                     shape: Rc::new(Shape::Tuple(shapes)),
                     leaves,
@@ -470,6 +522,7 @@ impl Input {
             params.push(shape);
         }
         Some(Self {
+            isolated,
             parameters,
             shape: Rc::new(Shape::Tuple(params)),
             wide: false,
@@ -502,6 +555,7 @@ impl Input {
         output.verify(d, &self.leaves, result, &trace.kinds)?;
         let frames = trace.nested + 1;
         Some(Rc::new(Summary {
+            inferred: f.inferred.get().is_some(),
             wide: self.wide,
             _owner: f.clone(),
             input: self.shape,

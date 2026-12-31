@@ -169,6 +169,7 @@ import Yulang.PureCallDAG
 import Yulang.ProductCircuit
 import Yulang.DelayedOrigins
 import Yulang.ArgumentSites
+import Yulang.BodyRequirements
 import Yulang.ScalarCheckDAG
 import Yulang.KnownCalls
 import Yulang.SelectedCalls

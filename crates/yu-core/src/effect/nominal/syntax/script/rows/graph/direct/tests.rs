@@ -191,3 +191,20 @@ fn aligned_owners_change_once_even_when_their_items_are_lists() {
     assert_eq!(saved.list_center(alias), Some(high));
     assert_eq!(g.list_heads, saved.list_heads);
 }
+
+#[test]
+fn builtin_arguments_consume_only_the_outer_declaration() {
+    let lib = Prelude::standard().unwrap();
+    for expr in [
+        "builtin::str_trim x",
+        "builtin::str_trim(x)",
+        "builtin::str_trim: x",
+        "builtin::length x",
+        "builtin::int_mod x 17",
+    ] {
+        ELIDED.set(0);
+        let source = format!("our f x = {expr}");
+        lib.check_at(source.into(), None, true).unwrap();
+        assert!(ELIDED.get() > 0, "{expr}");
+    }
+}

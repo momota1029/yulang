@@ -2782,6 +2782,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ArgumentSites.empty
 #print axioms Yulang.UnifiedInference.ArgumentSites.lookup_exact
 #print axioms Yulang.UnifiedInference.ArgumentSites.Trace.refines
+#print axioms Yulang.UnifiedInference.BodyRequirements.Summary.accepts
+#print axioms Yulang.UnifiedInference.BodyRequirements.Summary.compose
+#print axioms Yulang.UnifiedInference.BodyRequirements.Body.project_exact
+#print axioms Yulang.UnifiedInference.BodyRequirements.conflict
+#print axioms Yulang.UnifiedInference.BodyRequirements.dedup
+#print axioms Yulang.UnifiedInference.BodyRequirements.Body.recheck
+#print axioms Yulang.UnifiedInference.BodyRequirements.Body.support_bound
 #print axioms Yulang.ScalarCheckDAG.body_replay
 #print axioms Yulang.ScalarCheckDAG.table_replay
 #print axioms Yulang.ScalarCheckDAG.read_exact

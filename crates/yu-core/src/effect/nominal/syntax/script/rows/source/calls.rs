@@ -3,9 +3,43 @@
 use super::*;
 
 impl Graph {
+    pub(super) fn direct_call(&self, first: Option<&Node>) -> bool {
+        !self.has_casts()
+            && first.is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    K::MlArgument | K::ColonApplicationTail | K::CallTail
+                )
+            })
+    }
+
+    // DirectArrow.project_iff. A fresh builtin declaration has no
+    // consumer other than its first positional application.
+    pub(super) fn builtin_head(
+        &mut self,
+        input: Id,
+        output: Id,
+        latent: Id,
+        direct: bool,
+    ) -> CallTarget {
+        if direct {
+            self.direct_stage(graph::Arrow {
+                input,
+                output,
+                latent,
+            })
+        } else {
+            self.arrow(input, output, latent).into()
+        }
+    }
+
     // The VM owns the primitive signatures. The enclosing Yulang code
     // constructs options, products and any public associated methods.
-    pub(super) fn primitive(&mut self, op: crate::recursive::branch::primitive::Op) -> Id {
+    pub(super) fn primitive(
+        &mut self,
+        op: crate::recursive::branch::primitive::Op,
+        direct: bool,
+    ) -> CallTarget {
         use crate::recursive::branch::primitive::Op;
         let (inputs, outputs) = op.signature();
         let mut output = |ty| {
@@ -59,9 +93,12 @@ impl Graph {
                 self.require(input, Bound::scalar(ty));
             }
             let latent = self.row();
+            if index == 0 {
+                return self.builtin_head(input, result, latent, direct);
+            }
             result = self.arrow(input, result, latent);
         }
-        result
+        result.into()
     }
 }
 
@@ -263,5 +300,40 @@ impl Driver<'_> {
             return None;
         }
         Some((g, value))
+    }
+}
+
+#[cfg(test)]
+mod primitive_tests {
+    use super::*;
+    use crate::recursive::branch::primitive::Op;
+
+    #[test]
+    fn direct_builtin_keeps_the_same_input_result_and_latent_row() {
+        for op in [
+            Op::Trim,
+            Op::IntMod,
+            Op::Partition,
+            Op::Split,
+            Op::SliceRange,
+            Op::Project,
+        ] {
+            let mut full = Graph::default();
+            let root = full.primitive(op, false);
+            assert!(root.value().is_some());
+            let mut direct = Graph::default();
+            let head = direct.primitive(op, true);
+            assert!(head.value().is_none());
+            let mut l = root.arrow(&full);
+            let mut r = head.arrow(&direct);
+            for _ in 0..op.source_arity() {
+                let a = l.unwrap();
+                let b = r.unwrap();
+                assert_eq!((a.input, a.output, a.latent), (b.input, b.output, b.latent));
+                l = CallTarget::Value(a.output).arrow(&full);
+                r = CallTarget::Value(b.output).arrow(&direct);
+            }
+            assert!(l.is_none() && r.is_none());
+        }
     }
 }

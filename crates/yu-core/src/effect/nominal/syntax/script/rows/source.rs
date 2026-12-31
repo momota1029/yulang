@@ -3133,14 +3133,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         let before = self.g.operators.len();
         let mut parts = parts.peekable();
-        let direct = matches!(value, Data::Function(_))
-            && !self.g.has_casts()
-            && parts.peek().is_some_and(|p| {
-                matches!(
-                    p.kind(),
-                    K::MlArgument | K::ColonApplicationTail | K::CallTail
-                )
-            });
+        let direct = matches!(value, Data::Function(_)) && self.g.direct_call(parts.peek());
         let Some(f) = self.global_target(value, Some(head), direct) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
@@ -3443,8 +3436,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.g.require(message, Bound::scalar(Base::Str));
                 let result = self.g.literal(Bound::NEVER);
                 let row = self.g.row();
-                let callee = self.g.arrow(message, result, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(message, result, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin" && name == "list_view_raw" {
                 let types = &self.d.types;
@@ -3455,8 +3449,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     .g
                     .enumeration(owner, types.enum_name(owner), &[center], true);
                 let row = self.g.row();
-                let callee = self.g.arrow(input, out, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(input, out, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin" && name == "defer_text" {
                 let unit = self.g.literal(Bound::UNIT);
@@ -3465,16 +3460,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let build = self.g.arrow(unit, text, effects);
                 let id = self.g.literal(Bound::scalar(Base::Int));
                 let row = self.g.row();
-                let callee = self.g.arrow(build, id, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(build, id, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin" && name == "length" {
                 let center = self.g.port();
                 let input = self.g.list(center, false);
                 let size = self.g.literal(Bound::scalar(Base::Int));
                 let row = self.g.row();
-                let callee = self.g.arrow(input, size, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(input, size, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin"
                 && let Some((owner, parse)) = self.d.json_primitive(&name, head)
@@ -3488,14 +3485,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let result = self.d.lib.exports.owner("result")?;
                 let out = self.g.enumeration(result, "result", &[output, error], true);
                 let row = self.g.row();
-                let callee = self.g.arrow(input, out, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(input, out, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin"
                 && let Some(op) = self.d.resolve_primitive(&name, head)
             {
-                let callee = self.g.primitive(op);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.primitive(op, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if let Some(key) = self.d.library_structure(&owner, &name, head) {
                 let layout = self.d.attached.layouts.get(&key)?;
@@ -3529,8 +3528,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 .and_then(|all| all.get(owner.as_str()))
                 .and_then(|ts| ts.functions.get(&name))
             {
-                let callee = scheme.instantiate(self.g);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = scheme.instantiate_target(self.g, None, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if let Some(value) = self.d.qualified(&owner, &name, head) {
                 return self.global_call(value, head, parts, now);
