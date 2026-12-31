@@ -1971,7 +1971,7 @@ my variable_box(size: int, entry: str, lua: bool) =
         [slot,w,h,d,italic] ->
             my extra = if lua: scaled size number(italic) else: 0
             my id = drawing::store: "mtext " + slot + " " + size.show
-            box {id:id,width:scaled size number(w)+extra,up:scaled size number(h),down:scaled size number(d),slot:(-2)-extra}
+            box {id:id,width:scaled(size,number(w))+extra,up:signed size number(h),down:signed size number(d),slot:(-2)-extra}
         _ -> builtin::abort "invalid variable metrics"
 // TeX sets \ldots and \cdots as inner groups of three punctuation atoms.
 // A single drawing command preserves the searchable ellipsis even when
@@ -2749,7 +2749,9 @@ my cell(p: frame) = {
     if p.b.id > (-1): builtin::abort "extra child in mtd"
     p.a
 }
-my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
+// A TFM depth may be negative (for example an isolated = at a
+// breakpoint). Only nonnegative extents cross the page-layout boundary.
+my dimensions(b: box) = at b.id b.width (maximum 0 b.up) + " " + (maximum 0 b.down).show
 my blank_case(p: frame, row: frame, ancestors: list surrounding) =
     my kind = ancestors[0].outer.mark
     p.a.id < 0 and ((row.cols == 1 and kind == "cases") or (row.cols == 0 and kind == "aligned") or kind == "split" or array_table kind)
