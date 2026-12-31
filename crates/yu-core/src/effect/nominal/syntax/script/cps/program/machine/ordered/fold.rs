@@ -3,6 +3,8 @@
 use super::lower::{Action, Bank, Code, Input, Op, Plan};
 use super::*;
 
+mod builder;
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn ordered_fold(&self, callee: &V, seq: Src, seed: &V) -> Option<V> {
         let p = self.p;
@@ -38,7 +40,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return None;
         }
         let order = self.scalar_order(less)?;
-        let tree = Layout::new(p, plan.map)?;
+        let layout = Layout::new(p, plan.map)?;
         // Reserve the callback and the same depth as an individual
         // checked map operation. The two walks are sequential.
         let (cost, _) = f.enter(
@@ -67,26 +69,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         let mut result = root.clone();
         let mut slots = Bank::default();
-        for i in 0..len {
-            let item = match range {
-                Some((first, _)) => V::Small(first.checked_add(i as i64)?),
-                None => source.at(i).ok()?,
-            };
-            if item.mobile()
-                || plan.pair && !matches!(&item,V::Tuple(fields,false) if fields.len()==2)
-            {
-                return None;
+        let mut indices = 0..len;
+        while !indices.is_empty() {
+            let mut tree = builder::Builder::new(&layout, &result);
+            for i in indices.by_ref() {
+                let item = match range {
+                    Some((first, _)) => V::Small(first.checked_add(i as i64)?),
+                    None => source.at(i).ok()?,
+                };
+                if item.mobile()
+                    || plan.pair && !matches!(&item,V::Tuple(fields,false) if fields.len()==2)
+                {
+                    return None;
+                }
+                evaluate(&plan.prefix, 0, &mut slots, &item, None)?;
+                let key = plan.key.read(&slots, &item, None)?;
+                tree.apply(key, order, budget, |old| plan.value(&mut slots, &item, old))?;
+                if tree.full() {
+                    break;
+                }
             }
-            evaluate(&plan.prefix, 0, &mut slots, &item, None)?;
-            let key = plan.key.read(&slots, &item, None)?;
-            let edit = Edit {
-                query: Query::new(&key)?,
-                key: &key,
-                order,
-                item: &item,
-                plan: &plan,
-            };
-            edit.apply(&tree, &mut result, &mut slots, budget)?;
+            result = tree.finish();
         }
         Some(match map {
             None => result,
@@ -101,78 +104,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     }
 }
 
-struct Edit<'a> {
-    query: Query<'a>,
-    key: &'a V,
-    order: Ordering,
-    item: &'a V,
-    plan: &'a Plan,
-}
-
-impl Edit<'_> {
-    fn value(&self, slots: &mut Bank, old: Option<&V>) -> Option<V> {
-        let input = match &self.plan.action {
+impl Plan {
+    fn value(&self, slots: &mut Bank, item: &V, old: Option<&V>) -> Option<V> {
+        let input = match &self.action {
             Action::Insert(x) => *x,
             Action::Update { hit, miss } => {
                 let arm = if old.is_some() { hit } else { miss };
-                evaluate(&arm.code, self.plan.prefix.len(), slots, self.item, old)?;
+                evaluate(&arm.code, self.prefix.len(), slots, item, old)?;
                 arm.value
             }
         };
-        input.read(slots, self.item, old)
-    }
-
-    // OrderedTree.Update.change_exact. A hit preserves both metrics.
-    // Only an insertion needs to refresh the ancestors or rotate.
-    fn apply(
-        &self,
-        tree: &Layout<'_>,
-        current: &mut V,
-        slots: &mut Bank,
-        budget: usize,
-    ) -> Option<bool> {
-        let rest = budget.checked_sub(1)?;
-        if tree.empty(current) {
-            let v = self.value(slots, None)?;
-            *current = tree.make(1, 1, (self.key, &v), current.clone(), current.clone());
-            return Some(true);
-        }
-        let V::Variant(tag, false) = current else {
-            return None;
-        };
-        if !Arc::ptr_eq(&tag.0, tree.node) {
-            return None;
-        }
-        let V::Tuple(items, false) = Rc::make_mut(tag).1.as_mut()? else {
-            return None;
-        };
-        let [V::Small(height), V::Small(size), k, v, l, r] = Rc::make_mut(items).as_mut_slice()
-        else {
-            return None;
-        };
-        let direction = self.query.compare(k)?;
-        if direction == Equal {
-            *v = self.value(slots, Some(v))?;
-            *k = self.key.clone();
-            return Some(false);
-        }
-        let child = if direction == self.order {
-            &mut *l
-        } else {
-            &mut *r
-        };
-        if !self.apply(tree, child, slots, rest)? {
-            return Some(false);
-        }
-        let (a, nl) = tree.metrics(l)?;
-        let (b, nr) = tree.metrics(r)?;
-        if a.abs_diff(b) <= 1 {
-            *height = a.max(b).checked_add(1)?;
-            *size = nl.checked_add(nr)?.checked_add(1)?;
-        } else {
-            *current = tree.balance((k, v), l.clone(), r.clone())?;
-        }
-        Some(true)
+        input.read(slots, item, old)
     }
 }
 

@@ -1,0 +1,122 @@
+use super::*;
+use std::cmp::Ordering::{Greater, Less};
+
+fn tag(name: &str) -> Arc<Tag> {
+    Arc::new(Tag {
+        comparison: None,
+        named: Box::default(),
+        error: None,
+        name: name.into(),
+        grants: Box::default(),
+    })
+}
+
+// Use the persistent single-edit rotation code as an independent reference.
+fn insert(tree: &Layout<'_>, root: &V, order: Ordering, key: i64, value: i64) -> V {
+    let pair = (&V::Small(key), &V::Small(value));
+    if tree.empty(root) {
+        return tree.make(1, 1, pair, root.clone(), root.clone());
+    }
+    let n = tree.node(root).unwrap();
+    let V::Small(k) = n.item.0 else { panic!() };
+    match key.cmp(k) {
+        Equal => tree.make(n.height, n.size, pair, n.left.clone(), n.right.clone()),
+        d if d == order => tree
+            .balance(
+                n.item,
+                insert(tree, n.left, order, key, value),
+                n.right.clone(),
+            )
+            .unwrap(),
+        _ => tree
+            .balance(
+                n.item,
+                n.left.clone(),
+                insert(tree, n.right, order, key, value),
+            )
+            .unwrap(),
+    }
+}
+
+fn shape(root: &V) -> String {
+    let mut result = String::new();
+    root.show(&mut result).unwrap();
+    result
+}
+
+#[test]
+fn private_rotations_match_persistent_insertions_in_both_orders() {
+    let tree = Layout {
+        empty: &tag("empty"),
+        node: &tag("node"),
+    };
+    let empty = V::tagged(tree.empty.clone(), None);
+    for order in [Less, Greater] {
+        let mut expected = empty.clone();
+        let mut actual = empty.clone();
+        let mut counts = [0i64; 97];
+        // Include all four pivot directions and several updates per key.
+        let keys = (0usize..300).map(|i| (i * 29) % 97).collect::<Vec<_>>();
+        for chunk in keys.chunks(19) {
+            let mut builder = Builder::new(&tree, &actual);
+            for &k in chunk {
+                counts[k] += 1;
+                expected = insert(&tree, &expected, order, k as i64, counts[k]);
+                builder
+                    .apply(V::Small(k as i64), order, PATH, |old| match old {
+                        None => Some(V::Small(1)),
+                        Some(V::Small(x)) => Some(V::Small(x + 1)),
+                        _ => None,
+                    })
+                    .unwrap();
+            }
+            actual = builder.finish();
+            assert_eq!(shape(&actual), shape(&expected));
+        }
+    }
+}
+
+#[test]
+fn first_write_shares_the_untouched_subtree_and_failed_edits_leave_the_seed() {
+    let tree = Layout {
+        empty: &tag("empty"),
+        node: &tag("node"),
+    };
+    let mut seed = V::tagged(tree.empty.clone(), None);
+    for key in [2, 1, 3] {
+        seed = insert(&tree, &seed, Less, key, key);
+    }
+    let before = shape(&seed);
+    let mut builder = Builder::new(&tree, &seed);
+    builder
+        .apply(V::Small(1), Less, 2, |_| Some(V::Small(42)))
+        .unwrap();
+    builder
+        .apply(V::Small(0), Less, 3, |_| Some(V::Small(7)))
+        .unwrap();
+    let updated = builder.finish();
+    let old_right = tree.node(&seed).unwrap().right;
+    let new_right = tree.node(&updated).unwrap().right;
+    let (V::Variant(old, _), V::Variant(new, _)) = (old_right, new_right) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(old, new));
+    assert_eq!(shape(&seed), before);
+    for fail_on_value in [false, true] {
+        let mut builder = Builder::new(&tree, &seed);
+        builder
+            .apply(V::Small(2), Less, 1, |_| Some(V::Small(20)))
+            .unwrap();
+        if fail_on_value {
+            assert!(builder.apply(V::Small(1), Less, 2, |_| None).is_none());
+        } else {
+            assert!(
+                builder
+                    .apply(V::Small(0), Less, 2, |_| panic!("no budget at leaf"))
+                    .is_none()
+            );
+        }
+        drop(builder);
+        assert_eq!(shape(&seed), before);
+    }
+}
