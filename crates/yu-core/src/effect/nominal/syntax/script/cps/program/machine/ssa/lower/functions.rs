@@ -96,14 +96,18 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let guard = Guard::Products(c.layout()?.clone());
                     (c, guard)
                 } else {
-                    let c = Column::new(v)?;
+                    let Some(c) = Column::new(v) else {
+                        // A flat list of tuples need not have packed storage.
+                        return self.short_list(at, v);
+                    };
                     let guard = Guard::Column(c.kind());
                     (c, guard)
                 };
+                let binding = self.body.bindings.len();
                 self.body.bindings.push((at, guard));
                 let i = self.args.columns.len();
                 self.args.columns.push(column);
-                Some(Term::Column(i))
+                Some(Term::Column(i, binding))
             }
             _ => None,
         }
@@ -178,7 +182,7 @@ impl<const T: bool> Builder<'_, '_, T> {
             }
             return self.products[list].get(j).copied();
         }
-        let Term::Column(j) = col else { return None };
+        let Term::Column(j, _) = col else { return None };
         if let Some(layout) = self.args.columns[j].layout().cloned() {
             let width = self.literal(Word::Int(layout.width as i64))?;
             let first = self.binary(Arithmetic::Mul, i, width)?;
@@ -265,7 +269,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                 {
                     ()
                 }
-                Term::Value(_) | Term::Column(_) | Term::Object(_) | Term::Unit => (),
+                Term::Value(_) | Term::Column(..) | Term::Object(_) | Term::Unit => (),
                 _ => return None,
             }
         }

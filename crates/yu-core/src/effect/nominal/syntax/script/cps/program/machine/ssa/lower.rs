@@ -13,6 +13,7 @@ mod effects;
 mod joins;
 mod products;
 mod rows;
+pub(super) mod short;
 
 pub(super) fn build<const TRACE: bool>(
     m: &Machine<'_, TRACE>,
@@ -140,7 +141,7 @@ struct Continuation {
 enum Term {
     Value(Id),
     Object(usize),
-    Column(usize),
+    Column(usize, usize),
     Array(usize, usize),
     Function(usize),
     Tuple(usize),

@@ -179,3 +179,62 @@ fn a_late_local_exit_must_preserve_current_iteration_writes() {
 say: run 100";
     trial(src, "(120, 15, 17)\n");
 }
+
+#[test]
+fn a_bound_neighbour_list_reaches_the_same_exit() {
+    let src =
+        include_str!("../../../../../notes/verification/2026-12-31-call-windows/daily/bfs.yu");
+    let moves = "[(1,0),(0-1,0),(0,1),(0,0-1)]";
+    let body = src.strip_prefix("use std::time::*\n").unwrap();
+    assert!(body.contains(moves));
+    let src = format!("my moves = {moves}\n{}", body.replace(moves, "moves"));
+    let r = trial(&src, "24360\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (562, 0));
+}
+
+#[test]
+fn short_rows_rebind_values_and_check_the_visible_count() {
+    let r = trial(
+        r"my trim xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my run xs =
+    my $s = 0
+    for _ in 0..<100:
+        for (x,y) in xs: &s += x*10+y
+    $s
+say: (run [(1,2),(3,4)], run (trim [(0,0),(5,6),(7,8),(0,0)]), run [(9,0)])",
+        "(4600, 13400, 9000)\n",
+    );
+    assert_eq!(r.ssa_steps, 300);
+    assert!(r.ssa_plan_hits > 0);
+}
+
+#[test]
+fn inner_fold_of_a_bound_list_can_also_index_the_column() {
+    let r = trial(
+        r"my run xs =
+    my $s = 0
+    for i in 0..<100:
+        my t = xs.fold 0 \a x -> a+x
+        &s += t+xs[std::int::mod i 2]
+    $s
+say: (run [1,2,3],run [4,5,6],run [7,8])",
+        "(750, 1950, 2250)\n",
+    );
+    assert_eq!(r.ssa_steps, 300);
+    assert!(r.ssa_plan_hits > 0);
+}
+
+#[test]
+fn a_large_integer_on_reentry_cannot_reuse_small_tuple_fields() {
+    trial(
+        r"my run xs =
+    my $s = 0
+    for _ in 0..<100:
+        for (x,y) in xs: &s += x+y
+    $s
+say: (run [(1,2),(3,4)],run [(1,2),(3,9223372036854775808)])",
+        "(1000, 922337203685477581400)\n",
+    );
+}
