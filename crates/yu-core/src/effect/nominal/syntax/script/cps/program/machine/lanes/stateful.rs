@@ -17,7 +17,11 @@ mod rows;
 const MAX_ARRAYS: usize = 4;
 const ITEM: Slot = 0;
 const PRIMITIVES: Slot = 1;
-type Bank = [i64; real::SLOTS];
+// The compiler still admits only real::SLOTS live words. Cover the full
+// byte operand space plus the tail of a row in the interpreter so each
+// arithmetic operand and field copy is in bounds by construction.
+const BANK_WORDS: usize = Slot::MAX as usize + MAX_ARRAYS;
+type Bank = [i64; BANK_WORDS];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -202,7 +206,7 @@ impl Window {
             len,
             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
             finite: span.end.is_some(),
-            slots: [0; real::SLOTS],
+            slots: [0; BANK_WORDS],
         })
     }
 }

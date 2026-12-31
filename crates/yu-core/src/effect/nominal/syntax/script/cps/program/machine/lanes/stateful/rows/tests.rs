@@ -98,7 +98,7 @@ say: (move_each 103, initial)"#,
 #[test]
 fn invalid_late_destinations_never_publish_the_first_row() {
     use portable::Storage;
-    let mut bank = [0; real::SLOTS];
+    let mut bank = [0; BANK_WORDS];
     bank[2] = 42;
     let exit = Exit {
         writes: SmallVec::new(),
@@ -122,7 +122,7 @@ fn invalid_late_destinations_never_publish_the_first_row() {
 #[test]
 fn narrow_reads_leave_the_next_slot_untouched() {
     use portable::Storage;
-    let mut bank = [0; real::SLOTS];
+    let mut bank = [0; BANK_WORDS];
     bank[3] = 7;
     vec![[23]].lookup(&mut bank, 2, 0, 0).unwrap();
     assert_eq!(&bank[2..4], &[23, 7]);
