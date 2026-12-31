@@ -1,0 +1,3 @@
+case	requests	reallocs	bytes	peak	live	after_drop	result
+concat	37	14	44150	22792	8	0	"13890\n"
+four	1559	4	378376	7584	8	0	"23680\n"
