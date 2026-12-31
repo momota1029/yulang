@@ -252,3 +252,24 @@ say: [2,2,2,2,5].fold 3 step"#
         assert_eq!(report.tree_folds, 0);
     }
 }
+
+#[test]
+fn removal_repairs_the_entire_path_and_keeps_the_previous_map() {
+    for op in ["<", ">"] {
+        compare(
+            &format!(
+                r#"use std::data::map::*
+my lt (a:int) (b:int) = a {op} b
+my entries = (0..<17).map: \i -> (std::int::mod (i*233) 17, i+1)
+my original = from_list lt entries
+my smaller = remove original 8
+my changed = insert smaller 0 12345
+my trimmed = remove (remove (remove changed 1) 2) 3
+say: (size original, size smaller, size changed, size trimmed)
+say: to_list trimmed
+say: to_list original"#
+            ),
+            1,
+        );
+    }
+}

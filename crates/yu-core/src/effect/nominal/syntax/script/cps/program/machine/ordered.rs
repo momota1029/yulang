@@ -58,7 +58,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 path.push((parent, left));
             }
         })?;
-        let hit = matches!(found, Target::Hit(_));
+        let replacement =
+            matches!(found, Target::Hit(_)) && matches!(plan.op, MapOp::Insert | MapOp::Put);
         let mut result = match (found, plan.op) {
             (Target::Empty(_), MapOp::Get { nil, .. }) => {
                 return Some(V::tagged(self.p.tags[nil as usize].clone(), None));
@@ -91,7 +92,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             // OrderedTree.Update.change_exact: replacement changes
             // neither height nor size anywhere on the return path.
-            result = if hit {
+            result = if replacement {
                 layout.make(branch.height, branch.size, branch.item, l, r)
             } else {
                 layout.balance(branch.item, l, r)?
