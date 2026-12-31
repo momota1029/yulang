@@ -90,8 +90,15 @@ impl<const T: bool> Builder<'_, '_, T> {
                 Some(Term::Object(i))
             }
             _ if !v.mobile() => {
-                let column = Column::new(v)?;
-                self.body.bindings.push((at, Guard::Column(column.kind())));
+                let (column, guard) = match Column::pairs(v) {
+                    Some(c) => (c, Guard::Pairs),
+                    None => {
+                        let c = Column::new(v)?;
+                        let guard = Guard::Column(c.kind());
+                        (c, guard)
+                    }
+                };
+                self.body.bindings.push((at, guard));
                 let i = self.args.columns.len();
                 self.args.columns.push(column);
                 Some(Term::Column(i))
@@ -132,6 +139,18 @@ impl<const T: bool> Builder<'_, '_, T> {
         let Term::Column(j) = col else { return None };
         if self.kind(i) != Kind::Int {
             return None;
+        }
+        if self.args.columns[j].is_pairs() {
+            // Checked offsets preserve the ordinary index error even for
+            // negative or overflowing indices. Both reads are in the
+            // selected arm; only the resulting terms can be reused.
+            let two = self.literal(Word::Int(2))?;
+            let one = self.literal(Word::Int(1))?;
+            let lo = self.binary(Arithmetic::Mul, i, two)?;
+            let hi = self.binary(Arithmetic::Add, lo, one)?;
+            let a = self.value(Kind::Int, Op::Read(j, lo))?;
+            let b = self.value(Kind::Int, Op::Read(j, hi))?;
+            return Some(self.tuple(vec![Term::Value(a), Term::Value(b)]));
         }
         let id = self.value(self.args.columns[j].kind(), Op::Read(j, i))?;
         Some(Term::Value(id))
@@ -197,6 +216,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                 {
                     ()
                 }
+                Term::Tuple(t) if self.scalar_fields(t) => (),
                 Term::Value(_) | Term::Column(_) | Term::Object(_) | Term::Unit => (),
                 _ => return None,
             }

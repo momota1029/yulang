@@ -14,6 +14,10 @@ pub(super) enum Site {
         acc: u32,
         column: Option<Src>,
     },
+    Map {
+        fun: Src,
+        column: Src,
+    },
     Recursion(Counter),
 }
 
@@ -31,6 +35,37 @@ pub(super) struct Counter {
 }
 
 impl<const T: bool> Machine<'_, T> {
+    pub(in super::super) fn ssa_pairs<const MAP: bool>(
+        &mut self,
+        fun: Src,
+        acc: u32,
+        sequence: Src,
+        exit: usize,
+    ) -> Option<Run<()>> {
+        let len = self.read(sequence).ok()?.integer_pairs()?.len();
+        let (site, finish) = if MAP {
+            (
+                Site::Map {
+                    fun,
+                    column: sequence,
+                },
+                Finish::Map(acc, exit),
+            )
+        } else {
+            (
+                Site::Fold {
+                    fun,
+                    acc,
+                    column: Some(sequence),
+                },
+                Finish::Fold(acc, exit),
+            )
+        };
+        // Once a pair traversal misses, resume at Step. In particular,
+        // do not attempt the same failed fold after the scalar probes.
+        Some(self.execute_ssa(site, 0, len, 0, finish).unwrap_or(Ok(())))
+    }
+
     pub(in super::super) fn ssa_fold(
         &mut self,
         fun: Src,
@@ -95,7 +130,7 @@ impl<const T: bool> Machine<'_, T> {
             body.heat.record(len);
             return Some(result);
         };
-        if let Some(Outcome::Done) = code.run(first, len, &args.inputs, &mut args.state, &[]) {
+        if let Some(Outcome::Done) = code.run(first, len, &mut args, &mut []) {
             self.report.ssa_steps += len;
             self.report.ssa_native_steps += len;
             return Some(V::Small(args.state[0]));

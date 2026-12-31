@@ -5,7 +5,7 @@ use super::super::lanes::{
     self,
     native::{Function, emit},
 };
-use super::{Column, Id, Kind, Op, Outcome, Plan};
+use super::{Bindings, Id, Kind, Op, Outcome, Plan};
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg,
     condcodes::IntCC,
@@ -23,11 +23,16 @@ impl Executable {
         &self,
         start: i64,
         len: usize,
-        inputs: &[i64],
-        state: &mut [i64],
-        columns: &[Column],
+        args: &mut Bindings,
+        mapped: &mut [i64],
     ) -> Option<Outcome> {
-        if inputs.len() != self.inputs
+        let Bindings {
+            inputs,
+            state,
+            columns,
+        } = args;
+        if mapped.len() != len.checked_mul(self.plan.mapped.len())?
+            || inputs.len() != self.inputs
             || state.len() != self.plan.outputs.len()
             || !(1..=lanes::MAX_CELLS).contains(&len)
         {
@@ -43,16 +48,20 @@ impl Executable {
             *mut i64,
             *mut i64,
             *const memory::Buffer,
+            *mut i64,
         ) -> i64;
         let mut stop = [0i64; 4];
-        // SAFETY: compile requires a 64-bit target, emits six I64 arguments
+        // SAFETY: compile requires a 64-bit target, emits seven I64 arguments
         // and an I64 return value with the native ABI. Offsets into
         // inputs, state and the descriptor table are checked at compile
         // time against the same layouts and lengths verified here.
         // memory::bind borrows only live, immutable slices. Every read
         // checks the visible bound, and range code uses no data pointer.
-        // The two writable buffers (state and the four stop words) are
-        // disjoint from each other and from all inputs. The module and
+        // State, the four stop words and the private map output are
+        // disjoint from each other and from all inputs. Each output store
+        // uses pos < len, a checked width of 1 or 2 and a field < width.
+        // Zero width emits no stores. The length check above accounts
+        // for exactly the rows of this call, even after a prefix. The module and
         // columns live through this synchronous call. No pointer escapes.
         let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
         let status = unsafe {
@@ -63,6 +72,7 @@ impl Executable {
                 state.as_mut_ptr(),
                 stop.as_mut_ptr(),
                 table.as_ptr(),
+                mapped.as_mut_ptr(),
             )
         };
         match status {
@@ -92,7 +102,7 @@ fn compile(
     layouts: &[memory::Layout],
 ) -> Option<&'static str> {
     let sig = &mut f.func.signature;
-    sig.params.extend([AbiParam::new(I64); 6]);
+    sig.params.extend([AbiParam::new(I64); 7]);
     sig.returns.push(AbiParam::new(I64));
     let entry = f.create_block();
     let header = f.create_block();
@@ -100,7 +110,7 @@ fn compile(
     let done = f.create_block();
     f.append_block_params_for_function_params(entry);
     f.switch_to_block(entry);
-    let &[start, len, env, dst, stop, table] = f.block_params(entry) else {
+    let &[start, len, env, dst, stop, table, mapped] = f.block_params(entry) else {
         return None;
     };
     let columns = memory::inputs(f, table, layouts)?;
@@ -142,6 +152,20 @@ fn compile(
             fail,
         },
     )?;
+    let width = plan.mapped.len();
+    if width != 0 {
+        let shift = match width {
+            1 => 3,
+            2 => 4,
+            _ => return None,
+        };
+        let bytes = f.ins().ishl_imm_u(pos, shift);
+        let row = f.ins().iadd(mapped, bytes);
+        for (j, &id) in plan.mapped.iter().enumerate() {
+            f.ins()
+                .store(MemFlagsData::new(), (*values.get(id)?)?, row, offset(j)?);
+        }
+    }
     let next = f.ins().iadd_imm_s(pos, 1);
     let more = f.ins().icmp(IntCC::UnsignedLessThan, next, len);
     args[0] = next.into();

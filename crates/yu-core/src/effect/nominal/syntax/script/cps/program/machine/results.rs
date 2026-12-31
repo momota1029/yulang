@@ -57,6 +57,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
+    // The ordinary callback may keep its input, even inside a suspended
+    // continuation. Only overwrite the buffer when every reader let go.
+    pub(super) fn pair_item(&mut self, [a, b]: [i64; 2]) -> V {
+        let fields = smallvec::smallvec![V::Small(a), V::Small(b)];
+        if let Some(items) = self.pair.as_mut().and_then(Rc::get_mut) {
+            *items = fields;
+        } else {
+            self.pair = Some(Rc::new(fields));
+        }
+        V::Tuple(self.pair.as_ref().unwrap().clone(), false)
+    }
+
     // Only a private Unpack can replace the indexed tuple with its fields.
     // Read both operands before changing the window. Leave other index
     // types and bounds errors to the ordinary instruction.

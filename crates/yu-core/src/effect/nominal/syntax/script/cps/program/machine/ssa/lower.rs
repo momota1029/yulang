@@ -49,19 +49,26 @@ pub(super) fn build<const TRACE: bool>(
             b.iteration(&mut k, m.pc, m.pc + 1, exit, item.checked_sub(1)?, 0)?;
         }
         Site::Fold { fun, acc, column } => {
-            let slot = b.initial(acc)?;
-            let seed = Term::Value(b.roots[slot]);
+            let seed = b.accumulator(acc)?;
             let x = b.element(column, index)?;
             let callee = b.input(fun)?;
-            let result = b
-                .apply(&mut k, callee, vec![seed, x], CallMode::default(), 0)?
-                .id()?;
-            k.bind(&b, slot, result)?;
-            b.body.result = Some(slot);
+            let result = b.apply(&mut k, callee, vec![seed, x], CallMode::default(), 0)?;
+            b.carry(&mut k, result)?;
+            b.body.result = Some(0);
+        }
+        Site::Map { fun, column } => {
+            let x = b.element(Some(column), index)?;
+            let callee = b.input(fun)?;
+            let result = b.apply(&mut k, callee, vec![x], CallMode::default(), 0)?;
+            b.collect(result)?;
         }
         Site::Recursion(counter) => b.cycle(&mut k, counter, index)?,
     }
-    if b.body.cells.is_empty() && b.body.handler.is_none() && b.body.result.is_none() {
+    if b.body.cells.is_empty()
+        && b.body.handler.is_none()
+        && b.body.result.is_none()
+        && b.body.plan.mapped.is_empty()
+    {
         return None;
     }
     // Direct reads of a cell's storage must not be hoisted as uniforms.

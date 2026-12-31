@@ -3,6 +3,85 @@
 use super::*;
 
 impl<const T: bool> Builder<'_, '_, T> {
+    pub(super) fn tuple(&mut self, fields: Vec<Term>) -> Term {
+        let index = self.products.len();
+        self.products.push(fields);
+        Term::Tuple(index)
+    }
+
+    pub(super) fn scalar_fields(&self, i: usize) -> bool {
+        self.products[i].iter().all(|x| x.id().is_some())
+    }
+
+    // Each field receives a phi of its own. A materialized object or
+    // function is not interchangeable with a tuple of scalar definitions.
+    pub(super) fn merge_value(&mut self, test: Id, x: Term, y: Term) -> Option<Term> {
+        match (x, y) {
+            (Term::Value(a), Term::Value(b)) => Some(Term::Value(self.parameter(test, a, b)?)),
+            (Term::Tuple(a), Term::Tuple(b))
+                if self.products[a].len() == self.products[b].len() =>
+            {
+                let mut fields = Vec::new();
+                for i in 0..self.products[a].len() {
+                    let x = self.products[a][i].id()?;
+                    let y = self.products[b][i].id()?;
+                    fields.push(Term::Value(self.parameter(test, x, y)?));
+                }
+                Some(self.tuple(fields))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn accumulator(&mut self, acc: u32) -> Option<Term> {
+        let value = self.m.regs.get(self.m.base + acc as usize)?;
+        if let V::Tuple(fields, false) = value {
+            if !(2..=16).contains(&fields.len()) {
+                return None;
+            }
+            let mut terms = Vec::with_capacity(fields.len());
+            for field in fields.iter() {
+                let slot = self.root(Word::number(field)?)?;
+                terms.push(Term::Value(self.roots[slot]));
+            }
+            self.body.tuple_width = terms.len();
+            return Some(self.tuple(terms));
+        }
+        let slot = self.initial(acc)?;
+        Some(Term::Value(self.roots[slot]))
+    }
+
+    pub(super) fn carry(&self, k: &mut Continuation, result: Term) -> Option<()> {
+        if self.body.tuple_width == 0 {
+            return k.bind(self, 0, result.id()?);
+        }
+        let Term::Tuple(i) = result else { return None };
+        if self.products[i].len() != self.body.tuple_width {
+            return None;
+        }
+        for (slot, field) in self.products[i].iter().enumerate() {
+            k.bind(self, slot, field.id()?)?;
+        }
+        Some(())
+    }
+
+    pub(super) fn collect(&mut self, result: Term) -> Option<()> {
+        match result {
+            Term::Value(id) => self.body.plan.mapped.push(id),
+            Term::Tuple(i) if self.products[i].len() == 2 => {
+                for field in &self.products[i] {
+                    let id = field.id()?;
+                    if self.kind(id) != Kind::Int {
+                        return None;
+                    }
+                    self.body.plan.mapped.push(id);
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
     pub(super) fn product(&mut self, k: &Continuation, id: u32) -> Option<Term> {
         let n = self.products.len();
         let mut values = Vec::new();

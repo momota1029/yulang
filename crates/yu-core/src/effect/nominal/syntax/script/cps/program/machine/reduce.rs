@@ -54,6 +54,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.fold_lines(&callee, block.clone(), dst, position, exit);
             return Ok(());
         }
+        // A packed pair is a virtual product in a traversal, including
+        // when a handler supplies either the callback or its arguments.
+        if !TRACE
+            && !self.debugging
+            && matches!(self.regs[self.base + position as usize], V::Small(0))
+            && (!MAP || self.regs[dst].len().ok() == Some(0))
+            && let Some(done) = self.ssa_pairs::<MAP>(fun, acc, sequence, exit)
+        {
+            return done;
+        }
         let (id, up) = match &callee {
             V::Function(id) => (*id, &[][..]),
             V::Closure(id, c) if c.guard.is_none() => (*id, c.captures.as_slice()),
