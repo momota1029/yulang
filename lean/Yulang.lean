@@ -220,6 +220,9 @@ import Yulang.ScalarShare
 import Yulang.ScalarTrie
 import Yulang.OrderedCalls
 import Yulang.OutputInputs
+import Yulang.BatchReplay
+import Yulang.ValueCheckpoint
+import Yulang.ReceiverCone
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree
 import Yulang.QuotedInline
