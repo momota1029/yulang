@@ -137,6 +137,9 @@ impl Format {
     pub(in super::super) fn themed(&self) -> bool {
         self.flow.is_some()
     }
+    pub(in super::super) fn tex_spaces(&self) -> bool {
+        (self.stock.is_some() || self.themed()) && !self.liberation
+    }
     pub(in super::super) fn heros(&self) -> bool {
         self.flow.is_some_and(|f| f.heros)
     }
