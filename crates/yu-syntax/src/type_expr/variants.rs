@@ -206,6 +206,13 @@ fn type_polymorphic_variant_unbraced_normalized(
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
     loop {
+        if item.payload_view().is_boundary() || item.payload_view().is_eof() {
+            // A committed bar's tag slot is unfilled. A boundary or EOF
+            // belongs to the surrounding owner and supplies no Error bytes.
+            emit_polymorphic_variant_missing(i.rb(), &item, item_origin);
+            i.state.finish_node();
+            return complete(handoff(item), line_entry);
+        }
         if !is_type_polymorphic_variant_tag_name(&item) {
             emit_polymorphic_variant_token_error(i.rb(), item, item_origin);
             let (next, next_origin, next_line_entry) = type_nud_item_with_pipe_lexical_normalized(
@@ -277,7 +284,7 @@ fn type_polymorphic_variant_unbraced_normalized(
         };
         item_origin = next_origin;
         line_entry = next_line_entry;
-        if token_kind(&next) != Some(TokenKind::Pipe) {
+        if next.payload_view().is_boundary() || token_kind(&next) != Some(TokenKind::Pipe) {
             i.state.finish_node();
             return continue_type_tail_normalized(
                 i,
@@ -308,6 +315,11 @@ fn type_polymorphic_variant_unbraced_normalized(
             );
         item_origin = colon_origin;
         line_entry = colon_line_entry;
+        if colon.payload_view().is_boundary() || colon.payload_view().is_eof() {
+            emit_polymorphic_variant_missing(i.rb(), &colon, item_origin);
+            i.state.finish_node();
+            return complete(handoff(colon), line_entry);
+        }
         if !matches!(
             token_kind(&colon),
             Some(TokenKind::PolymorphicVariantColon | TokenKind::Colon)
