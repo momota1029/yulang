@@ -127,7 +127,11 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let result = self.read(k, x)?;
                     match result {
                         Term::Value(_) => (),
-                        Term::Tuple(i) if self.scalar_fields(i) => (),
+                        Term::Tuple(_) | Term::List(_) | Term::Record(..)
+                            if self.plain(result, &mut 32) =>
+                        {
+                            ()
+                        }
                         _ => return None,
                     }
                     return Some(Exit::Returned(result));
@@ -182,7 +186,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                     }
                     let id = self.products.len();
                     self.products.push(items);
-                    (dst, Term::List(id))
+                    (dst, Term::Range(id))
                 }
                 Reduce(fun, acc) => {
                     pc = self.fold(k, fun, acc, pc, limit, d)?;

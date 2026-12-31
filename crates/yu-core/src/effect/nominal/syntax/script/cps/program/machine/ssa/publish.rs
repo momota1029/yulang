@@ -29,7 +29,7 @@ impl<const T: bool> Machine<'_, T> {
         if remaining < body.depth {
             return None;
         }
-        let mut output = collect::Output::new(&body.plan, len)?;
+        let mut output = collect::Output::new(&body, len)?;
         let Some((outcome, native)) =
             body.evaluate(start, len, &mut args, output.words(), self.report)
         else {

@@ -14,9 +14,14 @@ pub(in super::super) struct Packed {
 enum Storage {
     Vector(Vec<i64>),
     Pairs(Vec<[i64; 2]>),
+    Products(Rc<ProductColumn>),
     Rows(Rc<Vec<i64>>, NonZeroUsize),
     Row(Rc<Vec<i64>>, usize, usize),
 }
+
+mod layout;
+use layout::ProductColumn;
+pub(in super::super) use layout::{Row, RowLayout};
 
 impl Sequence {
     // A dense value can keep a whole immutable vector or rectangle.
@@ -32,7 +37,7 @@ impl Sequence {
         let words = match storage {
             Storage::Vector(words) => words,
             Storage::Rows(words, _) => words.as_ref(),
-            Storage::Row(..) | Storage::Pairs(_) => return None,
+            Storage::Row(..) | Storage::Pairs(_) | Storage::Products(_) => return None,
         };
         if words.capacity() > 2 * words.len() {
             return None;
@@ -127,13 +132,16 @@ impl Packed {
         let xs = match &self.storage {
             Storage::Vector(xs) => xs.as_slice(),
             Storage::Row(xs, start, end) => &xs[*start..*end],
-            Storage::Rows(..) | Storage::Pairs(_) => return None,
+            Storage::Rows(..) | Storage::Pairs(_) | Storage::Products(_) => return None,
         };
         Some((self.base, xs))
     }
 
     pub(super) fn matches(&self, item: &Shape) -> bool {
         match self.storage {
+            // Widening can change a leaf or project a record. The checked
+            // conversion must still visit every row in the visible slice.
+            Storage::Products(_) => false,
             Storage::Pairs(_) => matches!(item, Shape::Tuple(fields)
                 if fields.len() == 2 && fields.iter().all(|f| matches!(f, None | Some(Shape::Number(Base::Int))))),
             Storage::Rows(..) => {
@@ -145,7 +153,7 @@ impl Packed {
 
     pub(super) fn kind(&self) -> Elements {
         match self.storage {
-            Storage::Rows(..) | Storage::Pairs(_) => Elements::Plain,
+            Storage::Rows(..) | Storage::Pairs(_) | Storage::Products(_) => Elements::Plain,
             _ => Elements::Numbers(self.base),
         }
     }
@@ -154,12 +162,18 @@ impl Packed {
         match &self.storage {
             Storage::Vector(data) => data.len(),
             Storage::Pairs(rows) => rows.len(),
+            Storage::Products(data) => data.words.len() / data.layout.width,
             Storage::Rows(data, width) => data.len() / width.get(),
             Storage::Row(_, start, end) => end - start,
         }
     }
 
     pub(super) fn get(&self, i: usize) -> Run<V> {
+        if let Storage::Products(data) = &self.storage {
+            let width = data.layout.width;
+            let row = data.words.chunks_exact(width).nth(i).ok_or(Invalid)?;
+            return data.layout.root.expand(&mut row.iter());
+        }
         if let Storage::Pairs(rows) = &self.storage {
             let &[a, b] = rows.get(i).ok_or(Invalid)?;
             return Ok(V::components(smallvec::smallvec![V::Small(a), V::Small(b)]));

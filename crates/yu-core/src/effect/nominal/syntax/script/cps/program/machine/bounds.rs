@@ -29,9 +29,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     Some(V::Small(0))
                 )
                 && let Ok(rows) = self.read(seq)
-                && let Some(pairs) = rows.integer_pairs()
+                && (rows.integer_pairs().is_some() || rows.product_words().is_some())
             {
-                return self.ssa_loop(0, pairs.len(), item, exit, Some(seq));
+                return self.ssa_loop(0, rows.len()?, item, exit, Some(seq));
             }
             return Ok(());
         };

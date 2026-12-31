@@ -4,6 +4,7 @@
 use super::*;
 use direct::Word;
 use std::sync::{Arc, OnceLock};
+use value::{Row, RowLayout};
 
 mod cache;
 mod columns;
@@ -110,6 +111,9 @@ struct Template {
     result: Option<usize>,
     // A product seed occupies the first slots, before any handler state.
     tuple_width: usize,
+    // Machine code only stores the words. Reconstruction is specific
+    // to the source program and never enters the native code cache.
+    layout: Option<Arc<RowLayout>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -12,6 +12,7 @@ pub(super) struct Column {
 enum Storage {
     Shared(V),
     Pairs(V),
+    Products(V),
     Range(i64),
     Single(i64),
     Checked(Box<[i64]>),
@@ -27,6 +28,22 @@ impl Column {
             kind: Kind::Int,
             len,
         })
+    }
+
+    pub(super) fn products(value: &V) -> Option<Self> {
+        let (_, words) = value.product_words()?;
+        Some(Self {
+            storage: Storage::Products(value.clone()),
+            kind: Kind::Int,
+            len: words.len(),
+        })
+    }
+
+    pub(super) fn layout(&self) -> Option<&super::Arc<super::RowLayout>> {
+        let Storage::Products(value) = &self.storage else {
+            return None;
+        };
+        Some(value.product_words()?.0)
     }
 
     pub(super) fn is_pairs(&self) -> bool {
@@ -104,6 +121,7 @@ impl Column {
             Storage::Range(first) => View::Range(*first, self.len),
             Storage::Checked(words) => View::Words(words),
             Storage::Pairs(value) => View::Words(value.integer_pairs()?.as_flattened()),
+            Storage::Products(value) => View::Words(value.product_words()?.1),
             Storage::Shared(value) => match Source::from(value)?.0 {
                 Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) => View::Words(xs),
                 Source::Flat(xs, skip) => View::Flat(xs, skip, self.len, self.kind),

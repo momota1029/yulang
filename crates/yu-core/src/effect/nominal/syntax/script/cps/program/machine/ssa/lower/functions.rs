@@ -90,13 +90,15 @@ impl<const T: bool> Builder<'_, '_, T> {
                 Some(Term::Object(i))
             }
             _ if !v.mobile() => {
-                let (column, guard) = match Column::pairs(v) {
-                    Some(c) => (c, Guard::Pairs),
-                    None => {
-                        let c = Column::new(v)?;
-                        let guard = Guard::Column(c.kind());
-                        (c, guard)
-                    }
+                let (column, guard) = if let Some(c) = Column::pairs(v) {
+                    (c, Guard::Pairs)
+                } else if let Some(c) = Column::products(v) {
+                    let guard = Guard::Products(c.layout()?.clone());
+                    (c, guard)
+                } else {
+                    let c = Column::new(v)?;
+                    let guard = Guard::Column(c.kind());
+                    (c, guard)
                 };
                 self.body.bindings.push((at, guard));
                 let i = self.args.columns.len();
@@ -109,8 +111,15 @@ impl<const T: bool> Builder<'_, '_, T> {
 
     pub(super) fn project(&mut self, x: Term, key: u32) -> Option<Term> {
         let projection = self.p.projections.get(key as usize)?;
-        if let (Term::Tuple(i), Projection::Item(j)) = (x, projection) {
-            return self.products[i].get(*j).copied();
+        match (x, projection) {
+            (Term::Tuple(i) | Term::List(i), Projection::Item(j)) => {
+                return self.products[i].get(*j).copied();
+            }
+            (Term::Record(i, keys), Projection::Named(name)) => {
+                let j = self.names[keys].iter().position(|k| k == name)?;
+                return self.products[i].get(j).copied();
+            }
+            _ => (),
         }
         let Term::Object(i) = x else { return None };
         if !matches!(
@@ -136,9 +145,20 @@ impl<const T: bool> Builder<'_, '_, T> {
     }
 
     pub(super) fn index(&mut self, col: Term, i: Id) -> Option<Term> {
-        let Term::Column(j) = col else { return None };
         if self.kind(i) != Kind::Int {
             return None;
+        }
+        if let Term::List(list) = col {
+            let Op::Constant(n) = self.body.plan.nodes[i].op else {
+                return None;
+            };
+            return self.products[list].get(usize::try_from(n).ok()?).copied();
+        }
+        let Term::Column(j) = col else { return None };
+        if let Some(layout) = self.args.columns[j].layout().cloned() {
+            let width = self.literal(Word::Int(layout.width as i64))?;
+            let first = self.binary(Arithmetic::Mul, i, width)?;
+            return self.read_row(&layout.root, j, first, &mut 0);
         }
         if self.args.columns[j].is_pairs() {
             // Checked offsets preserve the ordinary index error even for
@@ -216,7 +236,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                 {
                     ()
                 }
-                Term::Tuple(t) if self.scalar_fields(t) => (),
+                Term::Tuple(_) | Term::List(_) | Term::Record(..) if self.plain(arg, &mut 32) => (),
                 Term::Value(_) | Term::Column(_) | Term::Object(_) | Term::Unit => (),
                 _ => return None,
             }

@@ -35,14 +35,21 @@ pub(super) struct Counter {
 }
 
 impl<const T: bool> Machine<'_, T> {
-    pub(in super::super) fn ssa_pairs<const MAP: bool>(
+    pub(in super::super) fn ssa_products<const MAP: bool>(
         &mut self,
         fun: Src,
         acc: u32,
         sequence: Src,
         exit: usize,
     ) -> Option<Run<()>> {
-        let len = self.read(sequence).ok()?.integer_pairs()?.len();
+        let rows = self.read(sequence).ok()?;
+        let len = match rows.integer_pairs() {
+            Some(pairs) => pairs.len(),
+            None => {
+                let (layout, words) = rows.product_words()?;
+                words.len() / layout.width
+            }
+        };
         let (site, finish) = if MAP {
             (
                 Site::Map {
@@ -61,7 +68,7 @@ impl<const T: bool> Machine<'_, T> {
                 Finish::Fold(acc, exit),
             )
         };
-        // Once a pair traversal misses, resume at Step. In particular,
+        // Once a product traversal misses, resume at Step. In particular,
         // do not attempt the same failed fold after the scalar probes.
         Some(self.execute_ssa(site, 0, len, 0, finish).unwrap_or(Ok(())))
     }
@@ -130,7 +137,7 @@ impl<const T: bool> Machine<'_, T> {
             body.heat.record(len);
             return Some(result);
         };
-        let mut output = collect::Output::new(&body.plan, len)?;
+        let mut output = collect::Output::new(&body, len)?;
         if let Some(Outcome::Done) = code.run(first, len, &mut args, output.words()) {
             self.report.ssa_steps += len;
             self.report.ssa_native_steps += len;
