@@ -908,9 +908,11 @@ impl Cursor {
             // adjustment. Its blank 1.5pt top is filled by the body.
             let gap = if self.empty_heading { 996 } else { 6476 };
             self.depth.max(1494) + gap + up
-        } else if self.plain && self.side == '\0' {
-            // beamerbaseframe.sty inserts \nointerlineskip after the
-            // initial empty vbox when a frame is plain.
+        } else if self.side == '\0'
+            && (self.plain || flow.column.is_some_and(|column| column.align == 'T'))
+        {
+            // Both a plain frame and a capital-T column start the
+            // first line with \nointerlineskip.
             height
         } else if self.depth + height > lead {
             self.depth + height + if self.side == '\0' && center { 0 } else { 996 }
@@ -1043,7 +1045,12 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         // Discard the first row's implicit leading but retain an explicit
         // skip *inside* this minipage. A skip before the set belongs to
         // the parent cursor and must move all columns by the same amount.
-        let before = i64::from(setting(&ps[first]).before);
+        let flow = setting(&ps[first]);
+        let before = i64::from(flow.before);
+        // Beamer opens each minipage with \leavevmode. A list closes
+        // that empty paragraph, so the first item keeps its topsep.
+        // For 't' the empty line is also the reference baseline.
+        let starts_list = flow.spacing.depth > 0 && ps[first].slide_format.unwrap().hang > 0.;
         let balanced =
             group.align == 'T' && ps[first].callouts.iter().any(|layer| layer.balanced_start);
         // The initial negative ex in a top-aligned minipage is cancelled
@@ -1059,12 +1066,17 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         };
         cell.append(ps, &rows[at..next], &mut []);
         let ascent = rows[at].up;
-        let leading = i64::from(ps[first].slide_format.unwrap().baseline) - ascent as i64 - inset;
+        let leading = if starts_list {
+            -inset
+        } else {
+            i64::from(ps[first].slide_format.unwrap().baseline) - ascent as i64 - inset
+        };
         // A minipage discards its final glue, including a list's topsep.
         let height = (cell.base + cell.depth).saturating_add_signed(-leading);
         let pivot = match group.align {
             'T' if balanced => 0,
             'T' => ex.round() as u64,
+            't' if starts_list => 0,
             't' => ascent,
             'b' => height.saturating_sub(cell.depth),
             _ => height / 2 + (f64::from(size) * PT * 0.25).round() as u64,
