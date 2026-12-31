@@ -173,6 +173,7 @@ import Yulang.EffectfulCalls
 import Yulang.MultiEvidence
 import Yulang.RegisterCalls
 import Yulang.RegisterLoops
+import Yulang.RowCommits
 import Yulang.RoundedScans
 import Yulang.ResumerRegisters
 import Yulang.DeferredRegisters

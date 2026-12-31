@@ -2357,6 +2357,8 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.suffix
 #print axioms Yulang.RegisterLoops.indexed
 #print axioms Yulang.RegisterLoops.literal_fields
+#print axioms Yulang.RowCommits.staged
+#print axioms Yulang.RowCommits.offset
 #print axioms Yulang.RegisterLoops.resume
 #print axioms Yulang.RegisterLoops.rollback
 #print axioms Yulang.RegisterLoops.speculate_exact
