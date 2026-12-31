@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn rebind_a_wide_parent_with_a_compact_child() {
+    let r = compiled(MIXED);
+    assert_eq!((r.calls, r.misses, r.restarts), (2, 0, 0));
+    assert_eq!((r.decoded, r.replayed), (3, 3));
+}
+
+#[test]
 fn alternating_roots_with_the_same_shape_do_not_share_values() {
     let r = compiled(&format!(
         r#"{TREE}my other = tree::node(tip 30, 70, tip 20)

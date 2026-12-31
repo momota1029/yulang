@@ -161,24 +161,74 @@ say: loop xs 1 2"#,
     );
 }
 
-#[test]
-fn deeply_nested_owned_links_are_released_without_the_host_stack() {
-    let tag = std::sync::Arc::new(Tag {
+pub(super) fn link_tag() -> Arc<Tag> {
+    Arc::new(Tag {
         comparison: None,
         named: Box::default(),
         error: None,
         name: "link".into(),
         grants: Box::default(),
-    });
+    })
+}
+
+#[test]
+fn deeply_nested_owned_links_are_released_without_the_host_stack() {
+    let tag = link_tag();
     let mut root = V::Unit;
     for n in 0..32_768 {
-        root = V::tagged(tag.clone(), Some(V::tuple(vec![V::Small(n), root])));
+        root = match n % 3 {
+            0 => V::Variant(
+                Rc::new((tag.clone(), Some(V::tuple(vec![V::Small(n), root])))),
+                false,
+            ),
+            1 => V::tagged_fields(tag.clone(), smallvec::smallvec![V::Small(n), root]),
+            _ => V::tagged_fields(
+                tag.clone(),
+                smallvec::smallvec![V::Small(n), V::Unit, V::Unit, V::Unit, V::Unit, root],
+            ),
+        };
     }
     let copy = root.clone();
     discard(root);
     assert_eq!(std::sync::Arc::strong_count(&tag), 32_769);
     discard(copy);
     assert_eq!(std::sync::Arc::strong_count(&tag), 1);
+}
+
+#[test]
+fn the_inline_tuple_is_visible_only_through_the_payload() {
+    for width in 2..=6 {
+        let node = V::tagged_fields(link_tag(), (0..width).map(V::Small).collect());
+        assert!(matches!(
+            (&node, width),
+            (V::Node(_), 2..=3) | (V::WideNode(_), 4..=6)
+        ));
+        let owner = Handle::Value(&node);
+        assert!(owner.fields().is_none());
+        let (_, Some(payload)) = owner.variant().unwrap() else {
+            panic!()
+        };
+        assert!(payload.variant().is_none());
+        let fields = payload.fields().unwrap();
+        assert_eq!(fields.len(), width as usize);
+        assert!(matches!(fields.last(), Some(V::Small(x)) if *x == width - 1));
+    }
+}
+
+const MIXED: &str = r#"enum chain = empty | link(int, chain) | wide(int, int, int, int, int, chain)
+my walk t z f = case t:
+    chain::empty -> z
+    chain::link(v,r) -> walk r (f z v) f
+    chain::wide(a,b,c,d,e,r) -> walk r (f z (a+b+c+d+e)) f
+my push z v = z*10+v
+my tail = chain::link(3,chain::empty)
+my run k = walk (chain::wide(k,2,3,4,5,tail)) 0 push
+say: run 1
+say: run 9"#;
+
+#[test]
+fn traversal_can_mix_both_compact_widths() {
+    check(MIXED, 2);
 }
 
 #[test]

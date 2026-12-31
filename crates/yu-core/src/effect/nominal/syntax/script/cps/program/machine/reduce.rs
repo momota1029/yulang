@@ -25,7 +25,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if !MAP
             && !TRACE
             && !self.debugging
-            && matches!(self.regs[dst], V::Struct(_, true) | V::Variant(_, false))
+            && matches!(
+                self.regs[dst],
+                V::Struct(_, true) | V::Variant(_, false) | V::Node(_) | V::WideNode(_)
+            )
             && matches!(self.regs[self.base + position as usize], V::Small(0))
             && let Some(result) = self.tree_fold(&callee, sequence, &self.regs[dst])
         {

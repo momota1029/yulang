@@ -44,18 +44,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let mut place = &mut result;
             let (mut root, mut left) = (root, remaining);
             for level in 0..=256 {
-                let V::Variant(label, false) = &*place else {
-                    return None;
-                };
+                let label = place.variant_tag()?;
                 let arm = match &hint {
-                    Some((tag, arm)) if Arc::ptr_eq(tag, &label.0) => *arm,
+                    Some((tag, arm)) if Arc::ptr_eq(tag, label) => *arm,
                     _ => {
                         let (_, arm) = plan
                             .arms
                             .iter()
-                            .find(|(i, _)| p.cases[*i as usize].name == label.0.name)?;
+                            .find(|(i, _)| p.cases[*i as usize].name == label.name)?;
                         if matches!(arm, Arm::Node { .. }) {
-                            hint = Some((label.0.clone(), arm));
+                            hint = Some((label.clone(), arm));
                         }
                         arm
                     }
@@ -73,13 +71,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     Arm::Node { width, choices } => (*width as usize, choices),
                     Arm::Miss => return None,
                 };
-                let V::Variant(label, false) = place else {
-                    unreachable!()
-                };
-                let (tag, payload) = Rc::make_mut(label);
-                let V::Tuple(fields, false) = payload.as_mut()? else {
-                    return None;
-                };
+                let (tag, fields) = place.edit_fields()?;
                 if fields.len() != width {
                     return None;
                 }
@@ -107,7 +99,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 left = left.checked_sub(cost)?;
                 root = next;
-                place = &mut Rc::make_mut(fields)[index as usize];
+                place = &mut fields[index as usize];
             }
         }
         Some(result)

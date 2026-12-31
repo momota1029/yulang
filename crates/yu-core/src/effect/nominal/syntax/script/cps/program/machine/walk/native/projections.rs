@@ -4,7 +4,44 @@ use super::*;
 
 mod branch;
 use branch::Branch;
-type Root = (Arc<Tag>, Option<V>);
+use std::rc::Weak as WeakRc;
+
+// Retain the allocation identity, including its layout. A root or
+// child can outlive the entry, disappear, or detach via Rc::make_mut.
+enum Root {
+    Variant(WeakRc<(Arc<Tag>, Option<V>)>),
+    Node(WeakRc<value::Node<3>>),
+    WideNode(WeakRc<value::Node<6>>),
+}
+
+impl Root {
+    fn of(v: &V) -> Option<Self> {
+        Some(match v {
+            V::Variant(x, false) => Self::Variant(Rc::downgrade(x)),
+            V::Node(x) => Self::Node(Rc::downgrade(x)),
+            V::WideNode(x) => Self::WideNode(Rc::downgrade(x)),
+            _ => return None,
+        })
+    }
+
+    fn shared(v: &V) -> bool {
+        match v {
+            V::Variant(x, false) => Rc::strong_count(x) > 1,
+            V::Node(x) => Rc::strong_count(x) > 1,
+            V::WideNode(x) => Rc::strong_count(x) > 1,
+            _ => false,
+        }
+    }
+
+    fn same(&self, v: &V) -> bool {
+        match (self, v) {
+            (Self::Variant(w), V::Variant(x, false)) => w.as_ptr() == Rc::as_ptr(x),
+            (Self::Node(w), V::Node(x)) => w.as_ptr() == Rc::as_ptr(x),
+            (Self::WideNode(w), V::WideNode(x)) => w.as_ptr() == Rc::as_ptr(x),
+            _ => false,
+        }
+    }
+}
 
 const LIMIT: usize = 1 << 14;
 
@@ -12,7 +49,7 @@ const LIMIT: usize = 1 << 14;
 // Weak ownership prevents address reuse without retaining a tree or
 // interfering with unique destruction. Rc::make_mut detaches a weak root.
 pub(in super::super) struct Trace {
-    root: std::rc::Weak<Root>,
+    root: Root,
     branch: Option<Branch>,
     plan: Weak<Template>,
     root_id: usize,
@@ -27,12 +64,12 @@ impl Trace {
         plan: &Arc<Template>,
         input: Cell<'_>,
     ) -> Option<&'a mut Self> {
-        let Cell::Data(V::Variant(root, false)) = input else {
+        let Cell::Data(root) = input else {
             return None;
         };
-        let pos = cache.iter().position(|t| {
-            t.root.as_ptr() == Rc::as_ptr(root) && t.plan.as_ptr() == Arc::as_ptr(plan)
-        });
+        let pos = cache
+            .iter()
+            .position(|t| t.root.same(root) && t.plan.as_ptr() == Arc::as_ptr(plan));
         let pos = pos.or_else(|| {
             cache.iter_mut().position(|t| {
                 t.plan.as_ptr() == Arc::as_ptr(plan)
@@ -43,21 +80,21 @@ impl Trace {
             })
         });
         if let Some(i) = pos {
-            if cache[i].root.as_ptr() != Rc::as_ptr(root) {
-                cache[i].root = Rc::downgrade(root);
+            if !cache[i].root.same(root) {
+                cache[i].root = Root::of(root)?;
             }
             cache[..=i].rotate_right(1);
         } else {
             // A moved root can still contain shared children.
             let branch = Branch::shared(root);
-            if Rc::strong_count(root) == 1 && branch.is_none() {
+            if !Root::shared(root) && branch.is_none() {
                 return None;
             }
             cache.truncate(3);
             cache.insert(
                 0,
                 Self {
-                    root: Rc::downgrade(root),
+                    root: Root::of(root)?,
                     branch,
                     plan: Arc::downgrade(plan),
                     root_id: 0,
@@ -111,5 +148,25 @@ impl Trace {
             }
             self.rows.extend_from_slice(row);
         }
+    }
+}
+
+#[test]
+fn editing_a_unique_root_detaches_its_cached_identity() {
+    let tag = super::super::tests::link_tag();
+    let fields = || smallvec::smallvec![V::Small(1), V::Unit];
+    for mut root in [
+        V::Variant(Rc::new((tag.clone(), Some(V::tag_tuple(fields())))), false),
+        V::tagged_fields(tag.clone(), fields()),
+        V::tagged_fields(
+            tag.clone(),
+            smallvec::smallvec![V::Small(1), V::Unit, V::Unit, V::Unit],
+        ),
+    ] {
+        let handle = Root::of(&root).unwrap();
+        assert!(handle.same(&root));
+        assert!(!Root::shared(&root));
+        root.edit_fields().unwrap().1[0] = V::Small(2);
+        assert!(!handle.same(&root));
     }
 }

@@ -3,7 +3,7 @@
 //! No parent changes during the descent. Unsupported branches return to
 //! the unmodified instruction stream with the original arguments.
 use super::*;
-use value::Components;
+use value::TagFields;
 mod fold;
 mod plan;
 #[cfg(test)]
@@ -58,17 +58,11 @@ impl Change {
     pub(super) fn apply(self, p: &Program, mut root: V) -> V {
         let mut place = &mut root;
         for parent in self.parents {
-            let V::Variant(entry, false) = place else {
-                unreachable!()
-            };
-            let (tag, child) = Rc::make_mut(entry);
+            let (tag, fields) = place.edit_fields().expect("validated path");
             if !Arc::ptr_eq(tag, &p.tags[parent.tag as usize]) {
                 *tag = p.tags[parent.tag as usize].clone();
             }
-            let Some(V::Tuple(fields, false)) = child else {
-                unreachable!()
-            };
-            place = &mut Rc::make_mut(fields)[parent.child as usize];
+            place = &mut fields[parent.child as usize];
         }
         *place = self.replacement;
         root
@@ -114,6 +108,12 @@ fn free_tag(p: &Program, id: u32, root: u32) -> Option<u32> {
     let Entry::Variant(tag) = ctor.entry else {
         return None;
     };
+    // Retagging an existing compact node must respect the
+    // same layout restrictions as constructing a new one.
+    let label = &p.tags[tag as usize];
+    if label.error.is_some() || !label.named.is_empty() {
+        return None;
+    }
     let mode = CallMode {
         edge: Edge::Ordinary,
         tail: true,
@@ -156,14 +156,11 @@ fn base(
     }
     let (ctor, args) = constructor(p, pc)?;
     let tag = free_tag(p, ctor, root)?;
-    let mut values = Components::with_capacity(args.len());
+    let mut values = TagFields::with_capacity(args.len());
     for &src in args {
         values.push(read(src)?);
     }
-    Some(V::tagged(
-        p.tags[tag as usize].clone(),
-        Some(V::components(values)),
-    ))
+    Some(V::tagged_fields(p.tags[tag as usize].clone(), values))
 }
 
 // None rejects the path. A successful choice either keeps this
@@ -208,24 +205,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut mode = mode;
         let mut path = SmallVec::new();
         let result = loop {
-            let V::Variant(label, false) = t else {
-                return None;
-            };
+            let label = t.variant_tag()?;
             let (cost, root) = f.enter(p, id, caller, mode);
             budget = budget.checked_sub(cost)?;
             let (_, arm) = plan
                 .arms
                 .iter()
-                .find(|(i, _)| p.cases[*i as usize].name == label.0.name)?;
+                .find(|(i, _)| p.cases[*i as usize].name == label.name)?;
             let (fields, choices) = match arm {
                 Arm::Base(pc) => {
                     let params = if tree == 1 { [t, key] } else { [key, t] };
                     break base(p, *pc, root, params, &mut SmallVec::new())?;
                 }
                 Arm::Node { width, choices } => {
-                    let V::Tuple(fields, false) = label.1.as_ref()? else {
-                        return None;
-                    };
+                    let (_, fields) = t.plain_fields()?;
                     if fields.len() != *width as usize {
                         return None;
                     }

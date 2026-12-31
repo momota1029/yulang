@@ -49,13 +49,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             None => source.at(i).ok(),
         });
         let Some(plan) = Plan::lower(p, f.pc, up) else {
-            if matches!(seed, V::Variant(_, false)) {
+            if matches!(seed, V::Variant(_, false) | V::Node(_) | V::WideNode(_)) {
                 return self.rebuild_fold(id, up, seed, items);
             }
             return None;
         };
         let (map, less, root) = match (plan.map.op, seed) {
-            (MapOp::Put, V::Variant(_, false)) => (None, up.first()?, seed),
+            (MapOp::Put, V::Variant(_, false) | V::Node(_) | V::WideNode(_)) => {
+                (None, up.first()?, seed)
+            }
             (MapOp::Get { .. } | MapOp::Insert, V::Struct(m, true)) => {
                 let (lt, root) = parts(m)?;
                 (Some(m), lt, root)

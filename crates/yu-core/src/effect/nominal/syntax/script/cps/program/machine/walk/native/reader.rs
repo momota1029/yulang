@@ -12,26 +12,24 @@ pub(super) struct View<'p, 'a, 's> {
     pub(super) record: Option<&'s mut Trace>,
     pub(super) calls: usize,
     pub(super) row: [Slot; ROW],
-    pub(super) data: SmallVec<[&'a V; 64]>,
+    pub(super) data: SmallVec<[Handle<'a>; 32]>,
 }
 
 impl<'a> View<'_, 'a, '_> {
     pub(super) fn pack(&mut self, x: Cell<'a>) -> Option<Slot> {
         match x {
-            Cell::Data(v) if self.data.len() < run::MAX_VALUES => {
+            Cell::Scalar(w) => Slot::scalar(w),
+            _ if self.data.len() < run::MAX_VALUES => {
                 let bits = self.data.len() as i64;
-                self.data.push(v);
+                self.data.push(x.handle()?);
                 Some(Slot { tag: DATA, bits })
             }
-            Cell::Scalar(w) => Slot::scalar(w),
             _ => None,
         }
     }
 
-    fn unpack(&mut self, start: usize, value: &'a V, n: u16) -> Option<usize> {
-        let V::Tuple(fields, false) = value else {
-            return None;
-        };
+    fn unpack(&mut self, start: usize, value: Handle<'a>, n: u16) -> Option<usize> {
+        let fields = value.fields()?;
         if fields.len() != n as usize || start + fields.len() > ROW {
             return None;
         }
@@ -44,15 +42,16 @@ impl<'a> View<'_, 'a, '_> {
     fn read(&mut self, pc: usize, id: usize) -> Option<(i64, usize)> {
         let value = *self.data.get(id)?;
         match (*self.t.code.get(pc)?, value) {
-            (Step::Case(..), V::Variant(v, false)) => {
+            (Step::Case(..), v) => {
+                let (tag, payload) = v.variant()?;
                 for (i, &arm) in self.arms.get(pc)?.iter().enumerate() {
-                    if v.0.name != self.p.cases.get(arm.key as usize)?.name {
+                    if tag.name != self.p.cases.get(arm.key as usize)?.name {
                         continue;
                     }
                     let mut len = 1;
                     if arm.payload.is_some() {
-                        let payload = v.1.as_ref()?;
-                        self.row[1] = self.pack(Cell::input(payload)?)?;
+                        let payload = payload?;
+                        self.row[1] = self.pack(payload.cell()?)?;
                         len = 2;
                         if let Some((_, n)) = arm.unpack {
                             len = self.unpack(2, payload, n)?;
@@ -63,11 +62,11 @@ impl<'a> View<'_, 'a, '_> {
                 Some((-1, 1))
             }
             (Step::Unpack(_, _, n), v) => Some((1, self.unpack(1, v, n)?)),
-            (Step::Item(_, i, _), V::Tuple(fields, false)) => {
-                self.row[1] = self.pack(Cell::input(fields.get(i)?)?)?;
+            (Step::Item(_, i, _), v) => {
+                self.row[1] = self.pack(Cell::input(v.fields()?.get(i)?)?)?;
                 Some((1, 2))
             }
-            (Step::Length(..), v) => {
+            (Step::Length(..), Handle::Value(v)) => {
                 self.row[1] = Slot {
                     tag: INT,
                     bits: primitive::length(v.text().ok()?).try_into().ok()?,

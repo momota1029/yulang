@@ -39,16 +39,14 @@ impl Template {
             };
             let (dst, value) = match op {
                 Step::Case(x, arm, dst, miss) => {
-                    let Cell::Data(V::Variant(v, false)) = read(x) else {
-                        return None;
-                    };
+                    let (tag, payload) = read(x).handle()?.variant()?;
                     let test = &p.cases[arm as usize];
-                    if v.0.name != test.name {
+                    if tag.name != test.name {
                         pc = miss;
                         continue;
                     }
                     let Some(dst) = dst else { continue };
-                    (dst, Cell::input(v.1.as_ref()?)?)
+                    (dst, payload?.cell()?)
                 }
                 Step::Unless(test, miss) => {
                     let Word::Bit(bit) = read(test).number()? else {
@@ -60,9 +58,7 @@ impl Template {
                     continue;
                 }
                 Step::Unpack(x, start, n) => {
-                    let Cell::Data(V::Tuple(fields, false)) = read(x) else {
-                        return None;
-                    };
+                    let fields = read(x).handle()?.fields()?;
                     if fields.len() != n as usize {
                         return None;
                     }
@@ -72,9 +68,7 @@ impl Template {
                     continue;
                 }
                 Step::Item(x, index, dst) => {
-                    let Cell::Data(V::Tuple(fields, false)) = read(x) else {
-                        return None;
-                    };
+                    let fields = read(x).handle()?.fields()?;
                     (dst, Cell::input(fields.get(index)?)?)
                 }
                 Step::Length(x, dst) => {

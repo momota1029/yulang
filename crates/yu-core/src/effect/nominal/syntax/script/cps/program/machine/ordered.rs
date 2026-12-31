@@ -169,16 +169,11 @@ impl<'p> Layout<'p> {
     }
 
     fn node<'a>(&self, tree: &'a V) -> Option<Branch<'a>> {
-        let V::Variant(tag, false) = tree else {
-            return None;
-        };
-        if !Arc::ptr_eq(&tag.0, self.node) {
+        let (tag, fields) = tree.plain_fields()?;
+        if !Arc::ptr_eq(tag, self.node) {
             return None;
         }
-        let V::Tuple(fields, false) = tag.1.as_ref()? else {
-            return None;
-        };
-        let [V::Small(height), V::Small(size), key, value, left, right] = fields.as_slice() else {
+        let [V::Small(height), V::Small(size), key, value, left, right] = fields else {
             return None;
         };
         Some(Branch {
@@ -203,15 +198,17 @@ impl<'p> Layout<'p> {
     }
 
     fn make(&self, height: i64, size: i64, (key, value): EntryRef<'_>, left: V, right: V) -> V {
-        let fields = value::Components::from_vec(vec![
-            V::Small(height),
-            V::Small(size),
-            key.clone(),
-            value.clone(),
-            left,
-            right,
-        ]);
-        V::tagged(self.node.clone(), Some(V::components(fields)))
+        V::tagged_six(
+            self.node.clone(),
+            [
+                V::Small(height),
+                V::Small(size),
+                key.clone(),
+                value.clone(),
+                left,
+                right,
+            ],
+        )
     }
 
     fn grow(&self, item: EntryRef<'_>, left: V, right: V) -> Option<V> {

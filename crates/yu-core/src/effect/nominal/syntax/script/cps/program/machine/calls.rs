@@ -244,11 +244,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             match fun.entry {
                 Entry::Variant(tag) => {
-                    let mut fields = value::Components::with_capacity(fun.arity);
+                    let mut fields = value::TagFields::with_capacity(fun.arity);
                     for &src in args.slice(self.p) {
                         fields.push(self.consume(src)?);
                     }
-                    self.tag_result(dest, tag, Some(V::components(fields)))?;
+                    self.tag_result(dest, tag, results::Payload::Fields(fields))?;
                 }
                 Entry::Structure(layout) => {
                     let mut fields = Vec::with_capacity(fun.arity);

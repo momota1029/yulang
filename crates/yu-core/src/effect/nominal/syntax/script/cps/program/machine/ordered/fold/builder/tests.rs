@@ -97,7 +97,7 @@ fn first_write_shares_the_untouched_subtree_and_failed_edits_leave_the_seed() {
     let updated = builder.finish();
     let old_right = tree.node(&seed).unwrap().right;
     let new_right = tree.node(&updated).unwrap().right;
-    let (V::Variant(old, _), V::Variant(new, _)) = (old_right, new_right) else {
+    let (V::WideNode(old), V::WideNode(new)) = (old_right, new_right) else {
         panic!()
     };
     assert!(Rc::ptr_eq(old, new));

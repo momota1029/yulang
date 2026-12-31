@@ -12,6 +12,8 @@ mod block;
 mod boundary;
 pub(super) use block::Block;
 pub(super) mod dense;
+mod node;
+pub(super) use node::{Node, TagFields};
 mod packed;
 mod products;
 mod render;
@@ -50,6 +52,8 @@ pub(super) enum V {
     Function(u32),
     Constructor(u32),
     Variant(Rc<(Arc<Tag>, Option<V>)>, bool),
+    Node(Rc<Node<3>>),
+    WideNode(Rc<Node<6>>),
     Operation(u32),
     Closure(u32, Rc<Closure>),
     Partial(Rc<Partial>),
@@ -339,13 +343,14 @@ impl V {
                 Ok(Self::Struct(data, has))
             }
             Some(Shape::Variant(tags)) => {
-                let Self::Variant(pair, has) = self else {
-                    return Err(Invalid);
+                let tag = self.variant_tag().ok_or(Invalid)?;
+                let Some((_, shape)) = tags.iter().find(|(name, _)| *name == tag.name) else {
+                    return Ok(self);
                 };
-                let Some((_, shape)) = tags.iter().find(|(tag, _)| *tag == pair.0.name) else {
-                    return Ok(Self::Variant(pair, has));
+                let (tag, value) = match self {
+                    Self::Variant(pair, _) => Rc::unwrap_or_clone(pair),
+                    _ => (tag.clone(), self.variant_payload()),
                 };
-                let (tag, value) = Rc::unwrap_or_clone(pair);
                 Ok(Self::tagged(
                     tag,
                     Some(value.ok_or(Invalid)?.widen(Some(shape))?),
@@ -652,13 +657,24 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
         (V::CompareReal(a), b, Eq) => a.equal_reals(b).map(V::Bit),
         (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),
-        (V::Variant(a, _), V::Variant(b, _), Eq) => {
-            if a.0.name != b.0.name {
+        (a, b, Eq) if let (Some(x), Some(y)) = (a.variant_tag(), b.variant_tag()) => {
+            if x.name != y.name {
                 return Ok(V::Bit(false));
             }
-            match (&a.1, &b.1) {
+            if let (Some((_, xs)), Some((_, ys))) = (a.plain_fields(), b.plain_fields()) {
+                if xs.len() != ys.len() {
+                    return Ok(V::Bit(false));
+                }
+                for (x, y) in xs.iter().zip(ys) {
+                    if !binary(Eq, x.clone(), y.clone())?.bit()? {
+                        return Ok(V::Bit(false));
+                    }
+                }
+                return Ok(V::Bit(true));
+            }
+            match (a.variant_payload(), b.variant_payload()) {
                 (None, None) => Ok(V::Bit(true)),
-                (Some(x), Some(y)) => binary(Eq, x.clone(), y.clone()),
+                (Some(x), Some(y)) => binary(Eq, x, y),
                 _ => Err(Invalid),
             }
         }

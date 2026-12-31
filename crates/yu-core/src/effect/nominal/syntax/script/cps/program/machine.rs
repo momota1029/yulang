@@ -611,9 +611,10 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         (Some(b), V::Scalar(v)) if v.kind() != b && v.kind().below(b) => {
                             value.widen(Some(&Shape::Number(b)))?
                         }
-                        (Some(Base::Float), V::List(..) | V::Variant(..)) if comparison => {
-                            V::CompareReal(Rc::new(value))
-                        }
+                        (
+                            Some(Base::Float),
+                            V::List(..) | V::Variant(..) | V::Node(_) | V::WideNode(_),
+                        ) if comparison => V::CompareReal(Rc::new(value)),
                         _ => value,
                     };
                     self.write(dst, widened);
@@ -626,7 +627,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 }
                 Tag(dst, key, x) => {
                     let v = x.map(|src| self.read(src)).transpose()?;
-                    self.tag_result(dst, key, v)?;
+                    self.tag_result(dst, key, results::Payload::Value(v))?;
                 }
                 Build(dst, shape) => {
                     let shape = &self.p.products[shape as usize];
