@@ -64,6 +64,7 @@ pub(super) fn run(
     for &(i, j) in &prepared.inputs {
         values[i] = *inputs.get(j)?;
     }
+    let pairs = pair_prefix(plan, prepared, &views, start, len);
     let mut visits = 0;
     for iter in 0..len {
         values[prepared.index] = start + iter as i64;
@@ -71,6 +72,13 @@ pub(super) fn run(
             values[i] = state[j];
         }
         let mut pc = 0;
+        if let Some((rows, [lo, hi, a, b])) = pairs {
+            let index = (start + iter as i64) * 2;
+            values[lo] = index;
+            values[hi] = index + 1;
+            [values[a], values[b]] = rows[iter];
+            pc = 4;
+        }
         while let Some(&(id, op)) = prepared.code.get(pc) {
             pc += 1;
             let get = |x: u16| values[x as usize];
@@ -142,6 +150,49 @@ pub(super) fn run(
         }
     }
     Some(Outcome::Done)
+}
+
+// A direct row read at entry is unconditional. Prove that both
+// addresses fit once for the visible window, then load the two words
+// together. Keep both index definitions live for later uses. Computed
+// indices and conditional reads retain the individual checks.
+fn pair_prefix<'a>(
+    plan: &Plan,
+    prepared: &Prepared,
+    views: &[columns::View<'a>],
+    start: i64,
+    len: usize,
+) -> Option<(&'a [[i64; 2]], [usize; 4])> {
+    use Code::*;
+    let &[
+        (lo, Mul(i, two)),
+        (hi, Add(x, one)),
+        (a, Read(c, y)),
+        (b, Read(d, z)),
+        ..,
+    ] = prepared.code.as_slice()
+    else {
+        return None;
+    };
+    if i as usize != prepared.index
+        || lo != x
+        || lo != y
+        || hi != z
+        || c != d
+        || plan.nodes[two as usize].op != Op::Constant(2)
+        || plan.nodes[one as usize].op != Op::Constant(1)
+    {
+        return None;
+    }
+    let columns::View::Words(words) = views[c as usize] else {
+        return None;
+    };
+    let start = usize::try_from(start).ok()?;
+    let rows = words
+        .as_chunks::<2>()
+        .0
+        .get(start..start.checked_add(len)?)?;
+    Some((rows, [lo, hi, a, b].map(usize::from)))
 }
 
 fn prepare(plan: &Plan) -> Option<Prepared> {

@@ -2,6 +2,8 @@
 //! non-integer result or failed check leaves the original Map untouched.
 use super::*;
 
+mod affine;
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super::super) fn map_pairs(&mut self, id: u32, up: &[V], seq: Src) -> Option<V> {
         let p = self.p;
@@ -50,6 +52,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return None;
         };
         let direct = || {
+            if let batch::Source::Range(first) = xs
+                && let Some(rows) = affine::generate(first, len, &code, [a, b])
+            {
+                return Some(V::pairs(rows));
+            }
             let mut slots = Bank::default();
             let mut rows = Vec::new();
             rows.try_reserve_exact(len).ok()?;
