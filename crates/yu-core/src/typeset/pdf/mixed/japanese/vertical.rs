@@ -186,7 +186,18 @@ impl PageStyle {
         } else {
             self.em
         };
-        end + 2000. * quad / self.zw < row.inset
+        // Compare like units on both sides of TeX's predisplay test.
+        // The centered start moves by half the correction to the width.
+        // Wrapped or squeezed rows have their own measured geometry.
+        let mut start = row.inset;
+        if shaped[row.paragraph].wrapped.is_none()
+            && let [run] = p.runs.as_slice()
+            && let super::super::Content::Object(obj) = run.content
+            && let Some(width) = p.inline_advances.as_ref().and_then(|a| a.get(&obj.id))
+        {
+            start += (obj.width as f32 - width) * run.size.unwrap_or(self.em) / (2. * self.zw);
+        }
+        end + 2000. * quad / self.zw < start
     }
 
     // amsthm starts a proof with \par and a trivlist. The opening

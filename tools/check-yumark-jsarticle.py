@@ -305,6 +305,48 @@ def check_scripted_pairs(root, tool):
             raise ValueError(((c, x, y), (d, u, v)))
 
 
+def check_script_measure(root, tool):
+    # A sub-unit error per script accumulates in the first line.
+    # In the second, the centered display clears \predisplaysize by
+    # less than 0.01bp. Both measures must use the same precision.
+    start = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "amsmath,amssymb,")
+    tex = start + ("対象$d_X(x,x')$" * 5) + r"""終。
+
+\noindent ここで$h^2$を用いた場合
+\[
+  \operatorname{Var}(h^2) \leq 4\mathbb{E}[h^2\lVert\nabla h\rVert_2^2] \leq 4\mathbb{E}[h^2] \leq 20.
+\]
+最後の文。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + ("対象$ d_X(x,x^prime) $" * 5) + r"""終。
+
+\noindent()
+
+ここで$ h^2 $を用いた場合
+
+$$ op("Var")(h^2) ≤ 4 bb(E)[h^2 fixed(|| ∇ h ||)_2^2] ≤ 4 bb(E)[h^2] ≤ 20. $$
+
+最後の文。
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, "dvipdfmx", "-q", "original.dvi")
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(ch.get("c"), float(ch.get("x")), float(ch.get("y")))
+                for ch in ET.fromstring(xml).iter("char") if ch.get("c") in ("終", "最")]
+
+    ref, actual = positions("original"), positions("native")
+    if [c for c, _, _ in ref] != ["終", "最"] or len(actual) != 2 or any(
+            c != d or max(abs(x - u), abs(y - v)) > .03
+            for (c, x, y), (d, u, v) in zip(ref, actual)):
+        raise ValueError((ref, actual))
+
+
 def check_inline_limit_groups(root, tool):
     # All three lines fit up to the outer minus. The plus in T_{M+1}
     # belongs to the subscript and must not offer another cut.
@@ -3752,6 +3794,8 @@ def main():
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
     with TemporaryDirectory() as folder:
         check_js_colons(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_script_measure(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_overlined_set(Path(folder), str(Path(tool).resolve()))
     print("jsarticle mixed lines, page breaks, theorem lists, displays, arrays and fences OK")

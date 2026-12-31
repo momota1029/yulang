@@ -511,14 +511,17 @@ impl Paragraph {
             || self.heading_label_end().is_some_and(|end| byte < end)
     }
 
-    /// Recover sub-unit advances for inline TeX math before deciding
-    /// paragraph breaks. Keep the original boxes for drawing and links.
+    /// Recover sub-unit advances for TeX paragraph breaks and the
+    /// pre-display comparison. Keep the original boxes for drawing and links.
     pub fn measure_inline_math(
         &mut self,
         style: &PageStyle,
         mut width: impl FnMut(super::Object, usize) -> Option<f32>,
     ) {
-        if self.display_math || self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+        if self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+            return;
+        }
+        if self.display_math && self.equation.is_none() {
             return;
         }
         let advances = self.inline_advances.get_or_insert_with(Default::default);
