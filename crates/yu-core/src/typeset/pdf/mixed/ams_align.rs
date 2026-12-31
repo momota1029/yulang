@@ -1,15 +1,31 @@
-//! Place an AMS alignment as a group. The equality signs keep one axis.
+//! Place an AMS alignment as a group. Each pair of fields shares an axis.
 //! A tag that needs its own line belongs to the same indivisible row.
 use super::{ArticleSkip, Content, Geometry, Paragraph, Range, Row, runs::Shaped};
 
 const PT: f32 = 72. / 72.27;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Fields {
     left: u32,
     right: u32,
     up: u32,
     down: u32,
+    pairs: Option<Box<Pairs>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Pairs {
+    count: u32,
+    minimum: u32,
+    // The compact drawing has already paid for the minimum separation.
+    // Each occupied pair has one subtree, relative to the same origin.
+    boxes: Vec<(u32, usize)>,
+}
+
+impl Fields {
+    fn layout(&self) -> Option<(u32, u32)> {
+        self.pairs.as_ref().map(|p| (p.count, p.minimum))
+    }
 }
 
 impl Paragraph {
@@ -28,6 +44,7 @@ impl Paragraph {
             right: number()?,
             up: number()?,
             down: number()?,
+            pairs: None,
         };
         let Some(Content::Object(obj)) = self.runs.first().map(|r| r.content) else {
             return Err("alignment fields without an equation");
@@ -47,6 +64,75 @@ impl Paragraph {
         }
         self.article_fields = Some(Box::new(f));
         Ok(())
+    }
+
+    /// Bind occupied columns to disjoint parts of the measured display.
+    /// The stream names columns only. Drawing IDs come from the box tree.
+    pub fn article_pairs(
+        &mut self,
+        spec: &str,
+        split: impl Fn(usize) -> Option<(usize, usize)>,
+    ) -> Result<(), &'static str> {
+        const INVALID: &str = "invalid AMS alignment pairs";
+        let f = self.article_fields.as_mut().ok_or(INVALID)?;
+        let Content::Object(obj) = self.runs.first().ok_or(INVALID)?.content else {
+            return Err(INVALID);
+        };
+        let mut parts = spec.split_ascii_whitespace();
+        let count = parts
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .ok_or(INVALID)?;
+        let minimum = parts
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .ok_or(INVALID)?;
+        if f.pairs.is_some()
+            || count < 2
+            || minimum == 0
+            || minimum.checked_mul(count - 1).is_none_or(|w| w > obj.width)
+        {
+            return Err(INVALID);
+        }
+        let mut boxes = Vec::new();
+        let mut root = obj.id;
+        let mut end = count;
+        let mut parts = parts.rev().peekable();
+        while let Some(index) = parts.next() {
+            let col = index.parse::<u32>().map_err(|_| INVALID)?;
+            if col >= end {
+                return Err(INVALID);
+            }
+            end = col;
+            let id = if parts.peek().is_some() {
+                let (prefix, last) = split(root).ok_or(INVALID)?;
+                if prefix >= root || last >= root {
+                    return Err(INVALID);
+                }
+                root = prefix;
+                last
+            } else {
+                root
+            };
+            boxes.push((col, id));
+        }
+        boxes.reverse();
+        if boxes.is_empty()
+            || f.left < boxes[0].0 * minimum
+            || f.right < (count - 1 - boxes.last().unwrap().0) * minimum
+        {
+            return Err(INVALID);
+        }
+        f.pairs = Some(Box::new(Pairs {
+            count,
+            minimum,
+            boxes,
+        }));
+        Ok(())
+    }
+
+    pub(super) fn alignment_boxes(&self) -> Option<&[(u32, usize)]> {
+        Some(&self.ams_fields()?.pairs.as_ref()?.boxes)
     }
 
     pub(super) fn ams_fields(&self) -> Option<&Fields> {
@@ -144,7 +230,7 @@ pub(super) fn place(
 ) {
     let mut start = 0;
     while start < ps.len() {
-        if ps[start].ams_fields().is_none() {
+        let Some(first) = ps[start].ams_fields() else {
             if ps[start].tagged_equation() {
                 single(
                     &ps[start],
@@ -155,25 +241,38 @@ pub(super) fn place(
             }
             start += 1;
             continue;
-        }
+        };
         let mut end = start + 1;
         while end < ps.len()
             && ps[end].article_skip == ArticleSkip::AlignmentRow
-            && ps[end].ams_fields().is_some()
+            && ps[end]
+                .ams_fields()
+                .is_some_and(|f| f.layout() == first.layout())
         {
             end += 1;
         }
         // Untagged rows have no tag font or side set on their own.
         // They still belong to the common axis of this alignment.
-        let Some(tagged) = (start..end).find(|&i| shaped[i].label.is_some()) else {
+        let tagged = (start..end).find(|&i| shaped[i].label.is_some());
+        let pairs = first.pairs.as_deref();
+        if tagged.is_none() && pairs.is_none() {
             start = end;
             continue;
-        };
-        let left = ps[tagged].left_label;
+        }
+        let left = tagged.is_some_and(|i| ps[i].left_label);
         let row = |i: usize| &rows[ranges[i].start];
         let size = |i: usize| ps[i].runs[0].size.unwrap_or(geo.settings.size);
         let pitch = geo.settings.leading;
         let mut shift = 0f32;
+        // The compact box has n-1 internal minima. Put the same amount
+        // in both outer margins, then share the remainder n+1 ways.
+        let gaps = pairs.map_or(0., |p| (p.count - 1) as f32);
+        let minimum = pairs.map_or(0., |p| p.minimum as f32 * size(start) / 1000.);
+        let mut extra = if pairs.is_some() {
+            (2. * (row(start).inset * geo.scale - minimum) / (gaps + 2.)).max(0.)
+        } else {
+            0.
+        };
         // Measuring the fields also records the maximum extent on the
         // tag side. amsmath resets it after shipping the first row.
         let extent = |i: usize| {
@@ -181,7 +280,7 @@ pub(super) fn place(
             (if left { f.up } else { f.down }) as f32 * size(i) / 1000.
         };
         let peak = (start..end).map(extent).fold(0f32, f32::max);
-        for i in start..end {
+        for i in (start..end).rev() {
             let f = ps[i].ams_fields().unwrap();
             let em = size(i);
             let g = &mut shaped[i];
@@ -204,8 +303,22 @@ pub(super) fn place(
                 } else {
                     pitch.max(extent + high + PT)
                 };
-            } else if center + pad < 2. * tag {
-                shift = shift.max(0.5 * (tag - pad).max(0.));
+            } else {
+                // Empty outer pairs contribute their gaps to the space
+                // available for this tag. A close tag takes its width
+                // from all remaining gaps before the group moves.
+                let skipped = f.pairs.as_ref().map_or(0., |p| {
+                    (if left {
+                        p.boxes[0].0
+                    } else {
+                        p.count - 1 - p.boxes.last().unwrap().0
+                    }) as f32
+                });
+                if center + pad + (skipped - gaps * 0.5) * extra < 2. * tag {
+                    let room = available - tag - 2. * minimum;
+                    extra = extra.min((room / (gaps - skipped + 2.)).max(0.));
+                    shift = shift.max(0.5 * (tag - pad - skipped * extra));
+                }
             }
         }
         for i in start..end {
@@ -220,6 +333,8 @@ pub(super) fn place(
                 r.up = (1000. * up.max(high - d)).round() as u64;
                 r.down = r.down.max((1000. * (low + d)).round() as u64);
             }
+            shaped[i].alignment_extra = extra;
+            r.inset = (r.inset - 0.5 * gaps * extra / geo.scale).max(0.);
             let delta = (shift / geo.scale).min(r.inset);
             r.inset += if left { delta } else { -delta };
         }

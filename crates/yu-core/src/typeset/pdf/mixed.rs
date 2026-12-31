@@ -2146,7 +2146,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 }
                                 Ok(())
                             };
-                        if lines.is_empty() {
+                        if lines.is_empty()
+                            && runs.alignment_extra > 0.
+                            && let Some(pairs) = p.alignment_boxes()
+                        {
+                            for &(index, id) in pairs {
+                                draw(id, x(a) + index as f32 * runs.alignment_extra, y, size)?;
+                            }
+                        } else if lines.is_empty() {
                             draw(obj.id, x(a), y, size)?;
                         } else {
                             for (i, (part, left, baseline, size)) in derivation().enumerate() {

@@ -2913,6 +2913,109 @@ def check_extension_ink(root, double):
             raise ValueError((glyph, w, v, x, u))
 
 
+def check_align_columns(root, yulang, size=11):
+    # amsmath divides leftover width between both margins and the
+    # inter-pair gaps. Missing final pairs still reserve their columns.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += r"""\begin{document}
+Consider two independent equations.
+\begin{align*}
+x &= a+b, & y &= c+d,\\
+p+q &= r, & s+t &= u+v+w.
+\end{align*}
+The third pair is absent on the last line.
+\begin{align}
+A &= B, & C &= D, & E &= F, \label{first}\\
+x+y &= z, & u &= v. \label{second}
+\end{align}
+The axes are shared by both rows.
+\begin{align}
+x &= LHS, & y &= RHS, \label{tight}\\
+u &= w, & z &= v. \label{short}
+\end{align}
+Here the number needs part of the margin.
+\begin{align*}
+x &= WIDE, & y &= RHS, \\
+u &= w, & z &= v.
+\end{align*}
+The separation still has a lower bound.
+\begin{align}
+x &= WIDE, & y &= RHS, \label{wide}\\
+u &= w, & z &= v. \label{last}
+\end{align}
+A long row can displace the number.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, align}
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Consider two independent equations.
+
+$$
+    x & =a+b, & y & =c+d, \
+    p+q & =r, & s+t & =u+v+w.
+$$
+
+The third pair is absent on the last line.
+
+\align:
+    $$:first
+        A & =B, & C & =D, & E & =F,
+    $$
+    $$:second
+        x+y & =z, & u & =v.
+    $$
+
+The axes are shared by both rows.
+
+\align:
+    $$:tight
+        x & =LHS, & y & =RHS,
+    $$
+    $$:short
+        u & =w, & z & =v.
+    $$
+
+Here the number needs part of the margin.
+
+$$
+    x & =WIDE, & y & =RHS, \
+    u & =w, & z & =v.
+$$
+
+The separation still has a lower bound.
+
+\align:
+    $$:wide
+        x & =WIDE, & y & =RHS,
+    $$
+    $$:last
+        u & =w, & z & =v.
+    $$
+
+A long row can displace the number.
+""".replace("SIZE", str(size))
+    if size == 12:
+        tex = tex.replace("12pt]", "12pt,reqno]")
+        yu = yu.replace("amsart(", 'amsart(tags="right", ')
+    # Approach the tag, then leave less than 3 * \minalignsep free.
+    count, wide = {10: (16, 19), 11: (14, 17), 12: (13, 16)}[size]
+    for key, n in (("LHS", count // 2), ("RHS", count - count // 2),
+                   ("WIDE", wide - (count - count // 2))):
+        value = "+".join(["1"] * n)
+        tex = tex.replace(key, value)
+        yu = yu.replace(key, value)
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 263)
+    for env in (r"\begin{align*}", r"\begin{align}"):
+        if env not in source:
+            raise ValueError(f"missing {env}")
+
+
 def check_middle_bars(root, yulang, size=11):
     # Neither side of \middle has the automatic spacing of \mid.
     # The tallest operand sets the required size even across two bars.
@@ -4037,7 +4140,7 @@ if __name__ == "__main__":
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_power_fences, check_tall_pairs,
-                     check_scalable_norms, check_middle_bars, check_long_arrow_limits,
+                     check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,

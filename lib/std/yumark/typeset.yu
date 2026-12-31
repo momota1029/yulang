@@ -4730,7 +4730,7 @@ my single_display(f: metrics, plain, grouped, tagged, spacing: math_spacing) = {
 // Keep only the rows that reach the next pair. A wide first row must
 // not force the measurement of a rectangle of absent trailing cells.
 // Store the left end and right start of each pair consecutively.
-my equation_columns rows =
+my equation_columns(rows, separation:int) =
     my $count = 0
     my $active = []
     for i in 0..<(builtin::length rows):
@@ -4754,7 +4754,7 @@ my equation_columns rows =
                 &gap = maximum $gap cell.gap
                 if j+1 < n: &next = $next + [i]
         &active = $next
-        my start = if j == 0: 0 else: $width + 2000
+        my start = if j == 0: 0 else: $width + separation
         my edge = start + $left
         my axis = edge + $gap
         &columns = $columns + [edge,axis]
@@ -4766,18 +4766,27 @@ my place_cell(prev: box, cell: box, x, width) =
     else:
         my id = if prev.id < 0: move_cell cell x else: pair prev.id 0 0 cell.id x 0
         box {id:id,width:width,up:maximum prev.up cell.up,down:maximum prev.down cell.down,slot:(-1)}
-my equation_line(center: box, row: list aligned, columns: list int, width) =
+my equation_line(center: box, row: list aligned, columns: list int, width, spread:bool) =
     my $line = center
+    my $present = ""
     for j in 0..<(builtin::length row):
         my item = row[j]
-        my left = place_cell($line, item.left, columns[2*j] - item.left.width, width)
-        &line = place_cell left item.right columns[2*j+1] width
-    $line
+        // Keep each field pair as a single drawing, with its origin
+        // at the start of the row. A missing pair consumes no drawing.
+        my before = if spread: empty else: $line
+        my left = place_cell(before, item.left, columns[2*j] - item.left.width, width)
+        my both = place_cell left item.right columns[2*j+1] width
+        if spread:
+            if both.id >= 0:
+                &present = $present + " " + j.show
+                &line = place_cell $line both 0 width
+        else: &line = both
+    ($line,$present)
 
 // The drawn box spans all columns, even on a continuation with an empty
 // left side. Retain the free space beside the actual fields for amsmath
 // tag placement and the ink extents before adding the alignment strut.
-my write_fields(raw: box, row: list aligned, columns: list int) =
+my write_fields(raw: box, row: list aligned, columns: list int, separation:int, present:str) =
     my $left = raw.width
     my $end = 0
     for j in 0..<(builtin::length row):
@@ -4788,7 +4797,8 @@ my write_fields(raw: box, row: list aligned, columns: list int) =
         if cell.right.width > 0:
             if $end == 0: &left = columns[2*j+1]
             &end = columns[2*j+1] + cell.right.width
-    print_job::line: "ams-fields " + xy $left (raw.width-$end) + " " + xy raw.up raw.down
+    my pairs = if present == "": "" else: " pairs " + xy (half(builtin::length columns)) separation + present
+    print_job::line: "ams-fields " + xy $left (raw.width-$end) + " " + xy raw.up raw.down + pairs
 
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
@@ -4798,7 +4808,12 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
         my item = if row.aside == "": measure_row f row.plain else: (empty,[])
         &measured = $measured + [item]
     my items = $measured
-    my (columns,width) = equation_columns items
+    // The page layout can distribute the remaining space once the
+    // actual line width and the equation numbers are both available.
+    my outer = flow and spacing.ams and not grouped
+    my separation = if outer: physical f 10000 else: 2000
+    my (columns,width) = equation_columns items separation
+    my spread = outer and builtin::length columns > 2
     if flow and not grouped and spacing.lead > 0:
         print_job::line: "slide-align " + spacing.slide_jot.show
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
@@ -4808,7 +4823,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
         if not (lines[i].aside == ""): print_job::line: "intertext " + lines[i].aside
         else:
             my (center,row) = items[i]
-            my raw = equation_line center row columns width
+            my (raw,present) = equation_line center row columns width spread
             my tagged = has_number lines[i]
             // The AMS alignment strut is a zero-width vbox with a
             // one-point negative kern, shifted down half a point. The
@@ -4844,7 +4859,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                     else: print_job::line "layout ams-first branches"
                 row_number lines[i] parent i
                 put_display line
-                if flow and spacing.ams and builtin::length row > 0: write_fields raw row columns
+                if outer and builtin::length row > 0: write_fields raw row columns separation present
                 if not (site == ""): print_job::line "leave"
                 ()
     if grouped:

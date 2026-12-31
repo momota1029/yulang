@@ -445,7 +445,19 @@ impl Scene {
                     .last_mut()
                     .filter(|p| article.is_some() && p.display_math)
                     .ok_or_else(|| fail("alignment fields outside an AMS display"))?;
-                p.article_fields(spec).map_err(fail)?;
+                let (fields, pairs) = spec
+                    .split_once(" pairs ")
+                    .map_or((spec, None), |(f, p)| (f, Some(p)));
+                p.article_fields(fields).map_err(fail)?;
+                if let Some(data) = pairs {
+                    p.article_pairs(data, |id| match &scene.nodes.get(id)?.item {
+                        Item::Pair(l, r) if l.x == 0 && l.y == 0 && r.x == 0 && r.y == 0 => {
+                            Some((l.id, r.id))
+                        }
+                        _ => None,
+                    })
+                    .map_err(fail)?;
+                }
             } else if line == "display-end" {
                 let (start, data) = display_group
                     .take()
@@ -2245,6 +2257,39 @@ mod tests {
             );
             assert!(blocks[1].article_after == ArticleSkip::Fixed);
         }
+    }
+
+    #[test]
+    fn alignment_pairs_must_partition_the_measured_tree_in_order() {
+        let display = concat!(
+            "english-article\nstroke 1 0 1\nstroke 1 0 1\npair 0 0 0 1 0 0\n",
+            "display 2 10 6 4\nams-fields 0 0 5 4 pairs ",
+        );
+        for spec in ["2 2 0 1", "3 2 0 2"] {
+            let (scene, _) = Scene::flow(&format!("{display}{spec}"), &[], 2).unwrap();
+            assert_eq!(scene.leaves, 2);
+        }
+        for spec in [
+            "1 1 0",
+            "2 0 0 1",
+            "2 11 0 1",
+            "2 2",
+            "2 2 1",
+            "2 2 0",
+            "2 2 0 0",
+            "2 2 1 0",
+            "2 2 0 2",
+            "3 2 0 1 2",
+            "3 4294967295 0 2",
+            "2 2 0 x",
+        ] {
+            assert!(
+                Scene::flow(&format!("{display}{spec}"), &[], 2).is_err(),
+                "{spec}"
+            );
+        }
+        let shifted = display.replace("0 0 0 1 0 0", "0 1 0 1 0 0");
+        assert!(Scene::flow(&format!("{shifted}2 2 0 1"), &[], 2).is_err());
     }
 
     #[test]

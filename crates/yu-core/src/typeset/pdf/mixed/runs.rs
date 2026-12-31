@@ -240,6 +240,7 @@ pub(super) struct Shaped {
     pub links: Vec<Link>,
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
     pub tag_offset: f32,
+    pub alignment_extra: f32,
     pub colors: Vec<(usize, [u8; 3])>,
     // Byte bounds and measured ascent/depth, including the frame padding.
     pub frames: Vec<InlineFrame>,
@@ -523,6 +524,7 @@ pub(super) fn reflow<'a>(
     }
     let mut shaped = Shaped {
         tag_offset: 0.,
+        alignment_extra: 0.,
         frames,
         edges: [0.; 2],
         hyphens: vec![],
