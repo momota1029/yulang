@@ -2458,6 +2458,9 @@ def check_norm_spacing(root, tool):
         (r"(A)\text{は条件}1", '(A)"は条件"1'),
         (r"A\text{ はBorelで }B", 'A" はBorelで "B'),
         (r"A=\text{条件}", 'A="条件"'),
+        (r"\pi\text{で}\pi", 'pi "で" pi'),
+        (r"\{r\text{となる}\}", 'lr(brace.l r"となる" brace.r)'),
+        (r"\{X\text{ はmm空間}\}", 'lr(brace.l X" はmm空間" brace.r)'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
     tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}

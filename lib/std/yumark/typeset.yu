@@ -1076,7 +1076,13 @@ my text_quad(f: metrics) =
     if not (is_ams f.alphabet): 1000
     else if not (f.design < 11500) and f.design < 16500: 979
     else: tex_quad f.design
-my math_gap(f: metrics, level: int, left, right) =
+// jsclasses use xkanjiskip on the Latin edge of a Japanese run.
+// The low slots for Greek letters in OML do not trigger that skip.
+my kanji_start(atom) = atom == "kanji" or atom == "kanji-start"
+my kanji_end(atom) = atom == "kanji" or atom == "kanji-end"
+my math_gap(f: metrics, level: int, before, after) =
+    my left = if before == "greek" or kanji_end before: "ord" else: before
+    my right = if after == "greek" or kanji_start after: "ord" else: after
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
     my gap = if f.tex and left == "op" and right == "paired": 0
@@ -1088,7 +1094,8 @@ my math_gap(f: metrics, level: int, left, right) =
         else: atom_gap level left right
     // In jsclasses xkanjiskip is a quarter of the text em, not a mu
     // skip. Do not insert it across explicit blanks or a relation.
-    if level < 2 and ((right == "kanji" and (left == "ord" or left == "close" or left == "paired")) or (left == "kanji" and (right == "ord" or right == "open" or right == "paired"))): 250
+    if level < 2 and kanji_start after and (before == "ord" or before == "close" or before == "paired"): 250
+    else if level < 2 and kanji_end before and (after == "ord" or after == "open" or after == "paired"): 250
     else if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
     else: gap
 // fontmath.ltx builds these relations from two pieces with a -3mu join.
@@ -1780,9 +1787,13 @@ my optical_text(f: metrics, key: str) =
 my mixed_literal(f: metrics, level, size, runs: str) =
     my design = optical_design: level_points f: maximum 0: level-1
     my $out = empty
+    my $first = false
+    my $last_east = false
     for run in runs.split "\t":
         my (_,gap,tail) = builtin::str_partition run ":"
         my (_,face,part) = builtin::str_partition tail ":"
+        &last_east = face == "0"
+        if $out.id < 0: &first = $last_east
         my key = design+":"+part
         my italic = if f.body == 2 and face == "rm":
             my js = optical_text f ("js-ti"+key)
@@ -1793,7 +1804,8 @@ my mixed_literal(f: metrics, level, size, runs: str) =
             else: optical_text f (face+":"+part)
         my b = if entry == "": text_box 0 size part else: measured_text size entry
         &out = if $out.id < 0: b else: beside $out (scaled size number(gap)) b
-    $out
+    my atom = if $first and $last_east: "kanji" else if $first: "kanji-start" else if $last_east: "kanji-end" else: "ord"
+    ($out,atom)
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
     // In Japanese TeX classes the prose inside a formula can still be
@@ -1886,14 +1898,16 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         my runs = if f.tex and f.alphabet == "" and f.article_pitch == 0 and (f.body == 0 or f.body == 2):
             locate_text ("js:"+text) 0: builtin::length text_pool
         else: ""
-        my atom = if runs == "kanji": "kanji" else: "ord"
-        my b = if runs == "" or runs == "kanji": literal_box f level text else: mixed_literal f level size runs
+        my (b,atom) = if runs == "" or runs == "kanji":
+            (literal_box f level text, if runs == "kanji": "kanji" else: "ord")
+        else: mixed_literal f level size runs
         frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
         my dots = f.tex and not slide and (text == "…" or text == "⋯")
         my atom = if tag == "mi" and text == "⊥": "ord"
+            else if tag == "mi" and f.tex and f.alphabet == "" and f.article_pitch == 0 and "ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ".contains(text): "greek"
             else if tag == "mo" and text == ":" and f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0): "rel"
             else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
@@ -1991,7 +2005,14 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
         my binomial = parent.mark == "binom" or parent.mark == "brack"
         my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
-        my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level, p.atom == "plain-fence" or (f.tex and not tall and not binomial))
+        my plain = p.atom == "plain-fence" or (f.tex and not tall and not binomial)
+        // A short right brace uses a CMSY slot with xspcode=3. A
+        // stretched delimiter is a box and has no inter-script glue.
+        my a = parent.a
+        my content = if plain and p.mark == "}" and parent.level < 2 and kanji_end parent.atom:
+            box {id:a.id,width:a.width+250,up:a.up,down:a.down,slot:a.slot}
+        else: a
+        my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
             else if f.tex and (atom_class(left) == "open" or (left == "‖" and (not tall or p.atom == "plain-fence"))): "paired"
             else: "close"
