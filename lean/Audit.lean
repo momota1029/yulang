@@ -1350,6 +1350,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.descend
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.below_join
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.acyclic
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.path_length
+#print axioms Yulang.UnifiedInference.LiteralCuts.family_at
+#print axioms Yulang.UnifiedInference.LiteralCuts.empty_path
+#print axioms Yulang.UnifiedInference.LiteralCuts.no_split
+#print axioms Yulang.UnifiedInference.LiteralCuts.group
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.origin
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.disjoint_join
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.no_mixed

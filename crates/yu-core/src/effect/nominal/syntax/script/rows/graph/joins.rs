@@ -212,26 +212,23 @@ impl Graph {
         {
             return None;
         }
-        // An omission or an indexed assignment may change the stream
-        // before alignment. Never attach a speculative model to these.
-        if !self.pending_calls.is_empty()
-            || !self.indexed_writes.is_empty()
-            || self.casts.is_some()
-            || self.families.is_some()
-        {
+        if self.casts.is_some() || self.families.is_some() {
             self.literal_alternatives(option_fields);
             return None;
         }
+        // Check the current alternatives even in a body with calls or
+        // assignments. Only an unchanged stream may reuse the model.
+        let stable = self.pending_calls.is_empty() && self.indexed_writes.is_empty();
         let mut work = ShapeWork::plan(self);
         if let ShapeWork::Closed(m) = &work
             && m.covers_literals(self)
         {
-            return Some(work);
+            return stable.then_some(work);
         }
         if self.literal_alternatives(option_fields) {
             work = ShapeWork::Separate;
         }
-        Some(work)
+        stable.then_some(work)
     }
 
     // Return true if the original stream or any of its delayed

@@ -99,23 +99,25 @@ theorem below_join {x y t ks a b ha hb}
     (u : Supply s a ha) (v : Supply s b hb) : ha = hb := by
   rw [← head m u, ← head m v, ← descend m left, ← descend m right, m.edge l, m.edge r]
 
+theorem path_length (rank : C → Nat)
+    (lt : ∀ {x k y}, s.slot x k y → rank (m.colour y) < rank (m.colour x))
+    {a ks b} (p : Path s a ks b) :
+    rank (m.colour b) + ks.length ≤ rank (m.colour a) := by
+  induction p with
+  | nil => simp
+  | step edge _ ih =>
+    have h := lt edge
+    rw [List.length_cons]
+    omega
+  | alias alias _ ih => rwa [same m alias]
+
 /-- Finite models also exclude a recursive lower bound containing the
 join itself. Rank decreases along each actual constructor child. -/
 theorem acyclic (rank : C → Nat)
     (lt : ∀ {x k y}, s.slot x k y → rank (m.colour y) < rank (m.colour x))
     {x y z ks} (e : s.edge x z) (eq : Same s keep y z) (path : Path s x ks y) :
     ks = [] := by
-  have size : ∀ {a ks b}, Path s a ks b →
-      rank (m.colour b) + ks.length ≤ rank (m.colour a) := by
-    intro a ks b p
-    induction p with
-    | nil => simp
-    | step edge _ ih =>
-      have h := lt edge
-      rw [List.length_cons]
-      omega
-    | alias alias _ ih => rwa [same m alias]
-  have h := size path
+  have h := path_length m rank lt path
   rw [m.edge e, same m eq] at h
   exact List.length_eq_zero_iff.mp (by omega)
 

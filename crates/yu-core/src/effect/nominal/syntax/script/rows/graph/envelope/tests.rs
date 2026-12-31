@@ -345,3 +345,123 @@ fn a_recursive_element_is_kept_separate() {
     assert!(Envelope::build(&g).is_none());
     compare(g);
 }
+
+// Same constructors, distinct origins. Cutting the field out of an
+// actual branch would lose the correlation with its sibling.
+#[test]
+fn only_independent_product_fields_can_be_checked_together() {
+    for correlated in [false, true] {
+        let mut g = Graph::default();
+        let (a, b) = (g.literal(Bound::scalar(Base::Int)), g.port());
+        let branch = g.join_branch_values(a, b);
+        let field = g.port();
+        let other = g.port();
+        let element = g.literal_center();
+        g.list(element, true);
+        for value in [field, other] {
+            let t = g.port();
+            g.product(t, [(Field::Index(0), value)].into(), true);
+            g.flow(t, element);
+        }
+        if correlated {
+            let alias = g.port();
+            g.flow(branch, alias);
+            g.flow(alias, field);
+        }
+        let model = Envelope::build(&g).unwrap();
+        assert_eq!(model.covers_literals(&g), !correlated);
+        if !correlated {
+            literal(&g);
+            assert!(matches!(
+                g.clone().prepare_literals(),
+                Some(ShapeWork::Closed(_))
+            ));
+        }
+        compare(g);
+    }
+}
+
+#[test]
+fn an_empty_path_to_an_open_branch_is_not_a_proper_cycle() {
+    let mut g = Graph::default();
+    let (branch, alias, common) = (g.port(), g.port(), g.port());
+    let (a, b) = (g.literal_center(), g.literal_center());
+    g.list(a, true);
+    g.list(b, true);
+    g.note_branch_join(branch);
+    g.option_owner = Some(0);
+    let payload = g.port();
+    g.variant(
+        Head {
+            owner: Nominal::Enum(0),
+            name: "opt".into(),
+            layout: None,
+        },
+        payload,
+        true,
+    );
+    g.flow(branch, a);
+    g.flow(branch, alias);
+    g.flow(common, alias);
+    g.flow(common, a);
+    let model = Envelope::build(&g).unwrap();
+    assert!(model.shapes.unstructured(a));
+    assert!(!model.covers_literals(&g));
+    assert!(g.clone().literal_alternatives(false));
+    assert!(matches!(g.prepare_literals(), Some(ShapeWork::Separate)));
+    assert!(!g.pending.contains(&(branch, a)));
+    assert_eq!(g.defaults.len(), 1);
+}
+
+#[test]
+fn replacements_and_aliased_readers_match_the_cut_collector() {
+    let mut accepted = 0;
+    let mut declined = 0;
+    for mask in 0..512 {
+        let mut g = Graph::default();
+        let (a, b) = (g.literal_center(), g.literal_center());
+        let (xs, ys) = (g.list(a, true), g.list(b, true));
+        let source = g.port();
+        let rhs = g.port();
+        let leaf = g.port();
+        let index = g.literal(Bound::scalar(Base::Int));
+        let written = g.port();
+        g.flow(xs, written);
+        g.write_element(written, index, rhs, (mask & 1 != 0).then_some(leaf));
+        for (i, id) in [source, rhs].into_iter().enumerate() {
+            let child = g.port();
+            match (mask >> (1 + 2 * i)) & 3 {
+                0 => (),
+                1 => g.supply(id, Bound::scalar(Base::Int)),
+                2 => g.bind_list(id, child, true),
+                _ => g.product(id, [(Field::Index(0), child)].into(), true),
+            }
+        }
+        g.flow(source, a);
+        g.flow(leaf, b);
+        if mask & 32 != 0 {
+            g.elements.push((ys, None, rhs));
+        }
+        if mask & 64 != 0 {
+            g.flow(ys, written);
+        }
+        if mask & 128 != 0 {
+            g.alternative(leaf, rhs);
+        }
+        if mask & 256 != 0 {
+            g.note_branch_join(a);
+        }
+        if let Some(model) = Envelope::build(&g)
+            && model.covers_literals(&g)
+        {
+            accepted += 1;
+            literal(&g);
+        } else {
+            declined += 1;
+        }
+        // No early shape model is a proof about the outcome of the write.
+        assert!(g.clone().prepare_literals().is_none());
+        compare(g);
+    }
+    assert!(accepted > 0 && declined > 0);
+}
