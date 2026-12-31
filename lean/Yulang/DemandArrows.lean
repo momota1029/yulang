@@ -304,4 +304,51 @@ theorem chooseArrow_iff (t : T) (k : Option (C × C) → Plan C) :
       obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
       exact ⟨a, ha, h⟩
 
+/-! ## Size of the existing generator on proper arrow demands
+
+This describes its delayed branching, without forcing the choices.
+A leaf can still run an arbitrary test. -/
+
+inductive ArrowCount : Ty d K → Nat → Prop where
+  | arrow : ArrowCount (.arrow a r b s) 1
+  | union : ArrowCount x m → ArrowCount y n → ArrowCount (.union x y) (m + n)
+  | inter : ArrowCount x m → ArrowCount y n → ArrowCount (.inter x y) (m * n)
+
+inductive Plan.Alternatives {α : Type} (leaf : Plan α → Prop) : Nat → Plan α → Prop where
+  | one : leaf p → Alternatives leaf 1 p
+  | fork {f : Bool → Plan α} : Alternatives leaf m (f true) →
+      Alternatives leaf n (f false) → Alternatives leaf (m + n) (.fork f)
+
+private theorem run_count {t : Ty d K} {n : Nat} (h : ArrowCount t n) :
+    ∃ run, compileArrow t = .choices run ∧
+      ∀ (leaf : Plan C → Prop) (l : Nat) (k : C × C → Plan C),
+        (∀ x, Plan.Alternatives leaf l (k x)) → Plan.Alternatives leaf (n*l) (run k) := by
+  induction h with
+  | arrow =>
+    refine ⟨_, rfl, fun leaf l k ok => ?_⟩
+    rw [Nat.one_mul]
+    exact ok _
+  | union _ _ left right =>
+    obtain ⟨f, hf, pf⟩ := left
+    obtain ⟨g, hg, pg⟩ := right
+    rw [compileArrow, hf, hg, branchArrow]
+    refine ⟨_, rfl, fun leaf l k ok => ?_⟩
+    rw [Nat.add_mul]
+    exact .fork (pf leaf l k ok) (pg leaf l k ok)
+  | inter _ _ left right =>
+    obtain ⟨f, hf, pf⟩ := left
+    obtain ⟨g, hg, pg⟩ := right
+    rw [compileArrow, hf, hg, crossArrow]
+    refine ⟨_, rfl, fun leaf l k ok => ?_⟩
+    rw [Nat.mul_assoc]
+    exact pf leaf _ _ fun a => pg leaf l _ fun b => ok (combine a b)
+
+theorem ArrowCount.alternatives {t : Ty d K} {n : Nat} (h : ArrowCount t n)
+    (leaf : Plan C → Prop) (k : Option (C × C) → Plan C) (ok : ∀ x, leaf (k (some x))) :
+    Plan.Alternatives leaf n (chooseArrow t k) := by
+  obtain ⟨run, eq, count⟩ := run_count h
+  unfold chooseArrow
+  rw [eq]
+  simpa only [Nat.mul_one] using count leaf 1 (fun x => k (some x)) (fun x => .one (ok x))
+
 end Yulang.Demand

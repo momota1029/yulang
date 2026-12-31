@@ -47,11 +47,11 @@ private theorem bad : chain (.lit .str) 0 = .no := by
 
 private theorem first : unitPlan = .fork (fun _ => .done []) := by
   unfold unitPlan target item
-  rw [compile]
+  rw [compile, compileWith]
   erw [chooseTag]
   congr 1
   funext b
-  cases b <;> simp only [Bool.false_eq_true, ite_false, ite_true, chooseTag, compile]
+  cases b <;> simp only [Bool.false_eq_true, ite_false, ite_true, chooseTag, compileWith]
   · have ok : checkComp ((.base .int, []) : C) (.top, []) = true :=
       (checkComp_iff ..).mpr ⟨.top _, row_refl _⟩
     change Plan.guard (checkComp ((.base .int, []) : C) (.top, [])) = _
