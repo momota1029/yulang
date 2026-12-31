@@ -1,6 +1,5 @@
-//! SuppliedMethods. Do not infer a receiver from the method's inputs.
-//! A direct range lower survives every join. A list's constructor cannot
-//! change in a compatible solution. Only plan a complete, ordered wave.
+//! SuppliedMethods and ReceiverSupport. Only plan a complete, ordered
+//! wave using evidence from before the method's inputs are connected.
 use super::*;
 use graph::Collection;
 use smallvec::SmallVec;
@@ -33,9 +32,27 @@ impl Attempt {
             return None;
         }
         let mut methods = SmallVec::<[_; 4]>::new();
+        let mut support = None;
         for dot in dots {
-            let head = g.collection(dot.value)?;
             let name = dot.read_name(g, schedule)?;
+            let head = if let Some(head) = g.collection(dot.value) {
+                head
+            } else {
+                if d.fold_default(name).is_none()
+                    && !d.attached.fold_method(name)
+                    && !d
+                        .interfaces
+                        .as_ref()
+                        .and_then(|all| all.loaded(text::LIST))
+                        .is_some_and(|ts| ts.methods.contains_key(name))
+                {
+                    return None;
+                }
+                if support.is_none() {
+                    support = Some(g.receiver_support()?);
+                }
+                support.as_ref()?.collection(dot.value)?
+            };
             let method = choose(d, head, name, &dot.node)?;
             methods.push((head, method));
         }
@@ -78,8 +95,13 @@ impl Attempt {
         {
             return None;
         }
+        let mut final_facts = proposed.receiver_facts();
         for (dot, &(head, _)) in dots.iter().zip(&methods) {
-            if proposed.collection(dot.value)? != head {
+            if head == Collection::Open {
+                if !final_facts.empty_receiver(dot.value) {
+                    return None;
+                }
+            } else if proposed.collection(dot.value)? != head {
                 return None;
             }
         }
@@ -91,10 +113,84 @@ impl Attempt {
             let mut probe = g.decision_probe();
             assert_eq!(probe.solve(), Some(true), "{:?}", dots[0].node);
             for (dot, &(head, _)) in dots.iter().zip(&methods) {
-                assert_eq!(probe.collection(dot.value), Some(head));
+                if head == Collection::Open {
+                    assert!(probe.receiver_facts().empty_receiver(dot.value));
+                    tests::OPEN.update(|n| n + 1);
+                } else {
+                    assert_eq!(probe.collection(dot.value), Some(head));
+                    if g.collection(dot.value).is_none() {
+                        tests::ALIGNED.update(|n| n + 1);
+                    }
+                }
                 assert!(!probe.is_top(dot.value));
             }
             tests::ACCEPTED.update(|n| n + dots.len());
+        }
+        *g = proposed;
+        Some(())
+    }
+
+    // With no other projection, a stalled set of reads becomes a
+    // record demand in source order. A mixed wave must retain the
+    // chance to discover a method after its first projections.
+    pub(super) fn reads(
+        &mut self,
+        d: &Driver<'_>,
+        g: &mut Graph,
+        reads: &[(Id, Id)],
+    ) -> Option<()> {
+        #[cfg(test)]
+        if tests::DISABLED.get() {
+            return None;
+        }
+        if self.tried || reads.is_empty() || !d.casts.is_empty() {
+            return None;
+        }
+        let support = g.receiver_support()?;
+        let stalled = reads.iter().all(|&(s, _)| support.open(s));
+        if !stalled && !reads.iter().all(|&(s, _)| support.record(g, s)) {
+            return None;
+        }
+        self.tried = true;
+        let mut proposed = g.snapshot();
+        for &(s, t) in reads {
+            proposed.flow(s, t);
+        }
+        if !finish_graph(&mut proposed, &[])?
+            || !reads
+                .iter()
+                .all(|&(s, _)| proposed.products.contains_key(&s))
+        {
+            return None;
+        }
+        #[cfg(test)]
+        {
+            let mut probe = g.decision_probe();
+            assert_eq!(probe.solve(), Some(true));
+            let mut facts = probe.receiver_facts();
+            for &(s, _) in reads {
+                if stalled {
+                    assert!(facts.empty_receiver(s));
+                } else {
+                    assert!(probe.products.contains_key(&s));
+                }
+            }
+            let mut ordinary = g.snapshot();
+            let mut remaining = reads.to_vec();
+            assert_eq!(
+                fields::resolve(d, &mut ordinary, &mut facts, &mut remaining),
+                Some(true)
+            );
+            assert_eq!(&remaining[..], if stalled { reads } else { &[] });
+            for (source, row) in remaining {
+                ordinary.flow(source, row);
+            }
+            let mut direct = g.snapshot();
+            for &(source, row) in reads {
+                direct.flow(source, row);
+            }
+            ordinary.assert_read_order(&direct);
+            tests::READS.update(|n| n + reads.len());
         }
         *g = proposed;
         Some(())

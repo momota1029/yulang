@@ -1521,14 +1521,20 @@ pub(super) fn solve_body(
             }
             break;
         }
-        if reads.is_empty()
-            && positions.is_empty()
-            && g.pending_infix.is_empty()
-            && (supplied.finish(d, g, &dots, schedule).is_some()
-                || fields::through_inputs(d, g, &dots, schedule).is_some())
-        {
-            finished = true;
-            break;
+        if positions.is_empty() && g.pending_infix.is_empty() {
+            // Resolve only a whole wave. An earlier projection in a
+            // mixed wave can change what a later one sees.
+            let plan = match (dots.is_empty(), reads.is_empty()) {
+                (true, false) => supplied.reads(d, g, &reads),
+                (false, true) => supplied
+                    .finish(d, g, &dots, schedule)
+                    .or_else(|| fields::through_inputs(d, g, &dots, schedule)),
+                _ => None,
+            };
+            if plan.is_some() {
+                finished = true;
+                break;
+            }
         }
         #[cfg(test)]
         roles::tests::probe(&dots);

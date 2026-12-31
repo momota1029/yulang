@@ -489,3 +489,109 @@ fn replacements_and_aliased_readers_match_the_cut_collector() {
     }
     assert!(accepted > 0 && declined > 0);
 }
+
+#[test]
+fn aligned_receiver_and_absence_witnesses_match_both_arrow_polarities() {
+    let mut observed = [0usize; 3];
+    for heads in 0..64 {
+        for mask in 0..64 {
+            let mut g = Graph::default();
+            let ids = [g.port(), g.port(), g.port()];
+            for (i, &x) in ids.iter().enumerate() {
+                match heads >> (2 * i) & 3 {
+                    0 => (),
+                    1 => g.supply(x, Bound::scalar(Base::Str)),
+                    2 => {
+                        let child = g.port();
+                        g.bind_list(x, child, true);
+                    }
+                    _ => {
+                        let field = g.port();
+                        g.product(x, [(Field::Name("x".into()), field)].into(), true);
+                    }
+                }
+            }
+            for (i, &x) in ids.iter().enumerate() {
+                let y = ids[(i + 1) % 3];
+                if mask & (1 << (2 * i)) != 0 {
+                    g.flow(x, y);
+                }
+                if mask & (2 << (2 * i)) != 0 {
+                    let (r, s, z) = (g.row(), g.row(), g.port());
+                    let (a, b) = if i % 2 == 0 {
+                        (g.arrow(x, z, r), g.arrow(y, z, s))
+                    } else {
+                        (g.arrow(z, x, r), g.arrow(z, y, s))
+                    };
+                    g.flow(a, b);
+                }
+            }
+            let Some(early) = g.receiver_support() else {
+                continue;
+            };
+            let mut probe = g.decision_probe();
+            if probe.solve() != Some(true) {
+                continue;
+            }
+            for i in ids {
+                if early.open(i) {
+                    observed[0] += 1;
+                    assert!(probe.receiver_facts().empty_receiver(i));
+                } else if early.collection(i) == Some(Collection::List) {
+                    observed[1] += 1;
+                    assert_eq!(probe.collection(i), Some(Collection::List));
+                } else if early.record(&g, i) {
+                    observed[2] += 1;
+                    assert!(probe.products.contains_key(&i));
+                }
+            }
+        }
+    }
+    assert!(observed.iter().all(|&n| n > 100), "{observed:?}");
+}
+
+#[test]
+fn absence_does_not_cross_a_write_or_an_unresolved_element() {
+    let mut g = Graph::default();
+    let (xs, x) = (g.port(), g.port());
+    assert!(g.receiver_support().unwrap().open(xs));
+    g.elements.push((xs, None, x));
+    assert!(g.receiver_support().is_none());
+    g.elements.clear();
+    let item = g.port();
+    g.bind_list(xs, item, true);
+    g.write_element(xs, item, x, None);
+    assert!(g.receiver_support().is_none());
+}
+
+#[test]
+fn a_key_cap_and_an_earlier_edge_can_supply_an_upper_bound() {
+    let mut g = Graph::default();
+    let (xs, x, key, alias, other) = (g.port(), g.port(), g.port(), g.port(), g.port());
+    g.bind_list(xs, x, true);
+    g.elements.push((
+        xs,
+        Some(Selector {
+            collection: false,
+            explicit: false,
+            consumed: Box::default(),
+            member: None,
+            port: key,
+            rows: Vec::new(),
+            declaration: None,
+        }),
+        x,
+    ));
+    let early = g.receiver_support().unwrap();
+    assert!(early.open(other));
+    assert!(!early.open(key));
+    assert!(early.open(alias));
+    g.before.push(key, alias);
+    let early = g.receiver_support().unwrap();
+    assert!(!early.open(alias));
+    let mut probe = g.decision_probe();
+    assert_eq!(probe.solve(), Some(true));
+    for i in [key, alias] {
+        assert_eq!(probe.ports[i].upper, Some(Bound::scalar(Base::Int)));
+    }
+}

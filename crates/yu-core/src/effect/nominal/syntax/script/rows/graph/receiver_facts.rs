@@ -6,6 +6,9 @@ use super::*;
 pub(in super::super) enum Collection {
     Range,
     List,
+    // Neither a constructor nor a scalar companion is available
+    // before installing the receiver's own requirements.
+    Open,
 }
 
 pub(in super::super) struct ReceiverFacts<'g> {
@@ -40,6 +43,10 @@ impl Graph {
 }
 
 impl<'g> ReceiverFacts<'g> {
+    pub(in super::super) fn empty_receiver(&mut self, i: Id) -> bool {
+        self.graph.free_leaf(i) && !self.graph.is_top(i) && self.bound(i) == Bound::NEVER
+    }
+
     pub(in super::super) fn graph(&self) -> &'g Graph {
         self.graph
     }

@@ -1376,6 +1376,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SuppliedMethods.stable
 #print axioms Yulang.UnifiedInference.SuppliedMethods.wave
 #print axioms Yulang.UnifiedInference.SuppliedMethods.exact
+#print axioms Yulang.UnifiedInference.ReceiverSupport.clean
+#print axioms Yulang.UnifiedInference.ReceiverSupport.fallback
+#print axioms Yulang.UnifiedInference.ReceiverSupport.sent
+#print axioms Yulang.UnifiedInference.ReceiverSupport.sequence
+#print axioms Yulang.UnifiedInference.ReceiverSupport.stalled
 #print axioms Yulang.UnifiedInference.OperandDemand.preserved
 #print axioms Yulang.UnifiedInference.OperandDemand.steps
 #print axioms Yulang.UnifiedInference.OperandDemand.exact

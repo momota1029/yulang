@@ -231,6 +231,7 @@ import Yulang.OperatorFold
 import Yulang.ProductCheck
 import Yulang.ProductReplay
 import Yulang.SuppliedMethods
+import Yulang.ReceiverSupport
 import Yulang.OperandDemand
 import Yulang.LocalBlock
 import Yulang.SequenceSupport

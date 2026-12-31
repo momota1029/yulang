@@ -11,6 +11,10 @@ pub(super) struct Reads {
 }
 
 impl Reads {
+    pub(super) fn complete(&self, g: &Graph) -> bool {
+        self.order.len() == g.elements.len()
+    }
+
     pub(super) fn close(g: &Graph, shapes: &mut shape::Classes) -> Option<Self> {
         let mut plan = Self::default();
         if g.elements.is_empty() || g.lists.is_empty() && g.variants.is_empty() {

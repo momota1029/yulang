@@ -25,10 +25,12 @@ inductive Receiver where
 inductive Seed where
   | sequence
   | range
+  | empty
 
 def Extends : Seed → Receiver → Prop
   | .sequence, .sequence => True
   | .range, .atomic true _ => True
+  | .empty, .atomic false none => True
   | _, _ => False
 
 variable {S M G V R : Type}
@@ -49,7 +51,7 @@ def Table.resolve (t : Table M) : Receiver → M
 
 def Table.direct (t : Table M) : Seed → M
   | .sequence => t.sequence
-  | .range => t.fallback
+  | .range | .empty => t.fallback
 
 theorem stable (t : Table M) (s : Seed) (r : Receiver) (h : Extends s r) :
     t.resolve r = t.direct s := by
@@ -57,6 +59,9 @@ theorem stable (t : Table M) (s : Seed) (r : Receiver) (h : Extends s r) :
   · rfl
   · rename_i range atom
     cases range <;> simp at h
+    rfl
+  · rename_i range atom
+    cases range <;> cases atom <;> simp at h
     rfl
 
 variable (table : S → Table M) (seed : S → Seed) (add : G → S → M → G)

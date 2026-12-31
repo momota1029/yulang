@@ -4,6 +4,7 @@
 use super::*;
 
 mod reads;
+mod support;
 use reads::Reads;
 
 // The first two forms belong to different points in the input

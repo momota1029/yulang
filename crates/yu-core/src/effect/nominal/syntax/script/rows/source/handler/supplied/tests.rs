@@ -4,13 +4,19 @@ use std::cell::Cell;
 thread_local! {
     pub(super) static DISABLED: Cell<bool> = const { Cell::new(false) };
     pub(super) static ACCEPTED: Cell<usize> = const { Cell::new(0) };
+    pub(super) static OPEN: Cell<usize> = const { Cell::new(0) };
+    pub(super) static ALIGNED: Cell<usize> = const { Cell::new(0) };
+    pub(super) static READS: Cell<usize> = const { Cell::new(0) };
 }
 
-fn compare(src: &str) -> usize {
+fn compare(src: &str) -> bool {
     let lib = Prelude::standard().unwrap();
     let run = |disabled| {
         DISABLED.set(disabled);
         ACCEPTED.set(0);
+        OPEN.set(0);
+        READS.set(0);
+        ALIGNED.set(0);
         let checked = lib.check_at(src.into(), None, true);
         let executed = lib.inspect_at(src.into(), None).map(|(s, types)| {
             let mut out = Vec::new();
@@ -22,7 +28,30 @@ fn compare(src: &str) -> usize {
     let expected = run(true);
     let got = run(false);
     assert_eq!(got, expected, "{src}");
-    ACCEPTED.get()
+    got.0.is_ok() && got.1.is_ok()
+}
+
+#[test]
+fn a_free_formal_keeps_its_dictionary_and_a_delayed_record_its_receiver() {
+    assert!(compare("pub over xs = xs.map: \\n -> n+1\nsay: over [3,4]"));
+    assert!(OPEN.get() > 0);
+    assert!(compare(
+        "my get p=p.x\nmy wrap p=get p\nsay: wrap {x:3,y:true}"
+    ));
+    assert!(READS.get() > 0);
+}
+
+#[test]
+fn a_supplied_list_through_an_inequality_retains_companion_priority() {
+    let mut aligned = 0;
+    for src in [
+        "my id a = a\npub go v = (id [v,1]).map: \\n -> n+1\nsay: go 3",
+        "pub go b = (if b: [2] else: [3]).map: \\n -> n+1\nsay: go true",
+    ] {
+        assert!(compare(src), "{src}");
+        aligned += ALIGNED.get();
+    }
+    assert!(aligned > 0, "missing aligned receiver");
 }
 
 #[test]
@@ -33,7 +62,7 @@ fn direct_range_and_list_selection_matches_full_probes() {
         "pub total x = [1,x,3].fold 0 (\\s x -> s+x)\nsay: total 2",
         "pub total (xs:list int) = xs.map (\\x -> x*2)\nsay: total [1,2]",
     ] {
-        assert!(compare(src) > 0, "{src}");
+        assert!(compare(src) && ACCEPTED.get() > 0, "{src}");
     }
 }
 
