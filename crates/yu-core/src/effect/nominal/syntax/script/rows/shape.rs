@@ -5,8 +5,8 @@ use super::{Head, Product, TREE_LIMIT, product};
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-// Every port has at most one structural head. Store its tag at the
-// representative and keep variable-size payloads in compact side tables.
+// A structural head is owned by one live root. A free class has
+// no entry. Variable-size payloads stay in separate tables.
 #[derive(Clone, Copy)]
 pub(super) enum Shape<P = usize, V = usize> {
     Unknown,
@@ -18,9 +18,39 @@ pub(super) enum Shape<P = usize, V = usize> {
     Conflict,
 }
 
+// ConstructorCycles.tag. A Vec of cells and a Vec of nonempty
+// heads both fit in isize::MAX bytes. Their indices have a free high
+// bit, including on wasm32. Zero is a root without a constructor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Cell(usize);
+
+impl Cell {
+    const FREE: Self = Self(0);
+    const LINK: usize = 1 << (usize::BITS - 1);
+
+    fn link(parent: Id) -> Self {
+        debug_assert!(parent < Self::LINK);
+        Self(Self::LINK | parent)
+    }
+
+    fn parent(self) -> Option<Id> {
+        self.0.checked_sub(Self::LINK)
+    }
+
+    fn known(slot: usize) -> Self {
+        debug_assert!(slot + 1 < Self::LINK);
+        Self(slot + 1)
+    }
+
+    fn slot(self) -> Option<usize> {
+        debug_assert!(self.parent().is_none());
+        self.0.checked_sub(1)
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Classes<V = (Head, Id)> {
-    parent: Vec<Id>,
+    parent: Vec<Cell>,
     top: Vec<bool>,
     option_owner: Option<usize>,
     // Product(None) is an empty record, distinct from an unknown
@@ -155,16 +185,22 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         variants: &'a PortMap<(Head, Id)>,
         store: impl Fn(&'a (Head, Id)) -> V,
     ) -> Self {
-        let mut shape = vec![Shape::Unknown; arrows.len];
+        let mut parent = vec![Cell::FREE; arrows.len];
+        let mut shape = Vec::with_capacity(
+            arrows.entries.len() + products.len() + lists.len() + variants.len(),
+        );
         for &(i, a) in arrows.entries {
-            debug_assert!(matches!(shape[i], Shape::Unknown));
-            shape[i] = Shape::Arrow(a.input, a.output);
+            debug_assert_eq!(parent[i], Cell::FREE);
+            parent[i] = Cell::known(shape.len());
+            shape.push(Shape::Arrow(a.input, a.output));
         }
         let mut install = |i: Id, head| {
-            shape[i] = match shape[i] {
-                Shape::Unknown => head,
-                _ => Shape::Conflict,
-            };
+            if let Some(slot) = parent[i].slot() {
+                shape[slot] = Shape::Conflict;
+            } else {
+                parent[i] = Cell::known(shape.len());
+                shape.push(head);
+            }
         };
         for (&i, &child) in lists {
             install(i, Shape::List(child));
@@ -184,7 +220,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             heads.push(store(v));
         }
         Self {
-            parent: (0..shape.len()).collect(),
+            parent,
             top: Vec::new(),
             option_owner: None,
             shape,
@@ -208,9 +244,12 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     }
 
     pub(super) fn root(&mut self, mut i: Id) -> Id {
-        while self.parent[i] != i {
-            self.parent[i] = self.parent[self.parent[i]];
-            i = self.parent[i];
+        while let Some(p) = self.parent[i].parent() {
+            let Some(q) = self.parent[p].parent() else {
+                return p;
+            };
+            self.parent[i] = Cell::link(q);
+            i = q;
         }
         i
     }
@@ -222,11 +261,12 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     pub(super) fn with_leaf_edges(mut self, edges: impl Iterator<Item = (Id, Id)>) -> Option<Self> {
         for (a, b) in edges {
             let (a, b) = (self.root(a), self.root(b));
-            if !matches!(self.shape[a], Shape::Unknown) || !matches!(self.shape[b], Shape::Unknown)
-            {
+            if self.parent[a] != Cell::FREE || self.parent[b] != Cell::FREE {
                 return None;
             }
-            self.parent[b] = a;
+            if a != b {
+                self.parent[b] = Cell::link(a);
+            }
         }
         self.compress();
         Some(self)
@@ -236,19 +276,38 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     // head conflict, before the ordinary traversal of child classes.
     pub(super) fn compress(&mut self) {
         for i in 0..self.len() {
-            self.parent[i] = self.root(self.parent[i]);
+            if let Some(p) = self.parent[i].parent()
+                && self.parent[p].parent().is_some()
+            {
+                self.parent[i] = Cell::link(self.root(p));
+            }
         }
     }
 
     pub fn representative(&self, i: Id) -> Id {
-        self.parent[i]
+        self.parent[i].parent().unwrap_or(i)
+    }
+
+    // Requires compression, or a root returned by the live forest.
+    #[inline]
+    fn slot(&self, i: Id) -> Option<usize> {
+        let cell = self.parent[i];
+        match cell.parent() {
+            Some(parent) => self.parent[parent].slot(),
+            None => cell.slot(),
+        }
+    }
+
+    #[inline]
+    fn value(&self, i: Id) -> Shape<Option<usize>> {
+        self.slot(i).map_or(Shape::Unknown, |j| self.shape[j])
     }
 
     // Expose the closed head with its borrowed payload, keeping the
     // indices into the side tables private to this representation.
     #[inline]
     pub fn head(&self, i: Id) -> Shape<&Product<Id>, &(Head, Id)> {
-        match self.shape[self.parent[i]] {
+        match self.value(i) {
             Shape::Unknown => Shape::Unknown,
             Shape::Conflict => Shape::Conflict,
             Shape::Arrow(a, b) => Shape::Arrow(a, b),
@@ -267,11 +326,11 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     }
 
     pub(super) fn unstructured(&self, i: Id) -> bool {
-        matches!(self.shape[self.parent[i]], Shape::Unknown)
+        self.slot(i).is_none()
     }
 
     pub fn product(&self, i: Id) -> Option<&Product<Id>> {
-        match self.shape[self.parent[i]] {
+        match self.value(i) {
             Shape::Product(slot) => Some(self.fields(slot)),
             _ => None,
         }
@@ -279,7 +338,8 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
 
     // Spreading into an empty record materializes only the receiver.
     fn receiving_fields(&mut self, i: Id) -> Option<&mut product::FieldPorts> {
-        let Shape::Product(slot) = &mut self.shape[self.parent[i]] else {
+        let j = self.slot(i)?;
+        let Shape::Product(slot) = &mut self.shape[j] else {
             return None;
         };
         let index = slot.get_or_insert_with(|| {
@@ -290,14 +350,14 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     }
 
     pub fn list(&self, i: Id) -> Option<Id> {
-        match self.shape[self.parent[i]] {
+        match self.value(i) {
             Shape::List(child) => Some(child),
             _ => None,
         }
     }
 
     pub fn variant(&self, i: Id) -> Option<&(Head, Id)> {
-        match self.shape[self.parent[i]] {
+        match self.value(i) {
             Shape::Variant(slot) => Some(self.variants[slot].borrow()),
             _ => None,
         }
@@ -369,8 +429,8 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     ) -> Option<()> {
         let mut links = HashMap::<_, Vec<_>>::new();
         for (&result, s) in spreads {
-            let a = self.parent[result];
-            let b = self.parent[s.tail];
+            let a = self.representative(result);
+            let b = self.representative(s.tail);
             if a != b {
                 links.entry(a).or_default().push((b, &s.fixed));
                 links.entry(b).or_default().push((a, &s.fixed));
@@ -394,7 +454,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                     }
                     let fields = self.receiving_fields(b)?;
                     if let Some(&j) = fields.get(&key) {
-                        if self.parent[i] != self.parent[j] {
+                        if self.representative(i) != self.representative(j) {
                             work.push_back((i, j));
                         }
                     } else {
@@ -418,6 +478,14 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         self.merge_roots(x, y, work)
     }
 
+    // No top fields or spreads. More equations may arrive from the
+    // suspended readers, so delay compression and the occurs check.
+    pub(super) fn begin_readers(&mut self, initial: impl Iterator<Item = (Id, Id)>) -> Option<()> {
+        let mut work = VecDeque::new();
+        self.extend_stream(initial, &mut work)?;
+        self.close_readers(&mut work, |_, _, _| {})
+    }
+
     // Keep intermediate representatives local while a queue of list
     // equations is closing. The caller compresses and checks cycles
     // once after the last observation. No spreads or top fields here.
@@ -438,10 +506,18 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     }
 
     fn merge_roots(&mut self, x: Id, y: Id, work: &mut VecDeque<(Id, Id)>) -> Option<()> {
-        self.parent[y] = x;
-        match (self.shape[x], self.shape[y]) {
-            (_, Shape::Unknown) => return Some(()),
-            (Shape::Unknown, head) => self.shape[x] = head,
+        // ConstructorCycles.unique. No other root can name either slot.
+        debug_assert_ne!(x, y);
+        let other = std::mem::replace(&mut self.parent[y], Cell::link(x));
+        let Some(right) = other.slot() else {
+            return Some(());
+        };
+        let Some(keep) = self.parent[x].slot() else {
+            self.parent[x] = other;
+            return Some(());
+        };
+        let head = std::mem::replace(&mut self.shape[right], Shape::Unknown);
+        match (self.shape[keep], head) {
             (Shape::Arrow(a_in, a_out), Shape::Arrow(b_in, b_out)) => {
                 work.push_back((a_in, b_in));
                 work.push_back((a_out, b_out));
@@ -451,7 +527,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                 let (other, left) = self.variants[a].borrow();
                 let (head, right) = self.variants[b].borrow();
                 if head.owner != other.owner {
-                    self.shape[x] = Shape::Conflict;
+                    self.shape[keep] = Shape::Conflict;
                     return None;
                 }
                 // opt any still requires the same constructor family. As
@@ -461,7 +537,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                     && (self.top[*left] || self.top[*right])
                 {
                     if self.top[*right] {
-                        self.shape[x] = Shape::Variant(b);
+                        self.shape[keep] = Shape::Variant(b);
                     }
                 } else {
                     work.push_back((*left, *right));
@@ -471,10 +547,10 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             (Shape::Product(None), Shape::Product(Some(slot)))
             | (Shape::Product(Some(slot)), Shape::Product(None)) => {
                 if product::tuple(&self.products[slot]) {
-                    self.shape[x] = Shape::Conflict;
+                    self.shape[keep] = Shape::Conflict;
                     return None;
                 }
-                self.shape[x] = Shape::Product(Some(slot));
+                self.shape[keep] = Shape::Product(Some(slot));
             }
             (Shape::Product(Some(a)), Shape::Product(Some(b))) => {
                 let right = std::mem::take(&mut self.products[b]);
@@ -482,21 +558,20 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                     .merge_shape(right, &self.top, work)
                     .is_none()
                 {
-                    self.shape[x] = Shape::Conflict;
+                    self.shape[keep] = Shape::Conflict;
                     return None;
                 }
             }
             _ => {
-                self.shape[x] = Shape::Conflict;
+                self.shape[keep] = Shape::Conflict;
                 return None;
             }
         }
-        self.shape[y] = Shape::Unknown;
         Some(())
     }
 
-    // Only a compressed representative on the current path can close a
-    // cycle. Skip leaves and completed children before suspending a head.
+    // ConstructorCycles.exact_iff. Only live constructor slots can be
+    // on a cycle. A child with no slot ends the walk immediately.
     // The common case (an arrow between two leaves) needs no iterator.
     pub(super) fn acyclic(&self) -> Option<()> {
         #[derive(Clone, Copy, PartialEq, Eq)]
@@ -515,7 +590,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             Output,
             Fields,
         }
-        let mut marks = vec![Mark::New; self.len()];
+        let mut marks = vec![Mark::New; self.shape.len()];
         let mut path = Vec::new();
         let mut fields = Vec::new();
         for (start, head) in self.shape.iter().enumerate() {
@@ -527,7 +602,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             loop {
                 marks[i] = Mark::Active;
                 let pending = |child: Id| {
-                    let j = self.parent[child];
+                    let j = self.slot(child)?;
                     (marks[j] != Mark::Done
                         && !matches!(self.shape[j], Shape::Unknown | Shape::Product(None)))
                     .then_some(j)
@@ -934,5 +1009,129 @@ mod tests {
             &PortMap::default(),
         );
         assert_eq!(graph.close([(1, 0)].into(), &BTreeMap::new()), None);
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    #[test]
+    fn free_roots_and_high_indices_use_disjoint_words() {
+        assert_eq!(std::mem::size_of::<Cell>(), std::mem::size_of::<usize>());
+        assert_eq!(Cell::FREE.parent(), None);
+        assert_eq!(Cell::FREE.slot(), None);
+        for i in [0, 1, 2, Cell::LINK / 2, Cell::LINK - 2] {
+            assert_eq!(Cell::link(i).parent(), Some(i));
+            assert_eq!(Cell::known(i).parent(), None);
+            assert_eq!(Cell::known(i).slot(), Some(i));
+        }
+        assert_eq!(Cell::link(Cell::LINK - 1).parent(), Some(Cell::LINK - 1));
+    }
+
+    // A separate dense oracle. Union is a relabeling of the whole
+    // partition. Repeatedly equate all pairs of children in a class.
+    fn relabel(classes: &mut [usize; 4], a: usize, b: usize) {
+        let (x, y) = (classes[a], classes[b]);
+        for c in classes {
+            if *c == y {
+                *c = x;
+            }
+        }
+    }
+
+    fn dense(children: &[Option<usize>; 4], eq: [(usize, usize); 2]) -> ([usize; 4], bool) {
+        let mut sets = [0, 1, 2, 3];
+        for (a, b) in eq {
+            relabel(&mut sets, a, b);
+        }
+        loop {
+            let old = sets;
+            for a in 0..4 {
+                for b in 0..a {
+                    if sets[a] == sets[b]
+                        && let (Some(i), Some(j)) = (children[a], children[b])
+                    {
+                        relabel(&mut sets, i, j);
+                    }
+                }
+            }
+            if sets == old {
+                break;
+            }
+        }
+        let mut next = [None; 4];
+        for (i, x) in children.iter().enumerate() {
+            if let Some(j) = x {
+                next[sets[i]] = Some(sets[*j]);
+            }
+        }
+        // Four successive edges in a four-vertex graph force a cycle.
+        let cycle = (0..4).any(|i| (0..4).try_fold(i, |k, _| next[k]).is_some());
+        (sets, cycle)
+    }
+
+    #[test]
+    fn cycles_and_unresolved_targets_agree_with_dense_closure_across_two_waves() {
+        let pairs = [(0, 1), (2, 0), (0, 3), (1, 2), (3, 1), (2, 3)];
+        for input in 0..5usize.pow(4) {
+            let children =
+                std::array::from_fn(|i| (input / 5usize.pow(i as u32) % 5).checked_sub(1));
+            let lists = children
+                .iter()
+                .enumerate()
+                .filter_map(|(i, x)| Some((i, (*x)?)))
+                .collect();
+            let seed = Classes::new(
+                [None; 4].into_iter(),
+                &PortMap::default(),
+                &lists,
+                &PortMap::default(),
+            );
+            assert_eq!(seed.shape.len(), lists.len());
+            for first in pairs {
+                for second in pairs {
+                    let (sets, cycle) = dense(&children, [first, second]);
+                    let mut forest = seed.clone();
+                    forest.begin_readers([first].into_iter()).unwrap();
+                    forest
+                        .close_readers(&mut [second].into(), |_, _, _| {})
+                        .unwrap();
+                    forest.compress();
+                    assert_eq!(
+                        forest.acyclic().is_none(),
+                        cycle,
+                        "{children:?} {first:?} {second:?}"
+                    );
+                    for i in 0..4 {
+                        let mut seen = None;
+                        for j in 0..4 {
+                            let same = sets[i] == sets[j];
+                            assert_eq!(forest.representative(i) == forest.representative(j), same);
+                            if same && let Some(child) = children[j] {
+                                seen = Some(sets[child]);
+                            }
+                        }
+                        assert_eq!(forest.list(i).map(|child| sets[child]), seen);
+                        assert_eq!(forest.unstructured(i), seen.is_none());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_self_equation_leaves_a_free_root_in_place() {
+        let seed = Classes::new(
+            [None; 130].into_iter(),
+            &PortMap::default(),
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        let edges = (1..130).flat_map(|i| [(i, i - 1), (i - 1, i), (i, i)]);
+        let done = seed.with_leaf_edges(edges).unwrap();
+        assert!(done.shape.is_empty());
+        assert!((0..130).all(|i| done.representative(i) == 129 && done.unstructured(i)));
+        assert!(done.acyclic().is_some());
     }
 }

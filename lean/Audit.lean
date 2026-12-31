@@ -1415,6 +1415,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.LexicalPorts.bisect
 #print axioms Yulang.UnifiedInference.LexicalPorts.edit
 #print axioms Yulang.UnifiedInference.LexicalPorts.depth
+#print axioms Yulang.UnifiedInference.ConstructorCycles.tag
+#print axioms Yulang.UnifiedInference.ConstructorCycles.origin
+#print axioms Yulang.UnifiedInference.ConstructorCycles.unique
+#print axioms Yulang.UnifiedInference.ConstructorCycles.later
+#print axioms Yulang.UnifiedInference.ConstructorCycles.project
+#print axioms Yulang.UnifiedInference.ConstructorCycles.lift
+#print axioms Yulang.UnifiedInference.ConstructorCycles.exact_iff
 #print axioms Yulang.UnifiedInference.SparseInputs.tag
 #print axioms Yulang.UnifiedInference.SparseInputs.initial
 #print axioms Yulang.UnifiedInference.SparseInputs.trace

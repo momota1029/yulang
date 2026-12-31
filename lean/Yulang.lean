@@ -236,6 +236,7 @@ import Yulang.LocalBlock
 import Yulang.SequenceSupport
 import Yulang.LeafExtension
 import Yulang.ConstructorIndex
+import Yulang.ConstructorCycles
 import Yulang.ForkedNames
 import Yulang.LexicalPorts
 import Yulang.SparseInputs

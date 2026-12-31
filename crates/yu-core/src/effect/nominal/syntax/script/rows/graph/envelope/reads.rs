@@ -22,10 +22,11 @@ impl Reads {
             if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
                 continue;
             }
-            if shapes.unstructured(*source) {
+            let root = shapes.root(*source);
+            if shapes.unstructured(root) {
                 unknown = true;
             } else {
-                plan.observe(g, shapes, i, &mut equations)?;
+                plan.observe(g, shapes, root, i, &mut equations)?;
             }
         }
         if equations.is_empty() {
@@ -33,7 +34,7 @@ impl Reads {
         }
         // With no outstanding readers one ordinary close suffices.
         if !unknown {
-            shapes.close(equations, &g.spreads)?;
+            shapes.close_readers(&mut equations, |_, _, _| {})?;
             return Some(plan);
         }
         let mut waiting = Waiting::new(g, shapes);
@@ -46,23 +47,22 @@ impl Reads {
             // of a different read. Preserve the previous wave boundary.
             ready.sort_unstable();
             for i in ready.drain(..) {
-                plan.observe(g, shapes, i, &mut equations)?;
+                let root = shapes.root(g.elements[i].0);
+                plan.observe(g, shapes, root, i, &mut equations)?;
             }
         }
-        shapes.compress();
-        shapes.acyclic()?;
         Some(plan)
     }
 
     fn observe(
         &mut self,
         g: &Graph,
-        shapes: &mut shape::Classes,
+        shapes: &shape::Classes,
+        root: Id,
         i: usize,
         equations: &mut VecDeque<(Id, Id)>,
     ) -> Option<()> {
-        let (source, key, item) = &g.elements[i];
-        let root = shapes.root(*source);
+        let (_, key, item) = &g.elements[i];
         if let Some(child) = shapes.list(root) {
             self.order.push(i);
             if child != *item {
@@ -100,13 +100,12 @@ struct Waiting {
 }
 
 impl Waiting {
-    fn new(g: &Graph, shapes: &shape::Classes) -> Self {
+    fn new(g: &Graph, shapes: &mut shape::Classes) -> Self {
         let mut roots = PortMap::default();
         let mut next = vec![usize::MAX; g.elements.len()];
         for (i, (source, key, _)) in g.elements.iter().enumerate() {
-            if shapes.unstructured(*source) && key.as_ref().is_none_or(|k| k.declaration.is_none())
-            {
-                let root = shapes.representative(*source);
+            let root = shapes.root(*source);
+            if shapes.unstructured(root) && key.as_ref().is_none_or(|k| k.declaration.is_none()) {
                 if let Some((first, _)) = roots.get_mut(&root) {
                     next[i] = std::mem::replace(first, i);
                 } else {

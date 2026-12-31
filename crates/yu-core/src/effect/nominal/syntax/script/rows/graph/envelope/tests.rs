@@ -87,6 +87,30 @@ fn a_reader_can_be_woken_by_another_read_in_any_order() {
 }
 
 #[test]
+fn cycles_before_and_after_reader_resumption_both_discard_the_model() {
+    for n in 1..=12 {
+        for before in [false, true] {
+            let mut g = nested(n);
+            let list = g.elements[0].0;
+            if before {
+                g.flow(list, 0);
+            } else {
+                // Only the final observation equates the bottom item
+                // with its enclosing list, after all readers wake.
+                g.elements.last_mut().unwrap().2 = list;
+                let mut first = g.initial_shapes();
+                first
+                    .close_stream(g.pending.iter().copied(), &g.spreads)
+                    .unwrap();
+            }
+            g.elements.reverse();
+            assert!(Envelope::build(&g).is_none());
+            compare(g);
+        }
+    }
+}
+
+#[test]
 fn merging_waiters_preserves_source_order_and_unrelated_demands() {
     let mut g = Graph::default();
     let (a, b, c, d) = (g.port(), g.port(), g.port(), g.port());

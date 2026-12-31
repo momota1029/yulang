@@ -43,8 +43,10 @@ impl Envelope {
             return None;
         }
         let mut shapes = g.initial_shapes();
-        shapes.close_stream(g.pending.iter().copied(), &g.spreads)?;
+        shapes.begin_readers(g.pending.iter().copied())?;
         let reads = Reads::close(g, &mut shapes)?;
+        shapes.compress();
+        shapes.acyclic()?;
         if !g.covers_queries(&shapes) {
             return None;
         }
