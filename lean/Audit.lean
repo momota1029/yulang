@@ -2779,6 +2779,9 @@ run_cmd do
 #print axioms Yulang.DelayedOrigins.first_append
 #print axioms Yulang.DelayedOrigins.defer
 #print axioms Yulang.DelayedOrigins.expansions_exact
+#print axioms Yulang.UnifiedInference.ArgumentSites.empty
+#print axioms Yulang.UnifiedInference.ArgumentSites.lookup_exact
+#print axioms Yulang.UnifiedInference.ArgumentSites.Trace.refines
 #print axioms Yulang.ScalarCheckDAG.body_replay
 #print axioms Yulang.ScalarCheckDAG.table_replay
 #print axioms Yulang.ScalarCheckDAG.read_exact

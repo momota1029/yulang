@@ -125,14 +125,18 @@ impl<'a> Trace<'a> {
                         let mut args = Vec::new();
                         while let [a, after @ ..] = rest {
                             match a.kind() {
-                                K::MlArgument => args.push(self.project(d, &single(a).ok()?)?),
+                                K::MlArgument => args.push(self.project(
+                                    d,
+                                    &nodes.at(nodes.len() - rest.len()).single().ok()?,
+                                )?),
                                 K::CallTail => {
-                                    let supplied = Arguments::read(a).ok()?;
+                                    let supplied =
+                                        nodes.at(nodes.len() - rest.len()).arguments().ok()?;
                                     if supplied.named_end != 0 || supplied.items.is_empty() {
                                         return None;
                                     }
-                                    for (_, arg) in supplied.items {
-                                        args.push(self.project(d, &arg)?);
+                                    for (_, arg) in &supplied.items {
+                                        args.push(self.project(d, arg)?);
                                     }
                                 }
                                 _ => break,

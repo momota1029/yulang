@@ -30,7 +30,7 @@ impl Chains {
             #[cfg(test)]
             demand::SAVED.update(|n| n + 1);
             Rc::new(Chain::Application {
-                nodes: ns.iter().cloned().collect(),
+                nodes: apply::Operands::new(ns.iter().cloned().collect()),
                 primitive: Default::default(),
             })
         });
@@ -44,7 +44,7 @@ impl Chains {
 pub(super) enum Chain {
     Group(condition::SavedGroup),
     Application {
-        nodes: smallvec::SmallVec<[Node; 2]>,
+        nodes: apply::Operands,
         primitive: std::cell::OnceCell<Box<PrimitivePlan>>,
     },
 }
@@ -76,7 +76,11 @@ impl NameArgument {
     }
 
     pub(super) fn evaluate(&self, d: &mut Driver<'_>, env: &mut Env) -> Check<Data> {
-        let mut value = d.apply(env, std::slice::from_ref(&self.name), &self.chain)?;
+        let mut value = d.apply(
+            env,
+            apply::View::Plain(std::slice::from_ref(&self.name)),
+            &self.chain,
+        )?;
         d.apply_representation(env, &self.chain, &mut value);
         Ok(value.protected(env))
     }
@@ -233,7 +237,7 @@ impl Driver<'_> {
                                     n,
                                     plan.names.as_deref(),
                                 ),
-                            _ => self.apply(env, nodes, n),
+                            _ => self.apply(env, apply::View::Saved(nodes), n),
                         },
                     };
                 }
@@ -356,16 +360,16 @@ impl Driver<'_> {
         if matches!(group, Group::Operand(_)) {
             if reusable {
                 let chain = Rc::new(Chain::Application {
-                    nodes,
+                    nodes: apply::Operands::new(nodes),
                     primitive: Default::default(),
                 });
                 self.chains.insert(n, chain.clone());
                 let Chain::Application { nodes, .. } = &*chain else {
                     unreachable!()
                 };
-                return self.apply(env, nodes, n);
+                return self.apply(env, apply::View::Saved(nodes), n);
             }
-            return self.apply(env, &nodes, n);
+            return self.apply(env, apply::View::Plain(&nodes), n);
         }
         if reusable {
             // Bound the additional stack needed to save a left spine.
@@ -502,7 +506,7 @@ impl Driver<'_> {
         // Reserve only the selected operation's working space in its callee.
         match g {
             Tree::Negate(op, arg) => self.negated_group(env, site, op.borrow(), arg),
-            Tree::Operand(xs) => self.apply(env, xs.as_ref(), site),
+            Tree::Operand(xs) => self.apply(env, apply::View::Plain(xs.as_ref()), site),
             Tree::Prelude(..) | Tree::Declared { .. } => self.operator_call(env, site, g),
             Tree::Binary(Infix::Pipe, arg, callee) => self.piped_group(env, site, arg, callee),
             Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
@@ -1185,7 +1189,8 @@ impl Driver<'_> {
     // A lone identifier has neither a receiver region nor an argument
     // list. Its value, effect visibility and representation remain local
     // to this invocation, even when the grouping came from the cache.
-    fn apply(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
+    fn apply(&mut self, env: &mut Env, view: apply::View<'_>, site: &Node) -> Check<Data> {
+        let nodes = view.nodes();
         if let [first] = nodes
             && first.kind() == K::IdentifierExpression
         {
@@ -1200,7 +1205,7 @@ impl Driver<'_> {
                 .expr(env, first)
                 .and_then(|value| self.constructor_payload(env, value, &mut &[][..], site));
         }
-        self.apply_chain(env, nodes, site)
+        self.apply_chain(env, view, site)
     }
 
     fn apply_identifier(&mut self, env: &mut Env, first: &Node, site: &Node) -> Check<Data> {
@@ -1220,7 +1225,8 @@ impl Driver<'_> {
 
     // The caller stays on the stack through every argument. Join the
     // tail results before propagating their common diagnostic.
-    fn apply_chain(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
+    fn apply_chain(&mut self, env: &mut Env, view: apply::View<'_>, site: &Node) -> Check<Data> {
+        let nodes = view.nodes();
         let Some((first, rest)) = nodes.split_first() else {
             return Err(unsupported(site));
         };
@@ -1246,13 +1252,19 @@ impl Driver<'_> {
                 continue;
             }
             v = match t.kind() {
-                K::CallTail => {
+                K::CallTail | K::MlArgument | K::ColonApplicationTail => {
+                    // Only the suffix of this exact application owns a row.
+                    let arg = if rest.len() < nodes.len() && nodes[nodes.len() - rest.len()] == *t {
+                        view.at(nodes.len() - rest.len())
+                    } else {
+                        apply::Site::fresh(t)
+                    };
                     rest = &rest[1..];
-                    self.c_call(env, v, t)
-                }
-                K::MlArgument | K::ColonApplicationTail => {
-                    rest = &rest[1..];
-                    self.single_call(env, v, t)
+                    if t.kind() == K::CallTail {
+                        self.c_call_at(env, v, arg)
+                    } else {
+                        self.single_argument(env, v, arg.single()?, t)
+                    }
                 }
                 K::IndexTail => {
                     rest = &rest[1..];

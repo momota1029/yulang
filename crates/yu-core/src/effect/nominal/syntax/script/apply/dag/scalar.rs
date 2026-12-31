@@ -287,7 +287,9 @@ impl Syntax<'_> {
         match n.kind() {
             K::OperatorChain => match &*d.chains.get(n)? {
                 expression::Chain::Group(g) => self.group(d, g),
-                expression::Chain::Application { nodes, .. } => self.application(d, nodes),
+                expression::Chain::Application { nodes, .. } => {
+                    self.application(d, View::Saved(nodes))
+                }
             },
             K::IntegerLiteral | K::FloatLiteral => Some(Origin::Unknown),
             K::IdentifierExpression => {
@@ -363,7 +365,7 @@ impl Syntax<'_> {
     fn group(&mut self, d: &Driver<'_>, group: &SavedGroup) -> Option<Origin> {
         self.remaining = self.remaining.checked_sub(1)?;
         match group {
-            Tree::Operand(nodes) => self.application(d, nodes),
+            Tree::Operand(nodes) => self.application(d, View::Plain(nodes)),
             Tree::Binary(op, left, right) if op.method().is_some() => {
                 self.group(d, left)?;
                 self.group(d, right)?;
@@ -373,7 +375,8 @@ impl Syntax<'_> {
         }
     }
 
-    fn application(&mut self, d: &Driver<'_>, nodes: &[Node]) -> Option<Origin> {
+    fn application(&mut self, d: &Driver<'_>, view: View<'_>) -> Option<Origin> {
+        let nodes = view.nodes();
         let (head, tail) = nodes.split_first()?;
         // Numeric selectors from a tuple have no method dispatch. The
         // producer was checked at this shape, including every argument.
@@ -386,7 +389,7 @@ impl Syntax<'_> {
             args = rest;
         }
         let mut value = if let Some(last) = args.last() {
-            self.call(d, head, args, last)?
+            self.call(d, view, args, last)?
         } else {
             self.expr(d, head)?
         };
@@ -396,27 +399,33 @@ impl Syntax<'_> {
         Some(value)
     }
 
-    fn call(&mut self, d: &Driver<'_>, head: &Node, args: &[Node], last: &Node) -> Option<Origin> {
-        plain_identifier(head)?;
+    fn call(
+        &mut self,
+        d: &Driver<'_>,
+        view: View<'_>,
+        args: &[Node],
+        last: &Node,
+    ) -> Option<Origin> {
+        plain_identifier(view.nodes().first()?)?;
         let mut arity = 0;
         let mut origins = Vec::new();
-        for node in args {
+        for (i, node) in args.iter().enumerate() {
             match node.kind() {
                 K::MlArgument => {
-                    let value = self.expr(d, &single(node).ok()?)?;
+                    let value = self.expr(d, &view.at(i + 1).single().ok()?)?;
                     if self.inputs.is_some() {
                         origins.push(value);
                     }
                     arity += 1;
                 }
                 K::CallTail => {
-                    let supplied = Arguments::read(node).ok()?;
+                    let supplied = view.at(i + 1).arguments().ok()?;
                     if supplied.named_end != 0 || supplied.items.is_empty() {
                         return None;
                     }
                     arity += supplied.items.len();
-                    for (_, arg) in supplied.items {
-                        let value = self.expr(d, &arg)?;
+                    for (_, arg) in &supplied.items {
+                        let value = self.expr(d, arg)?;
                         if self.inputs.is_some() {
                             origins.push(value);
                         }
