@@ -158,7 +158,15 @@ fn translates_math_tokens_without_accidental_names() {
         ("x'_i+y_1z_2", "x^′_i+y_1 z_2"),
         ("x:=y=:z: =w= :v", "x:=y=:z: =w= :v"),
         ("x<=y->z!=>w||x", "x< =y- >z! = >w| |x"),
-        (r"\frac{a,b}{c}", r#"frac(a","b,c)"#),
+        (r"\frac{a,b}{c}", "frac(a comma b,c)"),
+        (
+            r"P\iff Q\implies R\impliedby S",
+            "P iff Q implies R impliedby S",
+        ),
+        (
+            r"P\Longleftrightarrow Q\Longrightarrow R\Longleftarrow S",
+            "P⟺Q⟹R⟸S",
+        ),
         (r"\frac{(a,b)}{x_{i,j}}", "frac((a,b),x_(i,j))"),
         (r"\frac{\frac{x}{y}}{z}", "frac(frac(x,y),z)"),
         (
@@ -255,7 +263,7 @@ fn nested_arguments_are_rendered_as_math_and_not_host_expressions() {
     let call = translate(r"x\sq{\sq{f(a,b)}}", false, &mut lookup).unwrap();
     assert_eq!(call.text, "x sq(sq(f(a,b)))");
     let pair = translate(r"\sq{x,y}", false, &mut lookup).unwrap();
-    assert_eq!(pair.text, r#"sq(x","y)"#);
+    assert_eq!(pair.text, "sq(x comma y)");
     for invalid in [r"\sq{x,y", r"\sq{x", r"\sq()", r#"\sq{"x"}"#, r"\sq{#1}"] {
         assert!(translate(invalid, false, &mut lookup).is_err());
     }
@@ -537,7 +545,7 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
         (r"\begin{rcases}a\\ b\end{rcases}", "rcases(a; b)"),
         (
             r"\begin{bmatrix}x,y&-1\\z&\frac12\\\end{bmatrix}",
-            r#"bmat(x","y,-1; z,frac(1,2))"#,
+            "bmat(x comma y,-1; z,frac(1,2))",
         ),
         (
             r"\begin{cases}x&x>0\\0&x\leq0\end{cases}",
@@ -608,7 +616,7 @@ fn ams_calls_are_fixed_arity_and_only_imported_when_emitted() {
         assert!(simple(&format!("\\{name}{{x}}")).is_err());
         assert_eq!(
             simple(&format!("\\{name}{{x,y}}z")).unwrap(),
-            format!(r#"{name}(x","y,z)"#),
+            format!("{name}(x comma y,z)"),
         );
         assert!(simple(&format!("\\{name}{{x,y}}")).is_err());
     }

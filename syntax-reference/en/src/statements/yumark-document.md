@@ -341,6 +341,16 @@ has the same meaning. Use `bot` and `top` for the ordinary symbols `\bot`
 and `\top`. The glyph in `$ a bot b $` has less space around it than the
 one in `$ a perp b $`.
 
+Write `$ P iff Q $` for `\iff`. The names `implies` and `impliedby` export
+as `\implies` and `\impliedby`. Each adds 5mu on both sides of the
+corresponding long double arrow. Use `arrow.l.r.double.long`,
+`arrow.r.double.long` or `arrow.l.double.long` for the arrow alone.
+
+Inside an argument, `comma` prints a math comma. For example,
+`inline(a comma b)` gives `inline` one expression and exports the comma
+as `,`. Write `$ a,b $` as usual outside an argument. A quoted `","`
+uses text punctuation.
+
 With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 `overbrace` leave 0.7ex between the expression and the brace and 0.5ex
 outside it. The default is 3pt on each side. TeX export loads `mathtools`

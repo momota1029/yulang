@@ -1029,6 +1029,15 @@ impl Output {
                 self.push("<mo lspace='0.111111em' rspace='0.333333em'>:</mo>");
                 return Ok(());
             }
+            // amsmath adds 5mu to the ordinary 5mu relation space on
+            // each side. Keep this one atom even inside a script.
+            "iff" | "implies" | "impliedby" => {
+                let arrow = yumark_math_symbol(s).ok_or_else(|| unsupported(n))?;
+                self.push("<mo lspace='0.555556em' rspace='0.555556em'>");
+                self.push(arrow.encode_utf8(&mut [0; 4]));
+                self.push("</mo>");
+                return Ok(());
+            }
             "mid" => ("mo", "∣"),
             "sum" => ("mo", "∑"),
             "product" => ("mo", "∏"),

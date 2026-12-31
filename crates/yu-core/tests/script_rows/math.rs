@@ -159,6 +159,22 @@ fn document_binding_shadows_only_after_its_definition() {
 }
 
 #[test]
+fn amsmath_arrows_and_argument_punctuation_keep_their_math_roles() {
+    let ml = output(r#"say ('$P iff Q implies R impliedby S$).mathml"#);
+    for arrow in ["⟺", "⟹", "⟸"] {
+        assert!(
+            ml.contains(&format!(
+                "<mo lspace='0.555556em' rspace='0.555556em'>{arrow}</mo>"
+            )),
+            "{ml}"
+        );
+    }
+    let ml = output(r#"say ('$frac(a comma b,c) ","$).mathml"#);
+    assert!(ml.contains("<mi>a</mi><mo>,</mo><mi>b</mi>"), "{ml}");
+    assert!(ml.contains("<mtext>,</mtext>"), "{ml}");
+}
+
+#[test]
 fn named_glyphs_and_ascii_shortcuts_match_their_printed_symbols() {
     let ascii = output(
         r#"say ('$ell^1 subset.eq bb(R) arrow.l.r.double.long alpha * bold(Gamma) bold(italic(X)) <= x <-> y <=> z perp harpoon.tr ast.op.o$).mathml"#,

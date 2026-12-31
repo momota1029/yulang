@@ -1040,6 +1040,8 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mrow class='sans'"
                 | "mrow class='infer'"
                 | "mo class='varnothing'"
+                | "mo lspace='0.111111em' rspace='0.333333em'"
+                | "mo lspace='0.555556em' rspace='0.555556em'"
                 | "mtable class='premises'"
                 | "mover accent='true'"
                 | "munder accentunder='true'"

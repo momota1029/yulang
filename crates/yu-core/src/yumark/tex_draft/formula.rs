@@ -135,7 +135,8 @@ impl<'s> Formula<'s, '_> {
     fn emit(&mut self, text: &str) {
         let out = &mut self.out.text;
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
-            || text == "colon" && out.ends_with([')', ']', '′'])
+            || matches!(text, "colon" | "iff" | "implies" | "impliedby" | "comma")
+                && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
             || out.ends_with(['-', '=']) && text == ">"
@@ -304,7 +305,7 @@ impl<'s> Formula<'s, '_> {
                 {
                     // A TeX comma in a brace-delimited argument is a
                     // literal atom, not a Yumark argument separator.
-                    self.emit("\",\"");
+                    self.emit("comma");
                     continue;
                 }
                 comma = true;

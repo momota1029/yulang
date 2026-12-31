@@ -7,6 +7,15 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     if n.has_tag_name("mi") && text == "⊥" {
         return Ok(r"\bot".into());
     }
+    if n.has_tag_name("mo") && n.has_attribute("lspace") && text != ":" {
+        return Ok(match text {
+            "⟺" => r"\iff",
+            "⟹" => r"\implies",
+            "⟸" => r"\impliedby",
+            _ => return Err("expected an implication arrow".into()),
+        }
+        .into());
+    }
     if n.has_tag_name("mo") && text == ":" {
         if n.attribute("form") == Some("infix") {
             return Ok(":".into());

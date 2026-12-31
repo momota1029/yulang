@@ -90,6 +90,14 @@ fn validate(n: Element<'_>) -> Result<(), String> {
         return fixed_delimiter(n).map(|_| ());
     }
     if tag == "mo"
+        && matches!(n.text(), Some("⟺" | "⟹" | "⟸"))
+        && n.attributes().len() == 2
+        && n.attribute("lspace") == Some("0.555556em")
+        && n.attribute("rspace") == Some("0.555556em")
+    {
+        return Ok(());
+    }
+    if tag == "mo"
         && n.text() == Some(":")
         && ((n.attributes().len() == 1 && n.attribute("form") == Some("infix"))
             || (n.attributes().len() == 2

@@ -2369,6 +2369,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mn" -> raw
             "mo" -> raw
             "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
+            "mo lspace='0.555556em' rspace='0.555556em'" -> "mo"
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
             "mrow class='sans'" -> "mrow"
@@ -2450,6 +2451,16 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
                 my id = drawing::store: "shift " + at draw.id (half(width-draw.width)) offset
                 box {id:id,width:width,up:height,down:metric(f,size,index+2),slot:slot}
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:text,cols:0,rows:0}
+        else if raw == "mo lspace='0.555556em' rspace='0.555556em'":
+            // \iff, \implies and \impliedby are relations with two
+            // explicit \; skips. Only the implicit glue goes away in
+            // scripts, or when the arrow touches a fence.
+            if not (text == any ["⟺","⟹","⟸"]): builtin::abort "expected an implication arrow"
+            my arrow = if f.tex: tex_relation f level "mo" text else: token f level "mo" text
+            my gap = std::int::div(5 * math_quad(f, level) + 9, 18)
+            my id = drawing::store: "shift " + at arrow.id gap 0
+            my b = box {id:id,width:arrow.width+2*gap,up:arrow.up,down:arrow.down,slot:(-1)}
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"rel",mark:text,cols:0,rows:0}
         else if raw == "mo lspace='0.111111em' rspace='0.333333em'":
             // Unlike ordinary relation glue the skips in \colon survive
             // even in scripts, at the start, or next to a closing fence.

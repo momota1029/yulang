@@ -351,6 +351,15 @@ AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は Te
 `⊥` を直接書いても同じ意味になる。単独の記号 `\bot` と `\top` には `bot` と `top` を使う。
 たとえば `$ a bot b $` と `$ a perp b $` は記号の形が同じでも組版時の間隔が異なる。
 
+`$ P iff Q $`の`iff`は`\iff`、`implies`と`impliedby`はそれぞれ`\implies`と`\impliedby`に対応する。
+どれも長い二重矢印の左右に5muずつ空きを加える。
+矢印だけを置くときは`arrow.l.r.double.long`、`arrow.r.double.long`、`arrow.l.double.long`を使う。
+
+引数の中で数式のコンマを打つには`comma`と書く。
+たとえば`inline(a comma b)`は`inline`に式を1つ渡し、TeXにはコンマを`,`で書き出す。
+引数の外では従来どおり`$ a,b $`と書ける。
+`","`と引用符で囲むと本文用のコンマになる。
+
 `amsart(mathtools=true, manuscript::get())` は、`underbrace` と `overbrace`
 の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
 指定した場合は、TeX に書き出すときにも `mathtools` を読み込む。
