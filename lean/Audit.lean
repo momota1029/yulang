@@ -1494,6 +1494,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.DirectStages.recover
 #print axioms Yulang.UnifiedInference.DirectStages.budget
 #print axioms Yulang.UnifiedInference.DirectStages.offset
+#print axioms Yulang.UnifiedInference.DirectStages.logical_get
+#print axioms Yulang.UnifiedInference.DirectStages.physical_eq
+#print axioms Yulang.UnifiedInference.DirectStages.physical_logical
+#print axioms Yulang.UnifiedInference.DirectStages.logical_physical
+#print axioms Yulang.UnifiedInference.DirectStages.hole_get
+#print axioms Yulang.UnifiedInference.DirectStages.pending
+#print axioms Yulang.UnifiedInference.DirectStages.fork
 #print axioms Yulang.JoinOrder.logical_injective
 #print axioms Yulang.JoinOrder.groups_map
 #print axioms Yulang.JoinOrder.scan_exact

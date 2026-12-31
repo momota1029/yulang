@@ -245,6 +245,7 @@ import Yulang.MixedProduct
 import Yulang.SymbolicOpening
 import Yulang.DirectArrow
 import Yulang.DirectStages
+import Yulang.DirectStageRank
 import Yulang.JoinOrder
 import Yulang.PortFlags
 import Yulang.ProjectionSupport
