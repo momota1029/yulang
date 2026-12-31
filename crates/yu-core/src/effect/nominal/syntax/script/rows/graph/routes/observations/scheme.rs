@@ -34,7 +34,8 @@ pub(in super::super::super) fn project(
         tails.sort_unstable_by_key(|&(i, _)| i);
         let original = g.replay.as_ref().and_then(|r| r.original.as_deref());
         let mut order = Vec::new();
-        visit(row, |i| original.map_or(&g.rows[i], |rs| &rs[i]), |i| order.push(i));
+        let inputs = |i: Id| original.map_or(&g.rows[i], |rs| &rs[i]);
+        visit(row, inputs, |i| order.push(i));
         let forwarded = raw::forwarded(g);
         let mut ops = Vec::new();
         let mut modes = Vec::new();
@@ -62,7 +63,13 @@ pub(in super::super::super) fn project(
             lines.cover("idle condensation", row != root && !modes.is_empty());
             assert!(g.visible.is_empty() && g.operations.is_empty());
             assert!(g.grants.is_empty() && g.opened.is_empty() && g.families.is_none());
-            let incoming: Vec<_> = original.iter().enumerate().filter(|(_, xs)| !xs.is_empty()).collect();
+            // Serialize the very relation used by visit. When no SCC
+            // snapshot was needed, the original rows are still live.
+            let len = original.map_or(g.rows.len(), |rs| rs.len());
+            let incoming: Vec<_> = (0..len)
+                .map(|i| (i, inputs(i)))
+                .filter(|(_, xs)| !xs.is_empty())
+                .collect();
             lines.insert(format!("Yulang.ProjectedFlow.idle {incoming:?} {view} = true"));
         }
     });
