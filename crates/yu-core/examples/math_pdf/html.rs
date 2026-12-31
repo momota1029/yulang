@@ -1057,6 +1057,10 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mo fence='false'"
                 | "mo fence='true' stretchy='true'"
                 | "mo separator='true' stretchy='true' lspace='0em' rspace='0em'"
+                | "mo minsize='1.2em' maxsize='1.2em'"
+                | "mo minsize='1.8em' maxsize='1.8em'"
+                | "mo minsize='2.4em' maxsize='2.4em'"
+                | "mo minsize='3em' maxsize='3em'"
                 | "mo class='brace' stretchy='true'"
                 | "mo class='wide' stretchy='true'"
                 | "mi mathvariant='script'"
@@ -1077,6 +1081,10 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "msubsup"
                 | "mrow displaystyle='true' scriptlevel='0'"
                 | "mrow displaystyle='false' scriptlevel='0'"
+                | "mrow displaystyle='false' scriptlevel='1'"
+                | "mrow displaystyle='false' scriptlevel='2'"
+                | "menclose notation='box'"
+                | "menclose notation='updiagonalstrike'"
                 | "mfrac linethickness='0'"
                 | "mfrac"
                 | "msqrt"
@@ -1266,6 +1274,24 @@ fn ordinary_bars_and_middle_delimiters_keep_their_generated_attributes() {
     assert!(validate(&group.replace("0em", "1em")).is_err());
     assert!(validate(&group.replace("fence=", "title='x' fence=")).is_err());
     assert!(validate(&group.replace("separator=", "style='x' separator=")).is_err());
+}
+
+#[test]
+fn sized_delimiters_and_enclosed_scripts_accept_only_template_forms() {
+    for size in ["1.2em", "1.8em", "2.4em", "3em"] {
+        let bar = format!("<mo minsize='{size}' maxsize='{size}'>∣</mo>");
+        assert!(validate(&bar).is_ok());
+        assert!(validate(&bar.replacen(size, "1em", 1)).is_err());
+    }
+    let group = concat!(
+        "<menclose notation='box'><mrow displaystyle='false' scriptlevel='1'>",
+        "<menclose notation='updiagonalstrike'><mi>x</mi></menclose>",
+        "</mrow></menclose>"
+    );
+    assert!(validate(group).is_ok());
+    assert!(validate(&group.replace("level='1'", "level='2'")).is_ok());
+    assert!(validate(&group.replace("level='1'", "level='3'")).is_err());
+    assert!(validate(&group.replace("box", "box' style='x")).is_err());
 }
 
 #[test]
