@@ -4,6 +4,7 @@
 //! the unmodified instruction stream with the original arguments.
 use super::*;
 use value::Components;
+mod fold;
 mod plan;
 #[cfg(test)]
 mod tests;
@@ -30,13 +31,14 @@ enum Choice {
         yes: u8,
         no: u8,
     },
-    Child {
-        ctor: u32,
-        index: u8,
-        edge: Edge,
-    },
-    Keep,
+    Finish(Step),
     Miss,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Child { ctor: u32, index: u8, edge: Edge },
+    Keep,
 }
 
 struct Parent {
@@ -121,34 +123,73 @@ fn free_tag(p: &Program, id: u32, root: u32) -> Option<u32> {
 
 // A base arm has no bindings. Its constructor can contain either
 // parameter and nullary tags built by this arm, in operand order.
-fn base(p: &Program, mut pc: usize, root: u32, params: [&V; 2]) -> Option<V> {
-    let mut tags = SmallVec::<[V; 4]>::new();
+fn base(
+    p: &Program,
+    mut pc: usize,
+    root: u32,
+    params: [&V; 2],
+    tags: &mut SmallVec<[(u32, V); 4]>,
+) -> Option<V> {
+    let mut count = 0;
     while let Some(&Instr::Tag(dst, k, None)) = p.code.get(pc) {
-        if tags.len() == 4 || dst as usize != 3 + tags.len() {
+        if count == 4 || dst as usize != 3 + count {
             return None;
         }
-        tags.push(V::tagged(p.tags[k as usize].clone(), None));
+        // A repeated base case can share its immutable nullary values.
+        // Never read a stale slot from a different branch.
+        if tags.get(count).is_none_or(|(tag, _)| *tag != k) {
+            tags.truncate(count);
+            tags.push((k, V::tagged(p.tags[k as usize].clone(), None)));
+        }
+        count += 1;
         pc += 1;
     }
     let read = |s| match local(s)? {
         1 => Some(params[0].clone()),
         2 => Some(params[1].clone()),
-        i => tags.get(i.checked_sub(3)? as usize).cloned(),
+        i => tags[..count]
+            .get(i.checked_sub(3)? as usize)
+            .map(|(_, v)| v.clone()),
     };
     if let Some(&Instr::Return(src)) = p.code.get(pc) {
         return read(src);
     }
     let (ctor, args) = constructor(p, pc)?;
     let tag = free_tag(p, ctor, root)?;
-    let values = args
-        .iter()
-        .copied()
-        .map(read)
-        .collect::<Option<Components>>()?;
+    let mut values = Components::with_capacity(args.len());
+    for &src in args {
+        values.push(read(src)?);
+    }
     Some(V::tagged(
         p.tags[tag as usize].clone(),
         Some(V::components(values)),
     ))
+}
+
+// None rejects the path. A successful choice either keeps this
+// subtree or selects a single child and a constructor for its parent.
+fn choose(choices: &[Choice], fields: &[V], key: &V) -> Option<Step> {
+    let read = |i: u8| if i == 0 { key } else { &fields[i as usize - 1] };
+    let mut pc = 0;
+    loop {
+        match choices[pc] {
+            Choice::Compare {
+                lhs,
+                rhs,
+                test,
+                yes,
+                no,
+            } => {
+                let cmp = match (read(lhs), read(rhs)) {
+                    (V::Small(a), V::Small(b)) => a.cmp(b),
+                    (x, y) => x.text().ok()?.cmp(y.text().ok()?),
+                };
+                pc = if cmp == test { yes } else { no } as usize;
+            }
+            Choice::Finish(step) => return Some(step),
+            Choice::Miss => return None,
+        }
+    }
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
@@ -166,7 +207,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut caller = self.calls.last().map(|r| r.root);
         let mut mode = mode;
         let mut path = SmallVec::new();
-        let result = 'path: loop {
+        let result = loop {
             let V::Variant(label, false) = t else {
                 return None;
             };
@@ -179,7 +220,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let (fields, choices) = match arm {
                 Arm::Base(pc) => {
                     let params = if tree == 1 { [t, key] } else { [key, t] };
-                    break base(p, *pc, root, params)?;
+                    break base(p, *pc, root, params, &mut SmallVec::new())?;
                 }
                 Arm::Node { width, choices } => {
                     let V::Tuple(fields, false) = label.1.as_ref()? else {
@@ -192,27 +233,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Arm::Miss => return None,
             };
-            let read = |i: u8| if i == 0 { key } else { &fields[i as usize - 1] };
-            let mut pc = 0;
-            let (ctor, index, edge) = loop {
-                match choices[pc] {
-                    Choice::Compare {
-                        lhs,
-                        rhs,
-                        test,
-                        yes,
-                        no,
-                    } => {
-                        let cmp = match (read(lhs), read(rhs)) {
-                            (V::Small(a), V::Small(b)) => a.cmp(b),
-                            (x, y) => x.text().ok()?.cmp(y.text().ok()?),
-                        };
-                        pc = if cmp == test { yes } else { no } as usize;
-                    }
-                    Choice::Child { ctor, index, edge } => break (ctor, index, edge),
-                    Choice::Keep => break 'path t.clone(),
-                    Choice::Miss => return None,
-                }
+            let Step::Child { ctor, index, edge } = choose(choices, fields, key)? else {
+                break t.clone();
             };
             if path.len() >= 256 {
                 return None;

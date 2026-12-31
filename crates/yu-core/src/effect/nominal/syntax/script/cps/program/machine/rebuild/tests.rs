@@ -10,6 +10,10 @@ my walk(t:tree,h:int):int = case t:
 "#;
 
 fn check(src: &str, n: usize) {
+    check_counts(src, Some(n), 0);
+}
+
+fn check_counts(src: &str, singles: Option<usize>, folds: usize) {
     let lib = Prelude::standard().unwrap();
     let (script, p) = lib.compile_cps_at(src.into(), None).unwrap();
     let mut expected = Vec::new();
@@ -23,7 +27,10 @@ fn check(src: &str, n: usize) {
     let mut t = Report::default();
     let actual = execute::<false>(&p.0, 65536, &mut t, None).unwrap();
     assert_eq!(expected, actual);
-    assert_eq!(t.rebuilt, n);
+    assert_eq!(t.tree_folds, folds, "{src}");
+    if let Some(n) = singles {
+        assert_eq!(t.rebuilt, n);
+    }
     for d in [0, 1, 2, 3, 4, 7, 12, 27, 512] {
         assert_eq!(p.run(d), p.observe(d).map(|r| r.0), "{d}");
     }
@@ -31,7 +38,7 @@ fn check(src: &str, n: usize) {
 
 #[test]
 fn a_shared_path_survives_a_duplicate_and_both_directions() {
-    check(
+    check_counts(
         &format!(
             r#"{TREE}
 my build n = (0..<n).fold tree::leaf: \t i -> add(t, std::int::mod (i*71) 97)
@@ -40,7 +47,8 @@ my b = add(a,111)
 my c = add(a,-1)
 say: (walk(a,7),walk(b,7),walk(c,7),walk(add(a,55),7))"#
         ),
-        176,
+        Some(3),
+        1,
     );
 }
 
@@ -116,4 +124,76 @@ fn the_path_plan_is_derived_again_after_loading() {
     assert!(!cached(&restored));
     assert_eq!(restored.run(65536).unwrap(), expected);
     assert!(cached(&restored));
+}
+
+#[test]
+fn direct_reducer_reuses_a_shared_seed_in_both_directions() {
+    check_counts(
+        &format!(
+            r#"{TREE}
+my seed = [7,3,1,11,2].fold tree::leaf add
+my left = [1,2,0,3,4,5].fold seed add
+my right = [13,9,8,12,8,7].fold seed add
+say: (walk(seed,7),walk(left,7),walk(right,7))"#
+        ),
+        Some(0),
+        3,
+    );
+}
+
+#[test]
+fn a_computed_key_can_precede_the_tree_argument() {
+    let src = TREE
+        .replace("add(t: tree, k: int)", "add(k: int, t: tree)")
+        .replace("add(l, k)", "add(k, l)")
+        .replace("add(r, k)", "add(k, r)");
+    check_counts(
+        &format!(
+            r#"{src}
+my build (m:int) = [(7,5),(1,3),(8,4),(2,1),(2,0)].fold tree::leaf \t (i,j) -> add(i*m+j,t)
+say: (walk(build 2,7),walk(build 17,7))"#
+        ),
+        Some(0),
+        2,
+    );
+}
+
+#[test]
+fn late_effect_or_overflow_replays_the_original_fold() {
+    let src = TREE.replace(
+        "tree::node(add(l, k), v, r)",
+        "{say k; tree::node(add(l,k),v,r)}",
+    );
+    check_counts(
+        &format!(
+            r#"{src}
+my seed = add(tree::leaf,4)
+my result = [6,7,8,9,1,0].fold seed add
+say: (walk(seed,7),walk(result,7))"#
+        ),
+        None,
+        0,
+    );
+    check_counts(
+        &format!(
+            r#"{TREE}
+my result = [3,2,1,4,2000000000].fold tree::leaf \t i -> add(t, i*i*i)
+say: walk(result,7)"#
+        ),
+        None,
+        0,
+    );
+}
+
+#[test]
+fn text_keys_keep_the_first_value_on_a_tie() {
+    let src = TREE.split("my walk").next().unwrap().replace("int", "str");
+    check_counts(
+        &format!(
+            r#"{src}
+say: ["z","あ","a","λ","z","b"].fold tree::leaf add"#
+        ),
+        Some(0),
+        1,
+    );
 }

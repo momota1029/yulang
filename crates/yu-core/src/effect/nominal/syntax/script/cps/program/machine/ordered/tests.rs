@@ -14,7 +14,7 @@ fn compare(src: &str, fast: usize) {
     let mut t = Report::default();
     let actual = execute::<false>(&p.0, 65536, &mut t, None).unwrap();
     assert_eq!(expected, actual);
-    assert_eq!(t.ordered_folds, fast, "{src}");
+    assert_eq!(t.tree_folds, fast, "{src}");
     for d in [0, 1, 2, 3, 5, 10, 12, 13, 14, 15, 16, 17, 18, 24, 33] {
         assert_eq!(p.run(d), p.observe(d).map(|r| r.0), "{d}");
     }

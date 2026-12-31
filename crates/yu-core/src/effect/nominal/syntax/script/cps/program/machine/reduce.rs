@@ -27,11 +27,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && !self.debugging
             && matches!(self.regs[dst], V::Struct(_, true) | V::Variant(_, false))
             && matches!(self.regs[self.base + position as usize], V::Small(0))
-            && let Some(result) = self.ordered_fold(&callee, sequence, &self.regs[dst])
+            && let Some(result) = self.tree_fold(&callee, sequence, &self.regs[dst])
         {
             #[cfg(test)]
             {
-                self.report.ordered_folds += 1;
+                self.report.tree_folds += 1;
             }
             self.regs[dst] = result;
             self.pc = exit;

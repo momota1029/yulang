@@ -1,12 +1,12 @@
 //! Keep a private root until the entire reduction succeeds. Nodes on
 //! paths shared with older maps become private on their first write.
-use super::lower::{Action, Bank, Code, Input, Op, Plan};
+use super::lower::{Action, Bank, Plan, evaluate};
 use super::*;
 
 mod builder;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(in super::super) fn ordered_fold(&self, callee: &V, seq: Src, seed: &V) -> Option<V> {
+    pub(in super::super) fn tree_fold(&self, callee: &V, seq: Src, seed: &V) -> Option<V> {
         let p = self.p;
         let (id, up) = match callee {
             V::Function(id) => (*id, &[][..]),
@@ -27,7 +27,33 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return None;
         }
-        let plan = Plan::lower(p, f.pc, up)?;
+        let source = self.read(seq).ok()?;
+        let range = if matches!(source, V::Range(_)) {
+            let (batch::Source::Range(first), len) = batch::Source::from(&source)? else {
+                return None;
+            };
+            Some((first, len))
+        } else {
+            None
+        };
+        let len = match range {
+            Some((_, n)) => n,
+            None if source.is_list() => source.len().ok()?,
+            _ => return None,
+        };
+        if !(4..=lanes::MAX_CELLS).contains(&len) {
+            return None;
+        }
+        let mut items = (0..len).map(|i| match range {
+            Some((first, _)) => first.checked_add(i as i64).map(V::Small),
+            None => source.at(i).ok(),
+        });
+        let Some(plan) = Plan::lower(p, f.pc, up) else {
+            if matches!(seed, V::Variant(_, false)) {
+                return self.rebuild_fold(id, up, seed, items);
+            }
+            return None;
+        };
         let (map, less, root) = match (plan.map.op, seed) {
             (MapOp::Put, V::Variant(_, false)) => (None, up.first()?, seed),
             (MapOp::Get { .. } | MapOp::Insert, V::Struct(m, true)) => {
@@ -50,33 +76,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             CallMode::default(),
         );
         let budget = walk_budget(self.depth, self.used.checked_add(cost)?)?;
-        let source = self.read(seq).ok()?;
-        let range = if matches!(source, V::Range(_)) {
-            let (batch::Source::Range(first), len) = batch::Source::from(&source)? else {
-                return None;
-            };
-            Some((first, len))
-        } else {
-            None
-        };
-        let len = match range {
-            Some((_, n)) => n,
-            None if source.is_list() => source.len().ok()?,
-            _ => return None,
-        };
-        if !(4..=lanes::MAX_CELLS).contains(&len) {
-            return None;
-        }
         let mut result = root.clone();
         let mut slots = Bank::default();
-        let mut indices = 0..len;
-        while !indices.is_empty() {
+        while items.len() != 0 {
             let mut tree = builder::Builder::new(&layout, &result);
-            for i in indices.by_ref() {
-                let item = match range {
-                    Some((first, _)) => V::Small(first.checked_add(i as i64)?),
-                    None => source.at(i).ok()?,
-                };
+            for item in items.by_ref() {
+                let item = item?;
                 if item.mobile()
                     || plan.pair && !matches!(&item,V::Tuple(fields,false) if fields.len()==2)
                 {
@@ -116,35 +121,4 @@ impl Plan {
         };
         input.read(slots, item, old)
     }
-}
-
-impl Input {
-    fn read(self, bank: &Bank, item: &V, old: Option<&V>) -> Option<V> {
-        match self {
-            Self::Item => Some(item.clone()),
-            Self::Field(i) => item.at(i).ok(),
-            Self::Old => old.cloned(),
-            Self::Number(x) => Some(V::Small(x)),
-            Self::Result(i) => Some(V::Small(bank[i])),
-        }
-    }
-}
-
-// Evaluate even unused instructions. A non-integer, overflow or zero
-// denominator must return to the original program before publication.
-fn evaluate(code: &Code, offset: usize, bank: &mut Bank, item: &V, old: Option<&V>) -> Option<()> {
-    for (i, &(op, a, b)) in code.iter().enumerate() {
-        let (V::Small(x), V::Small(y)) = (a.read(bank, item, old)?, b.read(bank, item, old)?)
-        else {
-            return None;
-        };
-        bank[offset + i] = match op {
-            Op::Binary(Arithmetic::Add) => x.checked_add(y)?,
-            Op::Binary(Arithmetic::Sub) => x.checked_sub(y)?,
-            Op::Binary(Arithmetic::Mul) => x.checked_mul(y)?,
-            Op::Division(div) => div.checked(x, y)?,
-            _ => return None,
-        };
-    }
-    Some(())
 }

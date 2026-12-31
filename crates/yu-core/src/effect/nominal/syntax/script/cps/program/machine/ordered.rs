@@ -7,6 +7,7 @@ use std::cmp::Ordering::{self, Equal};
 
 mod fold;
 mod lower;
+pub(super) use lower::Key;
 #[cfg(test)]
 mod tests;
 
