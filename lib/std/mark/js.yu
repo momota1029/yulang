@@ -827,7 +827,8 @@ my runin_title name {numbered = true, toc_title = "", bookmark = -1, bookmark_ti
         phrase {items:heading_bookmark bookmark bookmark_title + original.items,}
     else:
         my top = name == "paragraph"
-        my start = cue (if top: "runin-title" else: "noindent-title")
+        my kind = if top: "runin-title" else: "noindent-title"
+        my start = cue (if numbered: kind else: kind+"-star")
         // jsclasses selects Gothic and sans serif while reading the title.
         // The gap and the text that follows use the enclosing paragraph font.
         my face = change current() {fonts:faces(heavy=1,10),}

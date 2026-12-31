@@ -600,13 +600,23 @@ def check_heading_break(root, tool):
 
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
+    # Starred run-in titles have no intervening TOC write before the
+    # full-width skip. Check both sides of the punctuation boundary.
+    tex = tex.replace(r"\end{document}", r"""\paragraph*{結論．}次の文章。
+\subparagraph*{補足，}別の文章。
+\end{document}""")
+    yu += r"""
+\paragraph_title(numbered=false)[結論．]次の文章。
+
+\subparagraph_title(numbered=false)[補足，]別の文章。
+"""
     label = r"(\alph*)"
     if upright:
         label = r"\textup{" + label + "}"
         tex = tex.replace(r"(\alph*)", label)
         yu = yu.replace('label="(a)"', 'label="(a)", upright=true')
     rows_tex, _, export = typeset(root, tool, yu, tex)
-    if len(rows_tex) != 11 or export.count("label=" + label + ",") != 2:
+    if len(rows_tex) != 13 or export.count("label=" + label + ",") != 2:
         raise ValueError((rows_tex, export))
     if r"\begin{lemma}[最小性と支配]\label{min}" not in export:
         raise ValueError(export)

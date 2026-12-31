@@ -5405,6 +5405,9 @@ my point_paragraph_end(items: list span, start: int) =
         last
     $end
 
+my runin_layout(name: str) =
+    name == any ["runin-title","runin-title-star","noindent-title","noindent-title-star"]
+
 // A jsclasses paragraph title can stand on its own source line. TeX
 // delays it until ordinary prose starts, so intervening vertical controls
 // belong to the same block as the title. Never join two headings, a
@@ -5413,7 +5416,7 @@ my pending_title(items: list span, start: int) =
     my first = first_item items start
     my $after = 0
     my $end = 0
-    if first.kind == "statement-end" and first.target.family == "layout" and first.target.name == any ["runin-title","noindent-title"]:
+    if first.kind == "statement-end" and first.target.family == "layout" and runin_layout first.target.name:
         for j in (start+1)..<(builtin::length items):
             my p = items[j]
             if p.kind == "enter" or p.kind == "leave": next
@@ -5719,7 +5722,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         if kind == "paragraph" or kind == "whole": &in_heading = false
         else if is_heading kind: &in_heading = true
         else if kind == "statement-end" and target_family == "layout":
-            if target_name == any ["runin-title","noindent-title"]: &in_runin = true
+            if runin_layout target_name: &in_runin = true
             if target_name == "end-bookmark": &in_heading = false
             else if target_name.starts_with "inline-bookmark ": &in_heading = true
         else if $in_heading and kind == "inline" and not web:

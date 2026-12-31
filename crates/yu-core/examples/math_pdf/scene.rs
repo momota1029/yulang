@@ -768,7 +768,13 @@ impl Scene {
                 } else {
                     layout.description_term(index, end);
                 }
-            } else if matches!(line, "layout runin-title" | "layout noindent-title") {
+            } else if let Some(kind) = match line {
+                "layout runin-title" => Some("runin"),
+                "layout runin-title-star" => Some("runin-star"),
+                "layout noindent-title" => Some("noindent"),
+                "layout noindent-title-star" => Some("noindent-star"),
+                _ => None,
+            } {
                 // An inline title follows the paragraph start. The older
                 // standalone runin and noindent controls precede it.
                 let index = paragraphs
@@ -776,11 +782,6 @@ impl Scene {
                     .checked_sub(1)
                     .filter(|_| open)
                     .ok_or_else(|| fail("run-in title outside a paragraph"))?;
-                let kind = if line == "layout runin-title" {
-                    "runin"
-                } else {
-                    "noindent"
-                };
                 layout.record(index, kind).map_err(fail)?;
             } else if line.starts_with("layout link-colors ")
                 || line.starts_with("layout ref-name ")

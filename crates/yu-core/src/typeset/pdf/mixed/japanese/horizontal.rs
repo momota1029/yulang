@@ -1176,24 +1176,24 @@ pub(in super::super) fn layout(
             } else {
                 (prev, class)
             };
+            let runin_gap = p.composition.runin_end > 0
+                && item.text_range.start == p.composition.runin_end
+                && &p.text[item.text_range.clone()] == "　";
             // amsthm inserts an empty box before its nonbreaking fill.
             // The preceding punctuation is at the end of that text run,
             // with no extra JFM half-space before the fill.
             let before_skip = match run.content {
                 Content::Glue(k) => !(p.glues[k].keep && p.glues[k].stretch.limit.is_none()),
-                // The end of a jsclasses run-in heading preserves
-                // the final punctuation's JFM bearing before the
-                // \write and 1zw skip. The body starts a fresh run.
-                _ => {
-                    right == Space
-                        || p.composition.runin_end > 0
-                            && item.text_range.start == p.composition.runin_end
-                            && &p.text[item.text_range.clone()] == "　"
-                }
+                _ => right == Space || runin_gap,
             };
             let after_skip = i > 0
                 && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);
-            if mincho
+            // In jsclasses a numbered heading has a \write before the
+            // 1zw skip. A starred heading ends directly at the skip, so
+            // no extra JFM bearing follows its final punctuation.
+            if runin_gap && p.composition.starred && matches!(left, Dot | Close | Mid) {
+                SpaceBox::default()
+            } else if mincho
                 && let Some(glue) =
                     mincho::glue(prev_cell, cell, left, right, before_skip, after_skip, zw)
             {
