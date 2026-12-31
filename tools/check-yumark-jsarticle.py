@@ -1320,6 +1320,62 @@ def check_article_sizes(root, tool):
                 raise ValueError((size, spread, name, expected, actual))
 
 
+def check_article_title_shrink(root, tool):
+    # With no paragraph glue, only the closing center in \maketitle
+    # can shrink enough to fit the second line on this short page.
+    if not shutil.which("xelatex"):
+        return
+    tex = r"""\documentclass[11pt,a4paper]{article}
+\usepackage[left=25mm,right=25mm,top=25mm,textheight=57mm]{geometry}
+\usepackage{fontspec}
+\setlength{\parskip}{0pt}
+\title{Simple title}
+\author{A. Author}
+\date{April 20}
+\begin{document}
+\maketitle
+First.
+
+Second.
+
+Third.
+
+Fourth.
+\end{document}
+"""
+    yu = YU.split("jsarticle(")[0] + r"""xearticle(size=11, stock="a4", margin=25, height=57, parskip=0, english=true, manuscript::get())
+...
+
+\title: Simple title
+
+\author: A. Author
+
+\date: April 20
+
+First.
+
+Second.
+
+Third.
+
+Fourth.
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+
+    def signals(stem):
+        return [(p, y, s) for p, y, s in rows(root, stem + ".pdf")
+                if s in ("First.", "Second.", "Third.", "Fourth.")]
+
+    a, b = signals("original"), signals("native")
+    if ([p for p, _, _ in a] != [0, 0, 1, 1] or len(b) != 4
+            or any(p != q or abs(y - z) > .05 or s != t
+                   for (p, y, s), (q, z, t) in zip(a, b))):
+        raise ValueError((a, b))
+
+
 def check_article_front(root, tool):
     # A date closes at normalsize even though its glyphs are large.
     # With no date the author's tabular strut can touch the abstract.
@@ -3207,6 +3263,7 @@ def main():
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_front(Path(folder), str(Path(tool).resolve()))
+        check_article_title_shrink(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_statement_hyphens(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

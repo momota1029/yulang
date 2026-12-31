@@ -1873,6 +1873,22 @@ impl PageStyle {
                             } else {
                                 (0., 0.)
                             };
+                            // \@maketitle closes a center in vertical mode.
+                            // Its \topsep + \partopsep precedes the fixed
+                            // 1.5em skip and can shrink independently of
+                            // any heading or list that follows the title.
+                            let (plus, minus) = if matches!(b, Title | Subtitle | Author | Date)
+                                && !matches!(a, Title | Subtitle | Author | Date)
+                            {
+                                let (grow, shrink) = match self.xe {
+                                    11 => (4., 6.),
+                                    12 => (6., 8.),
+                                    _ => (3., 5.),
+                                };
+                                (plus + grow * PT, minus + shrink * PT)
+                            } else {
+                                (plus, minus)
+                            };
                             if !r.table.as_ref().is_some_and(|t| t.continuation) {
                                 skip = (r.baseline - prev.baseline)
                                     .saturating_sub(prev.down + r.up)
