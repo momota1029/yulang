@@ -267,12 +267,8 @@ impl Call {
                     let fields = c.record_fields(&r, d)?;
                     if self.args.is_empty()
                         && let Src::Function(id) = self.f
-                        && let Some(entry) = c.constructor_fields(id, &fields)
+                        && let Some((entry, values)) = c.constructor_fields(id, &fields)
                     {
-                        let values = fields
-                            .iter()
-                            .map(|(_, x)| *x)
-                            .collect::<SmallVec<[Src; 4]>>();
                         self.f = c.call(dst, Src::Function(entry), &values);
                         self.known = None;
                         return Ok(());
