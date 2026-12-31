@@ -116,3 +116,27 @@ say: choose: run ()"#,
     );
     assert_eq!(report.resumes, 2);
 }
+
+#[test]
+fn short_columns_preserve_both_uniforms_and_the_order_of_subtraction() {
+    for n in [1, 15, 16, 17, 255, 256, 257] {
+        let sum = (1..=n as i64).fold(7, |s, x| 10 - (x * 3 + 1) - s);
+        let report = check(
+            &format!("say: (1..{n}).fold 7: \\s x -> 10-(x*3+1)-s"),
+            &format!("{sum}\n"),
+        );
+        assert_eq!(report.batch_elements, n);
+    }
+}
+
+#[test]
+fn overflow_discards_the_unfinished_short_block() {
+    let report = check(
+        r#"my base = 9223372036854775805
+say: (0..<4).map: \i -> base+i
+say: (1..3).fold base: \s i -> s+i"#,
+        "[9223372036854775805, 9223372036854775806, 9223372036854775807, 9223372036854775808]\n\
+         9223372036854775811\n",
+    );
+    assert_eq!((report.batch_elements, report.batch_fallbacks), (0, 2));
+}

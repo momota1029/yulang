@@ -6,7 +6,8 @@ use std::collections::VecDeque;
 use value::Sequence;
 
 const WIDTH: usize = 256;
-type Block = [i64; WIDTH];
+const SHORT: usize = 16;
+const COLUMNS: usize = 4;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn batch(&mut self, plan: &Plan) -> Run<()> {
@@ -38,18 +39,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return self.numeric_columns(plan.destination, len);
         };
         let mut mapped = Vec::new();
-        let mut blocks = vec![[0; WIDTH]; plan.ops.len() + 1];
+        // A short input fits in a single block. Use the same checked
+        // operations with smaller columns and no heap scratch space.
+        // Never split a full block: its commit boundary is observable
+        // on overflow, when Step resumes at the first uncommitted row.
         let mut done = 0;
-        while done < len {
-            let size = WIDTH.min(len - done);
-            if input.fill(done, &mut blocks[0][..size]).is_none() {
-                break;
+        if len <= SHORT && plan.ops.len() < COLUMNS {
+            let mut blocks = [[0; SHORT]; COLUMNS];
+            if input.fill(0, &mut blocks[0][..len]).is_some()
+                && let Some(result) = self.calculate(plan, &mut blocks, acc, len, &mut mapped)
+            {
+                acc = result;
+                done = len;
             }
-            let Some(result) = self.calculate(plan, &mut blocks, acc, size, &mut mapped) else {
-                break;
-            };
-            acc = result;
-            done += size;
+        } else {
+            let mut blocks = vec![[0; WIDTH]; plan.ops.len() + 1];
+            while done < len {
+                let size = WIDTH.min(len - done);
+                if input.fill(done, &mut blocks[0][..size]).is_none() {
+                    break;
+                }
+                let Some(result) = self.calculate(plan, &mut blocks, acc, size, &mut mapped) else {
+                    break;
+                };
+                acc = result;
+                done += size;
+            }
         }
         if TRACE {
             self.report.batch_elements += done;
@@ -93,16 +108,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
-    fn calculate(
+    fn calculate<const N: usize>(
         &self,
         plan: &Plan,
-        blocks: &mut [Block],
+        blocks: &mut [[i64; N]],
         acc: i64,
         size: usize,
         mapped: &mut Vec<i64>,
     ) -> Option<i64> {
-        let mut a = [0; WIDTH];
-        let mut b = [0; WIDTH];
+        let mut a = [0; N];
+        let mut b = [0; N];
         for (i, &Op(op, x, y)) in plan.ops.iter().enumerate() {
             let (sources, target) = blocks.split_at_mut(i + 1);
             let left = self.column(sources, &mut a, x, size)?;
@@ -132,10 +147,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
-    fn column<'a>(
+    fn column<'a, const N: usize>(
         &self,
-        columns: &'a [Block],
-        fill: &'a mut Block,
+        columns: &'a [[i64; N]],
+        fill: &'a mut [i64; N],
         x: Input,
         n: usize,
     ) -> Option<&'a [i64]> {
