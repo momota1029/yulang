@@ -29,12 +29,18 @@ impl Projection {
     // Code.substitution. The same fold composes a child, supplies the
     // actual values, or tracks the origin of a private scalar result.
     pub(super) fn apply<T: Clone>(&self, input: &[T], mut pack: impl FnMut(Vec<T>) -> T) -> T {
-        let mut rows = Vec::with_capacity(self.rows.len());
-        for fields in &self.rows {
-            let value = pack(fields.iter().map(|slot| slot.read(input, &rows)).collect());
-            rows.push(value);
+        let Slot::Tuple(last) = self.root else {
+            return self.root.read(input, &[]);
+        };
+        // Only predecessors need storage. In particular a flat product
+        // needs no table, and the result never has to be cloned.
+        let mut eval =
+            |row: &Row, rows: &[T]| pack(row.iter().map(|slot| slot.read(input, rows)).collect());
+        let mut rows = Vec::with_capacity(last);
+        for fields in &self.rows[..last] {
+            rows.push(eval(fields, &rows));
         }
-        self.root.read(input, &rows)
+        eval(&self.rows[last], &rows)
     }
 
     pub(super) fn read(&self, input: &[Data]) -> Data {
@@ -61,7 +67,7 @@ impl Projection {
                     if row.len() != fields.len() {
                         return None;
                     }
-                    if seen.insert((i, Rc::as_ptr(fields))) {
+                    if self.rows.len() == 1 || seen.insert((i, Rc::as_ptr(fields))) {
                         work.extend(row.iter().copied().zip(fields.iter()));
                     }
                 }
@@ -89,12 +95,25 @@ pub(super) struct Builder {
 
 impl Builder {
     pub(super) fn tuple(&mut self, fields: Vec<Slot>) -> Slot {
-        if let Some(&index) = self.keys.get(fields.as_slice()) {
-            return Slot::Tuple(index);
+        // Delay the hash table until a second distinct row. Forwarding
+        // a flat tuple often names the same row at every substitution.
+        match self.rows.as_slice() {
+            [] => (),
+            [first] if **first == fields[..] => return Slot::Tuple(0),
+            [first] => {
+                self.keys.insert(first.clone(), 0);
+            }
+            _ => {
+                if let Some(&index) = self.keys.get(fields.as_slice()) {
+                    return Slot::Tuple(index);
+                }
+            }
         }
         let index = self.rows.len();
         let row: Row = fields.into();
-        self.keys.insert(row.clone(), index);
+        if index != 0 {
+            self.keys.insert(row.clone(), index);
+        }
         self.rows.push(row);
         Slot::Tuple(index)
     }
@@ -117,6 +136,11 @@ impl Builder {
                 root,
             };
         };
+        if last == 0 {
+            let mut rows = self.rows;
+            rows.truncate(1);
+            return Projection { rows, root };
+        }
         let mut live = vec![false; last + 1];
         live[last] = true;
         for i in (0..=last).rev() {
@@ -183,4 +207,23 @@ fn composition_discards_unused_rows_and_keeps_doubling_shared() {
     let Data::Tuple(fields) = data else { panic!() };
     assert!(same_leaf(&fields[0], &Data::literal(Value::Bit(true))));
     assert!(same_leaf(&fields[1], &Data::literal(Value::Bit(false))));
+}
+
+#[test]
+fn forwarding_one_row_never_needs_an_index() {
+    let mut builder = Builder::default();
+    let first = builder.tuple(vec![Slot::Input(0), Slot::Input(1)]);
+    let mut child = Builder::default();
+    let root = child.tuple(vec![Slot::Input(0), Slot::Input(1)]);
+    let plan = child.finish(root);
+    assert!(matches!(
+        builder.call(&plan, &[Slot::Input(0), Slot::Input(1)]),
+        Slot::Tuple(0)
+    ));
+    assert_eq!(builder.keys.capacity(), 0);
+    let second = builder.tuple(vec![Slot::Input(1), Slot::Input(0)]);
+    assert_eq!(builder.tuple(vec![Slot::Input(0), Slot::Input(1)]), first);
+    assert_eq!(builder.tuple(vec![Slot::Input(1), Slot::Input(0)]), second);
+    let result = builder.finish(first);
+    assert_eq!(result.rows.len(), 1);
 }

@@ -2,6 +2,8 @@
 use super::*;
 use circuit::{Builder, Slot};
 
+type Coordinates = smallvec::SmallVec<[Slot; 2]>;
+
 pub(super) struct Trace<'a> {
     parameters: &'a [Formal],
     args: Vec<Slot>,
@@ -30,7 +32,7 @@ impl<'a> Trace<'a> {
             calls: children.into_iter(),
             nested: 0,
         };
-        let mut tuples = Vec::new();
+        let mut tuples = Coordinates::new();
         for shape in formals {
             let value = trace.input(shape, &mut tuples)?;
             trace.args.push(value);
@@ -39,7 +41,7 @@ impl<'a> Trace<'a> {
     }
 
     // Allocate coordinates by position even if two values were equal.
-    fn input(&mut self, shape: &'a Shape, tuples: &mut Vec<Slot>) -> Option<Slot> {
+    fn input(&mut self, shape: &'a Shape, tuples: &mut Coordinates) -> Option<Slot> {
         match shape {
             Shape::Shared(i) => tuples.get(*i).copied(),
             Shape::Tuple(fields) => {
@@ -65,8 +67,8 @@ impl<'a> Trace<'a> {
         &self,
         shape: &Shape,
         actual: Slot,
-        tuples: &mut Vec<Slot>,
-        slots: &mut Vec<Slot>,
+        tuples: &mut Coordinates,
+        slots: &mut Coordinates,
     ) -> Option<()> {
         match shape {
             Shape::Shared(i) => (*tuples.get(*i)? == actual).then_some(())?,
@@ -159,8 +161,8 @@ impl<'a> Trace<'a> {
                             return None;
                         }
                         self.nested = self.nested.max(called.frames);
-                        let mut tuples = Vec::new();
-                        let mut slots = Vec::new();
+                        let mut tuples = Coordinates::new();
+                        let mut slots = Coordinates::new();
                         for (shape, arg) in parameters.iter().zip(args) {
                             self.bind(shape, arg, &mut tuples, &mut slots)?;
                         }
