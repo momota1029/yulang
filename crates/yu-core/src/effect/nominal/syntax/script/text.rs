@@ -30,13 +30,23 @@ pub(super) struct Modules {
     not(target_family = "wasm"),
     derive(serde::Serialize, serde::Deserialize)
 )]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FieldScope(Option<Arc<Vec<String>>>);
+
+// A module can share a large private layout across all its reads.
+// Hash only its size. The bounded read table compares the full key.
+impl std::hash::Hash for FieldScope {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.as_ref().map(|names| names.len()).hash(state);
+    }
+}
 
 impl FieldScope {
     #[cfg(test)]
     pub(super) fn for_test(names: &[&str]) -> Self {
-        Self(Some(Arc::new(names.iter().map(|s| s.to_string()).collect())))
+        Self(Some(Arc::new(
+            names.iter().map(|s| s.to_string()).collect(),
+        )))
     }
 
     // Every occurrence of a repeated read must see the declaration.

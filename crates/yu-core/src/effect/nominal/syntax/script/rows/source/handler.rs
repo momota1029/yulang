@@ -1569,13 +1569,14 @@ pub(super) fn solve_body(
             }
             break;
         }
+        let cut = graph::ReceiverCut::default();
         if positions.is_empty() && g.pending_infix.is_empty() {
             // Resolve only a whole wave. An earlier projection in a
             // mixed wave can change what a later one sees.
             let plan = match (dots.is_empty(), reads.is_empty()) {
-                (true, false) => supplied.reads(d, g, &reads),
+                (true, false) => supplied.reads(d, g, &reads, &cut),
                 (false, true) => supplied
-                    .finish(d, g, &dots, schedule)
+                    .finish(d, g, &dots, schedule, &cut)
                     .or_else(|| fields::through_inputs(d, g, &dots, schedule)),
                 _ => None,
             };
@@ -1601,7 +1602,7 @@ pub(super) fn solve_body(
             solved.tuple_reads.push(slot.input);
             solved.position_input(slot.result);
         }
-        match solved.solve() {
+        match cut.solve(&mut solved) {
             Some(true) => {
                 // Even a matching initializer gives no field or companion
                 // on any (CompanionInputs.any_iff). Do not defer these

@@ -4,7 +4,7 @@
 use super::*;
 
 mod reads;
-mod support;
+pub(in super::super) mod support;
 mod writes;
 use reads::Reads;
 

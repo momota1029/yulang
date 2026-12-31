@@ -23,6 +23,7 @@ impl Attempt {
         g: &mut Graph,
         dots: &[Dot],
         schedule: &Schedule,
+        cut: &graph::ReceiverCut,
     ) -> Option<()> {
         #[cfg(test)]
         if tests::DISABLED.get() {
@@ -49,7 +50,7 @@ impl Attempt {
                     return None;
                 }
                 if support.is_none() {
-                    support = Some(g.receiver_support()?);
+                    support = Some(g.receiver_support(cut)?);
                 }
                 support.as_ref()?.collection(dot.value)?
             };
@@ -138,6 +139,7 @@ impl Attempt {
         d: &Driver<'_>,
         g: &mut Graph,
         reads: &[(Id, Id)],
+        cut: &graph::ReceiverCut,
     ) -> Option<()> {
         #[cfg(test)]
         if tests::DISABLED.get() {
@@ -146,7 +148,7 @@ impl Attempt {
         if self.tried || reads.is_empty() || !d.casts.is_empty() {
             return None;
         }
-        let support = g.receiver_support()?;
+        let support = g.receiver_support(cut)?;
         let stalled = reads.iter().all(|&(s, _)| support.open(s));
         if !stalled && !reads.iter().all(|&(s, _)| support.record(g, s)) {
             return None;

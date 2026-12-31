@@ -10,7 +10,7 @@ mod cones;
 pub(super) mod constructors;
 mod envelope;
 use cones::Cones;
-pub(super) use envelope::ShapeWork;
+pub(super) use envelope::{ShapeWork, support::ReceiverCut};
 mod default_members;
 #[cfg(test)]
 mod default_probe;

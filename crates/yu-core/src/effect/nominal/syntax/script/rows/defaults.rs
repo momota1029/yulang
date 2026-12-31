@@ -378,15 +378,18 @@ impl Graph {
         // First project the constraints with the conditional edges cut.
         // Width computes the remaining sources of possible absence.
         let mut open = self.snapshot();
-        let mut prefix = self.default_prefix();
+        // A prepared model covers the cut. Only a continuation
+        // would need a prefix of the original equations.
+        let deferred = ready.is_some();
+        let mut prefix = if deferred {
+            None
+        } else {
+            self.default_prefix()
+        };
         let mut aligned = None;
         // Only the cut sees the original graph. Its continuation may
         // add edges and uses at most the common ordered prefix.
-        let mut copied = if ready.is_none() {
-            prefix.clone()
-        } else {
-            None
-        };
+        let mut copied = prefix.clone();
         if !open.solve_cut_from(ready.or(copied.as_mut()), &mut aligned, Some(self))? {
             self.product_error = open.product_error;
             self.reference_operator_error = open.reference_operator_error;
@@ -399,6 +402,9 @@ impl Graph {
         if open.defaults.is_empty() {
             *self = open;
             return Some(true);
+        }
+        if deferred {
+            prefix = self.default_prefix();
         }
         self.solve_continuation(open, prefix.as_mut(), aligned)
     }

@@ -544,7 +544,8 @@ fn aligned_receiver_and_absence_witnesses_match_both_arrow_polarities() {
                     g.flow(a, b);
                 }
             }
-            let Some(early) = g.receiver_support() else {
+            let cut = ReceiverCut::default();
+            let Some(early) = g.receiver_support(&cut) else {
                 continue;
             };
             let mut probe = g.decision_probe();
@@ -572,14 +573,18 @@ fn aligned_receiver_and_absence_witnesses_match_both_arrow_polarities() {
 fn absence_does_not_cross_a_write_or_an_unresolved_element() {
     let mut g = Graph::default();
     let (xs, x) = (g.port(), g.port());
-    assert!(g.receiver_support().unwrap().open(xs));
+    assert!(
+        g.receiver_support(&ReceiverCut::default())
+            .unwrap()
+            .open(xs)
+    );
     g.elements.push((xs, None, x));
-    assert!(g.receiver_support().is_none());
+    assert!(g.receiver_support(&ReceiverCut::default()).is_none());
     g.elements.clear();
     let item = g.port();
     g.bind_list(xs, item, true);
     g.write_element(xs, item, x, None);
-    assert!(g.receiver_support().is_none());
+    assert!(g.receiver_support(&ReceiverCut::default()).is_none());
 }
 
 #[test]
@@ -600,12 +605,14 @@ fn a_key_cap_and_an_earlier_edge_can_supply_an_upper_bound() {
         }),
         x,
     ));
-    let early = g.receiver_support().unwrap();
+    let cut = ReceiverCut::default();
+    let early = g.receiver_support(&cut).unwrap();
     assert!(early.open(other));
     assert!(!early.open(key));
     assert!(early.open(alias));
     g.before.push(key, alias);
-    let early = g.receiver_support().unwrap();
+    let cut = ReceiverCut::default();
+    let early = g.receiver_support(&cut).unwrap();
     assert!(!early.open(alias));
     let mut probe = g.decision_probe();
     assert_eq!(probe.solve(), Some(true));

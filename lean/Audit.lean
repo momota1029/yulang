@@ -1430,6 +1430,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.FieldWitnesses.Run.covered
 #print axioms Yulang.UnifiedInference.FieldWitnesses.Run.exact
 #print axioms Yulang.UnifiedInference.FieldWitnesses.Run.scans_le
+#print axioms Yulang.UnifiedInference.SolveHandoff.handoff
+#print axioms Yulang.UnifiedInference.SolveHandoff.delayed_exact
 #print axioms Yulang.UnifiedInference.ProductCheck.project
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact

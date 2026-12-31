@@ -27,9 +27,11 @@ impl WriteBounds {
             return g.ports[i].lower.join(Bound::NEVER);
         }
         // Keep short queries local. Only pay for the transpose if
-        // predecessor walks have already visited a graph's worth of ports.
+        // predecessor walks have paid for at least one pass over the ports.
         if self.budget > 0 {
-            return g.receiver_evidence(i, |_| self.budget = self.budget.saturating_sub(1));
+            return g.receiver_evidence(i, |k| {
+                self.budget = self.budget.saturating_sub(1 + g.before[k].len())
+            });
         }
         self.watch(g);
         let lower = self.table.as_ref().unwrap().lower[i].join(Bound::NEVER);

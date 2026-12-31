@@ -80,11 +80,7 @@ impl<'a> Wave<'a> {
             return false;
         }
         let ports = [Some(index), Some(rhs), Some(center), old];
-        let prior = if observer.is_some() {
-            ports.map(|p| p.and_then(|i| self.evidence.ports[i].upper))
-        } else {
-            [None; 4]
-        };
+        let prior = ports.map(|p| p.and_then(|i| self.evidence.ports[i].upper));
         // The reference access already contributed its latent row.
         // The splice callback reads str and writes str on every call.
         for graph in [&mut *self.live, &mut *self.evidence] {
@@ -99,12 +95,12 @@ impl<'a> Wave<'a> {
         self.lower.supply_text(center, old);
         for (port, before) in ports.into_iter().zip(prior) {
             if let Some(i) = port {
+                // Edges are fixed, even before the index is built.
+                // Do not resend an unchanged cap to a shared fan-in.
+                if self.evidence.ports[i].upper == before {
+                    continue;
+                }
                 if let Some((q, cursor)) = &mut observer {
-                    // The canonical pass is closed on the same edges.
-                    // An unchanged cap need not rescan a shared fan-in.
-                    if self.evidence.ports[i].upper == before {
-                        continue;
-                    }
                     q.wake(i, Some(*cursor));
                 }
                 self.upper.changed(self.evidence, i);
