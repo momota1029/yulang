@@ -90,14 +90,23 @@ impl Graph {
                 }
             }
         }
-        // An equality can reopen separated alternatives. For an append,
-        // the absence of a scalar lower on its class rules out mixed
-        // inputs. Other structured operands need their own dictionary.
+        // ShapeEnvelope.no_mixed. Separated bounds were excluded on
+        // entry. Only a supplied structure on a delayed edge can now
+        // refute equality independently of the full operand solution.
         for &(id, _, op) in &self.operators {
-            if op == Arithmetic::Eq && delayed
-                || !shapes.unstructured(id) && !(op == Arithmetic::Add && shapes.list(id).is_some())
-            {
+            // Append has invariant centers even in the operator probe.
+            if !shapes.unstructured(id) && !(op == Arithmetic::Add && shapes.list(id).is_some()) {
                 return false;
+            }
+            if op == Arithmetic::Eq && delayed {
+                if self
+                    .defaults
+                    .iter()
+                    .any(|d| !d.thunk && d.missing.is_none() && self.structured_value(d.from))
+                {
+                    return false;
+                }
+                delayed = false;
             }
         }
         // Nominal alternatives with unknown or structured parameters
@@ -105,25 +114,37 @@ impl Graph {
         if !self.variants.is_empty() && self.nominal_join(shapes) {
             return false;
         }
-        let product_join = self
+        self.ports
+            .iter()
+            .enumerate()
+            .all(|(i, p)| p.lower == Bound::NEVER || shapes.unstructured(i))
+            && !self.open_product_join(shapes)
+    }
+
+    // ShapeEnvelope.disjoint_join. Marks cross a cut only within
+    // the same model class, except at delayed edges between leaves.
+    // No such exception can reach a product. Anonymous callback inputs
+    // outside the member spine do not seed marks.
+    fn open_product_join(&self, shapes: &shape::Classes) -> bool {
+        if self.members.is_empty() || self.products.is_empty() || self.covariant_joins.is_empty() {
+            return false;
+        }
+        let mut joins = self
             .covariant_joins
             .iter()
-            .any(|&i| shapes.product(i).is_some());
-        for (i, p) in self.ports.iter().enumerate() {
-            if p.lower != Bound::NEVER && !shapes.unstructured(i) {
-                return false;
+            .filter_map(|&i| shapes.product(i).map(|_| shapes.representative(i)));
+        let Some(first) = joins.next() else {
+            return false;
+        };
+        let others: PortSet = joins.filter(|&j| j != first).collect();
+        let mut overlap = false;
+        self.visit_member_inputs(|input| {
+            let root = shapes.representative(input);
+            if (root == first || others.contains(&root)) && !self.products.contains_key(&input) {
+                overlap = true;
             }
-            // A branch returning an open parameter alongside a product
-            // keeps both sources. Include all arrow inputs conservatively.
-            if product_join
-                && let Some(a) = p.arrow_in(&self.arrows)
-                && shapes.product(a.input).is_some()
-                && !self.products.contains_key(&a.input)
-            {
-                return false;
-            }
-        }
-        true
+        });
+        overlap
     }
 
     fn nominal_join(&self, shapes: &shape::Classes) -> bool {

@@ -119,4 +119,46 @@ theorem acyclic (rank : C → Nat)
   rw [m.edge e, same m eq] at h
   exact List.length_eq_zero_iff.mp (by omega)
 
+/-- Trace a potential influence through a partial probe. A pending
+read aliases its element by Same.read. An omitted ordinary equation
+still permits forward flow. A deferred alternative need not have the
+same colour as its receiver, but must end at an atom in the model. -/
+inductive Route {s : System P K H} (openInput : P → Prop) (later : P → P → Prop) : P → Prop
+  | input {x} : openInput x → Route (s := s) openInput later x
+  | alias {x y} {k : P → P → Prop} :
+      Route (s := s) openInput later x → Same s k x y → Route (s := s) openInput later y
+  | flow {x y} : Route (s := s) openInput later x → s.edge x y → Route (s := s) openInput later y
+  | deferred {x y} : Route (s := s) openInput later x → later x y → Route (s := s) openInput later y
+
+variable {openInput : P → Prop} {later : P → P → Prop}
+
+theorem origin (atomic : H → Prop)
+    (endpoints : ∀ {x y}, later x y → atomic (m.head (m.colour y)))
+    {t} (r : Route (s := s) openInput later t) (prod : ¬atomic (m.head (m.colour t))) :
+    ∃ x, openInput x ∧ m.colour x = m.colour t := by
+  induction r with
+  | input h => exact ⟨_, h, rfl⟩
+  | alias _ eq ih => rw [← same m eq] at prod ⊢; exact ih prod
+  | flow _ e ih => rw [← m.edge e] at prod ⊢; exact ih prod
+  | deferred _ e _ => exact False.elim (prod (endpoints e))
+
+theorem disjoint_join (atomic : H → Prop)
+    (endpoints : ∀ {x y}, later x y → atomic (m.head (m.colour y)))
+    {u t h} (supplied : Supply s u h) (link : s.edge u t) (prod : ¬atomic h)
+    (apart : ∀ x, openInput x → m.colour x ≠ m.colour t) :
+    ¬Route (s := s) openInput later t := by
+  intro r
+  rw [← head m supplied, m.edge link] at prod
+  obtain ⟨x, input, eq⟩ := origin m atomic endpoints r prod
+  exact apart x input eq
+
+/-- With no separated bounds, the equality probe can reject a scalar
+through a deferred alternative only if that alternative actually has a
+structured producer. This statement permits arbitrary demand paths. -/
+theorem no_mixed (producer : P → Prop) (none : ∀ {a b}, later a b → ¬producer a)
+    (demand : P → Prop) (lower : P → Prop) (path : P → P → Prop) :
+    ¬∃ x y z, later x y ∧ producer x ∧ demand y ∧ path z y ∧ lower z := by
+  rintro ⟨_, _, _, edge, supplied, _⟩
+  exact none edge supplied
+
 end Yulang.UnifiedInference.ShapeEnvelope

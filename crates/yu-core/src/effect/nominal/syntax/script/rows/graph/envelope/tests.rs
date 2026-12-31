@@ -180,6 +180,87 @@ fn shared_outer_head_does_not_close_open_nominal_arguments() {
     compare(g);
 }
 
+fn record(g: &mut Graph) -> Id {
+    let id = g.port();
+    let x = g.literal(Bound::scalar(Base::Int));
+    g.product(id, [(Field::Name("x".into()), x)].into(), true);
+    id
+}
+
+#[test]
+fn only_an_open_formal_of_the_join_class_can_mark_a_product() {
+    for mode in 0..4 {
+        let mut g = Graph::default();
+        let (outer, input, alias) = (g.port(), g.port(), g.port());
+        let (x, y, other) = (record(&mut g), record(&mut g), record(&mut g));
+        let z = match mode {
+            0 => {
+                g.flow(other, input);
+                y
+            }
+            1 => {
+                g.flow(input, alias);
+                alias
+            }
+            2 => {
+                let xs = g.list(input, true);
+                g.elements.push((xs, None, alias));
+                alias
+            }
+            _ => {
+                g.flow(other, input);
+                // A callback outside the member chain cannot mark a join.
+                let latent = g.row();
+                g.arrow(alias, y, latent);
+                alias
+            }
+        };
+        let join = g.join_branch_values(x, z);
+        let (r, s) = (g.row(), g.row());
+        let second = g.arrow(input, join, s);
+        let first = g.arrow(outer, second, r);
+        g.members.extend([first, second]);
+        assert_eq!(Envelope::build(&g).is_some(), matches!(mode, 0 | 3));
+        compare(g);
+    }
+}
+
+#[test]
+fn compare_products_and_delayed_scalar_equality_under_every_edge_direction() {
+    let mut covered = 0;
+    for input in 0..4 {
+        for mask in 0..256 {
+            let mut g = Graph::default();
+            let x = record(&mut g);
+            let y = record(&mut g);
+            let join = g.join_branch_values(x, y);
+            let nodes = [join, g.port(), g.port(), g.port()];
+            for i in 0..4 {
+                let (s, t) = (nodes[i], nodes[(i + 1) % 4]);
+                if mask & (1 << i) != 0 {
+                    g.flow(s, t);
+                }
+                if mask & (16 << i) != 0 {
+                    g.flow(t, s);
+                }
+            }
+            let row = g.row();
+            let function = g.arrow(nodes[input], join, row);
+            g.members.push(function);
+            let source = g.literal(Bound::scalar(Base::Int));
+            let demand = g.port();
+            g.alternative(source, demand);
+            let carrier = g.port();
+            g.flow(demand, carrier);
+            g.flow(source, carrier);
+            g.request(carrier, carrier, Arithmetic::Eq);
+            covered += usize::from(Envelope::build(&g).is_some());
+            compare(g);
+        }
+    }
+    assert!(covered > 0 && covered < 1024);
+}
+
 // A closed literal query consumes no edge and introduces no new
 // alternative. Check the underlying statement as well as the solution.
 fn literal(g: &Graph) {

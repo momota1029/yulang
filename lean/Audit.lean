@@ -1350,6 +1350,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.descend
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.below_join
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.acyclic
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.origin
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.disjoint_join
+#print axioms Yulang.UnifiedInference.ShapeEnvelope.no_mixed
 #print axioms Yulang.UnifiedInference.Readers.update
 #print axioms Yulang.UnifiedInference.Readers.wake
 #print axioms Yulang.UnifiedInference.Readers.exact_waves
