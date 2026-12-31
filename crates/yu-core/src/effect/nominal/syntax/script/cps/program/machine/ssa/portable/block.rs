@@ -48,6 +48,8 @@ enum Binary {
 type Bank = [i64; 256];
 
 impl Block {
+    // Pair setup is optional and larger than the common entry path.
+    #[inline(never)]
     pub(super) fn bind(plan: &Plan, prepared: &Prepared, [lo, hi, x, y]: [Id; 4]) -> Option<Self> {
         let code = prepared.code.get(4..)?;
         if plan.nodes.len() > 256 {

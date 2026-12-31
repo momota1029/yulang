@@ -119,7 +119,9 @@ impl Storage for [memory::Column<'_>] {
         Some(())
     }
 
-    #[inline]
+    // Every completed iteration takes this branch, even when there
+    // is no indexed store. Keep the single dense write in run as well.
+    #[inline(always)]
     fn commit(&mut self, bank: &mut Bank, exit: &Exit) -> Option<()> {
         match exit.indexed {
             Some(Indexed::One(which, i, x)) => {

@@ -54,23 +54,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super::super) fn resume_local(&mut self, retries: u8) {
         // A packet can move to a different frame or run more than once.
         // Recognize the actual back edge and bind only the current values.
-        let [
-            Instr::Binary(pos, Arithmetic::Add, Src::Local(src), Src::Small(1)),
-            Instr::Jump(step),
-        ] = self.p.code[self.pc..self.pc + 2]
-        else {
+        let Some((pos, seq, step, exit)) = self.p.loop_step(self.pc) else {
             return;
         };
-        let Instr::Step(item, seq, Src::Local(index), exit) = self.p.code[step] else {
-            return;
-        };
-        if pos != src
-            || pos != index
-            || pos.checked_add(1) != Some(item)
-            || self.pc.checked_add(2) != Some(exit)
-            || self.used > self.depth
-            || self.calls.last().is_some_and(|r| r.root == SCALAR)
-        {
+        if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
             return;
         }
         let Some(&V::Small(i)) = self.regs.get(self.base + pos as usize) else {

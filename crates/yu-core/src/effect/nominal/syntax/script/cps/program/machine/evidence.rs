@@ -2,6 +2,7 @@
 //! Each packet owns only the part of the dynamic context above the cut.
 //! A Join replaces the selected delimiter on each shallow resumption.
 use super::*;
+mod advance;
 mod guards;
 mod induction;
 

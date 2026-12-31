@@ -54,6 +54,9 @@ enum Code {
     Stop(u16, u16, u16),
 }
 
+// Keep the dispatch loop separate from the caller even when the
+// native backend is disabled and there is only one call site.
+#[inline(never)]
 pub(super) fn run(
     body: &Template,
     start: i64,

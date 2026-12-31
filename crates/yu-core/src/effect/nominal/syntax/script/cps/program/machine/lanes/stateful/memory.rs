@@ -130,33 +130,31 @@ impl<'a> Column<'a> {
         }
     }
 
-    #[inline]
+    // Keep the dense store in the interpreter even when the code for
+    // materializing a range would exceed the compiler's inline budget.
+    #[inline(always)]
     pub(super) fn write(&mut self, index: i64, x: i64) -> Option<()> {
         let i = usize::try_from(index).ok()?;
-        match self {
-            Self::Read(_) | Self::Range { owner: None, .. } => None,
-            Self::Write(xs) => {
-                *xs.get_mut(i)? = x;
-                Some(())
-            }
-            Self::Uniform { .. } => self.patch(i, x),
-            Self::Range { range, owner } => {
-                let updated = range.updated(i, x)?;
-                let v = owner.take()?;
-                *v = updated;
-                let xs = v
-                    .writable_words(Base::Int)
-                    .expect("new packed integer vector");
-                *self = Self::Write(xs);
-                Some(())
-            }
-        }
+        let Self::Write(xs) = self else {
+            return self.write_lazy(i, x);
+        };
+        *xs.get_mut(i)? = x;
+        Some(())
     }
 
-    // Keep detaching the owner and expanding a full patch log out of
-    // the inlined dense store in the portable interpreter.
     #[inline(never)]
-    fn patch(&mut self, i: usize, x: i64) -> Option<()> {
+    fn write_lazy(&mut self, i: usize, x: i64) -> Option<()> {
+        if let Self::Range { range, owner } = self {
+            owner.as_ref()?;
+            let updated = range.updated(i, x)?;
+            let v = owner.take()?;
+            *v = updated;
+            let xs = v
+                .writable_words(Base::Int)
+                .expect("new packed integer vector");
+            *self = Self::Write(xs);
+            return Some(());
+        }
         let Self::Uniform {
             owner,
             written: true,
@@ -228,6 +226,32 @@ pub(super) fn commit_many(columns: &mut [Column<'_>], bank: &Bank, writes: &[Sto
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_valid_owned_range_store_switches_to_dense_writes() {
+        let range = || state::IntegerRange::new(5, 3).unwrap();
+        let mut read = Column::Range {
+            range: range(),
+            owner: None,
+        };
+        assert_eq!(read.write(1, 99), None);
+        assert_eq!(read.get(1), Some(6));
+
+        let mut owner = V::Small(0);
+        let mut col = Column::Range {
+            range: range(),
+            owner: Some(&mut owner),
+        };
+        for i in [-1, 3] {
+            assert_eq!(col.write(i, 42), None);
+            assert!(matches!(col, Column::Range { owner: Some(_), .. }));
+        }
+        assert_eq!(col.write(1, 99), Some(()));
+        assert!(matches!(col, Column::Write(_)));
+        assert_eq!(col.write(2, 11), Some(()));
+        assert_eq!(col.write(3, 0), None);
+        assert_eq!([0, 1, 2].map(|i| col.get(i)), [Some(5), Some(99), Some(11)]);
+    }
 
     #[test]
     fn failure_on_another_column_cannot_publish_the_first_write() {

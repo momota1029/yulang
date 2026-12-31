@@ -56,7 +56,7 @@ impl V {
             Rendering::Argument
         };
         match self.shown() {
-            Self::Small(i) => write!(out, "{i}").map_err(|_| Invalid)?,
+            Self::Small(i) => out.push_str(itoa::Buffer::new().format(*i)),
             Self::Float(bits) => write!(out, "{}", Value::Float(*bits)).map_err(|_| Invalid)?,
             Self::Bit(v) => out.push_str(if *v { "true" } else { "false" }),
             x @ (Self::ShortText(_) | Self::Joined(_)) if mode == Rendering::Display => {
