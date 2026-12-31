@@ -321,7 +321,7 @@ mod tests {
             "slide-label 1 \n\n|second\nparagraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
         );
         let tex = mapped(input, &[("second", "frm:abc-2")]);
-        assert!(tex.contains(r"\ref{frm:abc-2}\pageref{frm:abc-2}"));
+        assert!(tex.contains(r"\ref{frm:abc-2}\hyperref[frm:abc-2]{\pageref*{frm:abc-2}}"));
         assert!(tex.contains(r"\label{frm:abc-2}"));
     }
 }

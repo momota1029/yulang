@@ -743,7 +743,10 @@ fn forward_frame_links_survive_layout_metadata_and_pauses() {
         "paragraph 1 \n\n|\ntext 1 \n\n|Body\nslide-end 1 \n\n|\n"
     ))
     .unwrap();
-    assert!(tex.contains(r"\ref{second}\pageref{second}"), "{tex}");
+    assert!(
+        tex.contains(r"\ref{second}\hyperref[second]{\pageref*{second}}"),
+        "{tex}"
+    );
     assert!(tex.contains(r"\label{second}"));
     assert!(
         convert(&[
@@ -756,6 +759,36 @@ fn forward_frame_links_survive_layout_metadata_and_pauses() {
         ])
         .is_err()
     );
+}
+
+#[test]
+fn structured_frame_links_use_numbers_without_the_title_or_nested_links() {
+    let input = concat!(
+        "slide-start 1 \n\n|\ntext 1 \n\n|Results & discussion\nslide-title-end 1 \n\n|\n",
+        "slide-source 0 center\n\n|\nslide-label 1 \n\n|first\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|See \nauto-ref 1 \n\n|next\n",
+        "slide-pause 1 \n\n|\nparagraph 1 \n\n|\npage 1 \nnext\n|8888\nslide-end 1 \n\n|\n",
+        "slide-start 1 \n\n|\ntext 1 \n\n|More\nslide-title-end 1 \n\n|\n",
+        "slide-source 0 center\n\n|\nslide-label 1 \n\n|next\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Back: \nauto-ref 1 \n\n|first\n",
+        "page 1 \nfirst\n|8888\npage 1 page-number\nfirst\n|888\nslide-end 1 \n\n|\n"
+    );
+    for source in [
+        input.to_owned(),
+        input.replace(
+            "slide-source 0 center\n\n|\nslide-label 1 \n\n|next",
+            "slide-flow 0 center\n\n|0.95\nslide-label 1 \n\n|next",
+        ),
+    ] {
+        let tex = export(&source).unwrap();
+        assert!(tex.contains(r"See \ref{next}"), "{tex}");
+        assert!(tex.contains(r"\hyperref[next]{\pageref*{next}}"), "{tex}");
+        assert!(
+            tex.contains(r"Back: \ref{first}\hyperref[first]{\pageref*{first}}\pageref*{first}"),
+            "{tex}"
+        );
+        assert_eq!(tex.matches(r"\hyperref[").count(), 2);
+    }
 }
 
 #[test]

@@ -338,13 +338,7 @@ pub(super) fn write(
                 body = rest;
                 continue;
             }
-            "slide-label" => {
-                if p.text.is_empty() {
-                    return Err("empty slide label".into());
-                }
-                let anchor = paper.index.label(&p.text, "slide", title)?;
-                writeln!(paper.body, "{anchor}").unwrap();
-            }
+            "slide-label" => super::frame_label(paper, &p.text)?,
             "subtitle-start" => {
                 let (mut text, rest) = split(tail, "subtitle-end")?;
                 let sub = take_text(&mut text, &mut paper.index)?;

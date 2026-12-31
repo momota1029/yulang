@@ -63,11 +63,23 @@ fn panel_heading<'a, 'b>(
     Ok(Cow::Owned(result))
 }
 
+fn frame_label(paper: &mut Paper, name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("empty slide label".into());
+    }
+    // A frame reference displays its number. The formatted frame title
+    // is not a counter prefix like "Theorem" or "Lemma".
+    let anchor = paper.index.label(name, "slide", "")?;
+    writeln!(paper.body, "{anchor}").unwrap();
+    Ok(())
+}
+
 pub(super) fn assemble(
     paper: &mut Paper,
     mut spans: &[Span],
     layout: Layout,
 ) -> Result<(), String> {
+    paper.index.beamer = true;
     super::manual::slide_entries(spans, &mut paper.index)?;
     while let Some((first, tail)) = spans.split_first() {
         if first.kind != "slide-start" {
@@ -131,11 +143,7 @@ pub(super) fn assemble(
             let mut kept = Vec::with_capacity(body.len());
             for part in body {
                 if part.kind == "slide-label" {
-                    if part.text.is_empty() {
-                        return Err("empty slide label".into());
-                    }
-                    let anchor = paper.index.label(&part.text, "slide", "")?;
-                    writeln!(paper.body, "{anchor}").unwrap();
+                    frame_label(paper, &part.text)?;
                 } else {
                     kept.push(part.clone());
                 }
