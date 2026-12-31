@@ -113,7 +113,7 @@ impl Inputs {
         // Only the written structure can expose an input. Do not
         // follow value predecessors through a projected product.
         let hidden = (!g.product_bounds.is_empty()).then(|| std::mem::take(&mut g.before));
-        let shared: PortSet = shared::Ports::new(g).leaves.into_iter().collect();
+        let shared: PortSet = shared::Ports::leaves(g).collect();
         g.mark_interface(g.members.iter().chain(&g.projections).copied(), |i, pos| {
             if !pos
                 && !g.ports[i].annotated()

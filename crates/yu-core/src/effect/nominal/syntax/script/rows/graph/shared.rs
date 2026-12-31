@@ -67,6 +67,34 @@ enum Shape {
 }
 
 impl Ports {
+    // SharedLeaves.leaves_eq. Use the same value roots, child priority
+    // and stack order as new. Tuple witnesses, rows and declarations
+    // affect the captured shapes but never enqueue a value here.
+    pub(super) fn leaves(g: &Graph) -> impl Iterator<Item = Id> + '_ {
+        let mut pending: Vec<_> = g.shared.values.values().copied().collect();
+        let mut seen = PortSet::default();
+        std::iter::from_fn(move || {
+            while let Some(i) = pending.pop() {
+                if !seen.insert(i) {
+                    continue;
+                }
+                if g.leaf(i) {
+                    return Some(i);
+                }
+                if let Some(a) = g.arrow_at(i) {
+                    pending.extend([a.input, a.output]);
+                } else if let Some(center) = g.list_center(i) {
+                    pending.push(center);
+                } else if let Some((_, item)) = g.variants.get(&i) {
+                    pending.push(*item);
+                } else if let Some(fields) = g.products.get(&i) {
+                    pending.extend(fields.values().copied());
+                }
+            }
+            None
+        })
+    }
+
     pub(super) fn new(g: &Graph) -> Self {
         let mut ports = Self::default();
         if g.shared.is_empty() {
@@ -287,9 +315,7 @@ impl Graph {
     }
 
     fn weak_value_ports(&self) -> HashSet<Id> {
-        Ports::new(self)
-            .leaves
-            .into_iter()
+        Ports::leaves(self)
             .chain(self.weak_names.iter().copied())
             .map(|id| self.value_root(id))
             .collect()
@@ -730,4 +756,68 @@ impl Instance<'_> {
         g.flow(other, child);
         g.flow(child, other);
     }
+}
+
+#[test]
+fn leaf_projection_ignores_rows_and_preserves_capture_order() {
+    let mut g = Graph::default();
+    let tail = g.row();
+    g.shared.tails.insert((0, 0), tail);
+    assert_eq!(Ports::leaves(&g).collect::<Vec<_>>(), Ports::new(&g).leaves);
+
+    let a = g.port();
+    let b = g.port();
+    let c = g.port();
+    let hidden = g.port();
+    let tuple = g.port();
+    g.product(
+        tuple,
+        [(Field::Index(0), a), (Field::Index(1), b)].into(),
+        true,
+    );
+    let list = g.list(tuple, true);
+    let tag = g.variant(
+        Head {
+            owner: Nominal::Enum(0),
+            name: "choice".into(),
+            layout: None,
+        },
+        list,
+        true,
+    );
+    let latent = g.row();
+    let action = g.row();
+    g.add_action(tag, action);
+    let arrow = g.arrow(tag, c, latent);
+    // Before shape conflicts are diagnosed the arrow still wins.
+    g.insert_list(arrow, hidden);
+    g.shared.values.insert((0, 0), b);
+    g.shared.values.insert((0, 1), arrow);
+    g.shared.values.insert((0, 2), arrow);
+
+    let full = Ports::new(&g);
+    assert_eq!(full.rows, vec![tail, latent, action]);
+    assert_eq!(full.leaves, vec![c, b, a]);
+    assert_eq!(Ports::leaves(&g).collect::<Vec<_>>(), full.leaves);
+}
+
+#[test]
+fn leaf_projection_distinguishes_empty_products_and_cycles() {
+    let mut g = Graph::default();
+    let x = g.port();
+    let empty = g.port();
+    g.product(empty, Product::new(), true);
+    let cycle = g.port();
+    let list = g.list(cycle, true);
+    g.product(
+        cycle,
+        [(Field::Index(0), list), (Field::Index(1), x)].into(),
+        true,
+    );
+    g.shared.values.insert((0, 0), empty);
+    g.shared.values.insert((0, 1), list);
+
+    let full = Ports::new(&g);
+    assert_eq!(full.leaves, vec![x]);
+    assert_eq!(Ports::leaves(&g).collect::<Vec<_>>(), full.leaves);
 }

@@ -159,7 +159,7 @@ impl Plan {
         }
 
         let formal = targets.inputs(g, open);
-        let shared = shared::Ports::new(g).leaves.into_iter().collect();
+        let shared = shared::Ports::leaves(g).collect();
         let blocked = g
             .elements
             .iter()

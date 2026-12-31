@@ -4,6 +4,7 @@ use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
 mod inputs;
+mod sharing;
 #[cfg(test)]
 mod weak;
 
@@ -410,7 +411,7 @@ impl Graph {
             // Division adds an edge at out even if its cap was unchanged.
             upper.changed(self, out);
         }
-        if self.operators.len() > 1 {
+        if sharing::repeated(&self.operators) {
             inputs.group(self);
             self.group_operators(|i| inputs.get(i).live, upper);
         }
@@ -421,6 +422,14 @@ impl Graph {
     // the same literal occurs twice. Equate the carriers and associated
     // results, leaving the original operands independently observable.
     fn group_operators(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
+        if !sharing::group(self, &live, upper) {
+            self.group_aliased(live, upper);
+        }
+    }
+
+    // The same carrier occurs at multiple roles. Recompute their joint
+    // partition from exactly the surviving requests at each round.
+    fn group_aliased(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
         // Joining two carriers can expose another shared input to a
         // downstream role. Every further round removes a demand.
         while self.operators.len() > 1 {
@@ -465,21 +474,7 @@ impl Graph {
             for group in groups {
                 let (a, b, op) = old[group.origins[0]];
                 for &n in &group.origins[1..] {
-                    let (x, y, _) = old[n];
-                    let locations = self.operator_sites.edit();
-                    if let Some(sites) = locations.remove(&x) {
-                        locations.entry(a).or_default().extend(sites);
-                    }
-                    self.before.push(a, x);
-                    self.before.push(x, a);
-                    upper.changed(self, a);
-                    upper.changed(self, x);
-                    if op == Arithmetic::Div {
-                        self.before.push(b, y);
-                        self.before.push(y, b);
-                        upper.changed(self, b);
-                        upper.changed(self, y);
-                    }
+                    sharing::merge(self, upper, (a, b, op), old[n]);
                 }
                 self.request(a, b, op);
             }

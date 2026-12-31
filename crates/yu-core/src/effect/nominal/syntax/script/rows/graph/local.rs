@@ -180,7 +180,7 @@ impl Graph {
                 supplied[id] = true;
             }
         });
-        for i in shared::Ports::new(self).leaves {
+        for i in shared::Ports::leaves(self) {
             sources[i] = true;
             sinks[i] = true;
         }
