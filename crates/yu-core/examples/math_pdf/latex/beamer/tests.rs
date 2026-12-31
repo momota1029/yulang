@@ -627,6 +627,31 @@ fn boadilla_inherits_the_presentation_color_until_the_title_overrides_it() {
 }
 
 #[test]
+fn boadilla_keeps_the_opentype_family_and_uses_its_own_quad() {
+    let input = concat!(
+        "slide-format 1 \n\n|beamer-169\n|8 10 7 7\n",
+        "slide-start 3000 screen\n7.970112 7.970112 51 51 179 normal roman Boadilla default default mincho sansmath\n|frame\n",
+        "text 1 \n\n|Tests\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|本文\nslide-end 1 \n\n|\n"
+    );
+    for (family, name) in [
+        ("mincho", "HaranoAjiMincho-Regular"),
+        ("medium", "HaranoAjiGothic-Medium"),
+    ] {
+        let out = export(&input.replace("mincho", family)).unwrap();
+        let face = out
+            .lines()
+            .find(|s| s.starts_with(r"\setCJKsansfont"))
+            .unwrap();
+        assert!(face.ends_with(&format!("{{{name}.otf}}")), "{face}");
+        assert!(face.contains("Scale=0.962216"));
+        assert!(!out.contains(r"\setbeamersize"), "{out}");
+    }
+    let out = export(&input.replace("7.970112 7.970112", "24 32")).unwrap();
+    assert!(out.contains(r"\setbeamersize{text margin left=24bp,text margin right=32bp}"));
+}
+
+#[test]
 fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     let input = concat!(
         "slide-format 1 \n\n|beamer-169\n|9 11 28 28\n",

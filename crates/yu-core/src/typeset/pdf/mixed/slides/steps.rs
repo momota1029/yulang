@@ -102,7 +102,7 @@ fn projected_beamer_markers_use_the_label_glue_and_keep_the_body_at_normal_size(
     use super::super::{Flex, Glue, SlideFonts};
     let spec =
         "ja 8000 9500 0 0 left flow 0 240000 c 0 0 0 l s 0 1 2989 2989 2989 2491 2989 2491 8";
-    let build = |text: &str, kind: &str| {
+    let build_for = |prefix: &str, text: &str, kind: &str| {
         let mut p = paragraph((0, 0));
         let fixed = Flex {
             order: 0,
@@ -124,10 +124,17 @@ fn projected_beamer_markers_use_the_label_glue_and_keep_the_body_at_normal_size(
             math_bullet: Some((30, [0.73, 0.64, 0.59, 0.53125, 0.514, 0.5, 0.5])),
             ..Default::default()
         };
-        p.slide_format(&format!("{spec} {kind}"), fonts, false)?;
+        p.slide_format(&format!("{prefix}{spec} {kind}"), fonts, false)?;
         Ok::<_, String>(p)
     };
     const PT: f32 = 72. / 72.27;
+    let build = |text: &str, kind: &str| build_for("", text, kind);
+    // At 8 pt CMSS8 has an 8.5 pt quad, while the OpenType Latin
+    // Modern Sans used with luatexja-fontspec has an 8 pt quad.
+    for (prefix, em) in [("ptex-", 8.5), ("mincho-", 8.), ("medium-", 8.)] {
+        let p = build_for(prefix, "10", "number-ball").unwrap();
+        assert!((p.composition.side.unwrap() - 2. * em * PT).abs() < 0.001);
+    }
     for (label, tag, digit) in [("10", "number-ball-gray", true), ("•", "item-ball", false)] {
         let p = build(label, tag).unwrap();
         let size = p.runs[0].size.unwrap();

@@ -181,12 +181,18 @@ my title_lines(t:design,s:frame_state) =
 my underline_y(t:design,y:float) =
     my pitch = if t.page.size == 10: 12.0 else if t.page.size == 12: 14.5 else: 13.6
     y+t.heading.underline.before+pitch*pt_unit
-// The quad and the x-height are independent in the optical CMSS fonts.
-my stock_quad(n:int) =
-    if n == 8: 8.50012 else if n == 9: 9.24994 else if n == 11: 10.95 else if n == 12: 11.74988 else: 1.0*n
+// Optical CMSS sets its own quad in pdfTeX and (u)pTeX. With fontspec
+// the OpenType Latin Modern Sans quad is the requested point size.
+my stock_quad(n:int,fonts:slide_fonts) =
+    my optical = fonts.family == "ja" and (fonts.japanese == "" or fonts.japanese == "ptex")
+    if n == 11: 10.95
+    else if optical and n == 8: 8.50012
+    else if optical and n == 9: 9.24994
+    else if optical and n == 12: 11.74988
+    else: 1.0*n
 my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
     my (y,_) = title_lines t s
-    my em = if t.fonts.family == "ja": stock_quad t.page.size else if t.page.size == 11: 10.95 else: 1.0*t.page.size
+    my em = stock_quad t.page.size t.fonts
     my start = y+t.heading.below
     if not titled: if s.plain: 0.0 else: header_height t s
     else if t.heading.underline.weight > 0.0: underline_y(t,y)+t.heading.below+0.25*em*pt_unit
@@ -1150,7 +1156,7 @@ my cover_rows(t:design,s:frame_state,body:rows) = {
     my n = t.page.size
     my large = if n < 10: 11 else if n == 12: 17 else: 14
     my script = if n < 11: n-3 else: 8
-    my em = stock_quad n
+    my em = stock_quad n t.fonts
     my ex = (if n == 11: 10.95 else: 1.0*n)*4.0/9.0
     my title_em = if large == 11: 10.95 else if large == 14: 14.09984 else: 16.24988
     my title_ex = if large == 11: 4.86665 else if large == 14: 6.39998 else: 7.43889
@@ -1339,7 +1345,8 @@ my frame_settings(t:design,classic:bool,pages:rows) =
     my theme = if t.theme.boadilla: " Boadilla" else: " default"
     my colors = if t.theme.seagull: " seagull" else: " default"
     my bullets = if t.theme.dot: " dot" else: " default"
-    my family = if t.fonts.japanese == "ptex": " ptex" else: ""
+    my j = t.fonts.japanese
+    my family = if j == "ptex" or j == "mincho" or j == "medium": " "+j else: ""
     // The stock compositor can switch from inline to flowing layout in
     // the same deck. Both layouts take their math alphabet from the frame.
     my math = if classic and t.fonts.math == "sansmath": " sansmath" else: ""
@@ -1361,7 +1368,7 @@ pub beamer({classic=false,basic=false,theme = "",colors = "",bullets = "",jot=3.
     if jot < 0.0 or jot > 72.0: builtin::abort "invalid equation row spacing"
     my outer_style = outer {boadilla:theme == "Boadilla",seagull:colors == "seagull",dot:bullets == "dot",jot:near(jot*1000.0)}
     my stock_theme = classic or outer_style.boadilla
-    my em = stock_quad size
+    my em = stock_quad size font
     my left = if not (margin == 0.0-1.0): margin else if outer_style.boadilla: em*pt_unit/mm_unit else: 10.0
     my counted = footer.mode == "frame" or footer.mode == "appendix"
     my bottom = if counted and foot == 4: (if size < 11: 12 else: 13) else: foot

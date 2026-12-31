@@ -1,7 +1,7 @@
 //! The outer template determines Beamer's text height and its title strut.
 //! Do not silently replace the class margins by integer panel coordinates.
 use super::super::Span;
-use super::{Layout, MathFace};
+use super::{Japanese, Layout, MathFace};
 use std::fmt::Write;
 
 #[derive(Clone, Copy, Default)]
@@ -18,7 +18,7 @@ pub(in super::super) struct Style {
     pub(in super::super) only_flow: bool,
     pub(in super::super) plain_tables: bool,
     pub(in super::super) numbered: bool,
-    pub(in super::super) ptex: bool,
+    pub(in super::super) japanese: Japanese,
     appendix: bool,
     boadilla: bool,
     seagull: bool,
@@ -41,7 +41,7 @@ impl Style {
         seagull: false,
         dot: false,
         jot: None,
-        ptex: false,
+        japanese: Japanese::Auto,
         margins: None,
         color: None,
         bold: false,
@@ -132,7 +132,13 @@ impl Layout {
             style.boadilla = option("Boadilla")?;
             style.seagull = option("seagull")?;
             style.dot = option("dot")?;
-            style.ptex = option("ptex")?;
+            style.japanese = match fields.next() {
+                Some("ptex") => Japanese::Ptex,
+                Some("mincho") => Japanese::Mincho,
+                Some("medium") => Japanese::Medium,
+                Some("default") | None => Japanese::Auto,
+                _ => return Err("invalid Beamer Japanese family".into()),
+            };
             if fields.next().is_some() {
                 return Err("invalid frame settings".into());
             }
@@ -171,11 +177,12 @@ impl Layout {
         let (left, right) = style
             .margins
             .unwrap_or((f64::from(self.left), f64::from(self.right)));
+        let optical = !style.japanese.opentype();
         let em = match self.body_size() {
-            8 => 8.50012,
-            9 => 9.24994,
+            8 if optical => 8.50012,
+            9 if optical => 9.24994,
             11 => 10.95,
-            12 => 11.74988,
+            12 if optical => 11.74988,
             other => f64::from(other),
         } * 72.
             / 72.27;

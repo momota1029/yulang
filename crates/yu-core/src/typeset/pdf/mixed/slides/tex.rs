@@ -258,6 +258,7 @@ impl Paragraph {
             let mut settings = flow::Setting::read(&mut fields, em, sheet)?;
             settings.marker.validate(self)?;
             settings.cm_sans = matches!(font, "ja" | "ja-bold");
+            settings.optical_quad = settings.cm_sans && matches!(japanese, "" | "ptex");
             settings.heros = matches!(font, "heros" | "bold") && fonts.heros.is_some();
             settings.title_padding(self);
             (Zone::Fixed, Some(settings))

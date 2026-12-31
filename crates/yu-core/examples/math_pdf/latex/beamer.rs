@@ -632,6 +632,10 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
 }
 
 pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> String {
+    // Even a slide currently containing only Latin letters can have an
+    // explicit OpenType family. It sets the quad for the whole frame.
+    let japanese = layout.frames.japanese;
+    let ja = ja || (layout.frames.flowing && japanese.opentype());
     let tables = body.contains(r"\begin{tabular");
     let positioned = (tables && !layout.frames.only_flow) || body.contains(r"\yuAt{");
     let labels = body.contains(r"\SlideText{");
@@ -675,7 +679,13 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     // uses just the advances, moving entire alignment columns. Use the
     // original font stack for LuaTeX-ja slides with that face throughout.
     let lua = ja && positioned && !labels && !layout.frames.flowing && layout.lua_sans();
-    let engine = if lua { "lualatex" } else { engine };
+    let engine = if lua {
+        "lualatex"
+    } else if ja {
+        "xelatex"
+    } else {
+        engine
+    };
     let fonts = if lua {
         include_str!("beamer/placed_lua.tex")
     } else if ja {
@@ -748,7 +758,11 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     };
     let fonts = if ja && layout.frames.flowing {
         let mut settings = fonts.replace(r"\setCJKsansfont[", r"\setCJKsansfont[Scale=0.962216,");
-        if layout.frames.ptex {
+        if japanese == layout::Japanese::Medium {
+            settings =
+                settings.replace("HaranoAjiMincho-Regular.otf", "HaranoAjiGothic-Medium.otf");
+        }
+        if japanese == layout::Japanese::Ptex {
             settings.push_str("\n\\xeCJKsetup{CJKspace=true,CJKecglue=\\hskip .25em\\relax}");
         }
         settings

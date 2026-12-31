@@ -18,6 +18,7 @@ pub(super) struct Setting {
     pub(super) bibliography: Option<u16>,
     class: u32,
     pub(super) cm_sans: bool,
+    pub(super) optical_quad: bool,
     pub(super) heros: bool,
     column: Option<Column>,
     new_paragraph: bool,
@@ -339,6 +340,7 @@ impl Setting {
             class: class as u32,
             bibliography,
             cm_sans: false,
+            optical_quad: false,
             heros: false,
             column,
             new_paragraph,
@@ -458,7 +460,7 @@ impl Setting {
     pub(super) fn list_quad(self) -> f32 {
         // The list margin and labelsep are in em. The sphere itself
         // scales with the x-height of the nominal size, not this quad.
-        if self.cm_sans && self.in_list() {
+        if self.optical_quad && self.in_list() {
             super::stock::sans_quad((self.class / 1000) as u8)
         } else {
             self.quad()
