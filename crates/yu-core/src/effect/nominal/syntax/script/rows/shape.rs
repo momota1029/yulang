@@ -597,6 +597,27 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         Some(())
     }
 
+    // ConstructorCycles.Ranked.exact. Once a child path enters
+    // this prefix it must descend and can never re-enter the suffix.
+    // Resolve every child at its current root, including moved heads.
+    fn ranked_prefix(&self) -> Option<usize> {
+        for (i, head) in self.shape.iter().enumerate() {
+            let earlier = |child| self.slot(child).is_none_or(|j| j < i);
+            let ranked = match *head {
+                Shape::Unknown | Shape::Product(None) => true,
+                Shape::Conflict => return None,
+                Shape::Arrow(a, b) => earlier(a) && earlier(b),
+                Shape::List(b) => earlier(b),
+                Shape::Variant(slot) => earlier(self.variants[slot].borrow().1),
+                Shape::Product(Some(slot)) => self.products[slot].values().all(|&v| earlier(v)),
+            };
+            if !ranked {
+                return Some(i);
+            }
+        }
+        Some(self.shape.len())
+    }
+
     // ConstructorCycles.exact_iff. Only live constructor slots can be
     // on a cycle. A child with no slot ends the walk immediately.
     // The common case (an arrow between two leaves) needs no iterator.
@@ -617,10 +638,15 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             Output,
             Fields,
         }
-        let mut marks = vec![Mark::New; self.shape.len()];
+        let first = self.ranked_prefix()?;
+        let heads = &self.shape[first..];
+        if heads.is_empty() {
+            return Some(());
+        }
+        let mut marks = vec![Mark::New; heads.len()];
         let mut path = Vec::new();
         let mut fields = Vec::new();
-        for (start, head) in self.shape.iter().enumerate() {
+        for (start, head) in heads.iter().enumerate() {
             if matches!(head, Shape::Unknown | Shape::Product(None)) || marks[start] == Mark::Done {
                 continue;
             }
@@ -629,12 +655,12 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             loop {
                 marks[i] = Mark::Active;
                 let pending = |child: Id| {
-                    let j = self.slot(child)?;
+                    let j = self.slot(child)?.checked_sub(first)?;
                     (marks[j] != Mark::Done
-                        && !matches!(self.shape[j], Shape::Unknown | Shape::Product(None)))
+                        && !matches!(heads[j], Shape::Unknown | Shape::Product(None)))
                     .then_some(j)
                 };
-                let next = match (resume, self.shape[i]) {
+                let next = match (resume, heads[i]) {
                     (Resume::Finish, _) => None,
                     (_, Shape::Arrow(a, b)) => {
                         if resume == Resume::Start
@@ -890,6 +916,31 @@ mod tests {
                 assert_eq!(streamed.representative(2), 4);
                 assert_eq!(streamed.representative(8), streamed.representative(9));
                 assert_eq!(streamed.product(5), queued.product(5));
+            }
+        }
+    }
+
+    #[test]
+    fn only_out_of_order_slots_need_marks_and_a_cycle_cannot_hide_in_the_suffix() {
+        for n in [1, 64, 4096] {
+            for tail in [0, 2] {
+                let count = n + tail;
+                let mut graph = Classes::new(
+                    (0..=count).map(|i| {
+                        (i > 0).then(|| Arrow {
+                            input: i - 1,
+                            output: if i == n + 1 { count } else { 0 },
+                            latent: 0,
+                        })
+                    }),
+                    &PortMap::default(),
+                    &PortMap::default(),
+                    &PortMap::default(),
+                );
+                assert_eq!(graph.ranked_prefix(), Some(n));
+                assert_eq!(graph.acyclic().is_some(), tail == 0);
+                graph.shape[n - 1] = Shape::Conflict;
+                assert_eq!(graph.acyclic(), None);
             }
         }
     }

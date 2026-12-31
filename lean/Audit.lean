@@ -1653,6 +1653,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ConstructorCycles.project
 #print axioms Yulang.UnifiedInference.ConstructorCycles.lift
 #print axioms Yulang.UnifiedInference.ConstructorCycles.exact_iff
+#print axioms Yulang.UnifiedInference.ConstructorCycles.Ranked.descend
+#print axioms Yulang.UnifiedInference.ConstructorCycles.Ranked.remains
+#print axioms Yulang.UnifiedInference.ConstructorCycles.Ranked.exact
 #print axioms Yulang.UnifiedInference.SparseInputs.tag
 #print axioms Yulang.UnifiedInference.SparseInputs.initial
 #print axioms Yulang.UnifiedInference.SparseInputs.trace
