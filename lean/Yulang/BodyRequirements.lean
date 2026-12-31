@@ -108,6 +108,39 @@ theorem Body.recheck {old : N → Option T} {b : Body N T} {t : T}
   rw [← project_exact, Summary.accepts] at ok
   rw [← project_exact, Summary.read, ok.1, Bool.true_and, ok.2.1, dedup]
 
+/-- A set of names suffices to preserve an earlier success under every
+partial reassignment iff it contains each name read by the body. The
+reverse test can remove just one name, even with a singleton tag type. -/
+theorem Body.support_iff {old : N → Option T} {b : Body N T} {t : T}
+    (ok : b.check old = some t) (keep : N → Prop) :
+    (∀ env : N → Option T, (∀ x, keep x → env x = old x) → b.check env = some t) ↔
+      ∀ a ∈ b.project.needs, keep a.1 := by
+  rw [← project_exact, Summary.accepts] at ok
+  constructor
+  · intro sufficient a ha
+    apply Classical.byContradiction
+    intro absent
+    let env := fun x => if x = a.1 then none else old x
+    have success := sufficient env (by
+      intro x hx
+      have ne : x ≠ a.1 := by
+        intro eq
+        exact absent (eq ▸ hx)
+      simp [env, ne])
+    rw [← project_exact, Summary.accepts] at success
+    have h := success.2.2
+    simp only [test, List.all_eq_true, decide_eq_true_iff] at h
+    have bad := h a ha
+    simp [env] at bad
+  · intro covers env agree
+    rw [← project_exact, Summary.accepts]
+    refine ⟨ok.1, ok.2.1, ?_⟩
+    have h := ok.2.2
+    simp only [test, List.all_eq_true, decide_eq_true_iff] at h ⊢
+    intro a ha
+    exact (agree a.1 (covers a ha)).trans (h a ha)
+
+
 private theorem distinct (xs : List (N × T)) : xs.eraseDups.Nodup := by
   cases xs with
   | nil => simp

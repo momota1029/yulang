@@ -2788,6 +2788,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.BodyRequirements.conflict
 #print axioms Yulang.UnifiedInference.BodyRequirements.dedup
 #print axioms Yulang.UnifiedInference.BodyRequirements.Body.recheck
+#print axioms Yulang.UnifiedInference.BodyRequirements.Body.support_iff
 #print axioms Yulang.UnifiedInference.BodyRequirements.Body.support_bound
 #print axioms Yulang.ScalarCheckDAG.body_replay
 #print axioms Yulang.ScalarCheckDAG.table_replay
