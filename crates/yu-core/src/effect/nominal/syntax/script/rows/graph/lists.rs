@@ -1421,13 +1421,15 @@ impl Graph {
         }
         for (source, key, _) in &mut self.elements {
             let Some(selector) = key else { continue };
-            if self.has_product(*source) || self.ports[*source].arrow.is_some() {
+            if self.ports[*source].has_product() || self.ports[*source].arrow.is_some() {
                 return Some(false);
             }
             // A nominal argument carries its layout. Once its shape is
             // known, a binary method needs no scalar dispatch site in
             // the stored interface. Unary sites also own diagnostics.
-            if selector.unary().is_none() && self.has_variant(selector.port) {
+            if selector.unary().is_none()
+                && self.ports.get(selector.port).is_some_and(Port::has_variant)
+            {
                 selector.member = None;
             }
         }

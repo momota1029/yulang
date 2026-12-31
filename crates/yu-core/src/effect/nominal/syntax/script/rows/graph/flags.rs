@@ -1,7 +1,7 @@
 //! PortFlags.read_write and replay. A single port may have several of
 //! these properties, including both a top lower bound and an annotation.
 //! Keep them independent of the raw upper and lower bounds.
-use super::{Graph, Head, Id, Port, product};
+use super::{Graph, Head, Id, Port, PortMap, product};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Flags(u16);
@@ -69,8 +69,18 @@ flags! {
 // can be replaced but never removed during a port's lifetime.
 impl Graph {
     pub(in super::super) fn insert_product(&mut self, id: Id, fields: product::FieldPorts) {
-        self.ports[id].set_has_product(true);
-        self.products.insert(id, fields);
+        Self::insert_product_at(&mut self.ports, &mut self.products, id, fields);
+    }
+
+    // Width may be walking the spread declarations at the same time.
+    pub(super) fn insert_product_at(
+        ports: &mut [Port],
+        products: &mut PortMap<product::FieldPorts>,
+        id: Id,
+        fields: product::FieldPorts,
+    ) {
+        ports[id].set_has_product(true);
+        products.insert(id, fields);
     }
 
     pub(super) fn insert_variant(&mut self, id: Id, variant: (Head, Id)) {
