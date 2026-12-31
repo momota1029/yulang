@@ -153,3 +153,102 @@ say: to_list (bump 17)"#,
         1,
     );
 }
+
+#[test]
+fn lookup_carries_old_fields_in_parallel_and_keeps_the_tree() {
+    compare(
+        r#"use std::data::map::*
+my lt (a:int) (b:int) = a > b
+my table = from_list lt [(2,5),(6,7),(5,2),(1,3),(3,6)]
+my visit (a,b,c) i =
+    my k = std::int::mod (i*7) 9
+    case get table k:
+        nil -> (c,b,a)
+        just v -> (b+v,c+k,a-i)
+say: (1..<35).fold (7,11,13) visit
+say: to_list table"#,
+        2,
+    );
+}
+
+#[test]
+fn captured_maps_and_factors_are_bound_for_each_fold() {
+    compare(
+        r#"use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my table = from_list lt [(1,8),(3,7),(4,6),(9,1)]
+my query m factor =
+    (0..<38).fold (0,0): \(hits,total) i ->
+        case get m (std::int::mod (i*factor) 13):
+            just v -> (hits+1,total+v)
+            nil -> (hits,total)
+say: query table 3
+say: query (insert table 1 42) 5"#,
+        3,
+    );
+}
+
+#[test]
+fn text_keys_and_only_the_selected_arithmetic_are_evaluated() {
+    compare(
+        r#"use std::data::map::*
+my lt (a:str) (b:str) = a < b
+my table = from_list lt [("木",3),("水",2),("森",4),("🌲",7)]
+my visit total k = case get table k:
+    just v -> total+v
+    nil -> std::int::mod total 0
+say: ["木","水","木","🌲","森"].fold 0 visit"#,
+        2,
+    );
+}
+
+#[test]
+fn lookup_retries_use_the_original_seed_and_preserve_effects() {
+    for (order, op) in [
+        ("a < b", "s*v"),
+        ("a+1 < b+1", "s+v"),
+        ("a < b", "{say: k; s+v}"),
+    ] {
+        compare(
+            &format!(
+                r#"use std::data::map::*
+my lt (a:int) (b:int) = {order}
+my table = insert (empty lt) 1 2000000000
+my visit s k = case get table k:
+    just v -> {op}
+    nil -> s+7
+say: [1,2,1,3,1,1].fold 1 visit"#
+            ),
+            0,
+        );
+    }
+}
+
+#[test]
+fn failure_in_the_last_arm_and_unused_prefix_is_replayed() {
+    for (prefix, absent) in [
+        ("", "std::int::mod s 0"),
+        ("my unused = std::int::div 1 (5-i)\n    ", "s"),
+    ] {
+        let src = format!(
+            r#"use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my table = insert (empty lt) 2 17
+my step s i =
+    {prefix}case get table i:
+        just v -> s+v
+        nil -> {absent}
+say: [2,2,2,2,5].fold 3 step"#
+        );
+        let lib = Prelude::standard().unwrap();
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        let expected = p.observe(65536).unwrap_err();
+        assert!(matches!(&expected, RuntimeError::Abort(s) if s.as_ref() == "division by zero"));
+        let mut report = Report::default();
+        assert_eq!(
+            execute::<false>(&p.0, 65536, &mut report, None).unwrap_err(),
+            expected
+        );
+        assert_eq!(report.tree_folds, 0);
+    }
+}

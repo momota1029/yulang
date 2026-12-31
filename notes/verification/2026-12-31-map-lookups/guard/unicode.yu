@@ -1,0 +1,14 @@
+use std::data::map::*
+my lt (a:str) (b:str) = a < b
+my table = from_list lt [("青",1),("赤",2),("",3),("風",4),("風の音",5),("雲",6),("雨",7),("青い空と海",8)]
+my key i = case std::int::mod i 5:
+    0 -> "青"
+    1 -> ""
+    2 -> "青い空と海"
+    3 -> "風の音"
+    _ -> "青い空"
+my visit s k = case get table k:
+    just v -> s+v
+    nil -> s-1
+my keys = (0..<1025).map key
+say: keys.fold 0 visit
