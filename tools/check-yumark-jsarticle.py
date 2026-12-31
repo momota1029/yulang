@@ -2343,6 +2343,33 @@ $$ x" の閉包" wide "条件 の下で "y $$
             raise ValueError((doc, ref, actual))
 
 
+def check_longtable_depth(root, tool):
+    # The null box in the next \@startsection sees the depth of the
+    # previous heading, of the last header row, or zero after a rule.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", "\\usepackage{longtable,booktabs}\n\\begin{document}\n\\pagestyle{empty}")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    source = r"初めの段落。"
+    body = source
+    for heading, separator, options, rule in [
+        ("見出しなし", "", "", ""),
+        ("繰り返し", r"\endhead", ", repeat=1", ""),
+        ("罫線付き", r"\midrule\endhead", ", repeat=1", '(below="mid")'),
+    ]:
+        source += (rf"\subsection*{{{heading}}}" + "\n"
+                   + "\\begin{longtable}{@{}ll@{}}\n"
+                   + r"番号 & 種類\\" + separator + "\n"
+                   + r"一 & 定理\\" + "\n\\end{longtable}\n")
+        body += (f"\n\n\\subsection_title[{heading}]\n\n"
+                 + rf'\table(centered=false, left=0, right=0, long="c"{options})[l,l]:' + "\n"
+                 + rf"    \row{rule}[番号 & 種類]" + "\n\n"
+                 + r"    \row[一 & 定理]")
+    source += r"\subsection*{続き}本文。"
+    body += "\n\n\\subsection_title[続き]\n\n本文。"
+    expected, _, _ = typeset(root, tool, yu.replace("BODY", body), tex.replace("BODY", source))
+    check_export_rows(root, expected)
+
+
 def check_spanning_header(root, tool):
     # The caption shares the table's enlarged strut, followed by the
     # caption font's own baseline. Ragged columns can leave room at
@@ -3845,6 +3872,8 @@ def main():
         check_rule_before_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_spanning_header(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_longtable_depth(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_formula_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

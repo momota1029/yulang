@@ -626,15 +626,18 @@ impl PageStyle {
             }
             let before = ps[prev.paragraph].composition.role;
             let first = prev.paragraph != r.paragraph;
-            // longtable unboxes its alignment in the vertical list.
-            // Its rows occupy space but leave the enclosing prevdepth
-            // at that of the paragraph (or minipage) before the table.
-            if prev
-                .table
-                .as_ref()
-                .is_none_or(|t| !t.long || t.parallel.is_some())
-            {
-                outer_depth = Some(prev.down);
+            // longtable inserts the header as a vbox and unboxes the
+            // body. Only the header replaces the enclosing prevdepth.
+            // A closing rule or skip already consumed its last row's depth.
+            match prev.table.as_deref() {
+                Some(t) if t.long && t.parallel.is_none() => {
+                    if t.repeat.is_none()
+                        && r.table.as_ref().is_some_and(|next| next.repeat.is_some())
+                    {
+                        outer_depth = Some(t.trailing_depth);
+                    }
+                }
+                _ => outer_depth = Some(prev.down),
             }
             let follows_top = first && super::floats::resumes(rest, ps);
             if first && (p.composition.new_page || r.top_float && !follows_top) {
