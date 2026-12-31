@@ -464,6 +464,36 @@ $$ y=z $$
         raise ValueError((height, a, b))
 
 
+def check_labelled_break(root, tool):
+    # TeX chooses the break after the label's write node. The 8pt
+    # topsep and the preceding depth shrink both skips around x=y.
+    body = "\n\n".join(["右辺を評価する。", "前の条件。", "別の条件。", "追加の条件。", "最後の条件。"])
+    tail = "\n\n".join(["次の段落。", "ほかの段落。", "ここで終わる。"])
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=46mm")
+    tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{Lemma}
+\begin{document}\pagestyle{empty}""")
+    tex = tex.replace("BODY", r"""先にこの等式を使う。
+\[x=y\]
+""" + body + r"""
+\begin{lemma}\label{one}
+結論。
+\end{lemma}
+""" + tail)
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=46, folio="none",')
+    yu = yu.replace("jsarticle(", 'my lemma = newtheorem("Lemma", "lemma", "document")\njsarticle(')
+    yu = yu.replace("BODY", "先にこの等式を使う。\n\n$$ x=y $$\n\n" + body + r"""
+
+\lemma(ref="one"):
+    結論。
+
+""" + tail)
+    a, _, _ = typeset(root, tool, yu, tex)
+    if a[6][0] != 0 or a[7][0] != 1:
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
 def check_rule_page(root, tool):
     height = 53
     # A rule does not consume the preceding below-display skip. The
@@ -3413,6 +3443,8 @@ def main():
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
     with TemporaryDirectory() as folder:
         check_rule_page(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_labelled_break(Path(folder), str(Path(tool).resolve()))
         check_depth_before_newpage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_reserved_lines(Path(folder), str(Path(tool).resolve()))

@@ -2444,9 +2444,15 @@ impl PageStyle {
                         // second legal breakpoint, after the previous depth
                         // has entered the page total. Without it the first
                         // line of a theorem can steal a line on this page.
-                        let depth = rows[at].down.min(mp(self.top_skip) / 2);
-                        let after_label = used(end) + depth + mp(0.5 * self.cv);
-                        cost = cost.min(page_cost(after_label, capacity, stretch, elastic, 0));
+                        let extra = pending_depth(&rows[at]) + mp(0.5 * self.cv);
+                        let after = page_cost(used(end) + extra, capacity, stretch, elastic, 0);
+                        if after <= cost {
+                            // Pack the page at the same breakpoint we
+                            // priced. The fixed skip can force earlier
+                            // display glue to shrink on this page.
+                            depth = extra;
+                            cost = after;
+                        }
                     }
                     #[cfg(feature = "layout-trace")]
                     if layout_trace::japanese() {
