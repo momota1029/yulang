@@ -2631,7 +2631,13 @@ my blank_case(p: frame, row: frame, ancestors: list surrounding) =
 my can_break(parent: frame, wrap, ancestors: list surrounding, implicit) =
     wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
 my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implicit) =
-    if not can_break(parent, wrap, ancestors, implicit): "" else if is_arrow p: "rel" else if p.tag == "mo" or p.mark == "note": normalize_atom parent.atom p.atom else: ""
+    if not can_break(parent, wrap, ancestors, implicit): ""
+    else if is_arrow p: "rel"
+    // A scripted relation still has elastic glue on its left. Keep
+    // the script box intact when the surrounding line is justified.
+    else if p.level == 1 and p.atom == "rel" and p.tag == any ["msub","msup","msubsup"]: "rel"
+    else if p.tag == "mo" or p.mark == "note": normalize_atom parent.atom p.atom
+    else: ""
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
     frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
@@ -2826,6 +2832,7 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                     &scripts = $scripts-1
                     next
                 if fixed and $scripts > 0: next
+                if inline and w.starts_with "mo class='dots'>": next
                 if w == "/mrow>":
                     if $elastic and j+3 < count and words[j+1] == close and words[j+2] == "/mo>" and words[j+3] == "/mrow>": &right = j+1
                     last
@@ -2866,7 +2873,7 @@ my group_close(word: str, inline: bool) = case word:
 // Only flatten ordinary, matched delimiters around short material.
 // Record script moves in reading order during this scan. Each entry
 // is (position, script tag to reopen), with zero for a skipped tag.
-my flexible_group(words: list str, i: int, count: int, inline: bool) =
+my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: bool) =
     my $right = 0
     my $moves: list (int,int) = []
     my close = if i+8 < count and words[i+2] == "/mo>": group_close words[i+1] inline else: ""
@@ -2875,7 +2882,9 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
         my $depth = 1
         my $scripts = 0
         my $bases: list (int,int) = []
-        my $elastic = false
+        // An outer script also needs the closing glyph as its base.
+        // An inner subscript must not increase the outer script drop.
+        my $flatten = inline and scripted
         for j in (i+3)..<count:
             my w = words[j]
             my script = $scripts > 0
@@ -2889,7 +2898,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
             if w == "/mrow>":
                 &depth = $depth-1
                 if $depth == 0:
-                    if $elastic and words[j-1] == "/mo>" and words[j-2] == close: &right = j-2
+                    if $flatten and words[j-1] == "/mo>" and words[j-2] == close: &right = j-2
                     last
                 // In F((r-c)^2) only the ')' after c owns the script.
                 // Check its mate before exposing the base. The following
@@ -2908,6 +2917,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
             // An explicit text space has no height. It cannot enlarge
             // the enclosing delimiters or freeze the surrounding list.
             if inline and (w == "mtext> " or w == "/mtext>"): next
+            if inline and w.starts_with "mo class='dots'>": next
             // Inline named limits set ordinary side scripts. In
             // {sup_{T_M} |g(T)-f(T)|, 1} the entire T_M stays in the
             // script, but the minus remains a legal line break.
@@ -2934,13 +2944,13 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
             // A colon in the body of a set is a relation. Leave colons
             // in a nested expression under their original parent.
             if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
-                if inline: &elastic = true
+                if inline: &flatten = true
                 next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
-            if not script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
+            if not script and (atom == "bin" or (inline and atom == "rel")): &flatten = true
     ($right,$moves)
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
@@ -3171,7 +3181,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // set to keep its number beside the formula. The
                 // exponent in max{1,k/(n-k)}^2 attaches to the brace.
                 my (end,moves) = if pair > 0 or not paired: (pair,[])
-                    else: flexible_group words start count (level == 1)
+                    else: flexible_group words start count (level == 1) scripted
                 if end > 0:
                     if pair == 0: &group_end = end
                     &moves = if row: moves else: moves + [(end,i)]

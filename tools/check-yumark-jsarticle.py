@@ -329,6 +329,10 @@ $$ op("Var")(h^2) ≤ 4 bb(E)[h^2 fixed(|| ∇ h ||)_2^2] ≤ 4 bb(E)[h^2] ≤ 2
 
 最後の文。
 """
+    compare_math_anchors(root, tool, yu, tex, ["終", "最"], .03)
+
+
+def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
     (root / "article.yu").write_text(yu, encoding="utf8")
     (root / "original.tex").write_text(tex, encoding="utf8")
     run(root, tool, "article.yu", "-o", "native.pdf")
@@ -337,14 +341,34 @@ $$ op("Var")(h^2) ≤ 4 bb(E)[h^2 fixed(|| ∇ h ||)_2^2] ≤ 4 bb(E)[h^2] ≤ 2
 
     def positions(name):
         xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
-        return [(ch.get("c"), float(ch.get("x")), float(ch.get("y")))
-                for ch in ET.fromstring(xml).iter("char") if ch.get("c") in ("終", "最")]
+        return [(c, float(ch.get("x")), float(ch.get("y"))) for ch in ET.fromstring(xml).iter("char")
+                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in anchors]
 
     ref, actual = positions("original"), positions("native")
-    if [c for c, _, _ in ref] != ["終", "最"] or len(actual) != 2 or any(
-            c != d or max(abs(x - u), abs(y - v)) > .03
+    if [c for c, _, _ in ref] != anchors or len(actual) != len(ref) or any(
+            c != d or max(abs(x - u), abs(y - v)) > tolerance
             for (c, x, y), (d, u, v) in zip(ref, actual)):
         raise ValueError((ref, actual))
+
+
+def check_inline_atom_spacing(root, tool):
+    # Check the line and position of the script in each example.
+    # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
+    cases = [
+        (7, 'f(A_1 union dots union A_q)', r'f(A_1\cup\dots\cup A_q)'),
+        (9, 'U_n prec.eq_(upright(ab)) V_n', r'U_n\preceq_{\mathrm{ab}} V_n'),
+        (11, 'x =^p y', r'x=^p y'),
+        (8, '(limits("min")lr(brace.l d_(Y_j)(a_(j i),y),D brace.r))_k',
+         r'(\min\{d_{Y_j}(a_{ji},y),D\})_k'),
+    ]
+
+    def body(index):
+        return "\n\n".join("ここで前の条件を満たしている"[:n] + "$ " + case[index] + " $が成り立つことを示す。"
+                           for n, *case in cases)
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath,amssymb}\n\\begin{document}")
+    compare_math_anchors(root, tool, YU.replace("@", "0").replace("BODY", body(0)),
+                         tex.replace("@", "0").replace("BODY", body(1)), ["q", "b", "p", "k"], .05)
 
 
 def check_inline_limit_groups(root, tool):
@@ -3695,6 +3719,8 @@ def main():
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_atom_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
