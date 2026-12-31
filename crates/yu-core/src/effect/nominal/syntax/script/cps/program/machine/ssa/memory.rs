@@ -59,7 +59,8 @@ impl Array {
             && len >= MIN_WORDS
             && let V::List(0, owner) = input
             && std::rc::Rc::strong_count(owner) == 1
-            && input.direct_int_words().is_some()
+            && (input.direct_int_words().is_some()
+                || input.can_defer_fill(if self.writes == 0 { 0 } else { WRITES }))
         {
             buffer.pending = Some(Pending {
                 base: input.clone(),
@@ -68,11 +69,23 @@ impl Array {
             });
             return Some(buffer);
         }
+        if input.is_int_fill() {
+            input.copy_int_words(&mut buffer.words)?;
+            return Some(buffer);
+        }
         let column = Column::new(input)?;
         if column.kind() != Kind::Int {
             return None;
         }
-        buffer.words.try_reserve_exact(len).ok()?;
+        // Without a local early exit, reserve a bounded first chunk of
+        // the already charged append capacity. Conditional pushes may
+        // still use less, and the published buffer is trimmed as usual.
+        let capacity = if can_break {
+            len
+        } else {
+            limit.min(len + 4096)
+        };
+        buffer.words.try_reserve_exact(capacity).ok()?;
         match column.view()? {
             columns::View::Words(xs) => buffer.words.extend_from_slice(xs),
             view => {
@@ -98,8 +111,7 @@ impl Buffer {
     // Flush on a long traversal, or before taking a native pointer.
     pub fn materialize(&mut self) -> Option<()> {
         if let Some(p) = self.pending.take() {
-            self.words.try_reserve_exact(self.initial).ok()?;
-            self.words.extend_from_slice(p.base.direct_int_words()?);
+            p.base.copy_int_words(&mut self.words)?;
             apply(&mut self.words, p.edits);
         }
         Some(())
@@ -116,7 +128,7 @@ impl Buffer {
                         return Some(x);
                     }
                 }
-                return p.base.direct_int_words()?.get(i).copied();
+                return p.base.int_word(i);
             }
             self.materialize()?;
         }
@@ -147,7 +159,9 @@ impl Buffer {
         if self.pending.is_some() || self.words.len() >= self.limit {
             return None;
         }
-        self.words.try_reserve(1).ok()?;
+        if self.words.len() == self.words.capacity() {
+            self.words.try_reserve(1).ok()?;
+        }
         self.words.push(x);
         Some(())
     }
@@ -159,6 +173,9 @@ impl Buffer {
                 // wrote to it. Drop our snapshot before invalidating weak
                 // readers and applying the checked edits in program order.
                 drop(base);
+                if dest.patch_fill(&edits) {
+                    return;
+                }
                 let words = dest
                     .writable_words(Base::Int)
                     .expect("bound integer vector");
@@ -191,6 +208,44 @@ mod tests {
 
     fn data() -> V {
         V::packed(Base::Int, vec![3; MIN_WORDS], None)
+    }
+
+    #[test]
+    fn fills_preserve_prior_edits_on_commit_spill_and_rollback() {
+        let mut src = V::repeated_int(-3, MIN_WORDS);
+        let arr = fixed();
+        let mut budget = 3 * MIN_WORDS;
+        assert!(src.patch_fill(&[(2, 95)]));
+        let mut first = arr.bind(&src, 64, &mut budget, true).unwrap();
+        assert!(first.pending.is_some());
+        assert_eq!(first.read(2), Some(95));
+        first.write(0, 11).unwrap();
+        first.publish(&arr, &mut src);
+        assert!(src.can_patch_fill(WRITES));
+        let mut second = arr.bind(&src, 64, &mut budget, true).unwrap();
+        for j in 0..=WRITES {
+            second.write(0, j as i64).unwrap();
+        }
+        assert!(second.pending.is_none());
+        assert_eq!(second.read(0), Some(WRITES as i64));
+        assert_eq!(second.read(2), Some(95));
+        drop(second);
+        assert_eq!(src.int_word(0), Some(11));
+        assert!(src.can_patch_fill(WRITES));
+        assert!(src.patch_fill(&[(1, 3); WRITES]));
+        let reader = Array {
+            writes: 0,
+            ..fixed()
+        };
+        let mut read_budget = MIN_WORDS;
+        let mut read = reader.bind(&src, 64, &mut read_budget, true).unwrap();
+        assert!(read.pending.is_some());
+        assert_eq!(read.read(1), Some(3));
+        drop(read);
+        let mut third = arr.bind(&src, 64, &mut budget, true).unwrap();
+        assert!(third.pending.is_none());
+        assert_eq!(third.read(1), Some(3));
+        assert_eq!(third.read(3), Some(-3));
     }
 
     #[test]

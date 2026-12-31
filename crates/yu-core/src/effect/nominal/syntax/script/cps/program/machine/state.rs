@@ -156,6 +156,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                             V::Float(bits) => Some((Base::Float, bits as i64)),
                             _ => None,
                         };
+                        if let Some((Base::Int, x)) = word
+                            && slot.patch_fill(&[(idx, x)])
+                        {
+                            return Ok(root);
+                        }
                         if let Some((base, bits)) = word
                             && let Some(xs) = slot.writable_words(base)
                         {

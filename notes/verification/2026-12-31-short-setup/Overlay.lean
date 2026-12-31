@@ -41,6 +41,35 @@ theorem ordered (base : Bank n) (writes : List (Patch n)) :
     rw [List.reverse_cons, spill, ih]
     rfl
 
+-- The concrete dense version starts with n copies of a word. Both the
+-- initial exceptions and the private writes are in chronological order.
+private def view (xs : Vector Int64 n) : Bank n := fun i => xs[i.val]
+
+private def write (xs : Vector Int64 n) (p : Patch n) : Vector Int64 n :=
+  xs.set p.1.val p.2 p.1.isLt
+
+private theorem replay (xs : Vector Int64 n) (edits : List (Patch n)) :
+    view (edits.foldl write xs) = flush (view xs) edits.reverse := by
+  induction edits generalizing xs with
+  | nil => rfl
+  | cons p ps ih =>
+    rcases p with ⟨j, x⟩
+    rw [List.foldl_cons, ih, List.reverse_cons, spill]
+    congr 1
+    funext i
+    simp only [view, write, Vector.getElem_set, flush, Fin.val_inj, eq_comm]
+
+theorem fillRead (x : Int64) (earlier later : List (Patch n)) (i : Fin n) :
+    read (fun j => read (fun _ => x) j earlier.reverse) i later.reverse =
+    ((earlier ++ later).foldl write (Vector.replicate n x))[i.val] := by
+  change _ = view _ i
+  have init : view (Vector.replicate n x) = fun _ => x := by
+    funext j
+    simp [view]
+  rw [replay, init, List.reverse_append, spill, lookup]
+  simp only [lookup]
+
+#print axioms fillRead
 #print axioms lookup
 #print axioms spill
 #print axioms ordered

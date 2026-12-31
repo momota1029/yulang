@@ -280,3 +280,31 @@ say: run 9223372036854775800",
     );
     assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
 }
+
+#[test]
+fn a_sparse_result_survives_a_second_loop_and_dense_fold() {
+    let src = r"my run n =
+    my $xs = (0..<2048).map \_ -> (0-1)
+    &xs[2] = 8
+    my $q = [1]
+    for i in 0..<2048:
+        if i == n: last
+        &xs[i] = $xs[i]+1
+        &q += [$xs[i]]
+    my saved = $xs
+    for i in 0..<2048:
+        if i == 2: last
+        &xs[i] = $xs[i]+7
+        &q += [$xs[i]]
+    my before = saved.fold 0 \s x -> s+x
+    my after = $xs.fold 0 \s x -> s+x
+    &xs[2] = 33
+    (saved[2],$xs[2],saved[0],$xs[0],before,after,builtin::length $q)
+say: run 16
+say: run 17";
+    let r = trial(
+        src,
+        "(9, 33, 0, 7, -2023, -2009, 19)\n(9, 33, 0, 7, -2022, -2008, 20)\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (41, 0));
+}
