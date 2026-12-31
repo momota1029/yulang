@@ -23,22 +23,36 @@ pub(super) fn build<const TRACE: bool>(
         p,
         item: 0,
         functions: Vec::new(),
-        stack: Vec::new(),
+        stack: SmallVec::new(),
         body: Template {
             pc: m.pc,
             site: Some(site),
             ..Template::default()
         },
         args: Bindings::default(),
-        roots: Vec::new(),
-        inputs: Vec::new(),
+        roots: SmallVec::new(),
+        inputs: SmallVec::new(),
         products: Vec::new(),
         names: Vec::new(),
         handlers: Vec::new(),
         budget: 512,
         response: None,
-        available: Vec::new(),
+        available: SmallVec::new(),
     };
+    // A column traversal starts with its index, addressing and reads.
+    // Reserve the common short plan before emitting the first definition.
+    if matches!(
+        site,
+        Site::Fold {
+            column: Some(_),
+            ..
+        } | Site::Map {
+            column: Some(_),
+            ..
+        }
+    ) {
+        b.body.plan.nodes.reserve(16);
+    }
     let index = b.emit(Kind::Int, Op::Index)?;
     let mut k = Continuation {
         slots: vec![Term::Value(index)],
@@ -99,15 +113,15 @@ struct Builder<'m, 'p, const TRACE: bool> {
     item: u32,
     body: Template,
     args: Bindings,
-    roots: Vec<Id>,
-    inputs: Vec<(Src, Term)>,
+    roots: SmallVec<[Id; 4]>,
+    inputs: SmallVec<[(Src, Term); 2]>,
     functions: Vec<Callee>,
-    stack: Vec<usize>,
+    stack: SmallVec<[usize; 8]>,
     products: Vec<Vec<Term>>,
     names: Vec<Arc<[Arc<str>]>>,
     handlers: Vec<usize>,
     response: Option<linear::Response<'m>>,
-    available: Vec<Id>,
+    available: SmallVec<[Id; 16]>,
     budget: usize,
 }
 

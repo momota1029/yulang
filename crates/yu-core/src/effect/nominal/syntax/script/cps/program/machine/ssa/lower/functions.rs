@@ -270,12 +270,14 @@ impl<const T: bool> Builder<'_, '_, T> {
         self.stack.push(i);
         self.body.depth = self.body.depth.max(self.stack.len());
         let saved = std::mem::replace(&mut self.item, 0);
+        // Arguments are no longer needed separately. Reuse their allocation
+        // for the inlined frame, with the callee in slot zero.
+        args.insert(0, callee);
         let mut k = Continuation {
-            slots: vec![callee],
+            slots: args,
             versions: std::mem::take(&mut parent.versions),
             installs: parent.installs,
         };
-        k.slots.extend(args);
         let result = if let Some(inner) = inner::Tail::recognize(self.p, fun.id, mode) {
             self.inner_call(&mut k, inner)?
         } else {

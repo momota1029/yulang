@@ -227,7 +227,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
     let mut carried = Vec::new();
     let mut index = None;
     let mut code = Vec::with_capacity(n);
-    let mut labels = Vec::with_capacity(n + 1);
+    let mut labels = SmallVec::<[u16; 32]>::with_capacity(n + 1);
     // Plans have at most 384 definitions. Check offsets and counts too.
     let short = |x: usize| u16::try_from(x).ok();
     for (i, node) in plan.nodes.iter().enumerate() {

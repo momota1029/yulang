@@ -42,12 +42,8 @@ impl Block {
         };
         let change = inputs.change(steps, *acc)?;
         check(n, seed, change.delta.bound, change.peak)?;
-        let sums = moments::sums(n as u64, quotient)?;
-        let mut total = Wrapping(seed);
-        for (coefficient, sum) in change.delta.offset.into_iter().zip(sums) {
-            total += coefficient * sum;
-        }
-        Some(total.0)
+        let delta = moments::total(n as u64, quotient, change.delta.offset)?;
+        Some((Wrapping(seed) + delta).0)
     }
 }
 

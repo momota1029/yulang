@@ -18,11 +18,22 @@ fn check_moments(n: u64, a: u64, b: u64, m: u64) {
             *dst += term;
         }
     }
-    assert_eq!(
-        moments::sums(n, Some((a, b, m))),
-        Some(expected),
-        "{n} {a} {b} {m}"
-    );
+    let line = Some((a, b, m));
+    for coeffs in [
+        [1, -2, 3, 0, 0, 0],
+        [1, 2, 0, -3, 0, 0],
+        [-1, 0, 1, 2, 0, 0],
+        [1, -2, 3, 4, 5, 6],
+    ] {
+        let terms = coeffs.map(Wrapping);
+        let want = terms.into_iter().zip(expected).map(|(x, y)| x * y).sum();
+        assert_eq!(
+            moments::total(n, line, terms),
+            Some(want),
+            "{n} {a} {b} {m} {coeffs:?}"
+        );
+    }
+    assert_eq!(moments::sums(n, line), Some(expected), "{n} {a} {b} {m}");
 }
 
 #[test]
