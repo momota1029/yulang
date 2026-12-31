@@ -407,6 +407,34 @@ fn invalid_slides_fail_without_silently_dropping_content() {
 }
 
 #[test]
+fn pauses_inside_structured_lists_keep_one_environment_and_counter() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "list-start 0 \n\n|numbers\nparagraph 0 \n\n|\n",
+        "list-label 0 \n\n|1.\ntext 0 \n\n|Red\nslide-pause 0 \n\n|\n",
+        "paragraph 0 \n\n|\nlist-label 0 \n\n|2.\ntext 0 \n\n|Blue\n",
+        "list-end 0 \n\n|\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    let (_, body) = tex.split_once(r"\begin{document}").unwrap();
+    let lines = body.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert!(
+        lines.contains("\\begin{enumerate}\n\\item Red\n\\pause\n\\item Blue\n\\end{enumerate}"),
+        "{tex}"
+    );
+    assert!(!body.contains(r"\yuAt") && !body.contains(r"\only"));
+    let pause = "slide-pause 0 \n\n|\n";
+    for broken in [
+        input.replace("slide-source 0 center\n\n|", "slide-flow 0 center\n\n|0.95"),
+        input.replace(pause, &pause.repeat(2)),
+        input.replace("list-start 0", &format!("{pause}list-start 0")),
+        input.replace("list-end 0", &format!("{pause}list-end 0")),
+    ] {
+        assert!(export(&broken).unwrap_err().contains("pause"));
+    }
+}
+
+#[test]
 fn pauses_share_one_frame_and_reserve_future_panels() {
     let tex = convert(&[
         ("slide-start", ""),
