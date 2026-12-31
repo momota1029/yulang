@@ -30,11 +30,13 @@ impl Formula<'_> {
     fn literals(&self) -> impl Iterator<Item = String> {
         self.content.split('<').filter_map(|part| {
             let (tag, text) = part.split_once('>')?;
-            (tag == "mtext" || tag.starts_with("mo form=")).then(|| {
-                text.replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&amp;", "&")
-            })
+            (tag == "mtext" || tag.starts_with("mo form=") || tag == super::BINARY_MODULUS).then(
+                || {
+                    text.replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&amp;", "&")
+                },
+            )
         })
     }
 }
@@ -355,6 +357,21 @@ pub fn images(cells: &[Formula<'_>]) -> Vec<Option<String>> {
         }
     }
     result
+}
+
+#[test]
+fn binary_modulus_is_measured_in_isolation_in_a_script() {
+    let cell = Formula {
+        content: concat!(
+            "<mfrac><mrow><mi>x</mi>",
+            "<mo lspace='0.277778em' rspace='0.277778em'>mod</mo>",
+            "<mi>n</mi></mrow><mn>2</mn></mfrac>"
+        ),
+        display: false,
+        face: 0,
+        points: 11,
+    };
+    assert!(cell.literals().eq(["mod"]));
 }
 
 #[test]

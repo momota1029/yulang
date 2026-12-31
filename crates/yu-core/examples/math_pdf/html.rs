@@ -11,6 +11,10 @@ use super::scene::{language, references::Index};
 use std::fmt::Write;
 use yu_core::typeset::html::inputs::Controls;
 
+// The binary operator uses the same text face as named operators even
+// when there is no mtext or prefix operator elsewhere on the page.
+const BINARY_MODULUS: &str = "mo lspace='0.277778em' rspace='0.277778em'";
+
 const HEADER: &str = r#"<!doctype html>
 <html lang="ja"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -55,7 +59,7 @@ p math[display=inline]{margin-inline:0}
 [data-formula].rhs{padding-inline-start:.278em}
 /* Prefer a face with horizontal assemblies for long notes. */
 math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','Asana Math',math}
-mo[form=prefix]{font-family:var(--body,serif);font-style:normal;white-space:pre}
+mo[form=prefix],mo[lspace='0.277778em']{font-family:var(--body,serif);font-style:normal;white-space:pre}
 mtext{font-family:var(--body,serif);white-space:pre}
 /* A relation's line box can cover the center of its upper label. */
 math mtext a{position:relative;z-index:1}
@@ -231,6 +235,7 @@ fn with_images(
         let style = if matches!(op, "display" | "inline")
             && (value.contains("<mtext>")
                 || value.contains("<mo form=")
+                || value.contains(BINARY_MODULUS)
                 || controls.is_some()
                     && value.contains(inputs::OPEN)
                     && (value.contains(r"\u003cmtext>") || value.contains(r"\u003cmo form=")))
@@ -1042,7 +1047,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mo class='varnothing'"
                 | "mo class='dots'"
                 | "mo lspace='0.111111em' rspace='0.333333em'"
-                | "mo lspace='0.277778em' rspace='0.277778em'"
+                | BINARY_MODULUS
                 | "mo lspace='0.555556em' rspace='0.555556em'"
                 | "mtable class='premises'"
                 | "mover accent='true'"
