@@ -270,6 +270,10 @@ impl Formula<'_, '_> {
         (bars && self.parameter && value.contains(r"\arg;"))
             || [
                 "frac(",
+                // Binomials also contain a stacked fraction. Only
+                // their own delimiters scale in (\binom{n}{k}).
+                "binom(",
+                "brack(",
                 "sqrt(",
                 "root(",
                 "overline(",
