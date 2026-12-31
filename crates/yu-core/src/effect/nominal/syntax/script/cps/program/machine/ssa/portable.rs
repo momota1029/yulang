@@ -3,6 +3,8 @@
 //! need remapping. A phi reads the slot on the taken edge exclusively.
 use super::*;
 
+mod block;
+
 /// Only constants and slot mappings survive across invocations. Neither
 /// an environment nor a partially executed branch can seed the next call.
 pub(super) struct Prepared {
@@ -26,6 +28,7 @@ enum Code {
     Divide(real::IntegerDivision, u16, u16),
     Read(u16, u16),
     Not(u16),
+    Require(u16),
     If(u16, u16),
     Unless(u16, u16),
     Start,
@@ -40,12 +43,20 @@ pub(super) fn run(
     body: &Template,
     start: i64,
     len: usize,
-    inputs: &[i64],
-    state: &mut [i64],
-    columns: &[Column],
+    args: &mut Bindings,
+    mapped: &mut [i64],
 ) -> Option<Outcome> {
     use Code::*;
+    let Bindings {
+        inputs,
+        state,
+        columns,
+    } = args;
     let plan = &body.plan;
+    let width = plan.mapped.len();
+    if mapped.len() != len.checked_mul(width)? {
+        return None;
+    }
     let prepared = body.prepared.get_or_init(|| prepare(plan)).as_ref()?;
     let mut views = SmallVec::<[columns::View<'_>; 2]>::new();
     for column in columns {
@@ -56,6 +67,12 @@ pub(super) fn run(
     for &(i, j) in &prepared.inputs {
         values[i] = *inputs.get(j)?;
     }
+    let pairs = pair_prefix(plan, prepared, &views, start, len);
+    if let Some((rows, slots)) = pairs
+        && let Some(block) = block::Block::bind(plan, prepared, slots)
+    {
+        return block.run(rows, values, state, mapped);
+    }
     let mut visits = 0;
     for iter in 0..len {
         values[prepared.index] = start + iter as i64;
@@ -63,6 +80,13 @@ pub(super) fn run(
             values[i] = state[j];
         }
         let mut pc = 0;
+        if let Some((rows, [lo, hi, a, b])) = pairs {
+            let index = (start + iter as i64) * 2;
+            values[lo] = index;
+            values[hi] = index + 1;
+            [values[a], values[b]] = rows[iter];
+            pc = 4;
+        }
         while let Some(&(id, op)) = prepared.code.get(pc) {
             pc += 1;
             let get = |x: u16| values[x as usize];
@@ -82,6 +106,12 @@ pub(super) fn run(
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
                 Read(c, x) => views.get(c as usize)?.get(get(x))?,
                 Not(x) => get(x) ^ 1,
+                Require(x) => {
+                    if get(x) == 0 {
+                        return None;
+                    }
+                    continue;
+                }
                 Start => {
                     visits = INNER_VISITS;
                     continue;
@@ -126,11 +156,57 @@ pub(super) fn run(
                 }
             };
         }
+        for (j, &id) in plan.mapped.iter().enumerate() {
+            mapped[iter * width + j] = values[id];
+        }
         for (dst, &id) in state.iter_mut().zip(&plan.outputs) {
             *dst = values[id];
         }
     }
     Some(Outcome::Done)
+}
+
+// A direct row read at entry is unconditional. Prove that both
+// addresses fit once for the visible window, then load the two words
+// together. Keep both index definitions live for later uses. Computed
+// indices and conditional reads retain the individual checks.
+fn pair_prefix<'a>(
+    plan: &Plan,
+    prepared: &Prepared,
+    views: &[columns::View<'a>],
+    start: i64,
+    len: usize,
+) -> Option<(&'a [[i64; 2]], [usize; 4])> {
+    use Code::*;
+    let &[
+        (lo, Mul(i, two)),
+        (hi, Add(x, one)),
+        (a, Read(c, y)),
+        (b, Read(d, z)),
+        ..,
+    ] = prepared.code.as_slice()
+    else {
+        return None;
+    };
+    if i as usize != prepared.index
+        || lo != x
+        || lo != y
+        || hi != z
+        || c != d
+        || plan.nodes[two as usize].op != Op::Constant(2)
+        || plan.nodes[one as usize].op != Op::Constant(1)
+    {
+        return None;
+    }
+    let columns::View::Words(words) = views[c as usize] else {
+        return None;
+    };
+    let start = usize::try_from(start).ok()?;
+    let rows = words
+        .as_chunks::<2>()
+        .0
+        .get(start..start.checked_add(len)?)?;
+    Some((rows, [lo, hi, a, b].map(usize::from)))
 }
 
 fn prepare(plan: &Plan) -> Option<Prepared> {
@@ -183,6 +259,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Read(c, x) => Read(short(c)?, short(x)?),
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
+            Op::Require(x) => Require(short(x)?),
             Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
             Op::Else(end) => Jump(short(end + 1)?),
             Op::Phi(test, yes, no) => Phi(short(test)?, short(yes)?, short(no)?),

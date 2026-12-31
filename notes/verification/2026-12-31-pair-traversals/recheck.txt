@@ -1,0 +1,5 @@
+clock engine case old_ms new_ms new_over_old min_ratio max_ratio
+wall_ns jit literal 0.235533 0.233109 0.99622 0.973336 1.024162
+wall_ns jit probe 0.596083 0.576354 0.966901 0.963121 0.97667
+cpu_ns jit literal 0.23626 0.233834 0.996423 0.973385 1.023867
+cpu_ns jit probe 0.596676 0.577112 0.967212 0.963341 0.976673

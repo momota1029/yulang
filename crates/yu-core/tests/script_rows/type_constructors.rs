@@ -536,3 +536,30 @@ fn enum_payloads_witness_value_kinds_before_specialization() {
         "3\n"
     );
 }
+
+#[test]
+fn compound_enum_fields_constrain_written_kinds_before_any_call() {
+    let packet = "enum packet 'p = payload (list 'p) | empty";
+    for entry in ["say 3", "say useit(packet::payload [1],\\()->42)"] {
+        let src = format!("// 型 🦋\n{packet}\nour useit(x:packet 'e,f:()->['e] int)=f()\n{entry}");
+        let diag = reject(&src);
+        let Cause::InconsistentKinds {
+            first,
+            expected,
+            actual,
+        } = diag.cause
+        else {
+            panic!("{diag:?}");
+        };
+        assert_eq!((&*expected, &*actual), ("Row", "Type"));
+        let a = src.find("'e").unwrap();
+        let b = src.rfind("'e").unwrap();
+        assert_eq!((first, diag.range), (a..a + 2, b..b + 2));
+    }
+    assert_eq!(
+        output(&format!(
+            "{packet}\nour useit(x:packet 'a,f:()->['e] int)=f()\nsay useit(packet::payload [1],\\()->42)"
+        )),
+        "42\n"
+    );
+}

@@ -5,7 +5,7 @@ use super::*;
 enum Exit {
     At(usize),
     Leave,
-    Returned(Id),
+    Returned(Term),
 }
 
 impl<const T: bool> Builder<'_, '_, T> {
@@ -49,7 +49,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         let Exit::Returned(x) = self.segment(k, pc, self.p.code.len(), d)? else {
             return None;
         };
-        Some(Term::Value(x))
+        Some(x)
     }
 
     pub(super) fn statements(&mut self, k: &mut Continuation, pc: usize, end: usize) -> Option<()> {
@@ -124,7 +124,17 @@ impl<const T: bool> Builder<'_, '_, T> {
                     (dest, result)
                 }
                 Return(x) if !self.stack.is_empty() => {
-                    return Some(Exit::Returned(self.read(k, x)?.id()?));
+                    let result = self.read(k, x)?;
+                    match result {
+                        Term::Value(_) => (),
+                        Term::Tuple(_) | Term::List(_) | Term::Prefix(..) | Term::Record(..)
+                            if self.plain(result, &mut 32) =>
+                        {
+                            ()
+                        }
+                        _ => return None,
+                    }
+                    return Some(Exit::Returned(result));
                 }
                 Binary(dst, op, x, y) => {
                     let a = self.read(k, x)?.id()?;
@@ -137,6 +147,13 @@ impl<const T: bool> Builder<'_, '_, T> {
                         return None;
                     }
                     (dst, Term::Value(self.value(Kind::Bit, Op::Not(a))?))
+                }
+                Primitive(dst, Builtin::Length, args, _) => {
+                    let &[x] = args.slice(self.p) else {
+                        return None;
+                    };
+                    let list = self.read(k, x)?;
+                    (dst, Term::Value(self.list_length(list)?))
                 }
                 Primitive(dst, Builtin::Native(op), args, _) => {
                     let div = real::IntegerDivision::primitive(op)?;
@@ -176,7 +193,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                     }
                     let id = self.products.len();
                     self.products.push(items);
-                    (dst, Term::List(id))
+                    (dst, Term::Range(id))
                 }
                 Reduce(fun, acc) => {
                     pc = self.fold(k, fun, acc, pc, limit, d)?;
@@ -232,10 +249,10 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let no = self.segment(&mut other, to, stop, d + 1)?;
                     if let (Exit::Returned(a), Exit::Returned(b)) = (yes, no) {
                         self.join(alternate)?;
-                        // Return both the scalar and the versions
-                        // of state live on the selected edge.
+                        // Join the returned fields and the versions of
+                        // state live on the selected edge.
                         self.merge_state(k, &other, test)?;
-                        return Some(Exit::Returned(self.parameter(test, a, b)?));
+                        return Some(Exit::Returned(self.merge_value(test, a, b)?));
                     }
                     if yes != no {
                         return None;
@@ -296,7 +313,12 @@ impl<const T: bool> Builder<'_, '_, T> {
         self.emit(self.kind(a), Op::Phi(test, a, b))
     }
 
-    fn merge_state(&mut self, k: &mut Continuation, other: &Continuation, test: Id) -> Option<()> {
+    pub(super) fn merge_state(
+        &mut self,
+        k: &mut Continuation,
+        other: &Continuation,
+        test: Id,
+    ) -> Option<()> {
         if other.installs != k.installs {
             return None;
         }
@@ -316,12 +338,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         for (i, x) in k.slots.iter_mut().enumerate() {
             let y = other.slots.get(i).copied().unwrap_or(Term::Dead);
             if *x != y {
-                *x = match (*x, y) {
-                    (Term::Value(a), Term::Value(b)) if self.kind(a) == self.kind(b) => {
-                        Term::Value(self.parameter(test, a, b)?)
-                    }
-                    _ => Term::Dead,
-                };
+                *x = self.merge_value(test, *x, y).unwrap_or(Term::Dead);
             }
         }
         Some(())
@@ -331,7 +348,7 @@ impl<const T: bool> Builder<'_, '_, T> {
 impl Continuation {
     // Both static paths need the same bindings. At run time exactly
     // one of them supplies arguments to the join.
-    fn alternative(&self) -> Self {
+    pub(super) fn alternative(&self) -> Self {
         Self {
             slots: self.slots.clone(),
             versions: self.versions.clone(),

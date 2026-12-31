@@ -90,8 +90,17 @@ impl<const T: bool> Builder<'_, '_, T> {
                 Some(Term::Object(i))
             }
             _ if !v.mobile() => {
-                let column = Column::new(v)?;
-                self.body.bindings.push((at, Guard::Column(column.kind())));
+                let (column, guard) = if let Some(c) = Column::pairs(v) {
+                    (c, Guard::Pairs)
+                } else if let Some(c) = Column::products(v) {
+                    let guard = Guard::Products(c.layout()?.clone());
+                    (c, guard)
+                } else {
+                    let c = Column::new(v)?;
+                    let guard = Guard::Column(c.kind());
+                    (c, guard)
+                };
+                self.body.bindings.push((at, guard));
                 let i = self.args.columns.len();
                 self.args.columns.push(column);
                 Some(Term::Column(i))
@@ -102,8 +111,21 @@ impl<const T: bool> Builder<'_, '_, T> {
 
     pub(super) fn project(&mut self, x: Term, key: u32) -> Option<Term> {
         let projection = self.p.projections.get(key as usize)?;
-        if let (Term::Tuple(i), Projection::Item(j)) = (x, projection) {
-            return self.products[i].get(*j).copied();
+        match (x, projection) {
+            (Term::Tuple(i) | Term::List(i), Projection::Item(j)) => {
+                return self.products[i].get(*j).copied();
+            }
+            (Term::Prefix(i, len), Projection::Item(j)) => {
+                return self.prefix_item(i, len, *j);
+            }
+            (Term::Prefix(..) | Term::List(_), Projection::Length) => {
+                return Some(Term::Value(self.list_length(x)?));
+            }
+            (Term::Record(i, keys), Projection::Named(name)) => {
+                let j = self.names[keys].iter().position(|k| k == name)?;
+                return self.products[i].get(j).copied();
+            }
+            _ => (),
         }
         let Term::Object(i) = x else { return None };
         if !matches!(
@@ -128,10 +150,47 @@ impl<const T: bool> Builder<'_, '_, T> {
         }
     }
 
+    // The original indexing operation must still run if any selected
+    // row is too short, even when the indexed result is discarded.
+    fn prefix_item(&mut self, list: usize, len: Id, index: usize) -> Option<Term> {
+        let item = *self.products[list].get(index)?;
+        let position = self.literal(Word::Int(index as i64))?;
+        let valid = self.binary(Arithmetic::Less, position, len)?;
+        self.emit(Kind::Bit, Op::Require(valid))?;
+        Some(item)
+    }
+
     pub(super) fn index(&mut self, col: Term, i: Id) -> Option<Term> {
-        let Term::Column(j) = col else { return None };
         if self.kind(i) != Kind::Int {
             return None;
+        }
+        if let Term::List(list) | Term::Prefix(list, _) = col {
+            let Op::Constant(n) = self.body.plan.nodes[i].op else {
+                return None;
+            };
+            let j = usize::try_from(n).ok()?;
+            if let Term::Prefix(_, len) = col {
+                return self.prefix_item(list, len, j);
+            }
+            return self.products[list].get(j).copied();
+        }
+        let Term::Column(j) = col else { return None };
+        if let Some(layout) = self.args.columns[j].layout().cloned() {
+            let width = self.literal(Word::Int(layout.width as i64))?;
+            let first = self.binary(Arithmetic::Mul, i, width)?;
+            return self.read_row(&layout.root, j, first, &mut 0);
+        }
+        if self.args.columns[j].is_pairs() {
+            // Checked offsets preserve the ordinary index error even for
+            // negative or overflowing indices. Both reads are in the
+            // selected arm; only the resulting terms can be reused.
+            let two = self.literal(Word::Int(2))?;
+            let one = self.literal(Word::Int(1))?;
+            let lo = self.binary(Arithmetic::Mul, i, two)?;
+            let hi = self.binary(Arithmetic::Add, lo, one)?;
+            let a = self.value(Kind::Int, Op::Read(j, lo))?;
+            let b = self.value(Kind::Int, Op::Read(j, hi))?;
+            return Some(self.tuple(vec![Term::Value(a), Term::Value(b)]));
         }
         let id = self.value(self.args.columns[j].kind(), Op::Read(j, i))?;
         Some(Term::Value(id))
@@ -194,6 +253,11 @@ impl<const T: bool> Builder<'_, '_, T> {
             match arg {
                 Term::Function(_)
                     if matches!(self.p.permissions.get(f.grants + j), Some(Permission::Glob)) =>
+                {
+                    ()
+                }
+                Term::Tuple(_) | Term::List(_) | Term::Prefix(..) | Term::Record(..)
+                    if self.plain(arg, &mut 32) =>
                 {
                     ()
                 }

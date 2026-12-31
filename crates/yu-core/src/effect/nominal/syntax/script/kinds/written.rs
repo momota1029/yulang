@@ -147,7 +147,7 @@ fn row_variables(row: &Node, record: &mut impl FnMut(&Node, Sort)) {
     }
 }
 
-type Slot = (usize, usize);
+type Slot = (Constructor, usize);
 fn walk(
     d: &Driver<'_>,
     root: &Node,
@@ -225,18 +225,21 @@ fn walk(
                 pending.push(value);
                 continue;
             }
-            // A constructor's payload is a value. Only a formal used as
-            // that whole payload witnesses Type; phantom parameters and
-            // parameters inside compound fields need their own evidence.
+            // Direct payloads are intrinsic; compound payloads contribute
+            // precisely the kinds witnessed in their declaration's fields.
             if let Some(owner) = direct_enum_owner(d, &ty)
                 && let slots = d.types.direct_enum_values(owner)
                 && written_arity(d, &ty) == Some(slots.len())
             {
-                pending.extend(
-                    arguments(&ty)
-                        .zip(slots)
-                        .filter_map(|(arg, &value)| value.then_some(arg)),
-                );
+                for (slot, (arg, &value)) in arguments(&ty).zip(slots).enumerate() {
+                    let bits = argument((Constructor::Enum(owner), slot), &arg, u8::from(value));
+                    if bits & Sort::Row.bit() != 0 {
+                        row_argument(&arg, &mut record);
+                    }
+                    if bits & Sort::Value.bit() != 0 {
+                        pending.push(arg);
+                    }
+                }
                 continue;
             }
             if args.next().is_none() && standard_list_head(d, &ty) {
@@ -251,7 +254,7 @@ fn walk(
                     } else {
                         0
                     };
-                    let bits = argument((layout.id, slot), &arg, intrinsic);
+                    let bits = argument((Constructor::Structure(layout.id), slot), &arg, intrinsic);
                     if bits & Sort::Row.bit() != 0 {
                         row_argument(&arg, &mut record);
                     }

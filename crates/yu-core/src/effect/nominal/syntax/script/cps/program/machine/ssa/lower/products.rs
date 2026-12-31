@@ -3,6 +3,73 @@
 use super::*;
 
 impl<const T: bool> Builder<'_, '_, T> {
+    pub(super) fn tuple(&mut self, fields: Vec<Term>) -> Term {
+        let index = self.products.len();
+        self.products.push(fields);
+        Term::Tuple(index)
+    }
+
+    pub(super) fn scalar_fields(&self, i: usize) -> bool {
+        self.products[i].iter().all(|x| x.id().is_some())
+    }
+
+    pub(super) fn accumulator(&mut self, acc: u32) -> Option<Term> {
+        let value = self.m.regs.get(self.m.base + acc as usize)?;
+        if let V::Tuple(fields, false) = value {
+            if !(2..=16).contains(&fields.len()) {
+                return None;
+            }
+            let mut terms = Vec::with_capacity(fields.len());
+            for field in fields.iter() {
+                let slot = self.root(Word::number(field)?)?;
+                terms.push(Term::Value(self.roots[slot]));
+            }
+            self.body.tuple_width = terms.len();
+            return Some(self.tuple(terms));
+        }
+        let slot = self.initial(acc)?;
+        Some(Term::Value(self.roots[slot]))
+    }
+
+    pub(super) fn carry(&self, k: &mut Continuation, result: Term) -> Option<()> {
+        if self.body.tuple_width == 0 {
+            return k.bind(self, 0, result.id()?);
+        }
+        let Term::Tuple(i) = result else { return None };
+        if self.products[i].len() != self.body.tuple_width {
+            return None;
+        }
+        for (slot, field) in self.products[i].iter().enumerate() {
+            k.bind(self, slot, field.id()?)?;
+        }
+        Some(())
+    }
+
+    pub(super) fn collect(&mut self, result: Term) -> Option<()> {
+        match result {
+            Term::Value(id) => self.body.plan.mapped.push(id),
+            Term::Tuple(i) if self.products[i].len() == 2 && self.scalar_fields(i) => {
+                for field in &self.products[i] {
+                    let id = field.id()?;
+                    if self.kind(id) != Kind::Int {
+                        return None;
+                    }
+                    self.body.plan.mapped.push(id);
+                }
+            }
+            Term::List(_) | Term::Prefix(..) | Term::Tuple(_) | Term::Record(..) => {
+                let root = self.row_layout(result, &mut 32)?;
+                let width = self.body.plan.mapped.len();
+                if !(1..=16).contains(&width) {
+                    return None;
+                }
+                self.body.layout = Some(Arc::new(RowLayout { width, root }));
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
     pub(super) fn product(&mut self, k: &Continuation, id: u32) -> Option<Term> {
         let n = self.products.len();
         let mut values = Vec::new();
@@ -15,6 +82,19 @@ impl<const T: bool> Builder<'_, '_, T> {
                     values.push(self.read(k, x)?);
                 }
                 Term::List(n)
+            }
+            Product::Record(fields) if fields.len() <= 16 => {
+                let mut names = Vec::new();
+                for (key, x) in fields {
+                    let name = key.as_ref()?;
+                    if names.contains(name) {
+                        return None;
+                    }
+                    names.push(name.clone());
+                    values.push(self.read(k, *x)?);
+                }
+                self.names.push(names.into());
+                Term::Record(n, self.names.len() - 1)
             }
             Product::Tuple(args) if args.count <= 16 => {
                 for &x in args.slice(self.p) {
@@ -37,7 +117,7 @@ impl<const T: bool> Builder<'_, '_, T> {
     ) -> Option<usize> {
         let (pos, exit, rows, enter) = match self.p.code[step] {
             Instr::Step(dst, seq, Src::Local(pos), exit) if dst == pos + 1 => {
-                let Term::List(items) = self.read(k, seq)? else {
+                let (Term::List(items) | Term::Range(items)) = self.read(k, seq)? else {
                     return None;
                 };
                 let mut enter = step + 1;
@@ -137,16 +217,32 @@ impl<const T: bool> Builder<'_, '_, T> {
         {
             return None;
         }
-        let Term::List(i) = self.read(k, seq)? else {
-            return None;
+        let (i, len) = match self.read(k, seq)? {
+            Term::List(i) | Term::Range(i) => (i, None),
+            Term::Prefix(i, n) => (i, Some(n)),
+            _ => return None,
         };
         let target = self.read(k, fun)?;
         let mut carry = self.read(k, Src::Local(acc))?;
         let n = self.products[i].len();
         for j in 0..n {
             let x = self.products[i][j];
-            carry = self.apply(k, target, vec![carry, x], CallMode::default(), d + 1)?;
-            carry.id()?;
+            // The absent suffix must not evaluate a callback, send an
+            // effect, or update the accumulator or the handler's state.
+            if let Some(len) = len {
+                let index = self.literal(Word::Int(j as i64))?;
+                let test = self.binary(Arithmetic::Less, index, len)?;
+                let skip = k.alternative();
+                let split = self.split(test)?;
+                let result = self.apply(k, target, vec![carry, x], CallMode::default(), d + 1)?;
+                let alt = self.otherwise(split)?;
+                self.join(alt)?;
+                self.merge_state(k, &skip, test)?;
+                carry = Term::Value(self.parameter(test, result.id()?, carry.id()?)?);
+            } else {
+                carry = self.apply(k, target, vec![carry, x], CallMode::default(), d + 1)?;
+                carry.id()?;
+            }
         }
         k.slots[acc.checked_sub(self.item)? as usize] = carry;
         // The traversal cursor is a private temporary. Do not assume

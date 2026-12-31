@@ -396,6 +396,7 @@ pub(super) fn install<I: Iterator<Item = Node>>(
     let mut applications = Vec::new();
     let mut bodies = Vec::new();
     let mut ordinary = Vec::new();
+    let mut compound_enums = Vec::new();
     let mut headers = Vec::new();
     for item in items() {
         let before = applications.len();
@@ -407,6 +408,14 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         }
         match item.kind() {
             K::StructDeclaration | K::TypeDeclaration | K::EnumDeclaration => {
+                if item.kind() == K::EnumDeclaration
+                    && item
+                        .children()
+                        .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                    && let Some(owner) = d.types_at(&item).owner(&identifier(&item)?)
+                {
+                    compound_enums.push(Constructor::Enum(owner));
+                }
                 if applications.len() == before && !contains_application(&item.green()) {
                     if item.kind() != K::EnumDeclaration
                         && item
@@ -481,8 +490,10 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         ordinary
             .iter()
             .copied()
+            .map(Constructor::Structure)
+            .chain(compound_enums)
             .chain(bodies.iter().filter_map(|(owner, _, _)| match owner {
-                Constructor::Structure(id) => Some(*id),
+                Constructor::Structure(_) => Some(*owner),
                 _ => None,
             })),
     );

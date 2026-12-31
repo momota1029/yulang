@@ -9,7 +9,9 @@ mod tail;
 use cache::{Guard, Location};
 use functions::Callee;
 mod effects;
+mod joins;
 mod products;
+mod rows;
 
 pub(super) fn build<const TRACE: bool>(
     m: &Machine<'_, TRACE>,
@@ -31,6 +33,7 @@ pub(super) fn build<const TRACE: bool>(
         roots: Vec::new(),
         inputs: Vec::new(),
         products: Vec::new(),
+        names: Vec::new(),
         handlers: Vec::new(),
         budget: 512,
         response: None,
@@ -46,22 +49,34 @@ pub(super) fn build<const TRACE: bool>(
         Site::Loop { item, exit, column } => {
             b.item = item;
             k.slots[0] = b.element(column, index)?;
-            b.iteration(&mut k, m.pc, m.pc + 1, exit, item.checked_sub(1)?, 0)?;
+            let mut enter = m.pc + 1;
+            if matches!(p.code.get(enter), Some(Instr::Unpack(..))) {
+                b.statements(&mut k, enter, enter + 1)?;
+                enter += 1;
+            }
+            b.iteration(&mut k, m.pc, enter, exit, item.checked_sub(1)?, 0)?;
         }
         Site::Fold { fun, acc, column } => {
-            let slot = b.initial(acc)?;
-            let seed = Term::Value(b.roots[slot]);
+            let seed = b.accumulator(acc)?;
             let x = b.element(column, index)?;
             let callee = b.input(fun)?;
-            let result = b
-                .apply(&mut k, callee, vec![seed, x], CallMode::default(), 0)?
-                .id()?;
-            k.bind(&b, slot, result)?;
-            b.body.result = Some(slot);
+            let result = b.apply(&mut k, callee, vec![seed, x], CallMode::default(), 0)?;
+            b.carry(&mut k, result)?;
+            b.body.result = Some(0);
+        }
+        Site::Map { fun, column } => {
+            let x = b.element(column, index)?;
+            let callee = b.input(fun)?;
+            let result = b.apply(&mut k, callee, vec![x], CallMode::default(), 0)?;
+            b.collect(result)?;
         }
         Site::Recursion(counter) => b.cycle(&mut k, counter, index)?,
     }
-    if b.body.cells.is_empty() && b.body.handler.is_none() && b.body.result.is_none() {
+    if b.body.cells.is_empty()
+        && b.body.handler.is_none()
+        && b.body.result.is_none()
+        && b.body.plan.mapped.is_empty()
+    {
         return None;
     }
     // Direct reads of a cell's storage must not be hoisted as uniforms.
@@ -89,6 +104,7 @@ struct Builder<'m, 'p, const TRACE: bool> {
     functions: Vec<Callee>,
     stack: Vec<usize>,
     products: Vec<Vec<Term>>,
+    names: Vec<Arc<[Arc<str>]>>,
     handlers: Vec<usize>,
     response: Option<linear::Response<'m>>,
     available: Vec<Id>,
@@ -110,7 +126,12 @@ enum Term {
     Column(usize),
     Function(usize),
     Tuple(usize),
+    Record(usize, usize),
     List(usize),
+    // Only the first length entries are members of the selected list.
+    Prefix(usize, Id),
+    // Finite range expansion is private to unrolling, never a list result.
+    Range(usize),
     Unit,
     // A value whose representation is not available after the join.
     // It must be overwritten before any instruction can inspect it.

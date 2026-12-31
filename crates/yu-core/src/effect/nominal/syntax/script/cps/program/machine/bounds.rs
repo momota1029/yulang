@@ -18,6 +18,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // body. They all resume at the handler's normal successor,
         // just before the increment and back edge.
         let Instr::Enter(table, _) = self.p.code[self.pc + 1] else {
+            // A destructuring for-loop expands its item before installing
+            // the loop handler. Only the SSA path models that extra step.
+            if !TRACE
+                && !self.debugging
+                && matches!(self.p.code[self.pc + 1], Instr::Unpack(_, Src::Local(x) | Src::Take(x), 2) if x == item)
+                && position.checked_add(1) == Some(item)
+                && matches!(
+                    self.regs.get(self.base + position as usize),
+                    Some(V::Small(0))
+                )
+                && let Ok(rows) = self.read(seq)
+                && (rows.integer_pairs().is_some() || rows.product_words().is_some())
+            {
+                return self.ssa_loop(0, rows.len()?, item, exit, Some(seq));
+            }
             return Ok(());
         };
         if self.p.handlers[table].normal.checked_add(2) != Some(exit) {

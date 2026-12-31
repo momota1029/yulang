@@ -4,10 +4,12 @@
 use super::*;
 use direct::Word;
 use std::sync::{Arc, OnceLock};
+use value::{Row, RowLayout};
 
 mod cache;
 mod columns;
 use columns::Column;
+mod collect;
 mod publish;
 mod traverse;
 pub(in super::super) use cache::PlanCache;
@@ -32,7 +34,8 @@ enum Kind {
 const INNER_VISITS: usize = 1024;
 
 // Definitions are numbered once. If/Else/End delimit two edges into
-// a common continuation. Its parameters immediately follow End.
+// a common continuation. Its parameters follow End, interleaved
+// only with constants that are already available on both edges.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
     Constant(i64),
@@ -44,6 +47,7 @@ enum Op {
     Binary(Arithmetic, Id, Id),
     Divide(real::IntegerDivision, Id, Id),
     Not(Id),
+    Require(Id),
     If(Id, usize),
     Else(usize),
     End,
@@ -72,6 +76,8 @@ struct Node {
 struct Plan {
     nodes: Vec<Node>,
     outputs: Vec<Id>,
+    // Values written to a private output row after a completed iteration.
+    mapped: SmallVec<[Id; 2]>,
 }
 #[derive(Clone, Copy)]
 struct HandlerState {
@@ -105,6 +111,11 @@ struct Template {
     handler: Option<HandlerState>,
     installs: usize,
     result: Option<usize>,
+    // A product seed occupies the first slots, before any handler state.
+    tuple_width: usize,
+    // Machine code only stores the words. Reconstruction is specific
+    // to the source program and never enters the native code cache.
+    layout: Option<Arc<RowLayout>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -179,6 +190,7 @@ impl Template {
         start: i64,
         len: usize,
         args: &mut Bindings,
+        mapped: &mut [i64],
         _report: &mut Report,
     ) -> Option<(Outcome, Option<usize>)> {
         // Bound total temporary storage to 32 KiB and preparation to
@@ -193,7 +205,7 @@ impl Template {
             // The prefix and threshold pay for compilation only. Even a
             // short run can use an already compiled full loop from item 0.
             _report.ssa_native_hits += 1;
-            let outcome = code.run(start, len, &args.inputs, &mut args.state, &args.columns)?;
+            let outcome = code.run(start, len, args, mapped)?;
             return Some((outcome, Some(0)));
         } else if len >= native::THRESHOLD || self.heat.claim() {
             // A large upper bound need not mean a long run. At the first
@@ -206,15 +218,9 @@ impl Template {
             } else {
                 0
             };
+            let (front, rest) = mapped.split_at_mut(prefix * self.plan.mapped.len());
             if prefix != 0 {
-                let early = portable::run(
-                    self,
-                    start,
-                    prefix,
-                    &args.inputs,
-                    &mut args.state,
-                    &args.columns,
-                )?;
+                let early = portable::run(self, start, prefix, args, front)?;
                 if matches!(early, Outcome::Stopped { .. }) {
                     return Some((early, None));
                 }
@@ -227,44 +233,15 @@ impl Template {
                 _report,
                 &args.columns,
             ) {
-                Some(code) => (
-                    code.run(
-                        next,
-                        remaining,
-                        &args.inputs,
-                        &mut args.state,
-                        &args.columns,
-                    )?,
-                    Some(prefix),
-                ),
-                None => (
-                    portable::run(
-                        self,
-                        next,
-                        remaining,
-                        &args.inputs,
-                        &mut args.state,
-                        &args.columns,
-                    )?,
-                    None,
-                ),
+                Some(code) => (code.run(next, remaining, args, rest)?, Some(prefix)),
+                None => (portable::run(self, next, remaining, args, rest)?, None),
             };
             if let Outcome::Stopped { iter, .. } = &mut outcome {
                 *iter += prefix;
             }
             return Some((outcome, from));
         }
-        Some((
-            portable::run(
-                self,
-                start,
-                len,
-                &args.inputs,
-                &mut args.state,
-                &args.columns,
-            )?,
-            None,
-        ))
+        Some((portable::run(self, start, len, args, mapped)?, None))
     }
 }
 

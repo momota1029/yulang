@@ -1,4 +1,4 @@
-//! Definite written kinds of resolved structure parameters.
+//! Definite written kinds of resolved structure and enum parameters.
 use super::*;
 
 pub(in super::super) type Facts = rustc_hash::FxHashMap<Slot, u8>;
@@ -7,22 +7,46 @@ pub(in super::super) type Facts = rustc_hash::FxHashMap<Slot, u8>;
 // waits for its resolved formal; a newly witnessed bit wakes its pending
 // uses once. Type opens the actual as a value expression, whereas Row
 // records only a bare variable under transparent parentheses.
-pub(in super::super) fn infer(d: &Driver<'_>, owners: impl Iterator<Item = usize>) -> Facts {
+pub(in super::super) fn infer<'a>(
+    d: &'a Driver<'_>,
+    owners: impl Iterator<Item = Constructor>,
+) -> Facts {
     let mut facts = Facts::default();
     let mut wait = rustc_hash::FxHashMap::<Slot, Vec<(Owner, Node, u8)>>::default();
     let mut todo = Vec::new();
     for id in owners {
-        if let Some((name, _)) = d.attached.layout_by_id(id)
-            && let Some(shape) = d.shapes.get(name.as_ref())
-            && shape.variables().next().is_some()
-        {
-            let owner = Owner { id, shape };
-            todo.extend(
-                shape
-                    .ordered
-                    .iter()
-                    .map(|(key, _)| (owner, shape.types[key].clone(), Sort::Value)),
-            );
+        let mut seed = |shape: &'a attached::Shape| {
+            if shape.variables().next().is_some() {
+                let owner = Owner { id, shape };
+                todo.extend(
+                    shape
+                        .ordered
+                        .iter()
+                        .map(|(key, _)| (owner, shape.types[key].clone(), Sort::Value)),
+                );
+            }
+        };
+        match id {
+            Constructor::Structure(i) => {
+                if let Some((name, _)) = d.attached.layout_by_id(i)
+                    && let Some(shape) = d.shapes.get(name.as_ref())
+                {
+                    seed(shape);
+                }
+            }
+            Constructor::Enum(owner) => {
+                // Use the original field nodes, not reconstructed type names
+                // or the run-time representation of a list or tagged value.
+                for tag in 0..d.types.layout(owner).1.len() {
+                    let key = crate::effect::nominal::Key { owner, tag };
+                    if let Some(name) = d.attached.variants.get(&Tag::Enum(key))
+                        && let Some(shape) = d.shapes.get(name)
+                    {
+                        seed(shape);
+                    }
+                }
+            }
+            _ => (),
         }
     }
     while let Some((owner, node, sort)) = todo.pop() {
@@ -69,6 +93,6 @@ pub(in super::super) fn infer(d: &Driver<'_>, owners: impl Iterator<Item = usize
 
 #[derive(Clone, Copy)]
 struct Owner<'a> {
-    id: usize,
+    id: Constructor,
     shape: &'a attached::Shape,
 }

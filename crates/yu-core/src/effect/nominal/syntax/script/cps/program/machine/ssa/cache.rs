@@ -65,6 +65,24 @@ impl Template {
                 return None;
             }
         }
+        if self.tuple_width != 0 {
+            let Site::Fold { acc, .. } = self.site? else {
+                return None;
+            };
+            let V::Tuple(fields, false) = m.regs.get(m.base + acc as usize)? else {
+                return None;
+            };
+            if fields.len() != self.tuple_width {
+                return None;
+            }
+            for (slot, v) in fields.iter().enumerate() {
+                let (kind, bits) = Kind::pack(Word::number(v)?)?;
+                if kind != self.plan.nodes[self.plan.outputs[slot]].kind {
+                    return None;
+                }
+                args.state[slot] = bits;
+            }
+        }
         for &(offset, slot) in &self.cells {
             let word = Word::number(m.regs.get(m.base.checked_add(offset)?)?)?;
             let (kind, bits) = Kind::pack(word)?;
@@ -138,6 +156,8 @@ pub(super) enum Guard {
     Word(Kind),
     Seed(Kind, usize),
     Column(Kind),
+    Pairs,
+    Products(Arc<RowLayout>),
     Function(u32, usize),
     Partial(usize),
     Object,
@@ -162,6 +182,12 @@ impl Guard {
                     V::Struct(_, false) | V::Record(_, false) | V::Tuple(_, false)
                 )
                 .then_some(())?;
+            }
+            Self::Pairs => args.columns.push(Column::pairs(value)?),
+            Self::Products(ref layout) => {
+                let c = Column::products(value)?;
+                Arc::ptr_eq(layout, c.layout()?).then_some(())?;
+                args.columns.push(c);
             }
             Self::Column(expected) => {
                 if value.mobile() {
