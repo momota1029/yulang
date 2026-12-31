@@ -660,6 +660,68 @@ actual.get()
 }
 
 #[test]
+fn bare_reference_annotations_respect_lexical_type_identity() {
+    let lib = Prelude::standard().unwrap();
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::*",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+    ] {
+        let good = format!("{scope}\nmy actual: ref int str = ref {{own: \"local\"}}\nactual.own");
+        let (script, _) = lib.inspect_script(good.clone().into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""local""#]);
+        for (head, import) in [
+            ("std::prelude::ref", ""),
+            ("std::control::var::ref", ""),
+            ("rtype", "\nuse std::prelude::ref as rtype"),
+        ] {
+            let standard = format!(
+                "{scope}{import}\n{{my $buffer = \"start\"; my r: {head} _ str = &buffer; r.get()}}"
+            );
+            let (script, _) = lib.inspect_script(standard.into()).unwrap();
+            assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""start""#]);
+        }
+    }
+    // Neither a value/effect nor an unimported sibling declares this type name.
+    for scope in [
+        "my ref = 1",
+        "act ref:\n    our get: () -> int",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }",
+    ] {
+        let standard =
+            format!("{scope}\n{{my $s = \"x\"; my actual: ref _ str = &s; actual.get()}}");
+        let (script, _) = lib.inspect_script(standard.into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""x""#]);
+    }
+    // A caller's name must not reinterpret a bundled library's annotation.
+    let bundled = r#"struct ref 'e 'a { own: 'a }
+my $doc = "one\ntwo"
+my lines = std::text::str::line_view &doc
+say ($doc)"#;
+    let mut stdout = Vec::new();
+    lib.compile_script(bundled.into())
+        .unwrap()
+        .run(&mut stdout, 100)
+        .unwrap();
+    assert_eq!(stdout, b"one\ntwo\n");
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::*",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+        "type ref = int",
+        "enum ref 'e 'a = own 'a",
+    ] {
+        for result in ["actual.get()", "say 3"] {
+            let bad = format!("{scope}\nmy $s = \"x\"\nmy actual: ref _ str = &s\n{result}");
+            assert!(lib.inspect_script(bad.clone().into()).is_err(), "{bad}");
+            assert!(lib.compile_script(bad.clone().into()).is_err(), "{bad}");
+        }
+    }
+}
+
+#[test]
 fn a_local_type_with_the_prelude_path_does_not_gain_reference_methods() {
     let lib = Prelude::standard().unwrap();
     let source = r#"mod std:
@@ -1405,4 +1467,116 @@ fn destructured_reference_does_not_exist_after_an_escape() {
         lib.compile_script("say: sub {my {x:&r}=return 7; $absent}".into())
             .is_err()
     );
+}
+
+#[test]
+fn the_string_reference_companion_is_not_a_type_export() {
+    use serde::Deserialize;
+    use std::{fs, process::Command};
+    use yu_core::effect::nominal::syntax::script::cps::Error;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        source: String,
+        error: Option<String>,
+        span: Option<String>,
+        stdout: Option<String>,
+        types: Option<Vec<(String, String)>>,
+        ordinary_only: Option<bool>,
+    }
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("fixtures/reference-type-paths.json")).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("references.yu");
+    for case in cases {
+        let source = format!("// 名前 🦋\n{}", case.source);
+        fs::write(&path, &source).unwrap();
+        if let Some(expected) = &case.error {
+            let issue = lib
+                .inspect_script(source.clone().into())
+                .err()
+                .expect(&case.name);
+            let span = case.span.as_ref().unwrap();
+            let start = source.rfind(span).unwrap();
+            assert_eq!(issue.cause, Cause::Unknown("ref".into()), "{}", case.name);
+            assert_eq!(issue.range, start..start + span.len(), "{}", case.name);
+            assert_eq!(
+                lib.compile_script(source.clone().into()).err().as_ref(),
+                Some(&issue)
+            );
+            let Err(Error::Script(diagnostic)) =
+                lib.compile_cps_program_at(source.clone().into(), None)
+            else {
+                panic!("expected declaration rejection: {}", case.name);
+            };
+            assert_eq!(diagnostic, issue);
+            for mode in [
+                &["check", "--types-full"][..],
+                &["run"][..],
+                #[cfg(feature = "cps-experiment")]
+                &["run", "--experimental-cps"][..],
+            ] {
+                let result = Command::new(env!("CARGO_BIN_EXE_yuami"))
+                    .args(mode)
+                    .arg(&path)
+                    .output()
+                    .unwrap();
+                assert!(!result.status.success(), "{}: {mode:?}", case.name);
+                assert!(result.stdout.is_empty());
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                assert!(stderr.contains(expected), "{}: {stderr}", case.name);
+                if mode[0] == "check" {
+                    assert!(
+                        stderr.contains(&format!(":{start}..{}: {expected}", start + span.len())),
+                        "{}: {stderr}",
+                        case.name
+                    );
+                }
+            }
+        } else {
+            let (script, types) = lib
+                .inspect_script(source.clone().into())
+                .unwrap_or_else(|e| panic!("{}: {e:?}", case.name));
+            let expected_types: Vec<_> = case
+                .types
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|(n, t)| (n.clone(), Some(t.clone())))
+                .collect();
+            assert_eq!(types, expected_types, "{}", case.name);
+            let mut out = Vec::new();
+            script.run(&mut out, 65536).unwrap();
+            let expected = case.stdout.as_ref().unwrap();
+            assert_eq!(&out, expected.as_bytes(), "{}", case.name);
+            if !case.ordinary_only.unwrap_or(false) {
+                let program = lib
+                    .compile_cps_program_at(source.clone().into(), None)
+                    .unwrap();
+                assert_eq!(program.run(65536).unwrap(), out);
+            }
+            let check = Command::new(env!("CARGO_BIN_EXE_yuami"))
+                .args(["check", "--types-full"])
+                .arg(&path)
+                .output()
+                .unwrap();
+            let run = Command::new(env!("CARGO_BIN_EXE_yuami"))
+                .arg("run")
+                .arg(&path)
+                .output()
+                .unwrap();
+            let written: String = case
+                .types
+                .unwrap()
+                .into_iter()
+                .map(|(n, t)| format!("{n}: {t}\n"))
+                .collect();
+            assert!(check.status.success(), "{}: {check:?}", case.name);
+            assert_eq!(check.stdout, written.as_bytes());
+            assert!(run.status.success(), "{}: {run:?}", case.name);
+            assert_eq!(run.stdout, out);
+        }
+    }
 }

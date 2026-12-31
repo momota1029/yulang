@@ -1,0 +1,274 @@
+[
+  {
+    "name": "monomorphic named family",
+    "source": "act ask:\n    our get: () -> int\nstruct box { value: () -> [ask] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "field-local row",
+    "source": "struct box 'a { value: () -> ['e] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "mixed parent and field-local rows",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'e 'a { value: () -> ['e, 'f, ask] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "generic family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'a { value: () -> [ask 'a] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "concrete family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask int] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "glob",
+    "source": "struct box 'a { value: () -> [_] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "forward family",
+    "source": "struct box 'a { value: () -> [ask] 'a }\nact ask:\n    our get: () -> int\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "qualified family",
+    "source": "mod owner:\n    pub act ask:\n        our get: () -> int\nstruct box 'a { value: () -> [owner::ask] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": [],
+    "cps_outside_subset": "Unsupported(ModDeclaration)"
+  },
+  {
+    "name": "nested valid callback",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'a { value: opt (() -> [ask] 'a) }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "monomorphic missing family",
+    "source": "struct box { value: () -> [missing] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "generic missing family",
+    "source": "struct box 'a { value: () -> [missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "missing alongside field-local row",
+    "source": "struct box 'a { value: () -> ['e, missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "missing alongside mixed rows",
+    "source": "struct box 'e 'a { value: () -> ['e, 'f, missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested result arrow",
+    "source": "struct box { value: () -> (() -> [missing] int) }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested domain arrow",
+    "source": "struct box { value: (() -> [missing] int) -> int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested nominal callback",
+    "source": "struct box 'a { value: opt (() -> [missing] 'a) }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested record callback",
+    "source": "struct box { value: { x: () -> [missing] int } }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "existing tagged callback diagnostic",
+    "source": "struct box { value: :x (() -> [missing] int) }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "existing qualified diagnostic",
+    "source": "mod owner:\n    pub act ask:\n        our get: () -> int\nstruct box 'a { value: () -> [owner::missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "::missing",
+    "cause": "missing"
+  },
+  {
+    "name": "omitted generic family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask] int }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask"
+  },
+  {
+    "name": "surplus monomorphic family argument",
+    "source": "act ask:\n    our get: () -> int\nstruct box { value: () -> [ask int] int }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask int"
+  },
+  {
+    "name": "omitted argument in parameterized field",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'a { value: () -> [ask] 'a }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask"
+  },
+  {
+    "name": "surplus argument among mixed rows",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'e 'a { value: () -> ['e, 'f, ask 'a] 'a }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask 'a"
+  },
+  {
+    "name": "nested return missing argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> (() -> [ask] int) }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask"
+  },
+  {
+    "name": "nested nominal surplus argument",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'a { value: opt (() -> [ask 'a] 'a) }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask 'a"
+  },
+  {
+    "name": "two family arguments",
+    "source": "act ask 'a 'b:\n    our get: 'a -> 'b\nstruct box 'a 'b { value: () -> [ask 'a 'b] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "one of two family arguments missing",
+    "source": "act ask 'a 'b:\n    our get: 'a -> 'b\nstruct box 'a { value: () -> [ask 'a] 'a }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask 'a"
+  },
+  {
+    "name": "family argument among mixed rows",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'e 'a { value: () -> ['e, 'f, ask 'a] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "wildcard family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask _] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "unknown type supplied to family",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask missing] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "unknown type below family argument constructor",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list missing)] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "unknown type in product family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (int, missing)] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "missing reference export inside family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (std::text::str::ref _ str)] int }\nsay 1",
+    "error": "Unknown(\"ref\")",
+    "span": "::ref",
+    "cause": "ref"
+  },
+  {
+    "name": "prelude reference inside family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (std::prelude::ref _ str)] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "nested list type supplied to family",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list int)] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "mixed field scope with unknown family argument type",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'e 'a { value: () -> ['e, 'f, ask (list missing)] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "declared type in family argument",
+    "source": "struct item { n: int }\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list item)] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "row literal argument keeps effect names",
+    "source": "act query:\n    our get: () -> int\nact observe 'e:\n    our ask: (() -> ['e] int) -> int\nstruct box { value: () -> [observe '[query]] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "qualified type supplied to family",
+    "source": "mod m:\n    pub struct item {n:int}\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask m::item] int }\nsay 1",
+    "stdout": "1\n",
+    "types": [],
+    "cps_outside_subset": "Unsupported(ModDeclaration)"
+  },
+  {
+    "name": "qualified value is not a family argument type",
+    "source": "mod m:\n    pub my item=1\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask m::item] int }\nsay 1",
+    "error": "Unknown(\"item\")",
+    "span": "::item",
+    "cause": "item"
+  },
+  {
+    "name": "nested qualified value is not a family argument type",
+    "source": "mod m:\n    pub my item=1\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask (list m::item)] int }\nsay 1",
+    "error": "Unknown(\"item\")",
+    "span": "::item",
+    "cause": "item"
+  },
+  {
+    "name": "private qualified type is not exported",
+    "source": "mod m:\n    my struct item {n:int}\nact ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask m::item] int }\nsay 1",
+    "error": "Unknown(\"item\")",
+    "span": "::item",
+    "cause": "item"
+  }
+]

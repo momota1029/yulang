@@ -1,0 +1,181 @@
+[
+  {
+    "name": "public tuple",
+    "source": "pub (x,y):(float,int)=(1,2)\nsay (x,y)",
+    "reference": "pub ((x,y):(float,int))=(1,2)\nsay (x,y)",
+    "stdout": "(1.0, 2)\n",
+    "types": [
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "private numeric tuple",
+    "source": "my (x,y):(rat,float)=(2,3)\nsay (x,y)",
+    "reference": "my ((x,y):(rat,float))=(2,3)\nsay (x,y)",
+    "stdout": "(2/1, 3.0)\n",
+    "types": []
+  },
+  {
+    "name": "singleton tuple",
+    "source": "my (x,):(float,)=(1,)\nsay x",
+    "reference": "my ((x,):(float,))=(1,)\nsay x",
+    "stdout": "1.0\n",
+    "types": []
+  },
+  {
+    "name": "nested tuple",
+    "source": "my ((x,y),z):((float,rat),int)=((1,2),3)\nsay (x,y,z)",
+    "reference": "my (((x,y),z):((float,rat),int))=((1,2),3)\nsay (x,y,z)",
+    "stdout": "(1.0, 2/1, 3)\n",
+    "types": []
+  },
+  {
+    "name": "whole checked tuple alias",
+    "source": "pub ((x,y) as pair):(float,int)=(1,2)\nsay (x,y,pair)",
+    "reference": "pub (((x,y) as pair):(float,int))=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1.0, 2, (1.0, 2))\n",
+    "types": [
+      [
+        "pair",
+        "(float, int)"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "tuple subject reused",
+    "source": "my raw=(1,2)\nmy (x,y):(float,int)=raw\nsay (raw,x,y)",
+    "reference": "my raw=(1,2)\nmy ((x,y):(float,int))=raw\nsay (raw,x,y)",
+    "stdout": "((1, 2), 1.0, 2)\n",
+    "types": []
+  },
+  {
+    "name": "ordered RHS effects",
+    "source": "my (x,y):(float,int)=({say 4;1},{say 5;2})\nsay (x,y)",
+    "reference": "my ((x,y):(float,int))=({say 4;1},{say 5;2})\nsay (x,y)",
+    "stdout": "4\n5\n(1.0, 2)\n",
+    "types": []
+  },
+  {
+    "name": "public record",
+    "source": "pub {x,y}:{x:float,y:rat}={x:1,y:2}\nsay (x,y)",
+    "reference": "pub ({x,y}:{x:float,y:rat})={x:1,y:2}\nsay (x,y)",
+    "stdout": "(1.0, 2/1)\n",
+    "types": [
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "rat"
+      ]
+    ]
+  },
+  {
+    "name": "nested record destructure",
+    "source": "my ({x},y):({x:float},int)=({x:1,},2)\nsay (x,y)",
+    "reference": "my (({x},y):({x:float},int))=({x:1,},2)\nsay (x,y)",
+    "stdout": "(1.0, 2)\n",
+    "types": []
+  },
+  {
+    "name": "nested record narrowing",
+    "source": "my (r,n):({x:float,y:int},int)=({x:1,y:2,z:3},4)\nsay (r,n)",
+    "reference": "my ((r,n):({x:float,y:int},int))=({x:1,y:2,z:3},4)\nsay (r,n)",
+    "stdout": "({x: 1.0, y: 2}, 4)\n",
+    "types": []
+  },
+  {
+    "name": "record subject reused",
+    "source": "my raw={x:1,y:2,z:3}\nmy {x,..all}:{x:float,y:int}=raw\nsay (raw,x,all)",
+    "reference": "my raw={x:1,y:2,z:3}\nmy ({x,..all}:{x:float,y:int})=raw\nsay (raw,x,all)",
+    "stdout": "({x: 1, y: 2, z: 3}, 1.0, {x: 1.0, y: 2})\n",
+    "types": []
+  },
+  {
+    "name": "optional field present",
+    "source": "my {x={say 7;0.5},y}:{x?:float,y:int}={x:1,y:2}\nsay (x,y)",
+    "reference": "my ({x={say 7;0.5},y}:{x?:float,y:int})={x:1,y:2}\nsay (x,y)",
+    "stdout": "(1.0, 2)\n",
+    "types": []
+  },
+  {
+    "name": "optional field absent",
+    "source": "my {x={say 7;0.5},y}:{x?:float,y:int}={y:2,}\nsay (x,y)",
+    "reference": "my ({x={say 7;0.5},y}:{x?:float,y:int})={y:2,}\nsay (x,y)",
+    "stdout": "7\n(0.5, 2)\n",
+    "types": []
+  },
+  {
+    "name": "scalar type alias field",
+    "source": "type n=float\nmy (x,y):(n,int)=(1,2)\nsay (x,y)",
+    "reference": "type n=float\nmy ((x,y):(n,int))=(1,2)\nsay (x,y)",
+    "stdout": "(1.0, 2)\n",
+    "types": []
+  },
+  {
+    "name": "public checked record alias",
+    "source": "pub ({x,y} as all):{x:float,y:int}={x:1,y:2,z:3}\nsay (x,y,all)",
+    "reference": "pub (({x,y} as all):{x:float,y:int})={x:1,y:2,z:3}\nsay (x,y,all)",
+    "stdout": "(1.0, 2, {x: 1.0, y: 2})\n",
+    "types": [
+      [
+        "all",
+        "{x: float, y: int}"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "local typed tuple control",
+    "source": "my f()={my (x,y):(float,int)=(1,2); (x,y)}\nsay f()",
+    "reference": "my f()={my ((x,y):(float,int))=(1,2); (x,y)}\nsay f()",
+    "stdout": "(1.0, 2)\n",
+    "types": []
+  },
+  {
+    "name": "projected leaf annotation control",
+    "source": "pub (x:float,y:rat)=(1,2)\nsay (x,y)",
+    "reference": "pub ((x,y):(float,rat))=(1,2)\nsay (x,y)",
+    "stdout": "(1.0, 2/1)\n",
+    "types": [
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "rat"
+      ]
+    ]
+  },
+  {
+    "name": "whole list annotation control",
+    "source": "my [..xs]:list float=[1,2]\nsay xs",
+    "reference": "my [..xs]:list float=[1,2]\nsay xs",
+    "stdout": "[1.0, 2.0]\n",
+    "types": []
+  }
+]

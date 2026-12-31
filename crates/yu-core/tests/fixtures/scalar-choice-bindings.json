@@ -1,0 +1,141 @@
+[
+  {
+    "name": "integer endpoints",
+    "source": "pub f((..0 | 1..):int)=7\nsay f(-2)\nsay f(2)",
+    "reference": "pub f(_:int)=7\nsay f(-2)\nsay f(2)",
+    "stdout": "7\n7\n"
+  },
+  {
+    "name": "Boolean domain",
+    "source": "pub f((true | false):bool)=7\nsay f(true)\nsay f(false)",
+    "reference": "pub f(_:bool)=7\nsay f(true)\nsay f(false)",
+    "stdout": "7\n7\n"
+  },
+  {
+    "name": "integer whole alias",
+    "source": "pub f((..0 | 1.. as x):int)=x\nsay f(-2)\nsay f(2)",
+    "reference": "pub f(x:int)=x\nsay f(-2)\nsay f(2)",
+    "stdout": "-2\n2\n"
+  },
+  {
+    "name": "reversed overlapping ranges",
+    "source": "pub f((0.. | ..0 as x):int)=x+1\nsay f(0)\nsay f(-1)",
+    "reference": "pub f(x:int)=x+1\nsay f(0)\nsay f(-1)",
+    "stdout": "1\n0\n"
+  },
+  {
+    "name": "singleton fills gap",
+    "source": "pub f((..0 | 2.. | 1 as x):int)=x\nsay f(1)",
+    "reference": "pub f(x:int)=x\nsay f(1)",
+    "stdout": "1\n"
+  },
+  {
+    "name": "outer alias and grouping",
+    "source": "pub f((((true | false):bool) as b))=b\nsay f(true)\nsay f(false)",
+    "reference": "pub f(b:bool)=b\nsay f(true)\nsay f(false)",
+    "stdout": "true\nfalse\n"
+  },
+  {
+    "name": "lambda",
+    "source": "my f = \\((true | false) as x:bool) -> x\nsay f(true)\nsay f(false)",
+    "reference": "my f = \\(x:bool) -> x\nsay f(true)\nsay f(false)",
+    "stdout": "true\nfalse\n"
+  },
+  {
+    "name": "ML stages and partial application",
+    "source": "pub f ((..0 | 1.. as x):int) y = x+y\nsay: f (-1) 5\nmy g=f 3\nsay g(4)",
+    "reference": "pub f (x:int) y = x+y\nsay: f (-1) 5\nmy g=f 3\nsay g(4)",
+    "stdout": "4\n7\n"
+  },
+  {
+    "name": "local value",
+    "source": "my f x = { my ((true | false) as a):bool = x; a }\nsay f(true)\nsay f(false)",
+    "reference": "my f x = { my a:bool = x; a }\nsay f(true)\nsay f(false)",
+    "stdout": "true\nfalse\n"
+  },
+  {
+    "name": "top value",
+    "source": "my ((..0 | 1..) as x):int = {say 90; -2}\nsay x",
+    "reference": "my x:int = {say 90; -2}\nsay x",
+    "stdout": "90\n-2\n"
+  },
+  {
+    "name": "argument evaluation once",
+    "source": "pub f((..0 | 1.. as x):int)=x+x\nsay f({say 90; 3})",
+    "reference": "pub f(x:int)=x+x\nsay f({say 90; 3})",
+    "stdout": "90\n6\n"
+  },
+  {
+    "name": "scalar alias type",
+    "source": "type num=int\npub f((..0 | 1.. as x):num)=x+1\nsay f(3)",
+    "reference": "type num=int\npub f(x:num)=x+1\nsay f(3)",
+    "stdout": "4\n"
+  },
+  {
+    "name": "wildcard plus literal",
+    "source": "pub f((0 | _ as x):int)=x\nsay f(2)",
+    "reference": "pub f(x:int)=x\nsay f(2)",
+    "stdout": "2\n"
+  },
+  {
+    "name": "same name branches",
+    "source": "pub f((x | x):int)=x\nsay f(2)",
+    "reference": "pub f(x:int)=x\nsay f(2)",
+    "stdout": "2\n"
+  },
+  {
+    "name": "matching branch aliases",
+    "source": "pub f(((..0 as x) | (1.. as x)):int)=x\nsay f(-3)\nsay f(4)",
+    "reference": "pub f(x:int)=x\nsay f(-3)\nsay f(4)",
+    "stdout": "-3\n4\n"
+  },
+  {
+    "name": "arbitrary precision ranges",
+    "source": "pub f((..-100000000000000000000 | -99999999999999999999.. as n):int)=n\nsay f(7)",
+    "reference": "pub f(n:int)=n\nsay f(7)",
+    "stdout": "7\n"
+  },
+  {
+    "name": "multiple aliases share one evaluated argument",
+    "source": "pub f(((..0 | 1.. as x) as y):int)=x+y\nsay f({say 90; 3})",
+    "reference": "pub f((x as y):int)=x+y\nsay f({say 90; 3})",
+    "stdout": "90\n6\n"
+  },
+  {
+    "name": "unused argument still evaluated",
+    "source": "pub f((..0 | 1..):int)=7\nsay f({say 90; 3})",
+    "reference": "pub f(_:int)=7\nsay f({say 90; 3})",
+    "stdout": "90\n7\n"
+  },
+  {
+    "name": "linked local module",
+    "source": "mod m:\n    pub f((true | false as x):bool)=x\nsay m::f(true)",
+    "reference": "mod m:\n    pub f(x:bool)=x\nsay m::f(true)",
+    "stdout": "true\n",
+    "cps_outside_subset": "Unsupported(ModDeclaration)"
+  },
+  {
+    "name": "Boolean choices at two formals",
+    "source": "pub f((true | false):bool,(true | false):bool)=7\nsay f(true,false)",
+    "reference": "pub f(_:bool,_:bool)=7\nsay f(true,false)",
+    "stdout": "7\n"
+  },
+  {
+    "name": "Boolean choices with distinct aliases",
+    "source": "pub f((true | false as x):bool,(true | false as y):bool)=(x,y)\nsay f(true,false)",
+    "reference": "pub f(x:bool,y:bool)=(x,y)\nsay f(true,false)",
+    "stdout": "(true, false)\n"
+  },
+  {
+    "name": "public Boolean choice bindings",
+    "source": "pub ((true | false) as x):bool = true\npub ((true | false) as y):bool = false\nsay (x,y)",
+    "reference": "pub x:bool=true\npub y:bool=false\nsay (x,y)",
+    "stdout": "(true, false)\n"
+  },
+  {
+    "name": "Boolean choices at lambda stages",
+    "source": "my f = \\((true | false as x):bool) ((true | false as y):bool) -> (x,y)\nsay f(true,false)",
+    "reference": "my f = \\(x:bool) (y:bool) -> (x,y)\nsay f(true,false)",
+    "stdout": "(true, false)\n"
+  }
+]

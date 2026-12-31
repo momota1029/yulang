@@ -1,0 +1,14 @@
+type fields = {a?:int}
+our value ({a=0}: {a?:int}) = a
+our grouped (({a=1} as whole): ({a?:int})) = a
+our via_alias ({a=2}: fields) = a
+our inferred {a=3} = a
+our closure = \({a=4}: {a?:int}) -> a
+say: value {}
+say: value {a:7,}
+say: grouped {}
+say: via_alias {}
+say: inferred {}
+say: inferred {a:8,}
+say: closure {}
+say: closure {a:9,}

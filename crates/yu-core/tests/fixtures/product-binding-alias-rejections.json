@@ -1,0 +1,47 @@
+[
+  {
+    "name": "duplicate component alias",
+    "source": "my (x,y) as x=(1,2)\nsay (x,y)",
+    "error": "Duplicate(\"x\")"
+  },
+  {
+    "name": "wrong tuple arity",
+    "source": "my (x,y) as pair=(1,2,3)\nsay (x,y,pair)",
+    "error": "Arity"
+  },
+  {
+    "name": "wrong whole type",
+    "source": "my (x,y) as pair:bool=(1,2)\nsay (x,y,pair)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "wrong component of whole annotation",
+    "source": "my (x,y) as pair:(float,int)=(true,2)\nsay (x,y,pair)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "duplicate aliases",
+    "source": "my (x,y) as pair as pair=(1,2)\nsay (x,y,pair)",
+    "error": "Duplicate(\"pair\")"
+  },
+  {
+    "name": "refutable child remains rejected",
+    "source": "my (x,1) as pair=(0,1)\nsay (x,pair)",
+    "error": "Unsupported(IntegerPattern)"
+  },
+  {
+    "name": "late literal cannot preempt earlier projected binder",
+    "source": "my ahead=x\nmy (x,y)=(1,2)\nmy x=9\nsay (ahead,x,y)",
+    "error": "BeforeInitialization(\"x\")"
+  },
+  {
+    "name": "late scalar alias cannot preempt earlier projected binder",
+    "source": "my ahead=old\nmy (z,old)=(1,2)\nmy x as old=9\nsay (ahead,x,z,old)",
+    "error": "BeforeInitialization(\"old\")"
+  },
+  {
+    "name": "effectful alias cannot be evaluated early",
+    "source": "my ahead=old\nmy x as old={say 5;9}\nmy (x,old)=(1,2)\nsay (ahead,x,old)",
+    "error": "BeforeInitialization(\"old\")"
+  }
+]

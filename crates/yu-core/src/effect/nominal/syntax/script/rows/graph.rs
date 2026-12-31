@@ -30,6 +30,14 @@ pub(super) type Id = usize;
 pub(super) type PortMap<V> = rustc_hash::FxHashMap<Id, V>;
 type PortSet = rustc_hash::FxHashSet<Id>;
 
+#[derive(Clone)]
+pub(super) struct WrittenStructureInput {
+    pub declaration: Node,
+    // The existing Display check requires the direct flat spelling;
+    // linked declaration provenance alone is not its contract.
+    pub direct_display: bool,
+}
+
 // Most expansions fit one or two arrows. Keep the child order when
 // a larger product spills into a separate allocation.
 type ExpandedPorts = smallvec::SmallVec<[Id; 4]>;
@@ -369,6 +377,7 @@ pub(super) struct Graph {
     pub column_plans: Vec<(Node, ColumnPlan)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
+    pub reference_operator_error: Option<Node>,
     pub selection_error: Option<SelectionError>,
     pub displays: Vec<(Id, Formatting)>,
     pub(super) explicit_display: PortSet,
@@ -464,7 +473,11 @@ pub(super) struct Graph {
     pub written_computation_inputs: PortSet,
     // A written structure input belongs to its original declaration.
     // This tracks the source binding, not a constructed nominal value.
-    pub written_structure_inputs: PortMap<Node>,
+    pub written_structure_inputs: PortMap<WrittenStructureInput>,
+    // Lexically captured inputs with written named layouts retain their
+    // exact declaration through a lexical lift. This is not a new
+    // written formal or a Display witness.
+    pub captured_structure_inputs: PortSet,
     // A common input sends the computation to each alternative.
     // Permissions and subtraction belong to the individual paths.
     alternatives: HashMap<Id, Vec<Id>>,
@@ -725,6 +738,31 @@ impl Graph {
     // §6.3. Even an apparently numeric port may also receive an
     // input variable when an application or a recursive edge closes.
     pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix, site: u32) -> Option<Id> {
+        self.arithmetic_at(a, b, op, site, None)
+    }
+
+    pub(in super::super) fn arithmetic_member(
+        &mut self,
+        a: Id,
+        b: Id,
+        op: Infix,
+        site: u32,
+        member: &Node,
+        solved: &Self,
+        calls: &PortMap<Option<(Id, Node)>>,
+    ) -> Option<Id> {
+        let argument = Self::reference_operator_argument(a, b, member, solved, calls);
+        self.arithmetic_at(a, b, op, site, argument)
+    }
+
+    fn arithmetic_at(
+        &mut self,
+        a: Id,
+        b: Id,
+        op: Infix,
+        site: u32,
+        argument: Option<Node>,
+    ) -> Option<Id> {
         let op = Arithmetic::read(op)?;
         let carrier = self.port();
         self.flow(a, carrier);
@@ -739,6 +777,12 @@ impl Graph {
             .insert(carrier, vec![arithmetic::Site::Operation(site)]);
         self.dense_ops.push((a, b, carrier, op));
         self.ports[out].closed_number = self.closed_arithmetic(a, b, op);
+        if let Some(argument) = argument {
+            self.origins
+                .edit()
+                .reference_operator_arguments
+                .insert(carrier, argument);
+        }
         self.request(carrier, out, op);
         Some(if op == Arithmetic::Eq {
             self.literal(Bound::scalar(Base::Bool))

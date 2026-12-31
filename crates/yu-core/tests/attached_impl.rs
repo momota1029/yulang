@@ -162,3 +162,218 @@ b.read 1";
         );
     }
 }
+
+#[test]
+fn ordinary_unit_role_arguments_are_irrefutable_at_the_declared_domain() {
+    let src = include_str!("fixtures/ordinary-unit-role-argument.yu");
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("call".into(), Some("() -> int".into()))]);
+    let mut out = Vec::new();
+    script.run(&mut out, 128).unwrap();
+    assert_eq!(
+        out,
+        b"6\n5\n7\n8\n10\n10\n12\n11\n12\n20\n21\n7\n10\n8\n12\n"
+    );
+
+    let grouped = "role Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our r.peek FORMAL = r + u\nsay: (7).peek(3)";
+    for formal in ["u", "(u)", "((u))"] {
+        let src = grouped.replace("FORMAL", formal);
+        let mut out = Vec::new();
+        compile(&src).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"10\n", "{src}");
+    }
+    for formal in ["(u,)", "(u as v)", "(u: bool)", "(r)"] {
+        let bad = grouped.replace("FORMAL", formal).replace("r + u", "r");
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .inspect_script(bad.into())
+                .is_err()
+        );
+    }
+
+    // These are tests, not irrefutable bindings, even with unused names.
+    for (domain, actual) in [("int", "3"), ("bool", "false")] {
+        for literal in ["true", "false", "(true)", "((false))"] {
+            let source = grouped
+                .replace("int -> int", &format!("{domain} -> int"))
+                .replace("FORMAL", literal)
+                .replace("r + u", "r")
+                .replace("peek(3)", &format!("peek({actual})"));
+            assert_eq!(
+                error(&source).cause,
+                Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+                "{source}"
+            );
+        }
+    }
+    for formal in ["red", "(red)"] {
+        let source = format!(
+            "enum color=red|blue\nuse color::*\n{}",
+            grouped.replace("FORMAL", formal).replace("r + u", "r")
+        );
+        assert_eq!(
+            error(&source).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+            "{source}"
+        );
+    }
+    // A bare spelling of a unary constructor still binds the value.
+    // So does an ordinary name not imported from a nullary constructor.
+    for prefix in [
+        "enum color=red|blue",
+        "enum color:\n    red int\n    blue\nuse color::*",
+    ] {
+        let source = format!(
+            "{prefix}\n{}",
+            grouped
+                .replace("FORMAL", "(red)")
+                .replace("r + u", "r + red")
+        );
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"10\n", "{source}");
+    }
+
+    let header = "role Read 'r:\n    our r.peek: () -> int\nimpl Read int:\n    our r.peek () = r";
+    assert_eq!(
+        error(&format!("{header}\nsay: (7).peek 1")).cause,
+        Cause::InconsistentTypes
+    );
+    for signature in ["int -> int", "(() -> int) -> int"] {
+        let bad = header.replace("() -> int", signature);
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+    for formal in ["r.peek =", "r.peek () _ ="] {
+        let bad = header.replace("r.peek () =", formal);
+        assert_eq!(error(&bad).cause, Cause::Arity, "{bad}");
+    }
+    for formal in ["r.peek ((),) =", "r.peek (() as v) ="] {
+        let bad = header.replace("r.peek () =", formal);
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+    let pure = header.replace("() = r", "() = {say r; r}");
+    assert_eq!(error(&pure).cause, Cause::UndeclaredEffect("out".into()));
+}
+
+#[test]
+fn self_role_arguments_are_irrefutable_bindings() {
+    let fixture = include_str!("fixtures/self-role-argument.yu");
+    for formal in ["u", "(u)", "((u))", "_"] {
+        let mut source = fixture.replace("((u))", formal);
+        let expected: &[u8] = if formal == "_" {
+            source = source.replace("x+u", "x");
+            b"7\n8\n"
+        } else {
+            b"10\n12\n"
+        };
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, expected, "{source}");
+    }
+    for prefix in [
+        "enum color=red|blue",
+        "enum color:\n    red int\n    blue\nuse color::*",
+    ] {
+        let source = format!(
+            "{prefix}\n{}",
+            fixture.replace("((u))", "(red)").replace("x+u", "x+red")
+        );
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"10\n12\n", "{source}");
+    }
+    for (prefix, formal) in [
+        ("", "true"),
+        ("", "false"),
+        ("", "(true)"),
+        ("", "((false))"),
+        ("", "nil"),
+        ("", "(nil)"),
+        ("enum color=red|blue\nuse color::*\n", "red"),
+        ("enum color=red|blue\nuse color::*\n", "(red)"),
+    ] {
+        let bad = format!(
+            "{prefix}{}",
+            fixture.replace("((u))", formal).replace("x+u", "42")
+        );
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+            "{bad}"
+        );
+    }
+    for formal in ["(u,)", "(u as v)", "(u: int)", "(x)", "()"] {
+        let bad = fixture.replace("((u))", formal).replace("x+u", "42");
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+    // A Boolean test is refutable even when it has the correct domain.
+    let bad = "role Combine 'a:\n    our a.mix: 'a -> int\nimpl Combine bool:\n    our x.mix true = 42\nsay: (false).mix(false)";
+    assert_eq!(
+        error(bad).cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern)
+    );
+}
+
+#[test]
+fn keyed_role_arguments_are_irrefutable_bindings() {
+    let fixture = include_str!("fixtures/keyed-role-argument.yu");
+    for formal in ["i", "(i)", "((i))", "_"] {
+        let source = fixture.replace("((i))", formal);
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"7\n", "{source}");
+    }
+    for prefix in [
+        "enum color=red|blue\n",
+        "enum color:\n    red int\n    blue\nuse color::*\n",
+    ] {
+        let source = format!("{prefix}{}", fixture.replace("((i))", "(red)"));
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"7\n", "{source}");
+    }
+    for (prefix, formal) in [
+        ("", "true"),
+        ("", "false"),
+        ("", "(nil)"),
+        ("enum color=red|blue\nuse color::*\n", "red"),
+    ] {
+        let source = format!("{prefix}{}", fixture.replace("((i))", formal));
+        for bad in [source.clone(), source.replace("say: b[3]", "say 1")] {
+            assert_eq!(
+                error(&bad).cause,
+                Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+                "{bad}"
+            );
+        }
+    }
+    for formal in ["(i,)", "(i as k)", "(i: int)", "()"] {
+        let bad = fixture.replace("((i))", formal);
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+}

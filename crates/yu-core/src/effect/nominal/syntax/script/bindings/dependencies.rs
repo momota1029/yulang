@@ -184,10 +184,13 @@ impl Driver<'_> {
                                     && (n.kind() != K::BindingStatement || ordinary_owner(&n))
                             })
                     {
+                        let mut kinds = kinds::WrittenKinds::default();
                         for ty in annotations {
                             self.check_ordinary_signature_name(&ty)
                                 .map_err(|e| self.locate(&ty, e))?;
+                            kinds.observe(self, &ty);
                         }
+                        kinds.check(self)?;
                     }
                 }
                 K::BindingHeader => {
@@ -212,10 +215,18 @@ impl Driver<'_> {
                                 .filter(|n| n.kind() == K::BindingStatement)
                                 .all(|n| ordinary_owner(&n))
                         {
+                            let mut kinds = kinds::WrittenKinds::default();
                             for ty in annotations {
                                 self.check_ordinary_signature_name(&ty)
                                     .map_err(|e| self.locate(&ty, e))?;
+                                // A simple local value annotation also owns one
+                                // written type, separate from any lambda RHS.
+                                // Do not combine the leaves of a positional binding.
+                                if function || !ordinary_body_only {
+                                    kinds.observe(self, &ty);
+                                }
                             }
+                            kinds.check(self)?;
                         }
                     }
                     // A default or parameter does not belong to the
@@ -356,6 +367,7 @@ pub(super) struct Reads {
     pub qualified: bool,
     pub recursive: bool,
     pub case_choices: Option<CaseChoices>,
+    pub inline_types: Option<Vec<Node>>,
 }
 
 #[derive(Default)]
@@ -367,6 +379,7 @@ pub(super) struct CaseChoices {
 impl CaseChoices {
     fn record(&mut self, tail: &Node) {
         if let Some(pat) = super::super::patterns::choice_pattern_of(tail)
+            .or_else(|| super::super::patterns::nominal_payload_choice_of(tail))
             && self.seen.insert(pat.clone())
         {
             self.patterns.push(pat);
@@ -422,6 +435,36 @@ impl Reads {
                     walk.skip_subtree();
                 }
                 K::CaseArm | K::CatchArm => scope.arm(walk.node()),
+                K::TypeAnnotationTail if walk.parent_kind() == Some(K::OperatorChain) => {
+                    if let Some(types) = &mut scope.reads.inline_types {
+                        let tail = walk.node();
+                        // An ordinary expression annotation retains its own lexical
+                        // site, including in a body that will never be specialized.
+                        // Other declaration, document, and default paths have
+                        // their own elaborators; do not change them here.
+                        if tail.ancestors().skip(1).all(|ancestor| {
+                            !matches!(
+                                ancestor.kind(),
+                                K::BindingHeader
+                                    | K::Pattern
+                                    | K::RoleDeclaration
+                                    | K::ImplDeclaration
+                                    | K::ActDeclaration
+                                    | K::StructDeclaration
+                                    | K::CastDeclaration
+                                    | K::DeclarationCompanion
+                                    | K::InlineDocumentExpression
+                                    | K::BlockDocumentExpression
+                                    | K::Manuscript
+                                    | K::RuleItem
+                            )
+                        }) {
+                            if let Ok(ty) = one(tail, K::TypeExpression) {
+                                types.push(ty);
+                            }
+                        }
+                    }
+                }
                 K::PatternAlternationTail | K::PatternAliasTail | K::SymbolPattern => {
                     if let Some(choices) = &mut scope.reads.case_choices {
                         choices.record(walk.node());

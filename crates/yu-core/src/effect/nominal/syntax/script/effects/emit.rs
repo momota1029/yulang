@@ -167,7 +167,7 @@ impl Driver<'_> {
                     miss,
                     total,
                     optional,
-                }) = self.arm_gate(&mut env, arm, &returned, None)?
+                }) = self.arm_gate(&mut env, arm, &returned, None, None)?
                 else {
                     continue;
                 };
@@ -309,8 +309,13 @@ impl Driver<'_> {
                 (Ty::Packet(id), None) => self.absent_packet(id, site)?,
                 _ => self.open_result(payload, Some(input), site)?,
             };
+            let signature = &self.effects.catalog.ops[*id];
+            let scalar = match (signature.family.is_none(), signature.input) {
+                (true, Ty::Scalar(base)) => Some(base),
+                _ => None,
+            };
             let Some(Gate { miss, total, .. }) =
-                self.arm_gate(&mut env, arm, &argument, continuation)?
+                self.arm_gate(&mut env, arm, &argument, continuation, scalar)?
             else {
                 self.emit_control(Control::Pass(owner));
                 continue;
@@ -560,12 +565,16 @@ impl Driver<'_> {
         arm: &catalog::Arm,
         subject: &Data,
         continuation: Option<(&str, Data)>,
+        scalar_operation: Option<Base>,
     ) -> Check<Option<Gate>> {
         let mut miss = Vec::new();
         let mut total = true;
         let mut optional = Vec::new();
         if let Some(pat) = &arm.pattern {
-            let found = self.match_pattern(env, subject, pat)?;
+            let found = match scalar_operation {
+                Some(input) => self.match_operation_scalar(env, subject, pat, input)?,
+                None => self.match_pattern(env, subject, pat)?,
+            };
             if found.impossible() {
                 return Ok(None);
             }

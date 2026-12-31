@@ -28,7 +28,19 @@ try {
         assert.ok(await page.locator("#document").isVisible(), await page.locator("#error").textContent());
         const href = await page.locator("#download").getAttribute("href");
         assert.match(href, /^blob:/);
-        assert.equal(await page.locator("#viewer").getAttribute("src"), href);
+        // A browser without an inline PDF viewer must still offer the same
+        // exported file, but must not navigate the hidden iframe.
+        const fallback = await page.evaluate(() => navigator.pdfViewerEnabled === false);
+        const viewer = page.locator("#viewer"), notice = page.locator("#no-viewer");
+        if (fallback) {
+            assert.ok(await viewer.isHidden());
+            assert.ok(await notice.isVisible());
+            assert.equal(await viewer.getAttribute("src"), null);
+        } else {
+            assert.ok(await viewer.isVisible());
+            assert.ok(await notice.isHidden());
+            assert.equal(await viewer.getAttribute("src"), href);
+        }
         const wait = page.waitForEvent("download");
         await page.locator("#download").click();
         const transfer = await wait;

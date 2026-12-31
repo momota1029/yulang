@@ -1,0 +1,371 @@
+[
+  {
+    "name": "public tuple",
+    "source": "pub (x,y) as pair=(1,2)\nsay (x,y,pair)",
+    "reference": "pub ((x,y) as pair)=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1, 2, (1, 2))\n",
+    "types": [
+      [
+        "pair",
+        "(int, int)"
+      ],
+      [
+        "x",
+        "int"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "public record",
+    "source": "pub {x,y} as r={x:1,y:2}\nsay (x,y,r)",
+    "reference": "pub ({x,y} as r)={x:1,y:2}\nsay (x,y,r)",
+    "stdout": "(1, 2, {x: 1, y: 2})\n",
+    "types": [
+      [
+        "r",
+        "{x: int, y: int}"
+      ],
+      [
+        "x",
+        "int"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "component conversion keeps raw subject",
+    "source": "pub (x:float,y) as pair=(1,2)\nsay (x,y,pair)",
+    "reference": "pub ((x:float,y) as pair)=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1.0, 2, (1, 2))\n",
+    "types": [
+      [
+        "pair",
+        "(int, int)"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "nested whole conversion keeps raw alias",
+    "source": "pub ((x,y):(float,int)) as pair=(1,2)\nsay (x,y,pair)",
+    "reference": "pub (((x,y):(float,int)) as pair)=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1.0, 2, (1, 2))\n",
+    "types": [
+      [
+        "pair",
+        "(int, int)"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "whole annotation converts alias together with fields",
+    "source": "pub (x,y) as pair:(float,int)=(1,2)\nsay (x,y,pair)",
+    "reference": "pub ((x,y) as pair):(float,int)=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1.0, 2, (1.0, 2))\n",
+    "types": [
+      [
+        "pair",
+        "(float, int)"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "record annotation converts alias together with fields",
+    "source": "pub {x,y} as r:{x:float,y:int}={x:1,y:2}\nsay (x,y,r)",
+    "reference": "pub ({x,y} as r):{x:float,y:int}={x:1,y:2}\nsay (x,y,r)",
+    "stdout": "(1.0, 2, {x: 1.0, y: 2})\n",
+    "types": [
+      [
+        "r",
+        "{x: float, y: int}"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "both aliases retain the subject",
+    "source": "my (x,y) as pair as pair2=(1,2)\nsay (x,y,pair,pair2)",
+    "reference": "my ((x,y) as pair as pair2)=(1,2)\nsay (x,y,pair,pair2)",
+    "stdout": "(1, 2, (1, 2), (1, 2))\n",
+    "types": []
+  },
+  {
+    "name": "singleton",
+    "source": "my (x,) as pair=(1,)\nsay (x,pair)",
+    "reference": "my ((x,) as pair)=(1,)\nsay (x,pair)",
+    "stdout": "(1, (1,))\n",
+    "types": []
+  },
+  {
+    "name": "nested tuple",
+    "source": "my ((x,y),z) as pair=((1,2),3)\nsay (x,y,z,pair)",
+    "reference": "my (((x,y),z) as pair)=((1,2),3)\nsay (x,y,z,pair)",
+    "stdout": "(1, 2, 3, ((1, 2), 3))\n",
+    "types": []
+  },
+  {
+    "name": "initializer evaluated exactly once",
+    "source": "my (x,y) as pair={say 9; (1,2)}\nsay (pair.0,pair.1,x,y)",
+    "reference": "my ((x,y) as pair)={say 9; (1,2)}\nsay (pair.0,pair.1,x,y)",
+    "stdout": "9\n(1, 2, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "record renaming",
+    "source": "my {x:one,y} as r={x:1,y:2}\nsay (one,y,r)",
+    "reference": "my ({x:one,y} as r)={x:1,y:2}\nsay (one,y,r)",
+    "stdout": "(1, 2, {x: 1, y: 2})\n",
+    "types": []
+  },
+  {
+    "name": "local tuple",
+    "source": "say {my (x,y) as pair=(1,2); (x,y,pair)}",
+    "reference": "say {my ((x,y) as pair)=(1,2); (x,y,pair)}",
+    "stdout": "(1, 2, (1, 2))\n",
+    "types": []
+  },
+  {
+    "name": "local annotated tuple",
+    "source": "say {my (x,y) as pair:(float,int)=(1,2); (x,y,pair)}",
+    "reference": "say {my ((x,y) as pair):(float,int)=(1,2); (x,y,pair)}",
+    "stdout": "(1.0, 2, (1.0, 2))\n",
+    "types": []
+  },
+  {
+    "name": "local record",
+    "source": "say {my {x,y} as r={x:1,y:2}; (x,y,r)}",
+    "reference": "say {my ({x,y} as r)={x:1,y:2}; (x,y,r)}",
+    "stdout": "(1, 2, {x: 1, y: 2})\n",
+    "types": []
+  },
+  {
+    "name": "existing subject remains live",
+    "source": "my raw=(1,2)\nmy (x,y) as pair=raw\nsay (raw,x,y,pair)",
+    "reference": "my raw=(1,2)\nmy ((x,y) as pair)=raw\nsay (raw,x,y,pair)",
+    "stdout": "((1, 2), 1, 2, (1, 2))\n",
+    "types": []
+  },
+  {
+    "name": "shadowing keeps earlier whole value",
+    "source": "my (x,y) as pair=(1,2)\nmy x=9\nsay (x,y,pair)",
+    "reference": "my ((x,y) as pair)=(1,2)\nmy x=9\nsay (x,y,pair)",
+    "stdout": "(9, 2, (1, 2))\n",
+    "types": []
+  },
+  {
+    "name": "read alias from function",
+    "source": "my (x,y) as pair=(1,2)\nour foo()=pair\nsay foo()",
+    "reference": "my ((x,y) as pair)=(1,2)\nour foo()=pair\nsay foo()",
+    "stdout": "(1, 2)\n",
+    "types": [
+      [
+        "foo",
+        "() -> (int, int)"
+      ]
+    ]
+  },
+  {
+    "name": "anonymous alias",
+    "source": "my (x,y) as _=(1,2)\nsay (x,y)",
+    "reference": "my ((x,y) as _)=(1,2)\nsay (x,y)",
+    "stdout": "(1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "grouped alias and annotation",
+    "source": "pub ((x,y) as pair:(float,int))=(1,2)\nsay (x,y,pair)",
+    "reference": "pub ((x,y) as pair):(float,int)=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1.0, 2, (1.0, 2))\n",
+    "types": [
+      [
+        "pair",
+        "(float, int)"
+      ],
+      [
+        "x",
+        "float"
+      ],
+      [
+        "y",
+        "int"
+      ]
+    ]
+  },
+  {
+    "name": "shadow the alias itself",
+    "source": "my (x,y) as pair=(1,2)\nmy pair=(9,8)\nsay (x,y,pair)",
+    "reference": "my ((x,y) as pair)=(1,2)\nmy pair=(9,8)\nsay (x,y,pair)",
+    "stdout": "(1, 2, (9, 8))\n",
+    "types": []
+  },
+  {
+    "name": "product alias shadows earlier global",
+    "source": "my pair=(9,8)\nmy (x,y) as pair=(1,2)\nsay (x,y,pair)",
+    "reference": "my pair=(9,8)\nmy ((x,y) as pair)=(1,2)\nsay (x,y,pair)",
+    "stdout": "(1, 2, (1, 2))\n",
+    "types": []
+  },
+  {
+    "name": "projected names without aliases share the shadowing table",
+    "source": "my (x,y)=(1,2)\nmy x=9\nsay (x,y)",
+    "reference": "my ((x,y))=(1,2)\nmy x=9\nsay (x,y)",
+    "stdout": "(9, 2)\n",
+    "types": []
+  },
+  {
+    "name": "scalar alias survives shadowing its primary",
+    "source": "my x as old=9\nmy (x,y)=(1,2)\nsay (x,y,old)",
+    "reference": "my x as old=9\nmy ((x,y))=(1,2)\nsay (x,y,old)",
+    "stdout": "(1, 2, 9)\n",
+    "types": []
+  },
+  {
+    "name": "scalar primary survives shadowing its alias",
+    "source": "my x as old=9\nmy (z,old)=(1,2)\nsay (x,z,old)",
+    "reference": "my x as old=9\nmy ((z,old))=(1,2)\nsay (x,z,old)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "unique alias can be read before literal declaration",
+    "source": "my ahead=old\nmy x as old=9\nmy (x,y)=(1,2)\nsay (ahead,x,y,old)",
+    "reference": "my ahead=old\nmy x as old=9\nmy ((x,y))=(1,2)\nsay (ahead,x,y,old)",
+    "stdout": "(9, 1, 2, 9)\n",
+    "types": []
+  },
+  {
+    "name": "unique primary can be read before literal declaration",
+    "source": "my ahead=x\nmy x as old=9\nmy (z,old)=(1,2)\nsay (ahead,x,z,old)",
+    "reference": "my ahead=x\nmy x as old=9\nmy ((z,old))=(1,2)\nsay (ahead,x,z,old)",
+    "stdout": "(9, 9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "effectful scalar initialization remains ordered",
+    "source": "my x as old={say 5;9}\nmy (x,y)=(1,2)\nsay (x,y,old)",
+    "reference": "my x as old={say 5;9}\nmy ((x,y))=(1,2)\nsay (x,y,old)",
+    "stdout": "5\n(1, 2, 9)\n",
+    "types": []
+  },
+  {
+    "name": "effectful scalar alias is later shadowed",
+    "source": "my x as old={say 5;9}\nmy (z,old)=(1,2)\nsay (x,z,old)",
+    "reference": "my x as old={say 5;9}\nmy ((z,old))=(1,2)\nsay (x,z,old)",
+    "stdout": "5\n(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "all scalar names repeated",
+    "source": "my x as old=9\nmy prior=(x,old)\nmy (x,old)=(1,2)\nsay (prior,x,old)",
+    "reference": "my x as old=9\nmy prior=(x,old)\nmy ((x,old))=(1,2)\nsay (prior,x,old)",
+    "stdout": "((9, 9), 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "later scalar aliases shadow projected name",
+    "source": "my (x,y)=(1,2)\nmy x as old=9\nsay (x,y,old)",
+    "reference": "my ((x,y))=(1,2)\nmy x as old=9\nsay (x,y,old)",
+    "stdout": "(9, 2, 9)\n",
+    "types": []
+  },
+  {
+    "name": "later scalar alias shadows projected name",
+    "source": "my (z,old)=(1,2)\nmy x as old=9\nsay (x,z,old)",
+    "reference": "my ((z,old))=(1,2)\nmy x as old=9\nsay (x,z,old)",
+    "stdout": "(9, 1, 9)\n",
+    "types": []
+  },
+  {
+    "name": "forward primary also shadowed",
+    "source": "my ahead=x\nmy x as old=9\nmy (x,old)=(1,2)\nsay (ahead,x,old)",
+    "reference": "my ahead=x\nmy x as old=9\nmy ((x,old))=(1,2)\nsay (ahead,x,old)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "forward alias also shadowed",
+    "source": "my ahead=old\nmy x as old=9\nmy (x,old)=(1,2)\nsay (ahead,x,old)",
+    "reference": "my ahead=old\nmy x as old=9\nmy ((x,old))=(1,2)\nsay (ahead,x,old)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "forward primary with unique alias",
+    "source": "my ahead=x\nmy x as old=9\nmy (x,y)=(1,2)\nsay (ahead,x,y,old)",
+    "reference": "my ahead=x\nmy x as old=9\nmy ((x,y))=(1,2)\nsay (ahead,x,y,old)",
+    "stdout": "(9, 1, 2, 9)\n",
+    "types": []
+  },
+  {
+    "name": "forward ordinary scalar later shadowed",
+    "source": "my ahead=x\nmy x=9\nmy (x,y)=(1,2)\nsay (ahead,x,y)",
+    "reference": "my ahead=x\nmy x=9\nmy ((x,y))=(1,2)\nsay (ahead,x,y)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "forward function later shadowed",
+    "source": "my ahead=f()\nmy f()=9\nmy (f,y)=(1,2)\nsay (ahead,f,y)",
+    "reference": "my ahead=f()\nmy f()=9\nmy ((f,y))=(1,2)\nsay (ahead,f,y)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "forward alias in deferred function",
+    "source": "my b()=old\nmy x as old={say 5;9}\nmy keep=b()\nmy (x,old)=(1,2)\nsay (keep,x,old)",
+    "reference": "my b()=old\nmy x as old={say 5;9}\nmy keep=b()\nmy ((x,old))=(1,2)\nsay (keep,x,old)",
+    "stdout": "5\n(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "forward primary in deferred function",
+    "source": "my b()=x\nmy x as old=9\nmy keep=b()\nmy (x,old)=(1,2)\nsay (keep,x,old)",
+    "reference": "my b()=x\nmy x as old=9\nmy keep=b()\nmy ((x,old))=(1,2)\nsay (keep,x,old)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  },
+  {
+    "name": "forward position after a nominal declaration",
+    "source": "struct dummy {v:int}\nmy ahead=old\nmy x as old=9\nmy (x,old)=(1,2)\nsay (ahead,x,old)",
+    "reference": "struct dummy {v:int}\nmy ahead=old\nmy x as old=9\nmy ((x,old))=(1,2)\nsay (ahead,x,old)",
+    "stdout": "(9, 1, 2)\n",
+    "types": []
+  }
+]

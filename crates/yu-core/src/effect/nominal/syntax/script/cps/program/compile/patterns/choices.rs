@@ -9,6 +9,7 @@ impl Compiler<'_> {
         let old = self.bound.len();
         let mut names = None;
         let mut done = Vec::new();
+        let mut total = false;
         while let Some((head, aliases)) = choices.next() {
             let mut miss = Miss::default();
             self.top = start;
@@ -32,8 +33,21 @@ impl Compiler<'_> {
             }
             self.close(old);
             if choices.peek().is_none() {
-                fail.sites.extend(miss.sites);
+                // The source checker validates total bindings. If an
+                // earlier branch has no miss edge, later failures are
+                // unreachable. Retain their checks and an explicit
+                // missing instruction rather than reading unbound slots.
+                if fail.irrefutable && total && !miss.sites.is_empty() {
+                    done.push(self.emit(Instr::Jump(0)));
+                    for site in miss.sites {
+                        self.patch(site);
+                    }
+                    self.emit(Instr::Missing);
+                } else {
+                    fail.sites.extend(miss.sites);
+                }
             } else {
+                total |= miss.sites.is_empty();
                 done.push(self.emit(Instr::Jump(0)));
                 for site in miss.sites {
                     self.patch(site)

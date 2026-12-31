@@ -1,0 +1,26 @@
+our choose(b:bool) = case (:outer (:inner {say 31; b})):
+    :outer (:inner true) if {say 11; false} -> 0
+    :outer (:inner true) -> 1
+    :outer (:inner false) -> 2
+    _ -> {say 99; 3}
+say: (choose true, choose false)
+say: case (:ok :ready):
+    :ok (:ready) -> 7
+    _ -> 0
+say: case (:ok (:ready ())):
+    :ok (:ready x) if {say x; false} -> 0
+    :ok (:ready ()) -> 8
+    _ -> 9
+say: case (:ok (:ready {say 41; ()})):
+    :ok (:ready) -> 42
+say: case (:outer (:middle (:inner 7))):
+    :outer (:middle (:inner x)) -> x
+my keep x = case (:outer (:inner x)):
+    :outer (:inner v) if false -> v
+    :outer (:inner v) -> v
+my p = {a:7,}
+say: (keep p).a
+say: keep [3,4]
+say: case (keep (just 5)): just x -> x, nil -> 0
+say: keep ()
+say: case (:outer (:inner {a:9,})): :outer (:inner v) -> v.a

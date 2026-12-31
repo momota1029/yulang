@@ -1,0 +1,7 @@
+use std::list::*
+struct box 'a {value: 'a} with:
+    impl Index int:
+        type value = 'a
+        our b.index ((i)) = b.value
+my b=box {value:7}
+say: b[3]

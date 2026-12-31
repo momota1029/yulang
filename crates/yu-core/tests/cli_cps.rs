@@ -29,6 +29,38 @@ fn run_allows_a_hundred_thousand_pending_calls_and_honors_a_smaller_limit() {
 }
 
 #[test]
+fn unused_struct_formal_has_value_kind_before_running_the_body() {
+    let base = "struct spare 'h 'a {v:'a}\n";
+    for flags in [
+        &[][..],
+        #[cfg(feature = "cps-experiment")]
+        &["--experimental-cps"][..],
+    ] {
+        for (actual, good) in [("'e", false), ("(list int)", true)] {
+            let src = format!("{base}our hold(x:spare {actual} int,f:()->['e] int)=7\nsay 3");
+            let out = cli(&[&["run"][..], flags, &["-e", &src]].concat());
+            if good {
+                assert!(out.status.success(), "{out:?}");
+                assert_eq!(out.stdout, b"3\n");
+            } else {
+                let at = src.find("'e").unwrap();
+                let second = src.rfind("'e").unwrap();
+                let diagnosis = format!(
+                    "{second}..{}: InconsistentKinds {{ expected: \"Row\", actual: \"Type\", first: {at}..{} }}",
+                    second + 2,
+                    at + 2
+                );
+                assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+                assert!(
+                    String::from_utf8_lossy(&out.stderr).contains(&diagnosis),
+                    "{out:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn non_label_sigils_start_case_and_catch_subjects() {
     let src = include_str!("fixtures/sigil-scrutinees.yu");
     let out = cli(&["run", "-e", src]);
@@ -413,5 +445,78 @@ builtin::abort "done""#
         let output = cli(&["run", file.to_str().unwrap()]);
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"1\n42\n");
+    }
+}
+
+#[test]
+fn missing_written_projection_member_prevents_output_in_both_execution_modes() {
+    let prefix = "struct point {x:int}\n";
+    for flags in [
+        &[][..],
+        #[cfg(feature = "cps-experiment")]
+        &["--experimental-cps"][..],
+    ] {
+        for (body, call, expected) in [
+            ("b.(x,x)", "pick(point {x:2,})", "(2, 2)\n"),
+            (
+                "b.{first:x,second:x}",
+                "pick(point {x:2,})",
+                "{first: 2, second: 2}\n",
+            ),
+        ] {
+            let source = format!("{prefix}pub pick(b:point)={body}\nsay: {call}");
+            let valid = cli(&[&["run"][..], flags, &["-e", &source]].concat());
+            assert!(valid.status.success(), "{valid:?}");
+            assert_eq!(valid.stdout, expected.as_bytes());
+        }
+        for body in ["b.(x,missing)", "b.{first:x,second:missing}"] {
+            let source = format!("{prefix}pub pick(b:point)={body}\nsay 42");
+            let invalid = cli(&[&["run"][..], flags, &["-e", &source]].concat());
+            assert!(!invalid.status.success(), "{invalid:?}");
+            assert!(invalid.stdout.is_empty(), "{invalid:?}");
+            let stderr = String::from_utf8_lossy(&invalid.stderr);
+            assert!(stderr.contains("record {missing}"), "{stderr}");
+        }
+    }
+}
+
+#[test]
+fn linked_missing_written_fields_fail_before_any_cli_output() {
+    use std::{io::Write, process::Stdio};
+    // The experimental CPS route deliberately does not accept module
+    // declarations. Test linked modules through the supported ordinary route.
+    for (prefix, ty) in [
+        ("mod m:\n    pub struct point {x:int}\n", "m::point"),
+        (
+            "mod m:\n    pub struct point {x:int}\nuse m::point as alias\n",
+            "alias",
+        ),
+    ] {
+        for body in ["p.missing", "p.(x,missing)", "p.{first:x,second:missing}"] {
+            let source = format!("{prefix}pub pick(p:{ty})={body}\nsay 42");
+            let mut check = Command::new(env!("CARGO_BIN_EXE_yulang"))
+                .args(["check", "--types", "-"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            check
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(source.as_bytes())
+                .unwrap();
+            let checked = check.wait_with_output().unwrap();
+            assert!(!checked.status.success(), "{source}: {checked:?}");
+            assert!(String::from_utf8_lossy(&checked.stderr).contains("Unknown(\"missing\")"));
+            let run = cli(&["run", "-e", &source]);
+            assert!(!run.status.success(), "{source}: {run:?}");
+            assert!(run.stdout.is_empty(), "{run:?}");
+            assert!(
+                String::from_utf8_lossy(&run.stderr).contains("record {missing}"),
+                "{run:?}"
+            );
+        }
     }
 }

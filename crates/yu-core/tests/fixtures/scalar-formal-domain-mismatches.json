@@ -1,0 +1,142 @@
+[
+  [
+    "pub f (3: str) = 7\nsay 42",
+    "3"
+  ],
+  [
+    "pub f (3: str) = 7\nsay: f(\"x\")",
+    "3"
+  ],
+  [
+    "our f = \\(true:int) -> 7\nsay 42",
+    "true"
+  ],
+  [
+    "our f = \\(false:str) -> 7\nsay: f \"x\"",
+    "false"
+  ],
+  [
+    "our outer() = {my f = \\(true:int) -> 7; 2}\nsay 42",
+    "true"
+  ],
+  [
+    "type measure = rat\npub f (3: measure) = 7\nsay 42",
+    "3"
+  ],
+  [
+    "type measure = float\npub f ((3): measure) = 7\nsay 42",
+    "3"
+  ],
+  [
+    "our f((3 as n):str)=7\nsay 42",
+    "3"
+  ],
+  [
+    "our f(1..:float)=7\nsay 42",
+    "1.."
+  ],
+  [
+    "our f(..-1:str)=7\nsay 42",
+    "..-1"
+  ],
+  [
+    "our f(1..4:bool)=7\nsay 42",
+    "1..4"
+  ],
+  [
+    "our f(\"word\":int)=7\nsay 42",
+    "\"word\""
+  ],
+  [
+    "our f(\"\":bool)=7\nsay 42",
+    "\"\""
+  ],
+  [
+    "pub f(nil:int)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f(nil:int)=1\nsay: f(3)",
+    "nil"
+  ],
+  [
+    "pub f = \\(nil: str) -> 1\nsay 42",
+    "nil"
+  ],
+  [
+    "our outer() = {my f = \\(nil:int) -> 7; 2}\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f (((nil)):int)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "type count=int\npub f (nil:count)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f((nil as n):str)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "enum dye = red|blue\nuse dye::*\npub f(red:int)=1\nsay 42",
+    "red"
+  ],
+  [
+    "pub f(true:())=1\nsay 42",
+    "true"
+  ],
+  [
+    "pub f(nil:())=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f(true:())=1\nsay: f(())",
+    "true"
+  ],
+  [
+    "type single=()\npub f(true:single)=1\nsay 42",
+    "true"
+  ],
+  [
+    "type single=unit\npub f(nil:single)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f(0:unit)=1\nsay 42",
+    "0"
+  ],
+  [
+    "pub f((0):())=1\nsay 42",
+    "0"
+  ],
+  [
+    "pub f((0):())=1\nsay: f(())",
+    "0"
+  ],
+  [
+    "pub f((\"word\"):())=1\nsay 42",
+    "\"word\""
+  ],
+  [
+    "pub f((1..):())=1\nsay 42",
+    "1.."
+  ],
+  [
+    "pub f((..-1):unit)=1\nsay 42",
+    "..-1"
+  ],
+  [
+    "our f = \\(true:()) -> 1\nsay 42",
+    "true"
+  ],
+  [
+    "pub f(true:(()))=1\nsay 42",
+    "true"
+  ],
+  [
+    "pub f((true as x):unit)=1\nsay 42",
+    "true"
+  ]
+]

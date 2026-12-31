@@ -1,7 +1,7 @@
 //! §2.1. Allocate recursive names before entering any function body.
 //! Values have a separate initialization step, in source order.
 use super::*;
-use crate::effect::nominal::syntax::modules;
+use crate::effect::nominal::syntax::{binders, modules};
 
 pub(super) struct Definition {
     pub(super) name: String,
@@ -71,6 +71,11 @@ impl Param {
             return Ok(Self::name("_"));
         }
         let pat = parameter_pattern(node.clone()).ok_or_else(|| unsupported(&node))?;
+        if c.facts.scalar_bindings.contains_key(&pat) {
+            let mut p = Self::name("_");
+            p.pattern = Some(pat);
+            return Ok(p);
+        }
         let mut ns = pat.children();
         let head = ns.next().ok_or_else(|| unsupported(&pat))?;
         let mut param = match head.kind() {
@@ -92,6 +97,14 @@ impl Param {
             _ => return Err(unsupported(&head)),
         };
         if let Some(ann) = ns.next() {
+            if ann.kind() == K::PatternAlternationTail && param.pattern.is_some() {
+                // The ordinary source checker established a total
+                // tuple choice. Retain the whole disjunction, not
+                // just its first head; the argument is never consumed
+                // by an individual alternative.
+                param.pattern = Some(pat.clone());
+                return Ok(param);
+            }
             if ann.kind() == K::PatternAliasTail {
                 param.pattern = Some(pat.clone());
                 return Ok(param);
@@ -100,6 +113,16 @@ impl Param {
                 return Err(unsupported(&ann));
             }
             let ty = one(&ann, K::TypeExpression)?;
+            // A grouped callback has the same permission as its original
+            // codomain, not a product-component grant or evaluation row.
+            let ty =
+                crate::effect::nominal::syntax::script::product::transparent_type_group(&ty, false)
+                    .filter(|inner| {
+                        inner
+                            .last_child()
+                            .is_some_and(|tail| tail.kind() == K::TypeArrowTail)
+                    })
+                    .unwrap_or(ty);
             param.ty = c.argument_shape(&ty, 0)?;
             if ty.first_child().is_some() {
                 param.payloads = c.parameter_grants(&ty)?;
@@ -148,9 +171,23 @@ impl Definition {
     pub(super) fn header(c: &mut Compiler<'_>, item: &Node, method: bool) -> Check<Self> {
         let [header, rhs] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pat = one(&header, K::Pattern)?;
+        if !method && c.facts.scalar_bindings.contains_key(&pat) {
+            let body = rhs
+                .first_child()
+                .filter(|n| n.next_sibling().is_none())
+                .ok_or_else(|| unsupported(&rhs))?;
+            return Ok(Self {
+                name: "_".into(),
+                params: Vec::new(),
+                body,
+                ty: None,
+                pattern: Some(pat),
+                aliases: Vec::new(),
+            });
+        }
         let mut parts = pat.children();
         let id = parts.next().ok_or_else(|| unsupported(&pat))?;
-        let (name, pattern) = match id.kind() {
+        let (name, mut pattern) = match id.kind() {
             K::IdentifierPattern => (binding_name(&id)?, None),
             K::ParenthesizedPattern if let Ok(name) = binding_name(&id) => (name, None),
             K::ParenthesizedPattern | K::RecordPattern => ("_".to_string(), Some(id.clone())),
@@ -191,14 +228,25 @@ impl Definition {
                 // The entire list pattern, including its annotation and aliases,
                 // is checked against the same RHS by destructure.
                 K::PatternAliasTail | K::PatternTypeAnnotation if id.kind() == K::ListPattern => (),
-                K::PatternAliasTail if pattern.is_none() && !name.starts_with(['$', '&']) => {
+                K::PatternAliasTail if pattern.is_some() => {
+                    // An alias observes the whole subject. Retain the complete
+                    // pattern so bind_result will not reuse its tuple slot.
+                    pattern = Some(pat.clone());
+                }
+                K::PatternAliasTail if !name.starts_with(['$', '&']) => {
                     aliases.push(identifier(&part)?)
                 }
+                K::PatternTypeAnnotation if pattern.as_ref() == Some(&pat) => (),
                 K::PatternTypeAnnotation => {
                     ty = c.argument_shape(&one(&part, K::TypeExpression)?, 0)?
                 }
                 _ => return Err(unsupported(&part)),
             }
+        }
+        if id.kind() != K::ListPattern && pattern.as_ref() == Some(&pat) {
+            // The whole pattern checks its annotation and aliases against
+            // the same subject. Do not convert separately at the header.
+            ty = None;
         }
         if params.len() > 64 || ((pattern.is_some() || !aliases.is_empty()) && !params.is_empty()) {
             return Err(unsupported(&header));
@@ -297,9 +345,25 @@ struct Alias {
     entry: Option<u32>,
 }
 
+// Ordinary declarations can be forward references. A projected binding
+// is initialized by its pattern; including it in the lexical count must
+// not remove the first ordinary binding's already supported forward
+// reference. Nor may a later ordinary binding preempt an earlier pattern.
+struct NameUse {
+    first: usize,
+    count: u32,
+    ordinary: u32,
+}
+
+impl NameUse {
+    fn prebound(&self, at: usize) -> bool {
+        self.first == at && self.ordinary == 1
+    }
+}
+
 enum Item {
     Inactive,
-    Pattern(Node, Node),
+    Pattern(Node, Node, Option<Shape>),
     Unopened(usize),
     State(u32, String, Node, Option<Shape>),
     Function(u32, Definition),
@@ -458,6 +522,16 @@ impl<'a> Compiler<'a> {
                         continue;
                     }
                     let mut def = Definition::read(self, &n)?;
+                    let position = items.len();
+                    let mut note_name = |key: String, projected: bool| {
+                        let entry = counts.entry(key).or_insert(NameUse {
+                            first: position,
+                            count: 0,
+                            ordinary: 0,
+                        });
+                        entry.count += 1;
+                        entry.ordinary += u32::from(!projected);
+                    };
                     if let Some(link) = linked {
                         if let Some(debug) = &mut self.debug
                             && n.parent().as_ref() == Some(self.root)
@@ -469,10 +543,21 @@ impl<'a> Compiler<'a> {
                         def.link(link, i, &n)?;
                     }
                     if let Some(p) = def.pattern {
-                        // A full pattern can introduce names absent from counts.
+                        // All names, including projected binders and their
+                        // aliases, participate in the same shadowing table.
+                        // A later scalar declaration must not be prebound as
+                        // unique when this pattern already introduces its name.
+                        for name in binders::names(&p)? {
+                            let key = match linked {
+                                Some(link) => link.at(i).binding_key(&name),
+                                None => name,
+                            };
+                            note_name(key, true);
+                        }
+                        // A product still has to be published in source order.
                         fixed_names = false;
                         allow_entry_aliases = false;
-                        items.push(Item::Pattern(p, def.body));
+                        items.push(Item::Pattern(p, def.body, def.ty));
                         continue;
                     }
                     if let Some(key) = def.name.strip_prefix('$') {
@@ -480,15 +565,15 @@ impl<'a> Compiler<'a> {
                             return Err(unsupported(&n));
                         }
                         let name = format!("&{key}");
-                        *counts.entry(name.clone()).or_insert(0u32) += 1;
+                        note_name(name.clone(), false);
                         let slot = self.p.globals as u32;
                         self.p.globals += 1;
                         items.push(Item::State(slot, name, def.body, def.ty));
                         continue;
                     }
-                    *counts.entry(def.name.clone()).or_insert(0u32) += 1;
+                    note_name(def.name.clone(), false);
                     for name in &def.aliases {
-                        *counts.entry(name.clone()).or_insert(0u32) += 1;
+                        note_name(name.clone(), false);
                     }
                     if def.params.is_empty() {
                         let i = self.p.globals as u32;
@@ -536,7 +621,7 @@ impl<'a> Compiler<'a> {
         // Forward references to literal values need no runtime cell.
         let mut aliases = Vec::new();
         let fixed_names =
-            fixed_names && !self.pending.flat.is_empty() && counts.values().all(|&n| n == 1);
+            fixed_names && !self.pending.flat.is_empty() && counts.values().all(|n| n.count == 1);
         for (i, item) in items.iter_mut().enumerate() {
             // RegisterCalls.linked_entries. Only a stable top-level scope
             // can be entered after every initializer has been lowered.
@@ -554,13 +639,18 @@ impl<'a> Compiler<'a> {
             match &*item {
                 // Functions may precede the cell, but initialization
                 // and publication still happen at the declaration.
-                Item::State(slot, name, ..) if counts[name] == 1 => {
+                Item::State(slot, name, ..) if counts[name].prebound(i) => {
                     self.bind(name, Src::Global(*slot))
                 }
-                Item::Function(id, def) if counts[&def.name] == 1 => {
+                Item::Function(id, def) if counts[&def.name].prebound(i) => {
                     self.bind(&def.name, Src::Function(*id))
                 }
-                Item::Value(slot, def) if def.name != "_" && counts[&def.name] == 1 => {
+                Item::Value(slot, def)
+                    if def.name != "_"
+                        && std::iter::once(&def.name)
+                            .chain(&def.aliases)
+                            .any(|name| name != "_" && counts[name].prebound(i)) =>
+                {
                     let mut src = Src::Global(*slot);
                     if def.ty.is_none()
                         && def.body.kind() == K::OperatorChain
@@ -608,15 +698,16 @@ impl<'a> Compiler<'a> {
                             src = value;
                         }
                     }
-                    self.bind(&def.name, src);
-                    for name in &def.aliases {
-                        if counts[name] != 1 {
-                            return Err(unsupported(&def.body));
+                    // Each alias is a name for the same value, but its own
+                    // first declaration governs the initial lexical lookup.
+                    // Later declarations bind in source order.
+                    for name in std::iter::once(&def.name).chain(&def.aliases) {
+                        if counts[name].prebound(i) {
+                            self.bind(name, src);
                         }
-                        self.bind(name, src);
                     }
                 }
-                Item::Value(_, def) if !def.aliases.is_empty() => {
+                Item::Value(_, def) if def.name == "_" && !def.aliases.is_empty() => {
                     return Err(unsupported(&def.body));
                 }
                 _ => (),
@@ -635,15 +726,19 @@ impl<'a> Compiler<'a> {
                     let x = self.cast(x, ty);
                     self.emit(Instr::Open(fixed, x));
                     self.emit(Instr::Publish(slot, Src::Local(fixed + 1)));
-                    if counts[&name] > 1 {
+                    if counts[&name].count > 1 {
                         self.bind(&name, Src::Global(slot));
                     }
                     fixed += 1;
                     self.top = fixed;
                 }
-                Item::Pattern(pattern, body) => {
+                Item::Pattern(pattern, body, ty) => {
                     self.initializer(&body);
                     let x = self.expr(&body, 0)?;
+                    // Like a local value binding, publish projections of
+                    // the checked subject. A whole product annotation
+                    // can change its representation before any field is read.
+                    let x = self.cast(x, ty);
                     let old = self.bound.len();
                     self.bind_result(&pattern, x, fixed, 0)?;
                     let mut globals = Vec::new();
@@ -665,7 +760,7 @@ impl<'a> Compiler<'a> {
                     self.top = fixed;
                 }
                 Item::Function(id, def) => {
-                    if counts[&def.name] > 1 {
+                    if counts[&def.name].count > 1 {
                         self.bind(&def.name, Src::Function(id));
                     }
                     let f = self.function(id, &def.params, &def.body, None, def.ty, 0)?;
@@ -675,9 +770,11 @@ impl<'a> Compiler<'a> {
                     // Literal globals can be read before their declaration (§2.1).
                     // Mark the declaration even when there is no Publish.
                     self.initializer(&def.body);
-                    let unique = counts[&def.name] == 1;
-                    if unique
-                        && let Some(&binding) = self.names.get(&def.name).and_then(|xs| xs.last())
+                    let names = || std::iter::once(&def.name).chain(&def.aliases);
+                    let prebound =
+                        names().find(|name| name.as_str() != "_" && counts[*name].prebound(i));
+                    if let Some(prebound) = prebound
+                        && let Some(&binding) = self.names.get(prebound).and_then(|xs| xs.last())
                         && !binding.global_slot()
                     {
                         if let Binding::LinkedAlias(i) = binding
@@ -686,14 +783,23 @@ impl<'a> Compiler<'a> {
                             let pc = self.emit(Instr::Jump(self.p.code.len() + 1));
                             self.pending.aliases[i].pc = Some(pc);
                         }
+                        if !def.aliases.is_empty() {
+                            // The first name may already denote a literal.
+                            // The repeated names begin denoting that exact
+                            // value here, without evaluating the RHS again.
+                            let value = self.read(prebound, &def.body)?;
+                            for name in names().filter(|name| counts[*name].count != 1) {
+                                self.bind(name, value);
+                            }
+                        }
                         continue;
                     }
                     let src = self.expr(&def.body, 0)?;
                     let src = self.cast(src, def.ty);
                     self.emit(Instr::Publish(slot, src));
                     self.top = fixed;
-                    if !unique {
-                        self.bind(&def.name, Src::Global(slot));
+                    for name in names().filter(|name| counts[*name].count != 1) {
+                        self.bind(name, Src::Global(slot));
                     }
                 }
                 Item::Expr(n) => {

@@ -1,0 +1,423 @@
+[
+  {
+    "name": "direct",
+    "source": "pub f(x:ref _ int)=x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "qualified",
+    "source": "pub f(x:std::prelude::ref _ int)=x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "grouped",
+    "source": "pub f(x:(ref _ int))=x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "compatibility",
+    "source": "pub f(x:std::control::var::ref _ int)=x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "renamed",
+    "source": "use std::prelude::ref as rtype\npub f(x:rtype _ int)=x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "called",
+    "source": "pub f(x:ref _ int)=x.missing\nmy $r=7\nsay: f &r",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "plain alias",
+    "source": "pub f(x:ref _ int)={my a=x;a.missing}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "dormant arm",
+    "source": "pub f(x:ref _ int)=if false: x.missing else: 3\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "local named",
+    "source": "pub f()={my g(x:ref _ int)=x.missing;3}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "lambda",
+    "source": "pub f=\\(x:ref _ int)->x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "linked inline",
+    "source": "mod m:\n    pub f(x:ref _ int)=x.missing\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "application",
+    "source": "pub f(x:ref _ int)=x.missing()\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "projection",
+    "source": "pub f(x:ref _ int)=x.(get,missing)\nsay 3",
+    "span": "missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "get",
+    "source": "pub f(x:ref _ int)=x.get()\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "stored get",
+    "source": "pub f(x:ref _ int)=x.get\nmy $r=7\nmy g=f &r\nsay: g()",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> () -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "renamed get",
+    "source": "use std::prelude::ref as rtype\npub f(x:rtype _ int)=x.get()\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ],
+    "ordinary_only": true
+  },
+  {
+    "name": "run",
+    "source": "pub f(x:ref _ int)=x.run (\\n -> n+1)\nmy $r=7\nf &r\nsay $r",
+    "stdout": "8\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] ()"
+      ]
+    ]
+  },
+  {
+    "name": "update",
+    "source": "pub f(x:ref _ int)=x.update (\\n -> n+1)\nmy $r=7\nf &r\nsay $r",
+    "stdout": "8\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] ()"
+      ]
+    ]
+  },
+  {
+    "name": "nominal shadow",
+    "source": "struct ref {missing:int}\npub f(x:ref)=x.missing\nsay: f (ref {missing:7,})",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref -> int"
+      ]
+    ]
+  },
+  {
+    "name": "applied nominal shadow",
+    "source": "struct ref 'a 'b {missing:int}\npub f(x:ref int int)=x.missing\nsay: f (ref {missing:7,})",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref(int, int) -> int"
+      ]
+    ]
+  },
+  {
+    "name": "qualified nominal shadow",
+    "source": "mod std:\n    pub mod prelude:\n        pub struct ref {missing:int}\npub f(x:std::prelude::ref)=x.missing\nsay: f (std::prelude::ref {missing:7,})",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "std::prelude::ref -> int"
+      ]
+    ],
+    "ordinary_only": true
+  },
+  {
+    "name": "structural demand",
+    "source": "pub f(x)=x.missing\nsay: f {missing:7,}",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "{missing: 'a} -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "visible role",
+    "source": "role R 'a:\n    our a.missing: () -> int\nimpl int: R:\n    our a.missing ()=9\npub f(x:int)=x.missing()\nsay: f 7",
+    "stdout": "9\n",
+    "types": [
+      [
+        "f",
+        "int -> int"
+      ]
+    ]
+  },
+  {
+    "name": "unmatched role",
+    "source": "role R 'a:\n    our a.missing: () -> int\nimpl int: R:\n    our a.missing ()=9\npub f(x:ref _ int)=x.missing()\nmy $r=7\nsay: f &r",
+    "span": "x.missing()",
+    "error": "Unknown(\"R\")"
+  },
+  {
+    "name": "captured reference in unused named function",
+    "source": "pub f(p:ref _ int)={my g()=p.missing;3}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured reference in named function with outer call",
+    "source": "pub f(p:ref _ int)={my g()=p.missing;3}\nmy $r=7\nsay: f &r",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured reference in returned named function",
+    "source": "pub f(p:ref _ int)={my g()=p.missing;g}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured qualified reference",
+    "source": "pub f(p:std::prelude::ref _ int)={my g()=p.missing;3}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured aliased reference",
+    "source": "pub f(p:ref _ int)={my alias=p;my g()=alias.missing;3}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured reference in lifted lambda",
+    "source": "pub f(p:ref _ int)={my g=\\()->p.missing;3}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured reference member call",
+    "source": "pub f(p:ref _ int)={my g()=p.missing();3}\nsay 3",
+    "span": ".missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured reference projection",
+    "source": "pub f(p:ref _ int)={my g()=p.(get,missing);3}\nsay 3",
+    "span": "missing",
+    "error": "Unknown(\"missing\")"
+  },
+  {
+    "name": "captured get",
+    "source": "pub f(p:ref _ int)={my g()=p.get();g()}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "captured get in unused function",
+    "source": "pub f(p:ref _ int)={my g()=p.get();3}\nmy $r=7\nsay: f &r",
+    "stdout": "3\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> int"
+      ]
+    ],
+    "ordinary_only": true
+  },
+  {
+    "name": "captured returned get",
+    "source": "pub f(p:ref _ int)={my g()=p.get();g}\nmy $r=7\nmy h=f &r\nsay: h()",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> () -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "captured update",
+    "source": "pub f(p:ref _ int)={my g()=p.update (\\x -> x+1);g()}\nmy $r=7\nf &r\nsay $r",
+    "stdout": "8\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] ()"
+      ]
+    ]
+  },
+  {
+    "name": "captured run",
+    "source": "pub f(p:ref _ int)={my g()=p.run (\\x -> x+1);g()}\nmy $r=7\nf &r\nsay $r",
+    "stdout": "8\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] ()"
+      ]
+    ]
+  },
+  {
+    "name": "captured run with separate effect",
+    "source": "act ask:\n    our get:()->int\npub f(p:ref _ int)={my g()=p.run (\\x -> x+ask::get());g()}\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e, ask] ()"
+      ]
+    ]
+  },
+  {
+    "name": "captured alias get",
+    "source": "pub f(p:ref _ int)={my alias=p;my g()=alias.get();g()}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "captured nominal shadow",
+    "source": "struct ref 'a 'b {missing:int}\npub f(p:ref int int)={my g()=p.missing;g()}\nsay: f (ref {missing:7,})",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref(int, int) -> int"
+      ]
+    ]
+  },
+  {
+    "name": "captured open structural demand",
+    "source": "pub f(p)={my g()=p.missing;g()}\nsay: f {missing:7,}",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "{missing: 'a} -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "capture shadowed by local formal",
+    "source": "pub f(p:ref _ int)={my g(p)=p.missing;g {missing:7,}}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> int"
+      ]
+    ]
+  },
+  {
+    "name": "captured get in lifted lambda",
+    "source": "pub f(p:ref _ int)={my g=\\()->p.get();g()}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "captured get through second local function",
+    "source": "pub f(p:ref _ int)={my g()=p.get();my h()=g();h()}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "captured qualified get",
+    "source": "pub f(p:std::prelude::ref _ int)={my g()=p.get();g()}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "same captured reference in two closures",
+    "source": "pub f(p:ref 'e int)={my g()=p.get();my h()=p.get();g()+h()}\nmy $r=7\nsay: f &r",
+    "stdout": "14\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "separate captured reference rows",
+    "source": "pub f(p:ref 'e int,q:ref 'f int)={my g()=p.get()+q.get();g()}\nmy $r=7\nmy $s=8\nsay: f(&r,&s)",
+    "stdout": "15\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ref 'e1 int -> ['e, 'e1] int"
+      ]
+    ]
+  },
+  {
+    "name": "captured reference through nested named functions",
+    "source": "pub f(p:ref _ int)={my g()={my h()=p.get();h()};g()}\nmy $r=7\nsay: f &r",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  }
+]

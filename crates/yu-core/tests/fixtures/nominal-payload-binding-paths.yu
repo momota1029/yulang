@@ -1,0 +1,19 @@
+enum msg = number int | other int
+our one (x:msg) = case x:
+    msg::number (a | a) -> a
+    msg::other a -> a + 1
+our pair (x:opt (int,int)) = case x:
+    opt::just ((a,0) | (0,a)) -> a
+    _ -> 0
+our guard (x:opt (int,int)) = case x:
+    opt::just ((a,_) | (_,a)) if a==2 -> a
+    _ -> 0
+our passed (x:opt int) = case x:
+    _ -> 9
+    opt::just (a | a) -> a
+say: one (msg::number 7)
+say: one (msg::other 7)
+say: pair (just (7,0))
+say: pair (just (0,8))
+say: guard (just (1,2))
+say: passed (just 3)

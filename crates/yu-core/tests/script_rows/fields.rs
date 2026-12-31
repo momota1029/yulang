@@ -506,3 +506,329 @@ read()",
         );
     }
 }
+
+#[test]
+fn a_written_structure_input_cannot_acquire_an_undeclared_field() {
+    let p = Prelude::standard().unwrap();
+    for prefix in ["", "struct other {missing:int}\n"] {
+        for receiver in ["b", "((b))"] {
+            let declaration =
+                format!("{prefix}struct point {{x:int}}\npub pick(b:point)={receiver}.missing");
+            for root in ["2", "pick(point {x:3, missing:4,})"] {
+                let src = format!("{declaration}\n{root}");
+                for err in [
+                    p.inspect_script(src.as_str().into()).err().expect(&src),
+                    p.compile_script(src.as_str().into()).err().expect(&src),
+                ] {
+                    assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+                    assert_eq!(&src[err.range], ".missing", "{src}");
+                    let shape = err.shape.expect(&src);
+                    assert_eq!(shape.actual, "point");
+                    assert_eq!(shape.required, "record {missing}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn written_structure_fields_are_checked_inside_the_defining_body() {
+    let p = Prelude::standard().unwrap();
+    for body in [
+        "{b.missing}",
+        "{my n=1; b.missing}",
+        "{my same=b; same.missing}",
+        "{my n=b.missing; n}",
+        "if true: b.missing else: 0",
+        "{((b)).missing}",
+        "id(b.missing)",
+    ] {
+        let src = format!("struct point {{x:int}}\nour id t=t\npub pick(b:point)={body}\n2");
+        for err in [
+            p.inspect_script(src.as_str().into()).err().expect(&src),
+            p.compile_script(src.as_str().into()).err().expect(&src),
+        ] {
+            assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+            assert_eq!(&src[err.range], ".missing", "{src}");
+            let shape = err.shape.expect(&src);
+            assert_eq!(shape.actual, "point");
+            assert_eq!(shape.required, "record {missing}");
+        }
+    }
+    for (body, expected) in [
+        ("{my same=b; same.x}", "7"),
+        ("if true: b.x else: 0", "7"),
+        ("{my n=1; b.x+n}", "8"),
+        ("{my b={missing:9,}; b.missing}", "9"),
+    ] {
+        let src = format!("struct point {{x:int}}\npub pick(b:point)={body}\npick(point {{x:7,}})");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn written_structure_fields_are_checked_in_projection_products() {
+    let p = Prelude::standard().unwrap();
+    for prefix in ["", "struct other {missing:int}\n"] {
+        for body in [
+            "b.(x,missing)",
+            "b.{first:x,second:missing}",
+            "b.(missing,)",
+            "b.{missing}",
+            "((b)).(x,missing)",
+            "{my same=b; same.{first:x,second:missing}}",
+            "b.(x,missing())",
+        ] {
+            let declaration = format!("{prefix}struct point {{x:int}}\npub pick(b:point)={body}");
+            for root in ["say 2", "say: pick(point {x:3,})"] {
+                let src = format!("{declaration}\n{root}");
+                for err in [
+                    p.inspect_script(src.as_str().into()).err().expect(&src),
+                    p.compile_script(src.as_str().into()).err().expect(&src),
+                ] {
+                    assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+                    assert_eq!(&src[err.range], "missing", "{src}");
+                    if root == "say 2" {
+                        let shape = err.shape.expect(&src);
+                        assert_eq!(shape.actual, "point");
+                        assert_eq!(shape.required, "record {missing}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn structural_projection_preserves_member_dispatch_and_lexical_receiver() {
+    let prefix = r#"role Reader 'a:
+    our a.read: () -> int
+role Shadow 'a:
+    our a.x: () -> int
+struct point {x:int} with:
+    impl Reader:
+        our p.read () = p.x + 1
+    impl Shadow:
+        our p.x () = 7
+    pub p.member () = p.x + 2
+struct other {member:int}
+"#;
+    let source = format!(
+        "{prefix}pub pick(b:point)=b.(x,read(),member())\npub named(b:point)=b.{{field:x,method:read()}}\n(pick(point {{x:2,}}), named(point {{x:2,}}))"
+    );
+    check(
+        &source,
+        &[
+            ("pick", "point -> (int, int, int)"),
+            ("named", "point -> {field: int, method: int}"),
+        ],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 200).unwrap(),
+        ["((2, 3, 4), {field: 2, method: 3})"]
+    );
+
+    for (annotation, body, expected) in [
+        ("point", "{my b={x:9,missing:7}; b.(x,missing)}", "(9, 7)"),
+        ("point", "{my g q=q.(missing,); g {missing:7,}}", "(7,)"),
+        ("{x:int}", "b.(x,x)", "(2, 2)"),
+    ] {
+        let argument = if annotation == "point" {
+            "point {x:2,}"
+        } else {
+            "{x:2,}"
+        };
+        let src =
+            format!("struct point {{x:int}}\npub pick(b:{annotation})={body}\npick({argument})");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+
+    // Imported declaration identities and aliases must still select the
+    // same fields and keep their own name-resolution scope.
+    for (annotation, qualified, body, expected) in [
+        ("m::point", "m::point", "b.(x,x)", "(2, 2)"),
+        (
+            "alias",
+            "alias",
+            "b.{first:x,second:x}",
+            "{first: 2, second: 2}",
+        ),
+    ] {
+        let prefix = "mod m:\n    pub struct point {x:int}\nuse m::point as alias\n";
+        let src = format!("{prefix}pub pick(b:{annotation})={body}\npick({qualified} {{x:2,}})");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{src}"
+        );
+        let invalid =
+            src.replacen("x,x)", "x,missing)", 1)
+                .replacen("second:x", "second:missing", 1);
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(invalid.as_str().into())
+            .err()
+            .expect(&invalid);
+        assert_eq!(err.cause, Cause::Unknown("missing".into()), "{invalid}");
+        assert_eq!(&invalid[err.range], "missing", "{invalid}");
+    }
+}
+
+#[test]
+fn linked_written_structure_inputs_cannot_acquire_missing_fields() {
+    let p = Prelude::standard().unwrap();
+    for (prefix, ty, constructor, owner) in [
+        (
+            "mod m:\n    pub struct point {x:int}\n",
+            "m::point",
+            "m::point",
+            "m::point",
+        ),
+        (
+            "mod m:\n    pub struct point {x:int}\nuse m::point as alias\n",
+            "alias",
+            "alias",
+            "m::point",
+        ),
+        (
+            "mod m:\n    pub struct point {x:int}\nuse m::point\n",
+            "point",
+            "point",
+            "m::point",
+        ),
+        (
+            "mod a:\n    pub struct point {x:int}\nmod b:\n    pub struct point {missing:int}\n",
+            "a::point",
+            "a::point",
+            "a::point",
+        ),
+    ] {
+        for (body, span) in [
+            ("p.missing", ".missing"),
+            ("p.(x,missing)", "missing"),
+            ("p.{first:x,second:missing}", "missing"),
+        ] {
+            let declaration = format!("{prefix}pub pick(p:{ty})={body}");
+            let call = format!("say: pick({constructor} {{x:2,}})");
+            for root in ["say 42", call.as_str()] {
+                let source = format!("{declaration}\n{root}");
+                for err in [
+                    p.inspect_script(source.as_str().into())
+                        .err()
+                        .expect(&source),
+                    p.compile_script(source.as_str().into())
+                        .err()
+                        .expect(&source),
+                ] {
+                    assert_eq!(err.cause, Cause::Unknown("missing".into()), "{source}");
+                    assert_eq!(&source[err.range], span, "{source}");
+                    if root == "say 42" {
+                        let shape = err.shape.expect(&source);
+                        assert_eq!(shape.actual, owner);
+                        assert_eq!(shape.required, "record {missing}");
+                    }
+                }
+            }
+        }
+    }
+
+    // The unqualified name inside its declaring module uses its own
+    // declaration, not a flat name or a different module's spelling.
+    for (body, span) in [("p.missing", ".missing"), ("p.(x,missing)", "missing")] {
+        let source =
+            format!("mod a:\n    pub struct point {{x:int}}\n    pub pick(p:point)={body}\nsay 42");
+        for err in [
+            p.inspect_script(source.as_str().into())
+                .err()
+                .expect(&source),
+            p.compile_script(source.as_str().into())
+                .err()
+                .expect(&source),
+        ] {
+            assert_eq!(err.cause, Cause::Unknown("missing".into()), "{source}");
+            assert_eq!(&source[err.range], span, "{source}");
+        }
+    }
+}
+
+#[test]
+fn linked_structure_field_provenance_uses_the_lexical_declaration() {
+    let source = r#"role Reader 'a:
+    our a.read: () -> int
+mod a:
+    pub struct point {x:int} with:
+        impl Reader:
+            our p.read () = p.x + 1
+        pub p.member () = p.x + 2
+mod b:
+    pub struct point {member:int}
+use a::point as alias
+pub qualified (p:a::point)=p.x
+pub renamed (p:alias)=p.(x,read(),member())
+pub other (p:b::point)=p.{field:member}
+pub shadowed(p:alias)={my p={missing:9,}; p.(missing,)}
+(qualified(a::point {x:2,}),renamed(alias {x:2,}),other(b::point {member:7,}),shadowed(alias {x:2,}))"#;
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 200).unwrap(),
+        ["(2, (2, 3, 4), {field: 7}, (9,))"]
+    );
+    let prelude = Prelude::standard().unwrap();
+    for ty in ["ghost::point", "m::ghost"] {
+        let source =
+            format!("mod m:\n    pub struct point {{x:int}}\npub f(p:{ty})=p.missing\nsay 42");
+        for err in [
+            prelude
+                .inspect_script(source.as_str().into())
+                .err()
+                .expect(&source),
+            prelude
+                .compile_script(source.as_str().into())
+                .err()
+                .expect(&source),
+        ] {
+            assert_eq!(err.cause, Cause::Unknown("ghost".into()), "{source}");
+            assert!(source[err.range].contains("ghost"), "{source}");
+        }
+    }
+
+    // These forms use their existing annotation and selection paths.
+    // No applied generic, transparent alias or anonymous record acquires
+    // a new written nominal provenance merely from a similar spelling.
+    for (source, expected) in [
+        (
+            "struct point {x:int}\ntype alias=point\npub f(p:alias)=p.x\nf(point {x:2,})",
+            "2",
+        ),
+        (
+            "mod m:\n    pub struct point {x:int}\npub type alias={missing:int}\npub f(p:alias)=p.missing\nf({missing:7,})",
+            "7",
+        ),
+        (
+            "mod m:\n    pub struct point 'a {x:'a}\nuse m::point as alias\npub f(p:alias int)=p.x\nf(alias {x:2,})",
+            "2",
+        ),
+        (
+            "mod a:\n    pub struct point {x:int}\nmod b:\n    pub type point=int\npub f(p:b::point)=p\nf 7",
+            "7",
+        ),
+        ("pub f p=p.missing\nf {missing:7,}", "7"),
+        (
+            "pub f(p:std::prelude::ref _ str)=p.get()\n{ my $r = \"kept\"; f (&r) }",
+            r#""kept""#,
+        ),
+    ] {
+        assert_eq!(
+            compile(source).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{source}"
+        );
+    }
+}

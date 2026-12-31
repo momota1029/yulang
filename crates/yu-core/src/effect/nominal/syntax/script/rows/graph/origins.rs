@@ -6,6 +6,9 @@ use super::*;
 pub(super) struct Sites {
     pub(super) direct_demands: Vec<(Id, DemandSite)>,
     pub(super) calls_at: Vec<(Id, Id, Node)>,
+    // A closed operator failure can blame the actual argument only
+    // when an authored reference arithmetic call owns this carrier.
+    pub(super) reference_operator_arguments: PortMap<Node>,
 }
 
 #[cfg_attr(
@@ -97,6 +100,103 @@ impl Graph {
             return None;
         }
         single(tail).ok()
+    }
+
+    // A reference is an ordinary nominal receiver, not its stored
+    // value. Retain a direct application site only for the arithmetic
+    // fallback already chosen by the method resolver. The nominal
+    // reference may be either operand. Do not infer a site for aliases
+    // of a method, another call's argument, or implicit applications.
+    // Index once per settled arithmetic wave, and only on graphs with
+    // a known reference. Multiple calls to one input cannot identify a
+    // unique authored argument.
+    pub(in super::super) fn reference_operator_calls(
+        &self,
+        solved: &Self,
+    ) -> PortMap<Option<(Id, Node)>> {
+        let mut calls = PortMap::default();
+        if !solved
+            .variants
+            .values()
+            .any(|(head, _)| head.owner == Nominal::Reference)
+        {
+            return calls;
+        }
+        for (actual, formal, tail) in &self.origins.calls_at {
+            calls
+                .entry(*formal)
+                .and_modify(|entry| *entry = None)
+                .or_insert_with(|| Some((*actual, tail.clone())));
+        }
+        calls
+    }
+
+    pub(super) fn reference_operator_argument(
+        receiver: Id,
+        formal: Id,
+        member: &Node,
+        solved: &Self,
+        calls: &PortMap<Option<(Id, Node)>>,
+    ) -> Option<Node> {
+        if member.kind() != K::FieldTail {
+            return None;
+        }
+        let tail = member.next_sibling()?;
+        if !matches!(
+            tail.kind(),
+            K::MlArgument | K::CallTail | K::ColonApplicationTail
+        ) {
+            return None;
+        }
+        let (actual, written) = calls.get(&formal)?.as_ref()?;
+        if *written != tail || !(solved.is_reference(receiver) || solved.is_reference(*actual)) {
+            return None;
+        }
+        // Retain the whole authored tail: lowering already locates a
+        // diagnostic on (x), (), or : x, including the delimiters.
+        if tail.kind() == K::CallTail {
+            let args = apply::Arguments::read(&tail).ok()?;
+            if args.named_end != 0 || args.items.len() > 1 {
+                return None;
+            }
+        } else {
+            single(&tail).ok()?;
+        }
+        Some(tail)
+    }
+
+    // A failure must be tied to this carrier, not any reference-shaped
+    // value elsewhere in the same graph. Keep stronger diagnostics.
+    pub(super) fn blame_reference_operator(&mut self, carrier: Id) {
+        if self
+            .product_bounds
+            .get(&carrier)
+            .is_some_and(|sources| sources.iter().any(|&source| self.is_reference(source)))
+            && let Some(argument) = self.origins.reference_operator_arguments.get(&carrier)
+        {
+            self.reference_operator_error = Some(argument.clone());
+        }
+    }
+
+    // Only the generic closed-root type mismatch may become more
+    // precise. Selection, product, effect and origin-rich diagnostics
+    // remain authoritative. Do not retarget SCC or nested-body errors.
+    pub(in super::super) fn narrow_reference_operator(
+        &self,
+        root: &Node,
+        mut issue: Diagnostic,
+    ) -> Diagnostic {
+        if matches!(issue.cause, Cause::InconsistentTypes)
+            && issue.shape.is_none()
+            && issue.origins.is_none()
+            && let Some(argument) = &self.reference_operator_error
+            && argument.ancestors().any(|n| &n == root)
+            && super::super::super::super::yumark::command_site(argument).is_none()
+            && let Some(range) = super::super::super::super::origin_range(argument)
+        {
+            issue.range = range;
+        }
+        issue
     }
 
     // The solver has already met all upper bounds. Follow the same

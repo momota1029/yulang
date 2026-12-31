@@ -27,6 +27,16 @@ impl Driver<'_> {
     // A constructor inside a product uses the same declaration identity
     // as a top-level nominal pattern, including imported short names.
     pub(in super::super) fn nested_constructor(&self, pat: &Node) -> Check<Option<Constructor>> {
+        self.constructor_prefix(pat, false)
+    }
+
+    // A source alternative may continue after the constructor. Only the
+    // binding precheck may inspect its prefix in isolation.
+    pub(super) fn nominal_payload_constructor(&self, pat: &Node) -> Check<Option<Constructor>> {
+        self.constructor_prefix(pat, true)
+    }
+
+    fn constructor_prefix(&self, pat: &Node, source_prefix: bool) -> Check<Option<Constructor>> {
         let mut parts = pat.children().peekable();
         if let Some(group) = parts.next_if(|n| n.kind() == K::ParenthesizedPattern) {
             if product::comma(&group)
@@ -72,6 +82,9 @@ impl Driver<'_> {
             while let Some(arg) = parts.next_if(|p| p.kind() == K::PatternMlApplicationTail) {
                 payload.push(one(&arg, K::Pattern)?);
             }
+        }
+        if source_prefix {
+            parts.next_if(|n| n.kind() == K::PatternAlternationTail);
         }
         if parts
             .peek()

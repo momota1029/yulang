@@ -27,6 +27,7 @@ impl Prelude {
             with_plans: Default::default(),
             decisions: Default::default(),
             parameters: Default::default(),
+            checked_scalar_bindings: Default::default(),
             annotations: Default::default(),
             calls: None,
             scalar_calls: Default::default(),

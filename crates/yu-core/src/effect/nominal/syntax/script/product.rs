@@ -283,14 +283,28 @@ impl Driver<'_> {
         ty: &Node,
         after_result_row: bool,
     ) -> Option<(Node, Node)> {
+        self.reference_argument_prefix(ty, after_result_row, false)
+    }
+
+    pub(super) fn reference_argument_prefix(
+        &self,
+        ty: &Node,
+        after_result_row: bool,
+        allow_arrow: bool,
+    ) -> Option<(Node, Node)> {
         // Regardless of qualification or an initial effect row, a
         // reference needs exactly these last two arguments. Reject a
         // missing one before repeating the name and import lookups.
-        if !ty
-            .green()
+        let green = ty.green();
+        let mut suffix = green
             .children()
             .rev()
             .filter_map(rowan::NodeOrToken::into_node)
+            .peekable();
+        if allow_arrow {
+            suffix.next_if(|n| n.kind() == K::TypeArrowTail.into());
+        }
+        if !suffix
             .take(2)
             .map(|n| n.kind())
             .eq([K::TypeApplyArgument.into(); 2])
@@ -317,13 +331,39 @@ impl Driver<'_> {
             {
                 return None;
             }
-        } else if !imported && name != "ref" {
-            return None;
+        } else if !imported {
+            if name != "ref" {
+                return None;
+            }
+            // The implicit prelude name loses to a resolved lexical
+            // type declaration, just as its constructor does. A flat
+            // source may lack linked annotation entries; its actual
+            // declaration table is local to the source, not a bundled
+            // library annotation with the same written spelling.
+            let scope = self.types_at(ty);
+            if self.link.is_some_and(|link| {
+                link.applied_structure_annotation(ty).is_some()
+                    || allow_arrow && link.shadows_standard_type(ty)
+                    || link.flat
+                        && matches!(link.source_of(ty), Some(None))
+                        && self.shapes.contains_key("ref")
+            }) || self.bundled.annotation("ref", ty) != "ref"
+                || scope.owner("ref").is_some()
+                || scope.aliases.contains_at(ty, "ref")
+            {
+                return None;
+            }
         }
-        let (Some(row), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {
+        let (Some(row), Some(value)) = (parts.next(), parts.next()) else {
             return None;
         };
-        if row.kind() != K::TypeApplyArgument || value.kind() != K::TypeApplyArgument {
+        if allow_arrow {
+            parts.next_if(|part| part.kind() == K::TypeArrowTail);
+        }
+        if parts.next().is_some()
+            || row.kind() != K::TypeApplyArgument
+            || value.kind() != K::TypeApplyArgument
+        {
             return None;
         }
         let row = one(&row, K::TypeExpression).ok()?;
@@ -1087,6 +1127,44 @@ impl Driver<'_> {
         site: &Node,
         context: BindingSite,
     ) -> Check<()> {
+        if context != BindingSite::MatchProjection
+            && let Some(plan) = self.checked_scalar_bindings.get(pat).cloned()
+        {
+            let checked = self.expect_in(arg, &plan.ty, site, context == BindingSite::Formal)?;
+            for name in plan.names {
+                env.insert(name, checked.clone());
+            }
+            return Ok(());
+        }
+        if context != BindingSite::MatchProjection
+            && let Some(plan) = self.tuple_binding(pat)?
+        {
+            if matches!(arg, Data::Never(_)) {
+                // The initializer never returns. Still expose the lexical
+                // interface in the unreachable suffix, as for a tuple.
+                let first = &plan.branches[0];
+                for name in first
+                    .fields
+                    .iter()
+                    .flat_map(|p| &p.binders)
+                    .chain(&first.aliases)
+                {
+                    env.insert(name.clone(), arg.clone());
+                }
+                return Ok(());
+            }
+            // This is the same ordered choice as a case arm, but the
+            // validated binding has no fallthrough. The initializer
+            // (or formal argument) has already been evaluated once.
+            let selected = self.match_pattern(env, &arg, pat)?;
+            if !selected.total || selected.impossible() {
+                return Err(unsupported(pat));
+            }
+            for (name, value) in selected.bindings {
+                env.insert(name, value);
+            }
+            return Ok(());
+        }
         let parameter = context == BindingSite::Formal;
         let child_site = if parameter {
             BindingSite::Value
@@ -1499,7 +1577,15 @@ impl Driver<'_> {
         {
             return self.check_record_parameters(id, arg, ty, site);
         }
-        if let Some(closed) = self.attached.closed_structure(ty, self.link) {
+        if let Some(closed) = self.closed_structure_annotation(ty) {
+            if !header
+                && closed
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, attached::StructureArgument::Open(Some(_))))
+            {
+                return Err(unsupported(ty));
+            }
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Record(Some(_), _))
@@ -1771,7 +1857,26 @@ impl Driver<'_> {
             if matches!(v, Data::Never(_)) {
                 continue;
             }
-            let (ty, bound) = &closed.args[*i];
+            let argument = &closed.args[*i];
+            if let attached::StructureArgument::Sequence(ty) = argument {
+                let mut checked = self.expect_in(v.clone(), ty, site, false)?;
+                if identifier(ty).as_deref() != Ok("array")
+                    && matches!(checked, Data::Sequence(_) | Data::Columns(_))
+                {
+                    // Like a structural record's ListView column, the
+                    // declared list view has its own register. The
+                    // original source array keeps its array capability.
+                    checked = self.snapshot(&checked, site)?;
+                    self.arrays.retain_list_view(&checked);
+                }
+                Rc::make_mut(&mut fields).insert(field.clone(), checked);
+                continue;
+            }
+            let attached::StructureArgument::Fixed(ty, bound) = argument else {
+                // The signature graph relates open columns across the whole header.
+                // No runtime conversion was requested for this represented field.
+                continue;
+            };
             match bound {
                 attached::Upper::Nominal(id) => {
                     let (owner, _) = self
@@ -1837,7 +1942,15 @@ impl Driver<'_> {
         if let Some(term) = self.mixed_annotation(ty, header) {
             return self.mixed_fields(arg, &term, ty, site);
         }
-        if let Some(closed) = self.attached.closed_structure(ty, self.link) {
+        if let Some(closed) = self.closed_structure_annotation(ty) {
+            if !header
+                && closed
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, attached::StructureArgument::Open(Some(_))))
+            {
+                return Err(unsupported(ty));
+            }
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Symbol(..) | Data::Variant(..)) {

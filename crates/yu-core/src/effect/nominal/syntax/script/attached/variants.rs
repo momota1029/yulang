@@ -57,12 +57,15 @@ impl Driver<'_> {
             // complete signature components. Only resolve their names.
             // Parameterized enum payloads and errors use their own checks.
             if enumeration {
-                for (_, ty) in &shape.ordered {
-                    if let Some(ty) = ty {
-                        self.check_signature_names(ty)
-                            .map_err(|e| self.locate(ty, e))?;
-                    }
-                }
+                // The positional surface may represent an applied type
+                // as several separate payload nodes (e.g. c list t).
+                // Keep checking their names, but do not infer saturation
+                // from these root nodes. Named fields and actual nested
+                // type positions do not have this ambiguity.
+                self.check_ordinary_signature_names(
+                    shape.ordered.iter().filter_map(|(_, ty)| ty.as_ref()),
+                    !shape.positional,
+                )?;
             }
             self.attached.register_shape(&key, &shape);
             self.attached.derive(&key, &shape, node)?;

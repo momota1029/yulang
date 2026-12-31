@@ -1,0 +1,15 @@
+[
+  "our f((..0 | 1..):int)=7\nsay 3",
+  "our f((1.. | ..0):int)=7\nsay 3",
+  "our f((true | false):bool)=7\nsay 3",
+  "our f = \\(true | false:bool) -> 7\nsay 3",
+  "our f((..0 | 0..):int)=7\nsay 3",
+  "our f((..0 | 2.. | 1):int)=7\nsay 3",
+  "our f((0|_):int)=7\nsay 3",
+  "our f(((0 | 1):int, x:never))=7\nsay 3",
+  "pub f((0 | 1):never)=7\nsay 3",
+  "enum int = custom\nour f((0 | 1):int)=7\nsay 3",
+  "enum choice = true | false\nuse choice::*\nour f((true | true):bool)=7\nsay 3",
+  "type num=int\nmod m:\n    struct num {x:bool}\n    pub f((0|1):num)=7\nsay 3",
+  "our f(((0:int) | _))=7\nsay 3"
+]
