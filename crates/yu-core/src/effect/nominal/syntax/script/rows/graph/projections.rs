@@ -286,6 +286,7 @@ impl Graph {
         let inputs = self.element_inputs();
         divisions.advance(self, &inputs);
         let mut weak = weak_keys::Plan::new(self, &inputs);
+        let reads = prerequisites::Reads::new(inputs);
         // During selection only row offers and diagnostics are recorded.
         // Receiver edges and bounds change after this wave, never within it.
         let mut done = attached::evidence::Completed::new();
@@ -315,7 +316,7 @@ impl Graph {
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
                         } else if let Some(&center) = self.lists.get(&source) {
-                            let element = self.list_element_key(center, &inputs)?;
+                            let element = self.list_element_key(center, &reads)?;
                             if let attached::Upper::Scalar(b) = element {
                                 exact = Some(b);
                             }
@@ -348,7 +349,7 @@ impl Graph {
                         } else if self.leaf(source) {
                             let input = match weak.read(role.id, item) {
                                 Some(key) => InputKey::Fixed(key?),
-                                None => self.input_key(source, &inputs)?,
+                                None => self.input_key(source, &reads)?,
                             };
                             if let InputKey::Fixed(b) = input {
                                 let input = ReceiverKey::Scalar(b);
@@ -365,12 +366,12 @@ impl Graph {
                         let answer = evidence::resolve_in(
                             &prerequisites::Wave {
                                 graph: self,
-                                open: &inputs,
+                                reads: &reads,
                             },
                             source,
                             role.id,
                             InputKey::Unary,
-                            |port| self.input_key(port, &inputs),
+                            |port| self.input_key(port, &reads),
                             &mut done,
                         )?;
                         if self.probing {
@@ -394,7 +395,7 @@ impl Graph {
                     } else if let Some(key) = weak.read(role, item) {
                         key.map(InputKey::Fixed)
                     } else {
-                        self.input_key(selector.port, &inputs)
+                        self.input_key(selector.port, &reads)
                     };
                     input.and_then(|key| {
                         if let InputKey::Fixed(base) = key {
@@ -403,12 +404,12 @@ impl Graph {
                         let answer = evidence::resolve_in(
                             &prerequisites::Wave {
                                 graph: self,
-                                open: &inputs,
+                                reads: &reads,
                             },
                             source,
                             role,
                             key,
-                            |p| self.input_key(p, &inputs),
+                            |p| self.input_key(p, &reads),
                             &mut done,
                         )?;
                         if self.probing && !matches!(key, InputKey::Rigid(_)) {

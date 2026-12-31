@@ -147,6 +147,7 @@ import Fresh.ScriptSlice
 import Fresh.ScriptReinstall
 import Fresh.ScriptTransfer
 import Fresh.FlowProgram
+import Fresh.FlowShare
 import Fresh.ScriptPermission
 
 -- Structural constraints, methods and roles.

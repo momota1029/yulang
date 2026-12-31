@@ -141,6 +141,8 @@ def source :=
   "        self.least = match (self.least, alternative) {\n" ++
   String.join ([false, true].flatMap fun a => [false, true].map fun b => pushArm a b) ++
   "        };\n        self.greatest = self.greatest.join(hi);\n    }\n\n" ++
+  "    pub(super) fn merge(&mut self, other: Self) {\n" ++
+  "        self.push(other.greatest, other.least);\n    }\n\n" ++
   "    pub(super) fn exact(self) -> Option<Bound> {\n" ++
   "        self.least\n            .is_none_or(|lo| lo == self.greatest)\n" ++
   "            .then_some(self.greatest)\n    }\n}\n\n" ++

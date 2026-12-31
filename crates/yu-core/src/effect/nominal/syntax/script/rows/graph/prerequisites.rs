@@ -10,6 +10,9 @@ use attached::{
 #[cfg(test)]
 mod observations;
 mod outputs;
+mod reads;
+pub(super) use reads::Reads;
+use reads::Rigid;
 mod wave;
 pub(super) use wave::Wave;
 
@@ -48,7 +51,7 @@ impl Graph {
         dependencies: &mut Vec<attached::Dependency>,
     ) -> Check<Vec<Need>> {
         let mut result = Vec::new();
-        let open = self.elements.iter().map(|d| d.2).collect::<HashSet<_>>();
+        let reads = Reads::new(self.elements.iter().map(|d| d.2).collect());
         let param = |id| {
             params
                 .iter()
@@ -62,7 +65,7 @@ impl Graph {
             let arguments = (0..arity)
                 .map(|i| {
                     let arg = self.parameter(source, i).ok()?;
-                    match self.input_key(arg, &open).ok()? {
+                    match self.input_key(arg, &reads).ok()? {
                         InputKey::Unary | InputKey::ListField(..) => None,
                         InputKey::Fixed(b) => Some(PremiseKey::Fixed(b)),
                         InputKey::Nominal(id) => Some(PremiseKey::Nominal(id)),
@@ -89,9 +92,9 @@ impl Graph {
             let key = if selector.unary().is_some() {
                 Ok(InputKey::Unary)
             } else {
-                self.input_key(selector.port, &open)
+                self.input_key(selector.port, &reads)
             };
-            let Ok(InputKey::Rigid(id)) = self.input_key(source, &open) else {
+            let Ok(InputKey::Rigid(id)) = self.input_key(source, &reads) else {
                 if let Ok(key @ (InputKey::Unary | InputKey::Fixed(_) | InputKey::Nominal(_))) = key
                 {
                     nested(source, role.id, key);
@@ -256,7 +259,7 @@ impl Graph {
 
     // Project a key only when all its independent sources identify one
     // input. A literal lower bound of an open argument is insufficient.
-    pub(super) fn input_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
+    pub(super) fn input_key(&self, input: Id, reads: &Reads) -> Result<InputKey, Selection> {
         if let Some((head, _)) = self.variants.get(&input)
             && let Some(layout) = &head.layout
             && matches!(head.owner, Nominal::Projected(_))
@@ -267,22 +270,18 @@ impl Graph {
             if layout.arity == 1 && layout.in_list(0) {
                 let list = self.parameter(input, 0)?;
                 let center = *self.lists.get(&list).ok_or(Selection::Open)?;
-                let element = self.list_element_key(center, open)?;
+                let element = self.list_element_key(center, reads)?;
                 return Ok(InputKey::ListField(layout.id, element));
             }
         }
-        self.scalar_key(input, open)
+        self.scalar_key(input, reads)
     }
 
-    pub(super) fn list_element_key(
-        &self,
-        center: Id,
-        open: &HashSet<Id>,
-    ) -> Result<Upper, Selection> {
+    pub(super) fn list_element_key(&self, center: Id, reads: &Reads) -> Result<Upper, Selection> {
         if let Some((id, 0)) = self.nominal(center) {
             return Ok(Upper::Nominal(id));
         }
-        match self.scalar_key(center, open)? {
+        match self.scalar_key(center, reads)? {
             InputKey::Fixed(base) => Ok(Upper::Scalar(base)),
             _ => Err(Selection::Open),
         }
@@ -294,33 +293,17 @@ impl Graph {
     fn output_range(
         &self,
         input: Id,
-        open: &HashSet<Id>,
+        reads: &Reads,
     ) -> Result<(outputs::Reading, Option<Id>), Selection> {
-        let mut waiting = false;
-        let mut rigid = None;
-        let mut result = outputs::Reading::default();
-        visit(
-            input,
-            |i| &self.ports[i].before,
-            |i| {
-                let p = &self.ports[i];
-                waiting |= p.waiting(open.contains(&i));
-                // A single rigid source may identify a key, but cannot
-                // provide a concrete scalar to a nested constraint.
-                if self.rigid_source(i) {
-                    waiting |= rigid.replace(i).is_some();
-                }
-                let alt = self.assumed.alternatives.get(i).copied().flatten();
-                result.push(p.lower, alt);
-            },
-        );
-        let read = if waiting {
-            Err(Selection::Open)
-        } else {
-            Ok((result, rigid))
+        let facts = reads.get(self, input);
+        let read = match facts.rigid {
+            _ if facts.waiting => Err(Selection::Open),
+            Rigid::Many => Err(Selection::Open),
+            Rigid::None => Ok((facts.reading, None)),
+            Rigid::One(i) => Ok((facts.reading, Some(i))),
         };
         #[cfg(test)]
-        observations::read(self, input, open, &read, result);
+        observations::read(self, input, &reads.open, &read, facts.reading);
         read
     }
 
@@ -333,19 +316,19 @@ impl Graph {
         &self,
         pending: impl Iterator<Item = Id>,
     ) -> impl Fn(Id) -> Option<Base> {
-        let open = std::cell::LazyCell::new(|| {
+        let reads = std::cell::LazyCell::new(|| {
             let mut open = self.element_inputs();
             open.extend(pending);
-            open
+            Reads::new(open)
         });
-        move |input| match self.scalar_key(input, &open) {
+        move |input| match self.scalar_key(input, &reads) {
             Ok(InputKey::Fixed(base)) => Some(base),
             _ => None,
         }
     }
 
-    fn scalar_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
-        let (bounds, rigid) = self.output_range(input, open)?;
+    fn scalar_key(&self, input: Id, reads: &Reads) -> Result<InputKey, Selection> {
+        let (bounds, rigid) = self.output_range(input, reads)?;
         if let Some(i) = rigid {
             if !(self.has_assumptions() || self.probing) {
                 return Err(Selection::Open);
@@ -371,37 +354,24 @@ impl Graph {
             .ok_or(Selection::Conflict)
     }
 
-    fn assumed_at(&self, input: Id, role: u64, key: InputKey) -> Option<Answer<Id>> {
+    fn assumed_at(&self, input: Id, role: u64, key: InputKey, reads: &Reads) -> Option<Answer<Id>> {
         if !self.has_assumptions() {
             return None;
         }
-        let mut matched = None;
-        let mut ok = true;
-        visit(
-            input,
-            |i| &self.ports[i].before,
-            |i| {
-                if self.ports[i].lower != Bound::NEVER || !self.leaf(i) {
-                    ok = false;
-                }
-                if self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok() {
-                    let answer = self
-                        .assumed
-                        .inputs
-                        .iter()
-                        .find(|&&(v, r, b, _)| v == i && r == role && b == key);
-                    if matched.is_some() || answer.is_none() {
-                        ok = false;
-                    }
-                    matched = answer;
-                }
-            },
-        );
-        if ok {
-            matched.map(|t| t.3.clone())
-        } else {
-            None
+        // A given depends on the sole rigid origin and absence of
+        // independent producers, even when a scalar read would suspend.
+        let facts = reads.get(self, input);
+        let Rigid::One(i) = facts.rigid else {
+            return None;
+        };
+        if facts.blocks_given {
+            return None;
         }
+        self.assumed
+            .inputs
+            .iter()
+            .find(|&&(v, r, b, _)| v == i && r == role && b == key)
+            .map(|t| t.3.clone())
     }
 
     pub(super) fn nominal(&self, input: Id) -> Option<(usize, usize)> {

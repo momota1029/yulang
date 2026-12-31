@@ -213,6 +213,10 @@ import Yulang.RestoredTransport
 import Yulang.OrderedCapture
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs
+import Yulang.OutputShare
+import Yulang.CarrierShare
+import Yulang.ConeWork
+import Yulang.ScalarShare
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree
 import Yulang.QuotedInline

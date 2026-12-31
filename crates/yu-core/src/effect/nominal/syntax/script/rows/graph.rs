@@ -6,7 +6,9 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+mod cones;
 pub(super) mod constructors;
+use cones::Cones;
 mod default_members;
 #[cfg(test)]
 mod default_probe;

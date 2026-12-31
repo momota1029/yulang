@@ -1,5 +1,5 @@
-//! Fresh.FlowBatch. Keep cheap individual walks, then switch to a
-//! single topological sweep per 64 inputs when walks overlap heavily.
+//! Fresh.FlowShare. Keep cheap individual walks, then switch to a
+//! single topological sweep per 64 input components when walks overlap heavily.
 use super::{Diagnostic, Error, Function, Profile, Range, Shape, Signature, System, graph};
 
 impl System {
@@ -147,17 +147,47 @@ impl System {
         rest: &[usize],
         saved: &mut [Option<Profile>],
     ) -> u128 {
+        let component = |pos: usize| self.rows[functions[rest[pos]].range.start].mark;
+        let mut heads = smallvec::SmallVec::<[usize; 64]>::new();
+        let mut next = Vec::new();
+        if rest.len() <= u64::BITS as usize {
+            // Already one sweep. Skip the index and keep the lanes inline.
+            heads.extend(0..rest.len());
+        } else {
+            // Use the zeroed masks as one-based list heads until the first
+            // sweep. Only input components need to be reset. Store positions
+            // in rest, since function ids can be sparse and unordered.
+            next.reserve(rest.len());
+            for pos in 0..rest.len() {
+                let c = component(pos);
+                if flow.bits[c] == 0 {
+                    heads.push(c);
+                }
+                next.push(flow.bits[c] as usize);
+                flow.bits[c] = (pos + 1) as u64;
+            }
+            for head in &mut heads {
+                *head = std::mem::take(&mut flow.bits[*head]) as usize - 1;
+            }
+        }
+
         let mut visits = 0;
-        for group in rest.chunks(u64::BITS as usize) {
-            for (bit, &i) in group.iter().enumerate() {
-                flow.add(self.rows[functions[i].range.start].mark, 1 << bit);
+        for group in heads.chunks(u64::BITS as usize) {
+            for (bit, &head) in group.iter().enumerate() {
+                flow.add(component(head), 1 << bit);
             }
             flow.propagate();
             visits += flow.transfers.len() as u128;
-            for (bit, &i) in group.iter().enumerate() {
-                saved[i] = Some(self.profile(&functions[i], |j| {
-                    flow.bits[self.rows[j].mark] & (1 << bit) != 0
-                }));
+            for (bit, &head) in group.iter().enumerate() {
+                // Share only the source bit. Each function reads its own
+                // columns, including those outside the input component.
+                let link = |&pos: &usize| next.get(pos)?.checked_sub(1);
+                for pos in std::iter::successors(Some(head), link) {
+                    let i = rest[pos];
+                    saved[i] = Some(self.profile(&functions[i], |j| {
+                        flow.bits[self.rows[j].mark] & (1 << bit) != 0
+                    }));
+                }
             }
             flow.clear();
         }

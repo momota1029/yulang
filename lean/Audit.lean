@@ -1288,6 +1288,17 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.AssociatedBounds.fixed_iff
 #print axioms Yulang.UnifiedInference.AssociatedBounds.capped_iff
 #print axioms Yulang.UnifiedInference.AssociatedBounds.work
+#print axioms Yulang.UnifiedInference.AssociatedBounds.OutputShare.Frontier.cover
+#print axioms Yulang.UnifiedInference.AssociatedBounds.OutputShare.reuse_exact
+#print axioms Yulang.UnifiedInference.AssociatedBounds.OutputShare.reuse_any
+#print axioms Yulang.UnifiedInference.AssociatedBounds.OutputShare.reuse_cache
+#print axioms Yulang.UnifiedInference.CarrierShare.selected_eq
+#print axioms Yulang.UnifiedInference.CarrierShare.reuse_minimum
+#print axioms Yulang.UnifiedInference.ConeWork.component
+#print axioms Yulang.UnifiedInference.ConeWork.Run.single_traversal
+#print axioms Yulang.ScalarShare.Arena.read_union
+#print axioms Yulang.ScalarShare.carries_union
+#print axioms Yulang.ScalarShare.reuse_exact
 #print axioms Yulang.UnifiedInference.AssociatedRows.agrees_iff
 #print axioms Yulang.UnifiedInference.AssociatedRows.covers_iff
 #print axioms Yulang.UnifiedInference.OutputReplay.selects

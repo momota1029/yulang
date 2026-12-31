@@ -259,3 +259,54 @@ fn shared_cycle_pays_for_only_two_individual_walks() {
             .all(|p| !p.as_ref().unwrap().columns()[0].forwards)
     );
 }
+
+#[test]
+fn a_shared_cycle_with_distinct_exits_needs_only_one_transfer_pass() {
+    let mut g = System::default();
+    let n = 1024;
+    let fs = named_inputs(&mut g, n, 2);
+    for (i, f) in fs.iter().enumerate() {
+        g.edge(f.range.start, fs[(i + 1) % n].range.start);
+        g.edge(f.range.start, f.result.first + i % 2);
+    }
+    let members: Vec<_> = (0..n).rev().collect();
+    let mut saved: Vec<_> = fs.iter().map(|_| None).collect();
+    let visits = g
+        .project(&members, &fs, g.len()..g.len(), &mut Vec::new(), &mut saved)
+        .unwrap();
+    // Two full walks (2n edges each), then just the n crossing edges.
+    assert_eq!(visits, 5 * n as u128);
+    for (i, p) in saved.iter().enumerate() {
+        let cols = p.as_ref().unwrap().columns();
+        assert!(cols[i % 2].forwards);
+        assert!(!cols[1 - i % 2].forwards);
+    }
+}
+
+#[test]
+fn interleaved_components_read_their_own_columns_across_the_word_boundary() {
+    for k in [63usize, 64, 65] {
+        let mut g = System::default();
+        let n = 3 * k;
+        let fs = named_inputs(&mut g, n, 2);
+        for (i, f) in fs.iter().enumerate() {
+            let neighbor = (i + 1) % n;
+            g.edge(f.range.start, fs[(i + k) % n].range.start);
+            g.edge(f.range.start, f.result.first + i % 2);
+            // Only a different input component reaches the other column.
+            g.edge(f.range.start, fs[neighbor].result.first + 1 - neighbor % 2);
+        }
+        let members: Vec<_> = (0..n).collect();
+        let mut saved: Vec<_> = fs.iter().map(|_| None).collect();
+        let visits = g
+            .project(&members, &fs, g.len()..g.len(), &mut Vec::new(), &mut saved)
+            .unwrap();
+        // k+1 walks of 9 edges leave 2k-1 inputs in all k components.
+        assert_eq!(visits, (9 * (k + 1) + 6 * k * k.div_ceil(64)) as u128);
+        for (i, p) in saved.iter().enumerate() {
+            let cols = p.as_ref().unwrap().columns();
+            assert!(cols[i % 2].forwards);
+            assert!(!cols[1 - i % 2].forwards);
+        }
+    }
+}
