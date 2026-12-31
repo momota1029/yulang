@@ -236,7 +236,7 @@ source flag is added.
 | slot | kind and expected syntax | Error unexpected evidence | continuation |
 | --- | --- | --- | --- |
 | `StringTerminator` | Missing; `Literal(StringTerminator)` | — | return EOF/fence boundary unchanged |
-| `StringEscapeSimpleTarget` | Missing; `Literal(StringEscapeTarget)` | — | preserve terminator/EOF/fence sentinel; outer String resumes |
+| `StringEscapeSimpleTarget` | Missing; `Literal(StringEscapeTarget)` | — | preserve EOF/fence sentinel; outer String resumes (a quote is a target, amended 2026-12-31) |
 | `StringEscapeUnicodeHex` | Missing or Error; `Literal(UnicodeHexDigit)` | Error is one `Token { range: malformed_run, category: OtherCharacter }` for the maximal nonempty run excluding `}`, terminator, `%`, EOF, and fence | accept a following `}` as unicode end; otherwise preserve sentinel for the unicode-end/String owner |
 | `StringEscapeUnicodeEnd` | Missing; `Punctuation(Close(Brace))` | — | preserve terminator/`%`/EOF/fence sentinel; outer String resumes |
 | `StringInterpolationOpenBrace` | Missing; `Punctuation(Open(Brace))` | — | finish interpolation and preserve EOF/fence boundary for String terminator |

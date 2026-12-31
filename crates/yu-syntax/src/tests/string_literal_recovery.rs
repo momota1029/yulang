@@ -436,7 +436,8 @@ fn all_string_slots_have_exact_structural_kind_and_range_facts() {
     for (source, slots) in [
         ("\"α", vec![(StructuralKind::Missing, 3..3)]),
         ("\"\"\"α", vec![(StructuralKind::Missing, 5..5)]),
-        ("\"\\\"", vec![(StructuralKind::Missing, 2..2)]),
+        // The quote is escaped, so the missing part is the terminator after it.
+        ("\"\\\"", vec![(StructuralKind::Missing, 3..3)]),
         (
             "\"\\",
             vec![

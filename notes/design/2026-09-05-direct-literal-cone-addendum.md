@@ -356,7 +356,8 @@ supplement either of its recoveries.
 | `\\` followed by ordinary scalar | lead + `StringEscapeSimple` | continue literal |
 | `\\` followed by LF | lead + one LF `StringEscapeSimple`; judge before next-line byte | continue literal or return judge boundary |
 | `\\` followed by CRLF | lead + CR `StringEscapeSimple`, then a separate LF `StringText`; judge before next-line byte | continue literal or return judge boundary |
-| `\\` followed by terminator/EOF/fence boundary | lead + `Missing(StringEscapeSimpleTarget)`; do not consume sentinel | terminator is then accepted, or `StringTerminator` returns boundary |
+| `\\` followed by one quote, also at a possible terminator (amended 2026-12-31) | lead + `StringEscapeSimple` | continue literal; the quote never closes it |
+| `\\` followed by EOF/fence boundary | lead + `Missing(StringEscapeSimpleTarget)`; do not consume sentinel | `StringTerminator` returns boundary |
 | `\\u{}` | lead + unicode start + `Missing(StringEscapeUnicodeHex)` + unicode end | continue literal |
 | `\\u{` plus hex digits then `}` | ordinary unicode tokens | continue literal |
 | `\\u{` plus no hex/digits followed by terminator, `%`, EOF, or fence boundary | `Missing(StringEscapeUnicodeHex)` then `Missing(StringEscapeUnicodeEnd)`; do not consume sentinel | outer string owns that sentinel |
@@ -364,6 +365,12 @@ supplement either of its recoveries.
 | first non-hex, non-`}`, non-sentinel scalar in a unicode escape | one `Error` consumes the maximal run through but excluding `}`, a terminator, `%`, EOF, or fence boundary; if `}` arrives it is emitted as unicode end, otherwise the absent unicode end is Missing | enclosing literal owns the preserved sentinel |
 | `%` followed by `{` | emit percent, maximal format text, and open brace; enter `StringInterpolationBody` | body owns until its borrowed `RBrace` |
 | `%` format reaches EOF or fence boundary before `{` | emit percent/format text, `Missing(StringInterpolationOpenBrace)`, finish interpolation; do not consume sentinel | StringTerminator Missing returns the exact pending boundary |
+
+Amendment, approved by the user on 2026-12-31: a quote after a backslash is an
+ordinary `SimpleEscape` scalar in normal and heredoc strings. The earlier table
+gave that quote to the terminator, which contradicted the grammar in §2 and
+rejected `"a\"b"`; commit `e6b6f216b3` then admitted only `\""`. A string whose last quote
+is escaped is unterminated and uses the existing `StringTerminator` recovery.
 
 The maximal malformed-unicode run performs the same physical-line judge before
 every next-line byte. A body prefix accepted during that run belongs to its
