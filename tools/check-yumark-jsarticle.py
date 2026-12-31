@@ -1540,6 +1540,56 @@ def check_article_class_grid(root, tool):
                 raise ValueError((opts, name, ref, actual))
 
 
+def check_article_floats(root, tool):
+    # \@makecaption uses the surrounding font, no strut and a 10pt skip.
+    # An empty float has no previous baseline. The text of a nonempty
+    # float contributes its depth even when the caption is just one line.
+    if not shutil.which("pdflatex"):
+        return
+
+    def glyphs(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        pages = list(ET.fromstring(xml).iter("page"))
+        if len(pages) != 1:
+            raise ValueError((name, "split floats", len(pages)))
+        return sorted((float(c.get("y")), float(c.get("x")), c.get("c"))
+                      for c in pages[0].iter("char") if not c.get("c").isspace())
+
+    for size, place, content, between in [(10, "", False, False), (11, "t", True, True),
+                                          (12, "htbp", True, False)]:
+        tex = (rf"\documentclass[{size}pt]{{article}}" + "\n"
+               + "\\begin{document}\nPrevious words.\n")
+        yu = (YU.split("jsarticle(")[0] + f"article(size={size}, manuscript::get())\n"
+              + "...\n\nPrevious words.\n\n")
+        for env, title, item, label in [("figure", "fig", "Image", "First plot"),
+                                        ("table", "table", "Values", "Small sample")]:
+            tex += rf"\begin{{{env}}}" + (f"[{place}]" if place else "") + "\\centering\n"
+            yu += f"\\{env}_block" + (f'(place="{place}")' if place else "") + ":\n"
+            if content:
+                tex += item + "\n"
+                yu += f"    {item}\n\n"
+            tex += rf"\caption{{{label}}}\end{{{env}}}" + "\n"
+            yu += f"    \\{title}caption:\n        {label}\n\n"
+            if place == "htbp":
+                break
+            if between and env == "figure":
+                tex += "\nTest between.\n"
+                yu += "Test between.\n\n"
+        (root / "original.tex").write_text(tex + "\\end{document}\n", encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        for name in ("original", "export"):
+            run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        expected = glyphs("original")
+        for name in ("native", "export"):
+            actual = glyphs(name)
+            if len(expected) != len(actual) or any(
+                    c != ch or abs(x - dx) > .05 or abs(y - dy) > .05
+                    for (y, x, c), (dy, dx, ch) in zip(expected, actual)):
+                raise ValueError((name, size, place, expected, actual))
+
+
 def check_article_headings(root, tool):
     # A title in the optional argument of \twocolumn occupies one wide
     # box. The abstract below it is an unnumbered, single-column section.
@@ -3815,6 +3865,8 @@ def main():
         check_contents_name(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_class_grid(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_floats(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_headings(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

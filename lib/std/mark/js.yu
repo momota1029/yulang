@@ -352,7 +352,8 @@ my japanese family engine {
         my colon = captions == "colon" or (xe and not editor_latex)
         my content = body.items.map: \p ->
             if colon and p.target.family == "layout" and p.target.name == "caption":
-                structural (if editor_latex: "colon-caption" else: "plain-caption") p
+                my kind = if editor_latex: "colon-caption" else if captions == "colon": "plain-caption" else: "article-caption"
+                structural kind p
             else if colon and p.target.family == "layout" and p.target.name == "caption-gap" and not editor_latex:
                 span {font:p.font,kind:"text",content:": ",target:cite "" ""}
             else if xe and english and p.kind == "heading" and p.target.family == "texdoc-figure" and (p.content == "図" or p.content == "Fig. "):

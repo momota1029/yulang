@@ -239,6 +239,7 @@ enum Role {
     Statement,
     Caption,
     PlainCaption,
+    ArticleCaption,
     LongCaption,
     Center,
     Quote,
@@ -618,7 +619,7 @@ impl BlockStyle {
     }
 
     pub(super) fn plain_caption(&self) -> bool {
-        self.role == Role::PlainCaption
+        matches!(self.role, Role::PlainCaption | Role::ArticleCaption)
     }
 
     pub(super) fn dotted(&self) -> bool {
@@ -1438,6 +1439,7 @@ impl Layout {
             }
             "caption" => Role::Caption,
             "plain-caption" => Role::PlainCaption,
+            "article-caption" => Role::ArticleCaption,
             "long-caption" => Role::LongCaption,
             "center" => Role::Center,
             "quote" | "quotation" => {
@@ -2034,8 +2036,8 @@ impl Layout {
                 p.block.indent = 0;
                 p.block.align = Alignment::Center;
                 b.side = Some((js.width - 288.).max(0.) / 2.);
-            } else if b.role == Role::PlainCaption {
-                // caption.sty uses the surrounding font and full line width.
+            } else if b.plain_caption() {
+                // article.cls and caption.sty use the full line width.
                 // Only a caption that fits on a single line is centred.
                 p.block.indent = 0;
                 p.block.align = Alignment::Justify;
@@ -2281,6 +2283,7 @@ impl PageStyle {
                 | Statement
                 | Caption
                 | PlainCaption
+                | ArticleCaption
                 | LongCaption
                 | Display
                 | Center
@@ -2462,6 +2465,7 @@ impl PageStyle {
                     | Statement
                     | Caption
                     | PlainCaption
+                    | ArticleCaption
                     | LongCaption
             ) && n != self.unit
             {

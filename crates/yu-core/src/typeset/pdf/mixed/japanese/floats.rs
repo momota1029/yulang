@@ -1,12 +1,12 @@
-//! A jsclasses float that would start the next sheet leaves the
+//! A float that would start the next sheet leaves the
 //! current column open to the text following it. Reflow that text
 //! before committing to the position of the box.
 use super::super::{columns::Region, cuts::Goals};
-use super::{Error, PageStyle, Paragraph, Role, Row, TopPlacement};
+use super::{Error, PT, PageStyle, Paragraph, Role, Row, TopPlacement, vertical::mp};
 
 impl PageStyle {
     pub(super) fn can_float(&self) -> bool {
-        self.xe == 0 && !self.columns && !self.custom
+        !self.columns && !self.custom
     }
 
     pub(super) fn place_floats(
@@ -48,23 +48,28 @@ impl PageStyle {
             {
                 continue;
             }
-            let Some(last) = (site..end).find(|&i| {
-                let p = rows[i].paragraph;
-                ps[p].composition.float_end && rows.get(i + 1).is_none_or(|r| r.paragraph != p)
-            }) else {
+            let box_at = |first: usize| {
+                let last = (first..end).find(|&i| {
+                    let p = rows[i].paragraph;
+                    ps[p].composition.float_end && rows.get(i + 1).is_none_or(|r| r.paragraph != p)
+                })?;
+                if (first + 1..=last).any(|i| begins(i, rows) || !rows[i].locked) {
+                    return None;
+                }
+                let height = mp(self.caption_above(ps[rows[first].paragraph].composition.role))
+                    + rows[first].up
+                    + (rows[last].baseline - rows[first].baseline)
+                    + rows[last].down
+                    + self.caption_skip(ps[rows[last].paragraph].composition.role);
+                Some((last + 1, height))
+            };
+            let Some((after, height)) = box_at(site) else {
                 continue;
             };
-            let after = last + 1;
-            let height = rows[site].up
-                + (rows[last].baseline - rows[site].baseline)
-                + rows[last].down
-                + self.caption_skip(ps[rows[last].paragraph].composition.role);
-            // jsclasses sets \topfraction to .85. Leave larger boxes
-            // and material that already occupies an entire page alone.
-            if height * 100 > capacity * 85
-                || after == rows.len()
-                || (site + 1..after).any(|i| begins(i, rows) || !rows[i].locked)
-            {
+            // article.cls uses a .7 top fraction. Its last float can
+            // still move up when the column text precedes the float.
+            let max_height = capacity * if self.xe == 0 { 85 } else { 70 } / 100;
+            if height > max_height || self.xe == 0 && after == rows.len() {
                 continue;
             }
             // Notes, repeated table heads and explicit reservations are
@@ -85,6 +90,22 @@ impl PageStyle {
             if (start..after).any(fixed) {
                 continue;
             }
+            // The standard top list can contain two floats. Preserve
+            // the order of both boxes and of all intervening paragraphs.
+            let second = if self.xe > 0
+                && !deferred
+                && let Some(at) = (after..end).find(|&i| begins(i, rows))
+                && ps[rows[at].paragraph].composition.float_top == Some(TopPlacement::Preferred)
+                && !rows[at].locked
+                && let Some((next, extra)) = box_at(at)
+                && height + mp(12. * PT) + extra <= max_height
+                && !(after..next).any(fixed)
+                && !goals.between(after, next)
+            {
+                Some((next, next - at))
+            } else {
+                None
+            };
             let limit = if deferred {
                 let max = pages.get(page).map_or(end, |p| p.end);
                 (after..max)
@@ -126,16 +147,20 @@ impl PageStyle {
                     rows[start..after].rotate_right(after - site);
                 }
                 rows[top].top_float = true;
+                if let Some((next, len)) = second {
+                    let offset = top + (after - site);
+                    rows[offset..next].rotate_right(len);
+                    rows[offset].top_float = true;
+                }
             };
             let mut trial = natural.clone();
             shift(&mut trial);
             let Ok(next) = paginate(&mut trial) else {
                 continue;
             };
+            let count = after - site + second.map_or(0, |(_, len)| len);
             if (index == 0 || next.get(index - 1).is_some_and(|r| r.end == top))
-                && next
-                    .get(index)
-                    .is_some_and(|r| r.end > top + (after - site))
+                && next.get(index).is_some_and(|r| r.end > top + count)
             {
                 shift(&mut natural);
                 rows.swap_with_slice(&mut trial);

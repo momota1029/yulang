@@ -15,7 +15,7 @@ use Role::*;
 #[cfg(test)]
 mod tests;
 
-fn mp(pt: f32) -> u64 {
+pub(super) fn mp(pt: f32) -> u64 {
     (pt * 1000.).round() as u64
 }
 
@@ -326,7 +326,7 @@ impl PageStyle {
         let em = self.em;
         if r.top_float {
             // Topskip belongs to the text column, below the float.
-            return r.up + self.caption_skip(p.composition.role);
+            return r.up + mp(self.caption_above(p.composition.role));
         }
         if p.composition.cover && p.composition.role == Body {
             let pitch = p
@@ -636,7 +636,8 @@ impl PageStyle {
             {
                 outer_depth = Some(prev.down);
             }
-            if first && (p.composition.new_page || r.top_float) {
+            let follows_top = first && super::floats::resumes(rest, ps);
+            if first && (p.composition.new_page || r.top_float && !follows_top) {
                 breaks.push(i);
                 r.locked = false;
             }
@@ -724,6 +725,7 @@ impl PageStyle {
                 baseline
             };
             if first {
+                let interline = step;
                 let parskip = p.composition.parskip;
                 let mut v = parskip;
                 if ps[prev.paragraph].composition.listing_line.is_some()
@@ -1500,18 +1502,19 @@ impl PageStyle {
                     } else {
                         extent
                     };
-                    v = if after_float { 2.4 * em } else { 1.2 * em };
-                    if matches!(role, Caption | PlainCaption) {
-                        v += 0.5 * em;
+                    v = self.intext_sep() + self.caption_above(role);
+                    if after_float {
+                        v += self.intext_sep() + self.caption_below(before);
                     }
-                    if after_float && matches!(before, Caption | PlainCaption) {
-                        v += 0.5 * em;
-                    }
-                } else if role == PlainCaption {
-                    // caption.sty restores zero parskip and sets the text
-                    // in a single box between the two caption skips.
-                    step = extent;
-                    v = 0.5 * em;
+                } else if p.composition.plain_caption() {
+                    // article.cls inserts an ordinary hbox after the
+                    // skip, retaining the preceding line's depth.
+                    step = if role == ArticleCaption {
+                        interline
+                    } else {
+                        extent
+                    };
+                    v = self.caption_above(role);
                 } else if self.xe == 0
                     && p.composition.float_end
                     && !p.composition.centered
@@ -1529,13 +1532,7 @@ impl PageStyle {
                         pre_float_depth
                     };
                     step = prev.down + pitch.saturating_sub(depth).max(r.up);
-                    v = 1.2 * em
-                        + parskip
-                        + if matches!(before, Caption | PlainCaption) {
-                            0.5 * em
-                        } else {
-                            0.
-                        };
+                    v = self.intext_sep() + parskip + self.caption_below(before);
                     if matches!(role, Section | Subsection | SmallSection) {
                         v += self.cv;
                     } else if self.xe == 0 && p.composition.runin {
@@ -1600,11 +1597,18 @@ impl PageStyle {
                 let delta = (extra as f64 * f64::from(point / PT)).round() as i64;
                 step = step.saturating_add_signed(delta).max(extent);
             }
-            if first && super::floats::resumes(rest, ps) {
-                // LaTeX places the float above a newly opened text
-                // column. No previous baseline carries into that column.
-                step =
-                    prev.down + self.caption_skip(before) + mp(2. * em) + self.top_line(r, ps, r);
+            if follows_top {
+                // Two boxes in the top list share floatsep. The following
+                // text column starts with textfloatsep and a fresh topskip.
+                let gap = if r.top_float {
+                    r.locked = true;
+                    12. * PT
+                } else if self.xe > 0 {
+                    20. * PT
+                } else {
+                    2. * em
+                };
+                step = prev.down + self.caption_skip(before) + mp(gap) + self.top_line(r, ps, r);
             }
             r.baseline = prev.baseline.checked_add(step).ok_or(Error::Overflow)?;
         }
@@ -1636,12 +1640,33 @@ impl PageStyle {
         Ok(breaks)
     }
 
-    pub(super) fn caption_skip(&self, role: Role) -> u64 {
-        if matches!(role, PlainCaption | Caption) {
-            mp(0.5 * self.em)
-        } else {
-            0
+    fn intext_sep(&self) -> f32 {
+        match self.xe {
+            0 => 1.2 * self.em,
+            12 => 14. * PT,
+            _ => 12. * PT,
         }
+    }
+
+    pub(super) fn caption_above(&self, role: Role) -> f32 {
+        match role {
+            ArticleCaption => 10. * PT,
+            PlainCaption if self.xe > 0 => 10. * PT,
+            PlainCaption | Caption => 0.5 * self.em,
+            _ => 0.,
+        }
+    }
+
+    fn caption_below(&self, role: Role) -> f32 {
+        if self.xe == 0 && matches!(role, PlainCaption | Caption) {
+            0.5 * self.em
+        } else {
+            0.
+        }
+    }
+
+    pub(super) fn caption_skip(&self, role: Role) -> u64 {
+        mp(self.caption_below(role))
     }
 
     fn long_table_pre(&self, before: Role, gap: f32) -> f32 {
