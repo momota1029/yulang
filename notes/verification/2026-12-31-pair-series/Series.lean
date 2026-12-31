@@ -95,8 +95,37 @@ theorem slice {a b : Column} {last offset len : Nat} (i : Nat)
     rfl
   · rfl
 
+-- A narrow owner starts at the original numerator, before any terminal
+-- division. Both bounds are inclusive final indices, so the view is nonempty.
+def Column.rebase (c : Column) (offset : Nat) : Column :=
+  { c with first := (Int64.ofInt c.first + Int64.ofInt c.step * Int64.ofInt offset).toInt }
+
+theorem rebase {c : Column} {last offset windowLast : Nat}
+    (valid : c.Valid last) (bounds : offset + windowLast ≤ last) :
+    (c.rebase offset).Valid windowLast ∧
+    ∀ i ≤ windowLast, (c.rebase offset).read i = c.read (offset + i) := by
+  have start := safeAt valid (Nat.le_trans (Nat.le_add_right offset windowLast) bounds)
+  have base : (c.rebase offset).first = c.term offset := by
+    unfold Column.rebase
+    rw [← Int64.ofInt_mul, ← Int64.ofInt_add]
+    exact Int64.toInt_ofInt_of_le start.1 start.2.1
+  have term (i : Nat) : (c.rebase offset).term i = c.term (offset + i) := by
+    simp only [Column.term, base, Int.natCast_add, Int.mul_add, Int.add_assoc]
+    rfl
+  constructor
+  · unfold Column.Valid
+    rw [base, term]
+    exact ⟨start, safeAt valid bounds⟩
+  · intro i _
+    simp only [Column.read, ← Int64.ofInt_mul, ← Int64.ofInt_add]
+    have same := term i
+    unfold Column.term at same
+    rw [same]
+    rfl
+
 #print axioms safeAt
 #print axioms exactAt
 #print axioms slice
+#print axioms rebase
 
 end Yulang.PairSeries
