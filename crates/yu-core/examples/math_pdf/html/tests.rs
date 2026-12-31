@@ -5,6 +5,22 @@ fn html(commands: &str) -> Result<String, String> {
 }
 
 #[test]
+fn plain_tags_keep_exactly_the_authors_parentheses_and_stay_on_their_own_row() {
+    let commands = concat!(
+        "anchor equation first\nplain-tag A&B\ndisplay <mi>x</mi>\n",
+        "plain-tag (RAW)\ndisplay <mi>y</mi>\n",
+        "display <mi>z</mi>"
+    );
+    let out = super::with_images(commands, "", Path::new("article.yu"), &[], None, |cells| {
+        Ok(vec![None; cells.len()])
+    })
+    .unwrap();
+    assert!(out.contains("<span class='tag'>A&amp;B</span>"));
+    assert!(out.contains("<span class='tag'>(RAW)</span>"));
+    assert!(out.contains("<span class='tag'></span>"));
+}
+
+#[test]
 fn publication_links_preserve_the_address_and_stay_inside_one_paragraph() {
     let out = html(
         "paragraph\nweb-url https://example.org/t--t?a='b'&c=4\ntext A & B\nend-link\ntext more",

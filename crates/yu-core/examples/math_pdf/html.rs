@@ -450,7 +450,7 @@ fn with_images(
             "parent-anchor" | "anchor" => {
                 marker = format!(" id='p{}'", labels.lookup(value)?.command)
             }
-            "tag" => tag = escape(value),
+            "tag" | "plain-tag" => tag = escape(value),
             "heading" | "text" if open.is_some() => {
                 boundary.text(&mut out, value, size);
                 let el = if op == "heading" { "strong" } else { "span" };
