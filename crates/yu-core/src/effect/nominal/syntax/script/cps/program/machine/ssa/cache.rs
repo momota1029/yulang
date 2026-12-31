@@ -172,6 +172,7 @@ pub(super) enum Guard {
     Word(Kind),
     Seed(Kind, usize),
     Column(Kind),
+    Short(lower::short::Shape),
     Pairs,
     Products(Arc<RowLayout>),
     Function(u32, usize),
@@ -191,6 +192,12 @@ impl Guard {
                 let (kind, bits) = Kind::pack(Word::number(value)?)?;
                 (kind == expected).then_some(())?;
                 args.inputs.push(bits);
+            }
+            Self::Short(expected) => {
+                // A rejected binding discards this entire activation.
+                if lower::short::Shape::bind(value, args)? != expected {
+                    return None;
+                }
             }
             Self::Object => {
                 matches!(

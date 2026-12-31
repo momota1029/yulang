@@ -27,6 +27,11 @@ enum Code {
     Real(Arithmetic, u16, u16),
     Divide(real::IntegerDivision, u16, u16),
     Read(u16, u16),
+    Peek(u16, u16),
+    Size(u16),
+    Write(u16, u16, u16),
+    Push(u16, u16),
+    BreakIf(u16, u16),
     Not(u16),
     Require(u16),
     If(u16, u16),
@@ -48,6 +53,7 @@ pub(super) fn run(
 ) -> Option<Outcome> {
     use Code::*;
     let Bindings {
+        memory,
         inputs,
         state,
         columns,
@@ -116,6 +122,29 @@ pub(super) fn run(
                 }
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
                 Read(c, x) => views.get(c as usize)?.get(get(x))?,
+                Peek(c, x) => {
+                    let array = &memory[c as usize];
+                    *array.words.get(usize::try_from(get(x)).ok()?)?
+                }
+                Size(c) => memory[c as usize].words.len() as i64,
+                Write(c, i, x) => {
+                    let array = &mut memory[c as usize];
+                    *array.words.get_mut(usize::try_from(get(i)).ok()?)? = get(x);
+                    continue;
+                }
+                Push(c, x) => {
+                    memory[c as usize].push(get(x))?;
+                    continue;
+                }
+                BreakIf(x, installs) => {
+                    if get(x) != 0 {
+                        return Some(Outcome::Break {
+                            iter,
+                            installs: installs as usize,
+                        });
+                    }
+                    continue;
+                }
                 Not(x) => get(x) ^ 1,
                 Require(x) => {
                     if get(x) == 0 {
@@ -267,6 +296,11 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
                 )
             }
             Op::Read(c, x) => Read(short(c)?, short(x)?),
+            Op::Peek(c, x) => Peek(short(c)?, short(x)?),
+            Op::Size(c) => Size(short(c)?),
+            Op::Write(c, i, x) => Write(short(c)?, short(i)?, short(x)?),
+            Op::Push(c, x) => Push(short(c)?, short(x)?),
+            Op::BreakIf(x, installs) => BreakIf(short(x)?, short(installs)?),
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
             Op::Require(x) => Require(short(x)?),

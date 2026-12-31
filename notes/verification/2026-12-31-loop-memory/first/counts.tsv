@@ -1,0 +1,7 @@
+case	version	second_run
+bfs	base	10088492
+queue	base	6889523
+reply	base	11474727
+bfs	jit	1962295
+queue	jit	459267
+reply	jit	898186

@@ -1,0 +1,9 @@
+case	version	second_run
+bfs	base	10088049
+queue	base	6889546
+reply	base	11474181
+bound	base	11411234
+bfs	jit	1961484
+queue	jit	458432
+reply	jit	898423
+bound	jit	2019431

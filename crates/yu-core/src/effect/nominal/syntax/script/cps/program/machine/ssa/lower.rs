@@ -2,6 +2,7 @@
 //! a fresh definition. Only the selected continuation can consume it.
 use super::*;
 
+mod arrays;
 mod control;
 mod functions;
 mod inner;
@@ -12,6 +13,7 @@ mod effects;
 mod joins;
 mod products;
 mod rows;
+pub(super) mod short;
 
 pub(super) fn build<const TRACE: bool>(
     m: &Machine<'_, TRACE>,
@@ -87,6 +89,7 @@ pub(super) fn build<const TRACE: bool>(
         Site::Recursion(counter) => b.cycle(&mut k, counter, index)?,
     }
     if b.body.cells.is_empty()
+        && b.body.arrays.is_empty()
         && b.body.handler.is_none()
         && b.body.result.is_none()
         && b.body.plan.mapped.is_empty()
@@ -97,7 +100,8 @@ pub(super) fn build<const TRACE: bool>(
     // Two references to one cell already share the same version slot.
     for &(src, _) in &b.inputs {
         if let Src::Local(i) = src
-            && b.body.cells.iter().any(|&(pos, _)| pos == i as usize)
+            && (b.body.cells.iter().any(|&(pos, _)| pos == i as usize)
+                || b.body.arrays.iter().any(|a| a.offset == i as usize))
         {
             return None;
         }
@@ -137,7 +141,8 @@ struct Continuation {
 enum Term {
     Value(Id),
     Object(usize),
-    Column(usize),
+    Column(usize, usize),
+    Array(usize, usize),
     Function(usize),
     Tuple(usize),
     Record(usize, usize),
@@ -311,7 +316,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         Some(slot)
     }
 
-    fn cell(&mut self, r: Src) -> Option<usize> {
+    fn location(&mut self, r: Src) -> Option<usize> {
         let (Src::Local(i) | Src::Take(i)) = r else {
             return None;
         };
@@ -326,10 +331,14 @@ impl<const T: bool> Builder<'_, '_, T> {
         if !self.body.references.contains(&(i, offset)) {
             self.body.references.push((i, offset));
         }
+        Some(offset)
+    }
+
+    fn cell(&mut self, offset: usize) -> Option<usize> {
         if let Some(&(_, slot)) = self.body.cells.iter().find(|&&(o, _)| o == offset) {
             return Some(slot);
         }
-        let slot = self.root(Word::number(self.m.regs.get(pos)?)?)?;
+        let slot = self.root(Word::number(self.m.regs.get(self.m.base + offset)?)?)?;
         self.body.cells.push((offset, slot));
         Some(slot)
     }

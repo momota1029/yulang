@@ -30,6 +30,15 @@ impl<const T: bool> Machine<'_, T> {
             return None;
         }
         let mut output = collect::Output::new(&body, len)?;
+        if !body.arrays.is_empty() {
+            // Bound all copies and spare capacity together. Large inputs
+            // with only a few visits should remain on the ordinary path.
+            let mut budget = (len * 16).clamp(4096, lanes::MAX_CELLS);
+            for array in &body.arrays {
+                let input = self.regs.get(self.base.checked_add(array.offset)?)?;
+                args.memory.push(array.bind(input, len, &mut budget)?);
+            }
+        }
         let Some((outcome, native)) =
             body.evaluate(start, len, &mut args, output.words(), self.report)
         else {
@@ -37,8 +46,14 @@ impl<const T: bool> Machine<'_, T> {
             return None;
         };
         let steps = match outcome {
-            Outcome::Done => {
-                let installs = body.installs.checked_mul(len)?;
+            Outcome::Done | Outcome::Break { .. } => {
+                let (steps, installs) = match outcome {
+                    Outcome::Break { iter, installs } => {
+                        let total = body.installs.checked_mul(iter)?.checked_add(installs)?;
+                        (iter + 1, total)
+                    }
+                    _ => (len, body.installs.checked_mul(len)?),
+                };
                 let slot = match finish {
                     Finish::Loop(_) | Finish::Map(..) => 0,
                     _ => body.result?,
@@ -58,6 +73,11 @@ impl<const T: bool> Machine<'_, T> {
                     Finish::Loop(exit) => {
                         for &(offset, cell) in &body.cells {
                             self.regs[self.base + offset] = value(cell);
+                        }
+                        for (array, buffer) in body.arrays.iter().zip(args.memory) {
+                            if let Some(v) = buffer.finish(array) {
+                                self.regs[self.base + array.offset] = v;
+                            }
                         }
                         self.pc = exit;
                     }
@@ -79,7 +99,7 @@ impl<const T: bool> Machine<'_, T> {
                         }
                     }
                 }
-                len
+                steps
             }
             Outcome::Stopped {
                 iter,
