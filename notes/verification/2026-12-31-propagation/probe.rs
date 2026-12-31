@@ -98,6 +98,48 @@ fn arithmetic() -> String {
     s + "    x256\nsay: batch 1 2\n"
 }
 
+// Exercise a single union, separate outputs, and shared intermediates
+// with both addition and multiplication. Open each at sixteen sites.
+fn wide(case: usize) -> String {
+    let (head, item, tail) = match case {
+        0 => ("[", "x", "]"),
+        1 => ("(", "x", ")"),
+        2 => ("\n    my a=x+1\n    my b=x*2\n    [", "a+b", "]"),
+        _ => unreachable!(),
+    };
+    let body = (0..128)
+        .map(|i| format!("{item}+{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut src = format!("our wide x = {head}{body}{tail}\n");
+    for i in 0..16 {
+        src.push_str(&format!("my r{i} = wide {i}\n"));
+    }
+    src
+}
+
+// Distinct parameters prevent the projection from merging the 128
+// operations into a single arithmetic requirement.
+fn distinct(left: char, right: char) -> String {
+    let names = (0..128)
+        .map(|i| format!("x{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let items = (0..128)
+        .map(|i| format!("x{i}+1"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let args = (0..128)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut src = format!("our wide ({names}) = {left}{items}{right}\n");
+    for i in 0..16 {
+        src.push_str(&format!("my r{i} = wide ({args})\n"));
+    }
+    src
+}
+
 fn main() {
     let lib = Prelude::standard().unwrap();
     if env::args().nth(1).as_deref() == Some("--sources") {
@@ -124,6 +166,12 @@ fn main() {
     .collect();
     inputs.push((None, overlap().into()));
     inputs.push((None, arithmetic().into()));
+    let broad = env::var_os("YUAMI_WIDE_PROBE").is_some();
+    if broad {
+        inputs.extend((0..3).map(|i| (None, wide(i).into())));
+        inputs.push((None, distinct('[', ']').into()));
+        inputs.push((None, distinct('(', ')').into()));
+    }
     if env::args().nth(1).as_deref() == Some("--check") {
         for (file, text) in inputs {
             let report = lib.check_at(text.clone(), file, true).unwrap();
@@ -160,7 +208,7 @@ fn main() {
         (thread_ns, wall_ns)
     };
     if env::args().nth(1).as_deref() == Some("--pair") {
-        return pair(env::args().nth(2).expect("--pair AFTER"), measure);
+        return pair(env::args().nth(2).expect("--pair AFTER"), broad, measure);
     }
     println!("ready");
     for line in io::stdin().lock().lines() {
@@ -174,7 +222,7 @@ fn main() {
 
 // Run as the baseline, pinned to one CPU. The candidate inherits its affinity.
 // Match compare.py --repeat-small 16, alternating the lead within short cases.
-fn pair(after: String, measure: impl Fn(usize, usize) -> (u64, u128)) {
+fn pair(after: String, broad: bool, measure: impl Fn(usize, usize) -> (u64, u128)) {
     use std::process::{Command, Stdio};
     let cpu: u32 = fs::read_to_string("/proc/self/status")
         .unwrap()
@@ -193,18 +241,36 @@ fn pair(after: String, measure: impl Fn(usize, usize) -> (u64, u128)) {
     let mut replies = io::BufReader::new(child.stdout.take().unwrap()).lines();
     let mut read = || replies.next().expect("candidate stopped").unwrap();
     assert_eq!(read(), "ready");
-    let cases = [
+    let mut cases = vec![
         ("stationarity", 1),
         ("regression", 1),
         ("overlap", 16),
         ("arithmetic", 16),
+    ];
+    if broad {
+        cases.extend([
+            ("wide-array", 16),
+            ("wide-tuple", 16),
+            ("wide-mixed", 16),
+            ("distinct-array", 16),
+            ("distinct-tuple", 16),
+        ]);
+    }
+    cases.extend([
         ("independent", 512),
         ("constant-cycle", 512),
         ("forward-cycle", 512),
-    ];
+    ]);
     for sample in 0..4 {
         for offset in 0..cases.len() {
-            let index = (sample + offset) % cases.len();
+            // ProgramPass retains the last standard context per thread.
+            // Keep the two statistics programs in the same order every
+            // round of the broader comparison, including warm-up.
+            let index = if broad {
+                offset
+            } else {
+                (sample + offset) % cases.len()
+            };
             let (case, count) = cases[index];
             let chunks = count.min(8);
             let batch = count / chunks;

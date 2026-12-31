@@ -43,7 +43,7 @@ def compare(before, after, cpu, repeat):
 
 def summarize(records):
     print("Per check/compile, ms median [min..max]  baseline  candidate  change", file=sys.stderr)
-    for case in cases:
+    for case in dict.fromkeys(r["case"] for r in records):
         for key in ("cpu_ns", "wall_ns"):
             line, mids = [f"{case:15} {key[:-3]:4}"], []
             for build in ("baseline", "candidate"):
@@ -67,5 +67,7 @@ if __name__ == "__main__":
         summarize([json.loads(line) for line in a.first.read_text().splitlines()])
     elif a.link:
         link(a.first, a.second, a.lib)
+    elif "YUAMI_WIDE_PROBE" in os.environ:
+        p.error("use the baseline worker's --pair option for the extended case order")
     else:
         compare(a.first, a.second, a.cpu, a.repeat_small)
