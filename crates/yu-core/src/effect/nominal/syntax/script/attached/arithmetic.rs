@@ -73,15 +73,22 @@ impl Catalog {
 
     // A hidden program declaration cannot shadow the implicitly opened
     // standard role in another band. This lookup is for a written name,
-    // not for an implicit arithmetic method or its competing members.
-    pub(super) fn standard_operator_role(&self, name: &str) -> Option<Arithmetic> {
-        let op = Arithmetic::method(&name.to_ascii_lowercase())?;
+    // not for choosing the hidden role's method; other visible methods
+    // still compete exactly as they do when no hidden role was loaded.
+    pub(super) fn standard_operator_role(&self, name: &str, site: &Node) -> Option<Arithmetic> {
+        let method = name.to_ascii_lowercase();
+        let op = Arithmetic::method(&method)?;
         let opened = if op == Arithmetic::Eq {
             self.cmp
         } else {
             self.num
         };
-        (opened && op.role() == name).then_some(op)
+        (opened
+            && op.role() == name
+            && !self
+                .visible(&method, site)
+                .any(|(role, _)| role.signature.name != name))
+        .then_some(op)
     }
 
     pub(super) fn operator_role(&self, name: &str, site: &Node) -> Option<Arithmetic> {

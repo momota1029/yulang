@@ -393,7 +393,7 @@ impl Conditions {
             let formatting = binding
                 .as_ref()
                 .and_then(|b| rows::Formatting::named(&name, b.lib));
-            let arithmetic = catalog.standard_operator_role(&name);
+            let arithmetic = catalog.standard_operator_role(&name, goal);
             if formatting.is_none() && arithmetic.is_none() {
                 return Err(error(goal, Cause::Unknown(name)));
             }

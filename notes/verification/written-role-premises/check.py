@@ -43,6 +43,15 @@ def cases():
     child = CHILD.replace("say: child::get 1", "pub evaluate() = child::get 1")
     yield "imported wrapper calls its own child", {"ops.yu": child,
            "main.yu": "use realm/ops::evaluate as outer\nsay: outer()\n"}, "7\n", None
+    other = "pub role Extra 'a:\n    pub a.add: int\n"
+    entry = GET.replace("'a: secret", "'a: Add").replace("x.readout", "8")
+    own_add = LIB.replace("secret", "Add").replace("readout", "add")
+    yield "hidden Add's own add does not compete", {"ops.yu": own_add, "main.yu": entry}, "8\n", None
+    yield "hidden Add's own add cannot supply bool arithmetic", {"ops.yu": own_add,
+           "main.yu": entry.replace("get 1", "get true")}, None, ("main.yu", "say: get true", "InconsistentTypes")
+    for name, library in [("absent Add", "pub marker = 1\n"), ("hidden Add", LIB.replace("secret", "Add"))]:
+        yield name + " with a visible add member", {"ops.yu": library + other,
+               "main.yu": entry}, None, ("main.yu", " Add")
     for role in ("Display", "Debug", "Eq", "Add"):
         src = GET.replace("'a: secret", "'a: " + role).replace("x.readout", "8")
         # Eq/formatting cover bool; Add covers int, not bool.
