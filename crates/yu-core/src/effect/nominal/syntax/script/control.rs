@@ -1,6 +1,8 @@
 use super::super::operators::Infix;
 use super::*;
+pub(super) mod branches;
 pub(super) mod tagged_case;
+pub(super) use branches::Branches;
 
 // Keep the assignment token's own offset: the RHS can contain other
 // operators with independent numeric and nominal dispatch decisions.
@@ -250,33 +252,28 @@ impl Driver<'_> {
     }
 
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        use super::super::branch::decision::{Case, Dispatch, Import};
-        let case = Case::read(n)?;
-        if case.label.is_none() {
-            for pat in case
-                .block
-                .children()
-                .filter(|a| a.kind() == K::CaseArm)
-                .filter_map(|a| a.first_child())
-            {
-                if pat.descendants().any(|n| {
-                    n.kind() == K::SymbolPattern
-                        && patterns::choice_pattern_of(&n).as_ref() == Some(&pat)
-                }) {
-                    self.check_ordinary_choice(&pat)?;
-                }
-            }
+        use super::super::branch::decision::{Dispatch, Import};
+        let cached;
+        let direct;
+        let plan = if self.depth != 0 && self.branches.is_some() {
+            cached = self.case_plan(n)?;
+            &*cached
+        } else {
+            direct = branches::Selection::read(self, n)?;
+            &direct
+        };
+        let case = &plan.case;
+        for pat in &plan.choices {
+            self.check_ordinary_choice(pat)?;
         }
-        if case.label.is_some()
-            && let Some(arm) = labels::unit_arm(&case, self.types_at(n), &self.lib.exports)
-        {
+        if let Some(arm) = &plan.unit {
             let mut local = env.clone();
             local.insert(
-                arm.label,
+                arm.label.clone(),
                 Data::Label(labels::Label::Retry(self.steps.len())),
             );
-            if let Some(name) = arm.binding {
-                local.insert(name, Data::unit());
+            if let Some(name) = &arm.binding {
+                local.insert(name.clone(), Data::unit());
             }
             return self.scoped_expr(local, &arm.body);
         }
@@ -293,23 +290,12 @@ impl Driver<'_> {
         {
             return plan.lower(self, env, subject, &case.block);
         }
-        if case.label.is_none() && lists::pattern::uses_list(&case.block) {
+        if case.label.is_none() && plan.uses_list() {
             let subject = self.list_input(subject);
             return self.caller_case(env, subject, &case.block, false);
         }
         let subject = self.scalar_input(subject, &case.subject);
-        let mut typed = false;
-        if case.label.is_none() {
-            for arm in case.block.children().filter(|n| n.kind() == K::CaseArm) {
-                if let Some(pat) = arm.first_child() {
-                    typed |= super::super::branch::decision::pattern::case_annotation(
-                        self.types_at(&pat),
-                        &pat,
-                    )?
-                    .is_some();
-                }
-            }
-        }
+        let typed = plan.typed(self)?;
         if typed
             && !matches!(
                 subject,
@@ -363,7 +349,7 @@ impl Driver<'_> {
             Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)
         ) {
             let defs = self.lib.script_case(
-                &case,
+                case,
                 if typed {
                     self.types_at(&case.block)
                 } else {

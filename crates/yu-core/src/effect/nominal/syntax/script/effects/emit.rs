@@ -60,6 +60,18 @@ impl Driver<'_> {
         self.finish_action(region, local, spec, site, value)
     }
 
+    pub(super) fn handler_parents(&self, spec: &Template) -> Rc<Vec<u64>> {
+        let mut parents: Vec<_> = spec
+            .arms
+            .operations
+            .iter()
+            .map(|(op, _, _)| self.effects.catalog.ops[*op].mark.parent)
+            .collect();
+        parents.sort_unstable();
+        parents.dedup();
+        Rc::new(parents)
+    }
+
     pub(in super::super) fn install(
         &mut self,
         caller: &Env,
@@ -68,15 +80,21 @@ impl Driver<'_> {
         site: &Node,
         action: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
     ) -> Check<Data> {
-        let mut parents: Vec<_> = spec
-            .operations
-            .iter()
-            .map(|(op, _, _)| self.effects.catalog.ops[*op].mark.parent)
-            .collect();
-        parents.sort_unstable();
-        parents.dedup();
+        let parents = self.handler_parents(&spec);
+        self.install_with_parents(caller, local, spec, parents, site, action)
+    }
+
+    pub(super) fn install_with_parents(
+        &mut self,
+        caller: &Env,
+        local: Env,
+        spec: Rc<Template>,
+        parents: Rc<Vec<u64>>,
+        site: &Node,
+        action: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
+    ) -> Check<Data> {
         let mut inside = caller.clone();
-        let region = self.begin_action(&mut inside, Rc::new(parents));
+        let region = self.begin_action(&mut inside, parents);
         let value = action(self, &mut inside)?;
         self.finish_action(region, local, spec, site, value)
     }
@@ -132,14 +150,14 @@ impl Driver<'_> {
         };
         let mut raw = match spec.ty {
             Some(ty) => self.typed_port(value, ty, site)?,
-            None if spec.values.is_empty() => self.return_port(&spec, value, site)?,
+            None if spec.arms.values.is_empty() => self.return_port(&spec, value, site)?,
             None => self.port(value, site)?,
         };
         // A pending computation writes its result back to the Yield
         // slot. Never overwrite a captured register outside the action.
         if let Port::Scalar(i, tag) = raw
             && i < first
-            && !spec.operations.is_empty()
+            && !spec.arms.operations.is_empty()
         {
             self.push(Expr::Read(i + 1), Event::Private);
             raw = Port::Scalar(self.cells.len() - 1, tag);
@@ -155,13 +173,13 @@ impl Driver<'_> {
         let mut results = Vec::new();
         let yield_pc = self.steps.len();
         self.emit_control(Control::Yield(owner));
-        if spec.values.is_empty() {
+        if spec.arms.values.is_empty() {
             self.finish_arm(owner, raw, &mut results);
         } else {
             let returned = self.open_result(raw, spec.ty, site)?;
             let mut covered = false;
             let mut candidates = patterns::Candidates::matching_tags();
-            for arm in &spec.values {
+            for arm in &spec.arms.values {
                 let mut env = local.clone();
                 let Some(Gate {
                     miss,
@@ -202,7 +220,7 @@ impl Driver<'_> {
         let mut clauses = Vec::new();
         let mut suffixes = HashMap::new();
         let mut incoming = HashMap::<usize, Vec<_>>::new();
-        if spec.operations.iter().any(|(id, arm, _)| {
+        if spec.arms.operations.iter().any(|(id, arm, _)| {
             matches!(arm.body, catalog::Body::Error(_))
                 || matches!(
                     self.effects.catalog.ops[*id].input,
@@ -219,7 +237,7 @@ impl Driver<'_> {
         // Seed recursive cases with every nonresuming clause. An
         // abortive action can leave no normal return as a seed.
         // Dispatch still visits clauses in their original source order.
-        let mut order: Vec<_> = spec.operations.iter().enumerate().collect();
+        let mut order: Vec<_> = spec.arms.operations.iter().enumerate().collect();
         let mut seed = matches!(wrapped, Port::Variant(_) | Port::Never);
         if seed {
             order.sort_by_key(|(_, (_, _, k))| k != "_");

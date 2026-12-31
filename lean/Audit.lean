@@ -1396,6 +1396,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.EffectInputs.update
 #print axioms Yulang.UnifiedInference.EffectInputs.trace
 #print axioms Yulang.UnifiedInference.EffectInputs.initial
+#print axioms Yulang.UnifiedInference.PreparedArms.fetch_eq
+#print axioms Yulang.UnifiedInference.PreparedArms.extend
+#print axioms Yulang.UnifiedInference.PreparedArms.trace
+#print axioms Yulang.UnifiedInference.PreparedArms.initial
+#print axioms Yulang.UnifiedInference.PreparedArms.distinct
+#print axioms Yulang.UnifiedInference.PreparedArms.once
 #print axioms Yulang.UnifiedInference.OperandDemand.preserved
 #print axioms Yulang.UnifiedInference.OperandDemand.steps
 #print axioms Yulang.UnifiedInference.OperandDemand.exact

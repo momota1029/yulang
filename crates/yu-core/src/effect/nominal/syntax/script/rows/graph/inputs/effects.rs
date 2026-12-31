@@ -12,7 +12,6 @@ pub(in super::super) struct Rows {
     n: usize,
     inputs: Inputs,
     prefix: Vec<u8>,
-    destinations: Vec<Id>,
     separate: PortMap<Predecessors>,
 }
 
@@ -45,8 +44,9 @@ impl Rows {
         self.n = 0;
         self.inputs.reset();
         self.prefix.clear();
-        self.destinations.clear();
-        self.separate.clear();
+        // A single mixed row must not make every subsequent snapshot
+        // retain a hash table after buffer reuse across components.
+        self.separate = PortMap::default();
     }
 
     pub(in super::super) fn enable_reuse(&mut self) {
@@ -77,9 +77,6 @@ impl Rows {
             self.prefix.resize(to + 1, 0);
         }
         let n = self.prefix[to];
-        if n == 0 {
-            self.destinations.push(to);
-        }
         if n < SEPARATE - 1 && usize::from(n) == self[to].len() {
             self.prefix[to] = n + 1;
         } else {
@@ -89,7 +86,8 @@ impl Rows {
     }
 
     pub(in super::super) fn has_transfers(&self) -> bool {
-        !self.destinations.is_empty()
+        // Only forward extends this table, and forwarding is never erased.
+        !self.prefix.is_empty()
     }
 
     #[inline]
@@ -101,10 +99,9 @@ impl Rows {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super) fn transfers(&self) -> impl Iterator<Item = (Id, &[Id])> {
-        self.destinations
-            .iter()
-            .map(|&i| (i, self.forwarding(i).unwrap()))
+        (0..self.prefix.len()).filter_map(|i| Some((i, self.forwarding(i)?)))
     }
 
     fn detach(&mut self, to: Id) -> &mut Predecessors {
@@ -151,8 +148,8 @@ impl Rows {
 
     // The SCC projection can replace every normal input list.
     pub(in super::super) fn take_rows(&mut self) -> Vec<Predecessors> {
-        for j in 0..self.destinations.len() {
-            self.preserve(self.destinations[j]);
+        for i in 0..self.prefix.len() {
+            self.preserve(i);
         }
         self.inputs.take_rows(self.n)
     }

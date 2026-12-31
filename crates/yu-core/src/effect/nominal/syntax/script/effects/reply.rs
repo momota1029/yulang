@@ -113,6 +113,7 @@ impl Driver<'_> {
             !q.hidden.contains(&k.owner)
                 && !denied(&self.effects, q)
                 && k.spec
+                    .arms
                     .operations
                     .iter()
                     .any(|(op, _, _)| *op == q.operation)
@@ -131,7 +132,7 @@ impl Driver<'_> {
                 graph::Residuals::action(first, &self.steps, &mut extra, &self.effects.routes);
             let sites = self.effects.replies.entry(k.owner).or_default();
             let mut seen = HashSet::new();
-            for (op, _, _) in &k.spec.operations {
+            for (op, _, _) in &k.spec.arms.operations {
                 if seen.insert(*op)
                     && extra
                         .iter()

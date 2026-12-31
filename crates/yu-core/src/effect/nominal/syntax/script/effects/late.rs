@@ -144,6 +144,7 @@ impl Driver<'_> {
             for call in table.pending.iter().filter(|c| c.owner == owner) {
                 let mut seen = HashSet::new();
                 let local = spec
+                    .arms
                     .operations
                     .iter()
                     .map(|(id, _, _)| (*id, Arc::from([]), Arc::from([]), None));

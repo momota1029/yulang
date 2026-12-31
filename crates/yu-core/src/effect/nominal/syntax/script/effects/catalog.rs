@@ -95,6 +95,10 @@ pub(in super::super) struct Template {
     pub(super) parameters: state::Parameters,
     pub(super) ty: Option<Ty>,
     pub(super) result: Option<Node>,
+    pub(super) arms: Rc<Arms>,
+}
+
+pub(super) struct Arms {
     pub(super) values: Vec<Arm>,
     pub(super) operations: Vec<(usize, Arm, String)>,
 }
@@ -1154,9 +1158,14 @@ impl Catalog {
         if (!t.parameters.unary() && t.queue.is_none()) || t.wrap.is_some() || t.result.is_some() {
             return None;
         }
-        let values = t.values.iter().map(Arm::row_arm).collect::<Option<_>>()?;
-        let mut operations = Vec::with_capacity(t.operations.len());
-        for (i, arm, k) in &t.operations {
+        let values = t
+            .arms
+            .values
+            .iter()
+            .map(Arm::row_arm)
+            .collect::<Option<_>>()?;
+        let mut operations = Vec::with_capacity(t.arms.operations.len());
+        for (i, arm, k) in &t.arms.operations {
             let sig = &self.ops[*i];
             operations.push(rows::Clause {
                 family: sig.family.clone(),
@@ -1424,7 +1433,15 @@ impl Catalog {
                 k,
             ));
         }
-        Ok(Template {
+        Ok(Template::inline(Rc::new(Arms { values, operations })))
+    }
+}
+
+impl Template {
+    // The arms may outlive one application but each installation of
+    // an inline catch gets a distinct Template (see emit::finish_action).
+    pub(super) fn inline(arms: Rc<Arms>) -> Self {
+        Self {
             argument_row: None,
             position: None,
             definition: None,
@@ -1433,9 +1450,8 @@ impl Catalog {
             wrap: None,
             ty: None,
             result: None,
-            values,
-            operations,
-        })
+            arms,
+        }
     }
 }
 

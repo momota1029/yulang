@@ -97,7 +97,7 @@ impl Ports {
 
 impl Effects {
     pub(super) fn route(&mut self, owner: usize, action: &[Occurrence], spec: &Template) {
-        for &(op, _, _) in &spec.operations {
+        for &(op, _, _) in &spec.arms.operations {
             self.ports.group(owner, op, &self.catalog.ops[op]);
         }
         self.link_action(owner, action);
