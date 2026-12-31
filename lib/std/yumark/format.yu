@@ -1,21 +1,21 @@
-role Format 'f:
+pub role Format 'f:
     type inline
     type block
 
-role RenderInline 'f 'x:
+pub role RenderInline 'f 'x:
     where 'f: Format(inline = 'i)
     type effects
-    our f.render_inline: 'x -> [effects] 'i
+    pub f.render_inline: 'x -> [effects] 'i
 
-role JoinInline 'f:
+pub role JoinInline 'f:
     where 'f: Format(inline = 'i)
     type effects
-    our f.join_inline: 'i -> 'i -> [effects] 'i
+    pub f.join_inline: 'i -> 'i -> [effects] 'i
 
-role RenderBlock 'f 'x:
+pub role RenderBlock 'f 'x:
     where 'f: Format(block = 'b)
     type effects
-    our f.render_block: 'x -> [effects] 'b
+    pub f.render_block: 'x -> [effects] 'b
 
 my struct blocks 'b {items:list 'b}
 

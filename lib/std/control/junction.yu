@@ -1,8 +1,8 @@
 // §5.9. Try true first. A shallow resumption needs a fresh handler.
 pub act junction:
-    our or: () -> bool
-    our and: () -> bool
-    our ret: bool -> never
+    pub or: () -> bool
+    pub and: () -> bool
+    pub ret: bool -> never
 
     pub junction(x: [_] bool) = catch x:
         junction::or(), k -> case junction::junction(k true):

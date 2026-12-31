@@ -714,17 +714,17 @@ struct blocks 'b {items:list 'b}
 各描画の role はさらに関連行 `effects` を持つ。
 
 ```yuami
-role Format 'f:
+pub role Format 'f:
     type inline
     type block
-role RenderInline 'f 'x:
+pub role RenderInline 'f 'x:
     where 'f: Format(inline = 'i)
     type effects
-    our f.render_inline: 'x -> [effects] 'i
-role RenderBlock 'f 'x:
+    pub f.render_inline: 'x -> [effects] 'i
+pub role RenderBlock 'f 'x:
     where 'f: Format(block = 'b)
     type effects
-    our f.render_block: 'x -> [effects] 'b
+    pub f.render_block: 'x -> [effects] 'b
 ```
 
 例えば `impl Format html` が `type inline = span` を選ぶと、
@@ -754,10 +754,10 @@ role RenderBlock 'f 'x:
 には本文、式、本文の三つの葉がある。`'[]` は空文字列の葉一つである。
 
 ```yuami
-role JoinInline 'f:
+pub role JoinInline 'f:
     where 'f: Format(inline = 'i)
     type effects
-    our f.join_inline: 'i -> 'i -> [effects] 'i
+    pub f.join_inline: 'i -> 'i -> [effects] 'i
 ```
 
 行内列の並びも著者が描き方を指定できる。段落の判定を済ませた後、空でない行内列を
