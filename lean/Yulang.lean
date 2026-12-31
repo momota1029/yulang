@@ -231,6 +231,8 @@ import Yulang.Readers
 import Yulang.OperatorFold
 import Yulang.OperatorSharing
 import Yulang.SharedLeaves
+import Yulang.SiteContext
+import Yulang.ReadProjection
 import Yulang.ProductCheck
 import Yulang.ProductReplay
 import Yulang.SuppliedMethods
