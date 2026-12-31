@@ -1012,6 +1012,58 @@ beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::ge
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn ptex_slide_inline_sums_keep_their_elastic_spaces_and_following_number() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(theme="Boadilla", size=10, margin=7.0, font=slide_font(japanese="ptex"), manuscript::get())
+
+...
+
+\frame[]:
+    PREFIX$ f(x+y)=g(m+r) $\ref:goal;1の組を比べて次の関係式が得られる。
+
+    PREFIXと$ f(x+y)=g(m+r) $\ref:goal;1の組を比べて次の関係式が得られる。
+
+\frame[]:
+    \slide_label("goal")
+
+    Answer
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let source = SOURCE.replace("PREFIX", &"あ".repeat(33));
+            let files = [(PathBuf::from("main.yu"), Some(Arc::from(source.as_str())))];
+            session.build(1, files, false, None).unwrap();
+            let view = session
+                .canvas(1, 0..1, None, &mut Default::default())
+                .unwrap();
+            let links = view["links"].as_array().unwrap();
+            assert_eq!(links.len(), 2);
+            // upLaTeX, 160 mm paper with 7 mm margins. A two-digit
+            // number fits at the end with 33 full-width characters.
+            // One more character moves the formula and number together.
+            for (link, x) in links.iter().zip([423.74, 108.49]) {
+                assert!(
+                    (link["left"].as_f64().unwrap() - x).abs() < 0.05,
+                    "{links:?}"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn ptex_slides_keep_the_format_skip_and_the_bearings_at_box_edges() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

@@ -1457,7 +1457,7 @@ pub(in super::super) fn layout(
         {
             continue;
         }
-        if article_prose && !piece.hard && piece.visible == piece.end {
+        if (article_prose || ptex_slide) && !piece.hard && piece.visible == piece.end {
             // pTeX inserts xkanjiskip between prose and a formula only
             // on the Japanese side. A numeral followed by a fraction
             // (3$\frac12$), or an adjacent Latin suffix, is one word.
