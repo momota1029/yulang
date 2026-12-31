@@ -459,6 +459,9 @@ Use `slide_font(japanese="mincho")` for Japanese Mincho or `slide_font(japanese=
 `beamer(classic=true, font=slide_font(math="sansmath"), manuscript::get())`
 follows standard Beamer. Latin variables use slanted sans serif, digits
 and operator names use upright sans serif, and `upright(Q)` stays Roman.
+With this setting, a slide of text and equations such as `\frame[Results]:`
+exports as `\begin{frame}{Results}` with `equation*` for unnumbered displays.
+Explicitly placed pictures and panels keep their positions.
 With `classic=true`, omitting `math` keeps the original serif math setting.
 
 The same theme supports `\rect_at(0, 0, 160, 90, ink(240,240,240))` and

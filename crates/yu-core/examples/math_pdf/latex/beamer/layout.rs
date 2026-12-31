@@ -170,6 +170,14 @@ impl Layout {
         self.math == Some(MathFace::LuaSans)
     }
 
+    pub(super) fn stock_sans(self) -> bool {
+        self.math == Some(MathFace::StockSans)
+    }
+
+    pub(super) fn stock_frames(self) -> bool {
+        self.frames.only_flow && self.stock_sans()
+    }
+
     pub(super) fn termes(self) -> bool {
         self.math == Some(MathFace::Termes)
     }
@@ -220,6 +228,9 @@ impl Layout {
                 _ => String::from("paperwidth=160mm,paperheight=90mm"),
             };
             let class_size = body.clamp(if self.frames.only_flow { 8 } else { 10 }, 12);
+            // Beamer already centres ordinary frames. The positioned
+            // compositor needs a top origin for its drawing coordinates.
+            let align = if self.stock_frames() { "" } else { ",t" };
             let text = if body == class_size {
                 String::from(r"\normalsize")
             } else {
@@ -231,7 +242,7 @@ impl Layout {
                 format!(r"\fontsize{{{body}pt}}{{{pitch:.1}pt}}\selectfont")
             };
             format!(
-                r"\documentclass[aspectratio=169,{class_size}pt,t]{{beamer}}
+                r"\documentclass[aspectratio=169,{class_size}pt{align}]{{beamer}}
 \geometry{{{sheet}}}
 \def\yuTextSize{{{text}}}
 \def\yuTitleSize{{\fontsize{{{size}}}{{{leading}pt}}\selectfont\usebeamercolor[fg]{{frametitle}}}}

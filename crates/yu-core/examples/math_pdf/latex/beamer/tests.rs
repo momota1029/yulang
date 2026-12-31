@@ -578,6 +578,43 @@ fn stock_math_is_an_explicit_override_of_the_historical_classic_default() {
 }
 
 #[test]
+fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
+    let input = concat!(
+        "slide-format 1 \n\n|beamer-169\n|9 11 28 28\n",
+        "slide-start 3000 screen\n28.346457 28.346457 51 51 179 normal roman default default default sansmath\n|\n",
+        "text 1 \n\n|Products\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|Body\n",
+        "display 1 \n\n|<mi>x</mi>\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    assert!(
+        tex.contains(r"\documentclass[aspectratio=169,9pt]{beamer}"),
+        "{tex}"
+    );
+    assert!(tex.contains(r"\begin{frame}{Products}"), "{tex}");
+    assert!(tex.contains(r"\begin{equation*}"));
+    for redundant in [
+        r"\yuAt",
+        "textblock",
+        "lmodern",
+        "frameTitle",
+        "text margin",
+        "\n\n\n",
+    ] {
+        assert!(!tex.contains(redundant), "{tex}");
+    }
+    let custom = export(
+        &input
+            .replace("center\n\n|", "top\nplain\n|")
+            .replace("28.346457 28.346457 51 51 179", "24 32 90 21 80"),
+    )
+    .unwrap();
+    assert!(custom.contains(r"\begin{frame}[t,plain]{Products}"));
+    assert!(custom.contains(r"\definecolor{frameTitle}{RGB}{90,21,80}"));
+    assert!(custom.contains(r"\setbeamersize{text margin left=24bp,text margin right=32bp}"));
+}
+
+#[test]
 fn forward_frame_links_survive_layout_metadata_and_pauses() {
     let tex = export(concat!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",

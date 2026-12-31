@@ -691,7 +691,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
 \setCJKmonofont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
 \renewcommand{\figurename}{図}
 \renewcommand{\tablename}{表}"
-    } else if positioned
+    } else if (positioned || layout.stock_sans())
         && body.is_ascii()
         && !body.contains(r"\textbackslash")
         && !body.contains(r"\textbar")
@@ -757,12 +757,16 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         fonts.to_owned()
     };
-    format!(
-        "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{tables}{}\n{placed}\n{helpers}\n{}\n",
-        setup,
-        macros,
-        layout.math_setup(ja && !lua)
-    )
+    let math = layout.math_setup(ja && !lua);
+    let packages = format!("{tables}{macros}");
+    let sections = [&setup[..], &fonts, clip, &packages, placed, &helpers, math];
+    let mut preamble = format!("% !TeX program = {engine}\n");
+    for section in sections {
+        if !section.is_empty() || !layout.stock_frames() {
+            writeln!(preamble, "{section}").unwrap();
+        }
+    }
+    preamble
 }
 
 #[cfg(test)]

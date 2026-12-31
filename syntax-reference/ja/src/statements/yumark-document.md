@@ -459,6 +459,9 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 `beamer(classic=true, font=slide_font(math="sansmath"), manuscript::get())` は
 標準 Beamer に合わせ、数式の英字変数をサンセリフの斜体、数字と演算子名を
 サンセリフの立体で組む。`upright(Q)` はローマン体を保つ。
+この設定で本文と数式からなるスライドを TeX に書き出すと、
+`\frame[結果]:` は `\begin{frame}{結果}`、番号のない別行の式は
+`equation*` になる。位置を指定した図やパネルは配置を引き継ぐ。
 `classic=true` で `math` を省くと従来どおりセリフの数式になる。
 
 同じテーマの `\rect_at(0, 0, 160, 90, ink(240,240,240))` と

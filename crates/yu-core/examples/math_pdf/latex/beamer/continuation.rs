@@ -181,7 +181,13 @@ pub(super) fn write(
     } else {
         format!("{{{title}}}")
     };
-    writeln!(paper.body, "\\begin{{frame}}[{options}]{argument}").unwrap();
+    let options = if layout.stock_frames() && options == "c" {
+        String::new()
+    } else {
+        format!("[{options}]")
+    };
+    writeln!(paper.body, "\\begin{{frame}}{options}{argument}").unwrap();
+    let frame_start = paper.body.len();
     let base = layout.body_size();
     let mut current = base;
     let mut lists = Vec::new();
@@ -469,7 +475,8 @@ pub(super) fn write(
                 item = Some(list_marker(p, &mut lists, &mut paper.body)?);
             }
             "paragraph" => {
-                if !after_display
+                if !(layout.stock_frames() && paper.body.len() == frame_start)
+                    && !after_display
                     && !tail
                         .first()
                         .is_some_and(|s| matches!(s.kind, "list-label" | "bullet"))

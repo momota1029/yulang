@@ -179,7 +179,14 @@ impl Layout {
             other => f64::from(other),
         } * 72.
             / 72.27;
-        if !style.boadilla || (left - em).abs() > 1e-4 || (right - em).abs() > 1e-4 {
+        let default_margin = if style.boadilla {
+            Some(em)
+        } else if self.stock_frames() {
+            Some(10. * 72. / 25.4)
+        } else {
+            None
+        };
+        if default_margin.is_none_or(|d| (left - d).abs() > 1e-4 || (right - d).abs() > 1e-4) {
             write!(
                 out,
                 "\n\\setbeamersize{{text margin left={},text margin right={}}}",
@@ -188,7 +195,12 @@ impl Layout {
             )
             .unwrap();
         }
-        if let Some([r, g, b]) = style.color {
+        if let Some([r, g, b]) = style.color
+            && !(self.stock_frames()
+                && !style.boadilla
+                && !style.seagull
+                && [r, g, b] == [51, 51, 179])
+        {
             write!(out,"\n\\definecolor{{frameTitle}}{{RGB}}{{{r},{g},{b}}}\n\\setbeamercolor{{frametitle}}{{fg=frameTitle}}\n\\setbeamercolor{{title}}{{fg=frameTitle}}").unwrap();
         }
         if style.bold {

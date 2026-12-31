@@ -1174,7 +1174,10 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
     // A vertical skip or fill must participate in the same measured
     // stack as a table. The simpler classic layout has no stretch slots.
     my $flow = has_table(body) or t.foot.mode == "frame" or t.foot.mode == "appendix"
-    my $structured = t.theme.boadilla or t.foot.mode == "frame" or t.foot.mode == "appendix"
+    // Stock Beamer can typeset its own text and equations. Preserve the
+    // frame structure in TeX while keeping the native PDF layout intact.
+    my stock_source = editor_latex and t.fonts.math == "sansmath"
+    my $structured = stock_source or t.theme.boadilla or t.foot.mode == "frame" or t.foot.mode == "appendix"
     my $front = false
     for p in body.items:
         if p.kind == "cover-start" or p.kind == "section-page": &front = true
