@@ -1420,6 +1420,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ObservedWave.Run.cost
 #print axioms Yulang.UnifiedInference.ObservedWave.ordered
 #print axioms Yulang.UnifiedInference.ObservedWave.writes_cover
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Covered.other
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Covered.step
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Path.covered
+#print axioms Yulang.UnifiedInference.FieldWitnesses.other_iff
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Run.valid
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Run.account
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Run.edge_expansions_le
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Run.covered
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Run.exact
+#print axioms Yulang.UnifiedInference.FieldWitnesses.Run.scans_le
 #print axioms Yulang.UnifiedInference.ProductCheck.project
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact

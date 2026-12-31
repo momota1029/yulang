@@ -30,10 +30,15 @@ pub(super) struct Modules {
     not(target_family = "wasm"),
     derive(serde::Serialize, serde::Deserialize)
 )]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct FieldScope(Option<Arc<Vec<String>>>);
 
 impl FieldScope {
+    #[cfg(test)]
+    pub(super) fn for_test(names: &[&str]) -> Self {
+        Self(Some(Arc::new(names.iter().map(|s| s.to_string()).collect())))
+    }
+
     // Every occurrence of a repeated read must see the declaration.
     // Combining two copies of a helper must not double its interface.
     pub(super) fn intersect(&mut self, other: &Self) {

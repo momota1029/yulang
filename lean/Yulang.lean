@@ -235,6 +235,7 @@ import Yulang.SiteContext
 import Yulang.ReadProjection
 import Yulang.ReadDefaults
 import Yulang.ObservedWave
+import Yulang.FieldWitnesses
 import Yulang.ProductCheck
 import Yulang.ProductReplay
 import Yulang.SuppliedMethods
