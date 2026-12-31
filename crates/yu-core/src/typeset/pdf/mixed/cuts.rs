@@ -464,7 +464,7 @@ fn note_style(p: &Paragraph) -> Option<super::footnotes::Style> {
 }
 
 fn top_skip(row: &Row, style: PageStyle) -> u64 {
-    if let Some(head) = row.float_head {
+    if let Some(head) = row.top_padding {
         return row.up + u64::from(head);
     }
     if style == PageStyle::AmsArticle && !row.top_float {
@@ -537,12 +537,12 @@ fn display_skips(
             super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
         ) && !p.composition.ams_first
             && !p.left_label
-            && i > 0
-            && (!paragraphs[i - 1].keep_next || p.article_summary || starts_paragraph)
-            && rows[start - 1].table.is_none()
-            && (starts_paragraph
-                || after_display
-                || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
+            && (i == 0
+                || (!paragraphs[i - 1].keep_next || p.article_summary || starts_paragraph)
+                    && rows[start - 1].table.is_none()
+                    && (starts_paragraph
+                        || after_display
+                        || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]));
         if continued {
             rows[start].before = u64::from(leading.get()) / 4;
         } else {

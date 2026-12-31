@@ -798,9 +798,9 @@ struct Row {
     locked: bool,
     // The first row of a box placed above the page's text area.
     top_float: bool,
-    // Inner skip and any remaining topskip above the first row of
-    // an AMS float. Applies only when it is first on the page.
-    float_head: Option<u32>,
+    // Space above the ink of an AMS float or opening display when
+    // the list begins with a box other than the first visible row.
+    top_padding: Option<u32>,
     // The vertical list already includes all required interline glue
     // in "before". An explicit zero skip must remain zero.
     exact_gap: bool,
@@ -2335,7 +2335,7 @@ mod tests {
             area: None,
             locked: false,
             top_float: false,
-            float_head: None,
+            top_padding: None,
             exact_gap: false,
             divided_word: false,
             expansion: 0,

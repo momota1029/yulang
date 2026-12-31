@@ -1657,6 +1657,46 @@ Write the next coefficient.
             raise ValueError(f"Missing {command} in returned article")
 
 
+def check_opening_display(root, yulang, size, kind):
+    # Before the first display TeX inserts an empty line with topskip.
+    # A left tag and an alignment force a full display skip. A tall sum
+    # needs lineskip and a right tag allows the short skips.
+    tags = ',reqno' if kind == "right" else ''
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt{tags}")
+    tex += "\\begin{document}\n"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+""".replace("SIZE", str(size))
+    if kind == "right":
+        yu = yu.replace("amsart(", 'amsart(tags="right", ')
+    if kind == "tall":
+        tex += r"\[\frac{x+y}{x-y}=\sum_{i=1}^n a_i\]"
+        yu += "$$ frac(x+y,x-y)=sum_(i=1)^n a_i $$"
+    elif kind == "rows":
+        tex += r"\begin{align*}x&=y\\a&=b\end{align*}"
+        yu += r"""$$
+    x & =y \
+    a & =b
+$$"""
+    elif kind == "plain":
+        tex += r"\[x=y\]"
+        yu += "$$ x=y $$"
+    else:
+        tex += r"\begin{equation}x=y\tag{5.1}\end{equation}"
+        yu += r'$$ x=y \tag("5.1") $$'
+    tail = ("The identity gives the first condition. We now apply the same estimate "
+            "to the remaining terms.\n")
+    tex += "\n" + tail + "\\end{document}\n"
+    yu += "\n\n" + tail
+    roundtrip_positions(root, yulang, tex, yu, 72)
+
+
 def check_vertical_displays(root, yulang, size=10):
     tex = r"""\documentclass[SIZEpt]{amsart}
 \pdfpagewidth=\paperwidth
@@ -3879,6 +3919,9 @@ if __name__ == "__main__":
         for forbid in (False, True):
             with tempfile.TemporaryDirectory() as tmp:
                 check_dashes(Path(tmp), Path(path).resolve(), forbid=forbid)
+        for size, kind in [(10, "plain"), (11, "left"), (11, "right"), (12, "tall"), (11, "rows")]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_opening_display(Path(tmp), Path(path).resolve(), size, kind)
         for lower, upper, linked in [(None, None, False), ("Table", None, False),
                                      ("table", None, True), (None, "Table", True),
                                      ("tab.", "Table", False)]:

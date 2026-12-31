@@ -196,7 +196,7 @@ impl Skips {
         while let Some(row) = rows.next() {
             // A placement trial may have changed the neighboring box.
             row.exact_gap = false;
-            row.float_head = None;
+            row.top_padding = None;
             let prior = sum;
             let p = &paragraphs[row.paragraph];
             let before = row.before;
@@ -342,6 +342,15 @@ impl Skips {
                     skip = (list.before.0, list.before.1, 0);
                 }
                 let (natural, plus, minus) = skip;
+                if at == 0 && p.display_math && row.paragraph == 0 {
+                    // In vertical mode the display starts after an
+                    // empty text line. That box receives \topskip.
+                    // A tall formula triggers \lineskip as usual.
+                    let pitch = u64::from(row.pitch.unwrap_or(leading).get());
+                    let gap = pitch.checked_sub(row.up).unwrap_or_else(|| tex_pitch(1000));
+                    let head = tex_pitch(10_000) + gap + natural;
+                    row.top_padding = Some(u32::try_from(head).unwrap_or(u32::MAX));
+                }
                 row.before = natural;
                 sum.plus += plus;
                 sum.minus += minus;
@@ -384,7 +393,7 @@ impl Skips {
                         let height = head + row.up + row.down + tex_pitch(u64::from(tail));
                         head += tex_pitch(10_000).saturating_sub(height);
                     }
-                    row.float_head = Some(head as u32);
+                    row.top_padding = Some(head as u32);
                 }
                 if left && at_top && (!entered || row.top_float) {
                     // LaTeX builds a separate text column below the top
@@ -393,7 +402,7 @@ impl Skips {
                     sum = prior;
                     let gap = if row.top_float {
                         tex_pitch(u64::from(floats.between.unwrap_or(12_000)))
-                            + u64::from(row.float_head.unwrap_or(0))
+                            + u64::from(row.top_padding.unwrap_or(0))
                     } else {
                         let top = super::top_skip(row, super::PageStyle::AmsArticle);
                         tex_pitch(u64::from(floats.text_float.unwrap_or(15_000))) + top - row.up

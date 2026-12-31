@@ -1385,7 +1385,7 @@ pub(super) fn reflow<'a>(
             // page break opens a paragraph and never reaches this case.
             locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
             top_float: false,
-            float_head: None,
+            top_padding: None,
             exact_gap: false,
             divided_word,
             page_penalty: broken_penalty,
