@@ -1924,7 +1924,12 @@ impl Layout {
                 if let Some(mark) = p.item.take() {
                     let sep = items::ArticleList::new(js.xe, b.size, seq.depth).item();
                     b.item = Some(seq.label(mark.text, left, em, sep));
-                    b.role = Role::Entry;
+                    // A custom \item[...] retains its marker here, while
+                    // heading_item already took an automatic marker. Both
+                    // share the theorem's opening line and its outer skip.
+                    if b.role != Role::Statement {
+                        b.role = Role::Entry;
+                    }
                     p.block.indent = 0;
                     p.block.align = Alignment::Justify;
                 }

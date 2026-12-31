@@ -328,14 +328,54 @@ def check_proof_title_shape(root, tool):
 
     def positions(name):
         doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name))
-        return [(c.get("c"), float(c.get("x")), float(c.get("y")))
-                for c in doc.iter("char") if c.get("c").isascii() and not c.get("c").isspace()]
+        # The two PDF writers emit the folio in a different order.
+        return sorted(((c.get("c"), float(c.get("x")), float(c.get("y")))
+                       for c in doc.iter("char") if c.get("c").isascii() and not c.get("c").isspace()),
+                      key=lambda item: (round(item[2]), item[1]))
 
     expected = positions("original.pdf")
     for name in ("native.pdf", "export.pdf"):
         for (c, x, y), (d, u, v) in zip(expected, positions(name), strict=True):
             if c != d or max(abs(x - u), abs(y - v)) > 0.12:
                 raise ValueError((name, (c, x, y), (d, u, v)))
+
+
+def check_heading_with_custom_item(root, tool):
+    # amsthm combines the proof's 6pt plus 6pt with the larger fixed
+    # theorem topsep. A hand-written first label must not undo that.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""最初の段落。
+\begin{proof}最初の証明。\end{proof}
+\begin{lemma}[性質]
+\begin{enumerate}
+\item[(a)] 一番目の項目。
+\item[(b)] 二番目の項目。
+\end{enumerate}
+\end{lemma}
+\begin{proof}続く証明。\end{proof}
+最後の段落。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""最初の段落。
+
+\proof:
+    最初の証明。
+
+\lemma:
+    \theorem_note[性質]
+
+    \enumerate(spacing=0.25, margin=2, around=0.4):
+        - \term[(a)] 一番目の項目。
+
+        - \term[(b)] 二番目の項目。
+
+\proof:
+    続く証明。
+
+最後の段落。
+"""
+    _, _, export = typeset(root, tool, yu, tex)
+    if r"\item[(a)]" not in export or r"\item[(b)]" not in export:
+        raise ValueError(export)
 
 
 def check_heading_break(root, tool):
@@ -3303,6 +3343,8 @@ def main():
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
     with TemporaryDirectory() as folder:
         check_proof_title_shape(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_heading_with_custom_item(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_heading_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
