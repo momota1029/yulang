@@ -34,6 +34,9 @@ enum Kind {
 // private traversal, including already computed handler responses.
 const INNER_VISITS: usize = 1024;
 
+// Also bounds the portable evaluator's temporary label table.
+const MAX_NODES: usize = 384;
+
 // Definitions are numbered once. If/Else/End delimit two edges into
 // a common continuation. Its parameters follow End, interleaved
 // only with constants that are already available on both edges.

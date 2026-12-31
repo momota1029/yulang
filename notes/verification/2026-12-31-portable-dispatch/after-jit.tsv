@@ -1,0 +1,13 @@
+case	steps	native	requests	stops	rollbacks	trace_local	trace_native	trace_stops
+border	72	0	30	0	0	0	0	1
+changing	381	0	0	0	0	0	0	0
+either	72	0	42	0	0	0	0	1
+inner	131	0	260	0	0	0	0	0
+inside	72	0	30	0	0	11	0	1
+mixed	72	0	25	0	0	6	0	1
+offset	16	0	0	0	0	0	0	0
+pair	131	0	0	0	0	0	0	0
+queue100	101	0	100	0	0	0	0	0
+resume	17	0	5	0	0	0	0	1
+stop	10	0	10	1	0	0	0	0
+variable91	91	0	0	0	0	0	0	0

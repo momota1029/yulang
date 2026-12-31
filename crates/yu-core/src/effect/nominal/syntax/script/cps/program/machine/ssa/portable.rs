@@ -4,6 +4,7 @@
 use super::*;
 
 mod block;
+mod fuse;
 
 /// Only constants and slot mappings survive across invocations. Neither
 /// an environment nor a partially executed branch can seed the next call.
@@ -23,6 +24,15 @@ enum Code {
     Eq(u16, u16),
     Less(u16, u16),
     Greater(u16, u16),
+    AndLess(u16, u16, u16),
+    OrLess(u16, u16, u16),
+    AndEq(u16, u16, u16),
+    OrEq(u16, u16, u16),
+    LessIf(u16, u16, u16),
+    LessUnless(u16, u16, u16),
+    EqIf(u16, u16, u16),
+    EqUnless(u16, u16, u16),
+    EqBreak(u16, u16, u16),
     ToFloat(u16),
     Real(Arithmetic, u16, u16),
     Divide(real::IntegerDivision, u16, u16),
@@ -104,16 +114,43 @@ pub(super) fn run(
             [values[a], values[b]] = rows.get(iter)?;
             pc = 4;
         }
-        while let Some(&(id, op)) = prepared.code.get(pc) {
+        while let Some(&(id, ref op)) = prepared.code.get(pc) {
             pc += 1;
             let get = |x: u16| values[x as usize];
-            values[id as usize] = match op {
+            values[id as usize] = match *op {
                 Add(x, y) => get(x).checked_add(get(y))?,
                 Sub(x, y) => get(x).checked_sub(get(y))?,
                 Mul(x, y) => get(x).checked_mul(get(y))?,
                 Less(x, y) => i64::from(get(x) < get(y)),
                 Greater(x, y) => i64::from(get(x) > get(y)),
                 Eq(x, y) => i64::from(get(x) == get(y)),
+                AndLess(test, x, y) => i64::from(get(test) != 0 && get(x) < get(y)),
+                OrLess(test, x, y) => i64::from(get(test) != 0 || get(x) < get(y)),
+                AndEq(test, x, y) => i64::from(get(test) != 0 && get(x) == get(y)),
+                OrEq(test, x, y) => i64::from(get(test) != 0 || get(x) == get(y)),
+                LessIf(x, y, target) | LessUnless(x, y, target) => {
+                    let bit = get(x) < get(y);
+                    if bit == matches!(op, LessUnless(..)) {
+                        pc = target as usize;
+                    }
+                    i64::from(bit)
+                }
+                EqIf(x, y, target) | EqUnless(x, y, target) => {
+                    let bit = get(x) == get(y);
+                    if bit == matches!(op, EqUnless(..)) {
+                        pc = target as usize;
+                    }
+                    i64::from(bit)
+                }
+                EqBreak(x, y, installs) => {
+                    if get(x) == get(y) {
+                        return Some(Outcome::Break {
+                            iter,
+                            installs: installs as usize,
+                        });
+                    }
+                    0
+                }
                 ToFloat(x) => V::Small(get(x)).exact_real()?.to_bits() as i64,
                 Real(op, x, y) => {
                     let a = Kind::Real.unpack(get(x));
@@ -251,12 +288,11 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
     let mut inputs = Vec::new();
     let mut carried = Vec::new();
     let mut index = None;
+    let mut control = false;
     let mut code = Vec::with_capacity(n);
-    let mut labels = SmallVec::<[u16; 32]>::with_capacity(n + 1);
     // Plans have at most 384 definitions. Check offsets and counts too.
     let short = |x: usize| u16::try_from(x).ok();
     for (i, node) in plan.nodes.iter().enumerate() {
-        labels.push(short(code.len())?);
         let op = match node.op {
             Op::Constant(v) => {
                 initial[i] = v;
@@ -282,6 +318,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Repeat(x, true, back) => If(short(x)?, short(back + 1)?),
             Op::Repeat(x, false, back) => Unless(short(x)?, short(back + 1)?),
             Op::Back(header) => {
+                control = true;
                 let Op::Header(width) = plan.nodes.get(header)?.op else {
                     return None;
                 };
@@ -296,11 +333,17 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
             Op::Size(c) => Size(short(c)?),
             Op::Write(c, i, x) => Write(short(c)?, short(i)?, short(x)?),
             Op::Push(c, x) => Push(short(c)?, short(x)?),
-            Op::BreakIf(x, installs) => BreakIf(short(x)?, short(installs)?),
+            Op::BreakIf(x, installs) => {
+                control = true;
+                BreakIf(short(x)?, short(installs)?)
+            }
             Op::ToFloat(x) => ToFloat(short(x)?),
             Op::Not(x) => Not(short(x)?),
             Op::Require(x) => Require(short(x)?),
-            Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
+            Op::If(test, alt) => {
+                control = true;
+                If(short(test)?, short(alt + 1)?)
+            }
             Op::Else(end) => Jump(short(end + 1)?),
             Op::Phi(test, yes, no) => Phi(short(test)?, short(yes)?, short(no)?),
             Op::Stop {
@@ -326,13 +369,19 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
                 }
             }
         };
+        let op = if matches!(op, Phi(..))
+            && let Some(fused) = fuse::guarded(plan, &code, i, op)
+        {
+            code.truncate(code.len() - 3);
+            fused
+        } else {
+            op
+        };
         code.push((short(i)?, op));
     }
-    labels.push(short(code.len())?);
-    for (_, op) in &mut code {
-        if let If(_, target) | Unless(_, target) | Jump(target) | Back(_, _, target) = op {
-            *target = labels[*target as usize];
-        }
+    // Every Else belongs to an If and every Repeat has a Back.
+    if control {
+        fuse::resolve(plan, &mut code)?;
     }
     Some(Prepared {
         initial: initial.into_boxed_slice(),
