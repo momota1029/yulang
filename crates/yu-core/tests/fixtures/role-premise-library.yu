@@ -1,0 +1,8 @@
+our role secret 'a:
+    pub a.readout: int
+impl int: secret:
+    our x.readout = 7
+pub marker = 1
+pub inside(x: 'a) =
+    where 'a: secret
+    x.readout

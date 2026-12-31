@@ -526,3 +526,55 @@ say: result()
         p.fails(&["run", "main.yu"], hint);
     }
 }
+
+#[test]
+fn a_written_binding_premise_names_a_role_in_its_own_band() {
+    let p = Project::new();
+    let library = include_str!("../fixtures/role-premise-library.yu");
+    let source = "use realm/ops::marker as token\nour get(x: 'a) =\n    where 'a: secret\n    x.readout\nsay: get 1\n";
+    let start = source.find(": secret").unwrap() + 1;
+    let diagnostic = format!(
+        "main.yu:{start}..{}: Unknown(\"secret\")",
+        start + " secret".len()
+    );
+    for keyword in ["our ", "my ", ""] {
+        p.write(
+            "ops.yu",
+            &library.replacen("our role", &format!("{keyword}role"), 1),
+        );
+        for entry in [
+            source.to_owned(),
+            source.replace("x.readout", "8"),
+            source.replace("say: get 1", "say 11"),
+        ] {
+            p.write("main.yu", &entry);
+            for cmd in ["check", "run"] {
+                p.fails(&[cmd, "main.yu"], &diagnostic);
+            }
+        }
+        // Applying a public binding does not spell its private premise again.
+        p.write("main.yu", "use realm/ops::inside as call\nsay: call 1\n");
+        assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+    }
+    p.write("ops.yu", &library.replacen("our role", "pub role", 1));
+    p.write("main.yu", source);
+    assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+    p.write("main.yu", include_str!("../fixtures/role-premise-child.yu"));
+    assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+    p.write("main.yu", &source.replace("'a: secret", "'a: absent"));
+    p.fails(&["check", "main.yu"], "Unknown(\"absent\")");
+
+    // A same-spelled hidden int-only role cannot replace standard Display
+    // on bool, but the very same clause in the library still names its role.
+    let display = library.replace("secret", "Display");
+    let outside = source
+        .replace("secret", "Display")
+        .replace("x.readout", "8")
+        .replace("get 1", "get true");
+    p.write("ops.yu", &display);
+    p.write("main.yu", &outside);
+    assert_eq!(p.ok(&["run", "main.yu"]), "8\n");
+    let (_, same_band) = outside.split_once('\n').unwrap();
+    p.write("main.yu", &(display + same_band));
+    p.fails(&["run", "main.yu"], "Unknown(\"Display\")");
+}
