@@ -17,7 +17,15 @@ for case in cases:
                                 text=True, timeout=30)
         actual = (result.returncode, result.stdout, result.stderr)
         if "error" in case:
-            ok = result.returncode == 1 and not result.stdout and case["error"] in result.stderr
+            fragments = (case["error"],)
+            if case["label"] == "module-shadow-rejects-standard":
+                # The CLI run command reports a lowering failure with its
+                # detailed incompatible shapes; check exposes the cause.
+                detail = "type shape `opt` is not compatible with required shape `std::prelude::opt`"
+                fragments = (detail, "InconsistentTypes" if mode[0] == "check"
+                             else "compile error [yulang.lowering]")
+            ok = (result.returncode == 1 and not result.stdout
+                  and all(fragment in result.stderr for fragment in fragments))
         else:
             expected = ("".join(f"{k}: {v}\n" for k, v in case["types"].items())
                         if mode[0] == "check" else case["stdout"])
