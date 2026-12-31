@@ -2244,19 +2244,23 @@ def check_js_formula_text(root, tool):
 \[
 \text{open set}\qquad\text{開集合}
 \]
+\[
+x\text{ の閉包}\qquad\text{条件 の下で }y
+\]
 以上。""")
     yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
     yu = yu.replace("BODY", r"""本文。
 $$ frac(d,3(1+x))"-neighborhood" $$
 次の行。
 $$ "open set" wide "開集合" $$
+$$ x" の閉包" wide "条件 の下で "y $$
 以上。""")
     a, _, result = typeset(root, tool, yu, tex)
     check_export_rows(root, a)
     def origins(pdf):
         xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
         return [(c.get("c"), float(c.get("x"))) for c in ET.fromstring(xml).iter("char")
-                if c.get("c") in "nht開合"]
+                if c.get("c") in "nht開合の閉包条件下で"]
     ref = origins("original.pdf")
     for doc in ("native.pdf", "export.pdf"):
         actual = origins(doc)

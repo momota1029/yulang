@@ -163,10 +163,7 @@ impl Texts {
         if source.contains("infer(") || source.contains("class='infer'") {
             slots.push(("sc".to_owned(), 5));
         }
-        let mixed = !slides
-            && strings
-                .iter()
-                .any(|s| s.chars().any(japanese) && s.bytes().any(|c| c.is_ascii_alphanumeric()));
+        let mixed = !slides && strings.iter().any(|s| mixed_text(s));
         if needs_roman(source)
             || mixed
             || !slides
@@ -507,6 +504,12 @@ fn japanese(c: char) -> bool {
         | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{323af}')
 }
 
+// In \text{ とする} the space itself is Roman. It must not switch
+// the entire Japanese part from the class's zw to the larger text em.
+fn mixed_text(text: &str) -> bool {
+    text.chars().any(japanese) && text.bytes().any(|c| c.is_ascii_alphanumeric() || c == b' ')
+}
+
 // Split simple Japanese/Roman math text once per distinct literal. The
 // regular pool supplies the glyphs for each part, including optical Roman
 // sizes. Each descriptor records the inter-script gap and the face key.
@@ -518,8 +521,7 @@ fn mixed_literals(strings: &mut BTreeSet<String>, latin: &mut BTreeSet<String>) 
             entries.push(format!("js:{text}<kanji"));
             continue;
         }
-        if !text.chars().any(japanese)
-            || !text.bytes().any(|b| b.is_ascii_alphanumeric())
+        if !mixed_text(text)
             || !text.chars().all(|c| {
                 c.is_ascii_alphanumeric()
                     || matches!(c, ' ' | '-')
@@ -1014,10 +1016,18 @@ mod tests {
 
     #[test]
     fn mixed_formula_runs_keep_explicit_blanks_and_omit_a_second_gap() {
-        let mut strings = [" はBorelで ", "条件 A", "日本語", "text", "数式<test"]
-            .map(str::to_owned)
-            .into_iter()
-            .collect();
+        let mut strings = [
+            " はBorelで ",
+            "条件 A",
+            "日本語",
+            "text",
+            "数式<test",
+            " 条件 ",
+            "上 下",
+        ]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
         let mut latin = std::collections::BTreeSet::new();
         let runs = super::mixed_literals(&mut strings, &mut latin);
         assert_eq!(latin, [" ", " A", "Borel"].map(str::to_owned).into());
@@ -1025,6 +1035,8 @@ mod tests {
             runs,
             [
                 "js: はBorelで <0:rm: \t0:0:は\t250:rm:Borel\t250:0:で\t0:rm: ",
+                "js: 条件 <0:rm: \t0:0:条件\t0:rm: ",
+                "js:上 下<0:0:上\t0:rm: \t0:0:下",
                 "js:日本語<kanji",
                 "js:条件 A<0:0:条件\t0:rm: A",
             ]
