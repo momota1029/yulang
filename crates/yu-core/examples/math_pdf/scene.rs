@@ -1431,6 +1431,9 @@ impl Scene {
                     if let Some(class) = &article {
                         let start = p.byte_len();
                         class.text(p, &text, face, size, target.map(|to| to.paragraph));
+                        if op == "paren-ref" {
+                            p.boxed_reference_from(start);
+                        }
                         if part.separate_initial {
                             p.isolate_initial(start);
                         }

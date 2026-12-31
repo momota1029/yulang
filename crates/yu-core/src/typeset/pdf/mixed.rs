@@ -2065,7 +2065,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let color = runs.colors[..stop].last().map_or([0; 3], |&(_, c)| c);
                     let k = runs.owners[a];
                     let run = p.runs[k];
-                    let expansion = if p.in_fixed_label(run.start) {
+                    let expansion = if p.in_fixed_label(run.start) || run.boxed_reference() {
                         0
                     } else {
                         row.expansion

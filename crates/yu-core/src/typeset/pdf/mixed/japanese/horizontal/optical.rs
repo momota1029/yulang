@@ -81,7 +81,9 @@ impl Optics {
                     entry.right = f64::from(right) * scale;
                     entry.hyphen = f64::from(hyphen) * scale;
                 }
-                if mode.expansion && latin::expandable(face) {
+                // pdfTeX can see the last parenthesis inside an equation
+                // reference for protrusion, even though the box is packed.
+                if mode.expansion && latin::expandable(face) && !run.boxed_reference() {
                     entry.width = metrics[k].after.width;
                     sum += entry.width;
                 }

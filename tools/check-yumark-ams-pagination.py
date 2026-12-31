@@ -2938,6 +2938,24 @@ def check_compound_slashes(root, yulang):
     roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 176)
 
 
+def check_reference_expansion(root, yulang):
+    tex, yu = optical_article()
+    lead = "First fix the following equality.\n"
+    tex += lead
+    yu += lead + "\n"
+    # A tag box keeps its width. At 11 pt allowing the numbers to
+    # shrink puts 'at' on the preceding line in the second example.
+    tex += r"\begin{equation}x=y\tag{5.1}\label{bound}\end{equation}" + "\n"
+    yu += r'$$ x=y \tag("5.1") \label("bound") $$' + "\n\n"
+    for word in ("lower", "independent"):
+        text = (f"We apply the upper bound in LABEL and the {word} bound in LABEL "
+                "at each point of the interval. This proves the assertion.\n\n")
+        tex += text.replace("LABEL", r"\eqref{bound}")
+        yu += text.replace("LABEL", r"\paren_ref:bound;")
+    returned, _, _ = roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 142)
+    assert returned.count(r"\eqref{") == 4
+
+
 def check_ligature_breaks(root, yulang):
     # An unbroken word keeps its original ligatures. Near the right
     # margin the same ff/ffi can become f- followed by f or fi.
@@ -3839,7 +3857,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_compound_slashes,
+                     check_compound_slashes, check_reference_expansion,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:

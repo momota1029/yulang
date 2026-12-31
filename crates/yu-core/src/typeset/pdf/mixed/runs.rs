@@ -24,6 +24,7 @@ pub(super) enum TextForm {
     Ordinary,
     Typewriter,
     Emphasis,
+    BoxedReference,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,6 +41,10 @@ impl Run {
     pub(super) fn typewriter(&self) -> bool {
         self.form == TextForm::Typewriter
     }
+
+    pub(super) fn boxed_reference(&self) -> bool {
+        self.form == TextForm::BoxedReference
+    }
 }
 
 impl Paragraph {
@@ -52,6 +57,12 @@ impl Paragraph {
     /// Keep explicit emphasis separate from ordinary italic text.
     pub fn emphasis_from(&mut self, start: usize) {
         self.form_from(start, TextForm::Emphasis);
+    }
+
+    /// The tag produced by \eqref is packed before line adjustment.
+    /// Keep the original text and link ranges for selection.
+    pub fn boxed_reference_from(&mut self, start: usize) {
+        self.form_from(start, TextForm::BoxedReference);
     }
 
     fn form_from(&mut self, start: usize, form: TextForm) {
