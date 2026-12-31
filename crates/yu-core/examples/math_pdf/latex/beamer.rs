@@ -2,7 +2,7 @@
 //! equations, panels and the label index shared with the article writer.
 mod continuation;
 mod cover;
-pub(super) use continuation::size_command;
+pub(super) use continuation::{paragraph_text, size_command};
 mod exclusion;
 mod layout;
 mod placed;

@@ -4,36 +4,34 @@ use super::{Layout, Paper, Span, block, split, take_text};
 use std::fmt::Write;
 
 pub(in super::super) fn size_command(size: u16, base: u16) -> String {
-    let (small, foot, script, large) = match base {
-        8 => (7, 6, 5, 9),
-        9 => (8, 7, 6, 10),
-        10 => (9, 8, 7, 12),
-        12 => (11, 10, 8, 14),
-        _ => (10, 9, 8, 12),
+    // Invert the class size table. For example, 17pt is \Large at
+    // 12pt but \LARGE at 11pt.
+    let steps = match base {
+        8 => [5, 5, 6, 7, 8, 10, 11, 12, 14, 17],
+        9 => [5, 6, 7, 8, 9, 10, 11, 12, 14, 17],
+        10 => [5, 7, 8, 9, 10, 12, 14, 17, 21, 25],
+        12 => [6, 8, 10, 11, 12, 14, 17, 21, 25, 25],
+        _ => [6, 8, 9, 10, 11, 12, 14, 17, 21, 25],
     };
-    let cmd = if size == base {
-        "normalsize"
-    } else if size == small {
-        "small"
-    } else if size == foot {
-        "footnotesize"
-    } else if size == script {
-        "scriptsize"
-    } else if size == large {
-        "large"
-    } else if size == 14 {
-        "Large"
-    } else if size == 17 {
-        "LARGE"
-    } else if size == 5 || size == 6 {
-        "tiny"
-    } else {
-        return format!(
-            r"\fontsize{{{size}pt}}{{{:.1}pt}}\selectfont",
-            size as f32 * 1.2
-        );
-    };
-    format!("\\{cmd}")
+    let names = [
+        "tiny",
+        "scriptsize",
+        "footnotesize",
+        "small",
+        "normalsize",
+        "large",
+        "Large",
+        "LARGE",
+        "huge",
+        "Huge",
+    ];
+    if let Some(i) = steps.iter().position(|&n| n == size) {
+        return format!("\\{}", names[i]);
+    }
+    format!(
+        r"\fontsize{{{size}pt}}{{{:.1}pt}}\selectfont",
+        size as f32 * 1.2
+    )
 }
 
 // A ratio uses TeX's fixed-point precision. Emit the shortest decimal
@@ -143,6 +141,52 @@ fn display_line(paper: &mut Paper, line: &[Span]) -> Result<(), String> {
     )
     .unwrap();
     Ok(())
+}
+
+// Paragraph size sets the baseline skip. An inline declaration, such
+// as a smaller source after \hfill, must end before the paragraph does.
+// Keep adjacent text, references and math in the same TeX group.
+pub(in super::super) fn paragraph_text(
+    spans: &mut &[Span],
+    index: &mut super::super::Index,
+    current: u16,
+    base: u16,
+) -> super::Tex {
+    let mut out = String::new();
+    let mut active = current;
+    while let Some((first, mut tail)) = spans.split_first() {
+        // Explicit point sizes already carry a local fontsize declaration.
+        let size = match first.slide_style.filter(|_| first.points.is_none()) {
+            Some((n @ 1..=72, _)) => n as u16,
+            Some((0, _)) | None => current,
+            _ => return Err("invalid inline Beamer text size".into()),
+        };
+        let Some(part) = super::super::inline_run(first, &mut tail, index, Some((size, base)))?
+        else {
+            break;
+        };
+        if active != size {
+            if active != current {
+                out.push('}');
+            }
+            if size != current {
+                out.push('{');
+                out.push_str(&size_command(size, base));
+                out.push_str(if part.starts_with(char::is_whitespace) {
+                    "{}"
+                } else {
+                    " "
+                });
+            }
+            active = size;
+        }
+        super::super::push_inline(&mut out, first, tail, &part, index);
+        *spans = tail;
+    }
+    if active != current {
+        out.push('}');
+    }
+    Ok(out)
 }
 
 pub(super) fn write(
@@ -510,7 +554,7 @@ pub(super) fn write(
             }
             _ => {
                 let mut rest = body;
-                let text = take_text(&mut rest, &mut paper.index)?;
+                let text = paragraph_text(&mut rest, &mut paper.index, current, base)?;
                 if rest.len() == body.len() {
                     let text = block(paper, &body[..1])?;
                     writeln!(paper.body, "{}", text.trim()).unwrap();
