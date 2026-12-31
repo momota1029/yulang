@@ -746,9 +746,12 @@ pub(in super::super) fn layout(
         return None;
     }
     let pt = 72. / 72.27 / f64::from(scale);
-    let quad = if p.article_japanese.is_some() {
+    let ptex_slide = p.slide_format.is_some_and(|s| s.ptex);
+    let ptex_cell = ptex_slide && p.slide_cell.as_ref().is_some_and(|c| c.natural());
+    let format_skip = p.article_japanese.is_some() || ptex_slide;
+    let quad = if format_skip {
         // The format fixes \xkanjiskip at the initial 10pt size,
-        // before amsart selects the class's actual design.
+        // before amsart or Beamer selects the actual type size.
         9.6222 * pt
     } else {
         f64::from(p.composition.quad / scale)
@@ -1010,6 +1013,28 @@ pub(in super::super) fn layout(
             Content::Grid => return None,
         };
         let mut offset = class.offset();
+        if ptex_slide {
+            // The indentation box of a paragraph counts as a neighbor
+            // even with zero indent. A natural tabular cell has no such
+            // box. A color special at its edge restores that boundary.
+            if i == 0 && (!ptex_cell || p.colors.first().is_some_and(|c| c.0 == 0)) {
+                after.width -= f64::from(offset) * unit;
+                offset = 0.;
+            }
+            if ptex_cell
+                && item.text_range.end == p.text.len()
+                && p.colors.last().is_some_and(|c| c.1 != [0; 3])
+            {
+                // The source-level separator follows the color pop.
+                // The mark's outer bearing stays in the box.
+                after.width += unit
+                    * match class {
+                        Dot | Close => 0.5,
+                        Mid => 0.25,
+                        _ => 0.,
+                    };
+            }
+        }
         let cell = if mincho && class.japanese() {
             let ch = p.text[item.text_range.clone()].chars().next()?;
             let cell = mincho::Cell::new(ch);
@@ -1155,7 +1180,7 @@ pub(in super::super) fn layout(
             } else {
                 unit
             };
-            let ptex = article;
+            let ptex = article || ptex_slide;
             let (left, right) = if p.slide_format.is_some()
                 && class == Open
                 && i > 0
@@ -1213,7 +1238,7 @@ pub(in super::super) fn layout(
                     mincho::glue(prev_cell, cell, left, right, before_skip, after_skip, zw)
             {
                 glue
-            } else if article
+            } else if ptex
                 && let Some(boundary) = boundary(
                     left,
                     right,
@@ -1225,7 +1250,7 @@ pub(in super::super) fn layout(
                 )
             {
                 boundary
-            } else if p.article_japanese.is_some() {
+            } else if format_skip {
                 match (left, right) {
                     (Ja | Half | Dash, Latin | Object) | (Latin | Object, Ja | Half | Dash) => {
                         SpaceBox {

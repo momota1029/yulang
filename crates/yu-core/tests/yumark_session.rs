@@ -1004,6 +1004,71 @@ beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::ge
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn ptex_slides_keep_the_format_skip_and_the_bearings_at_box_edges() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my red = textcolor(255, 0, 0)
+beamer(theme="Boadilla", size=11, font=slide_font(japanese="ptex"), manuscript::get())
+
+...
+
+\frame[]:
+    \ref:goal;本\ref:goal;
+
+    （\ref:goal;）
+
+    \table[c]:
+        \row[0000000000]
+
+        \row[2（\ref:goal;）]
+
+        \row[\red[2（\ref:goal;）]]
+
+\frame[Answer]:
+    \slide_label("goal")
+
+    Done.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (revision, size, points) in [(1, "11", 10.95), (2, "9", 9.)] {
+                let source = SOURCE.replace("size=11", &format!("size={size}"));
+                let files = [(PathBuf::from("main.yu"), Some(Arc::from(source.as_str())))];
+                session.build(revision, files, false, None).unwrap();
+                let view = session
+                    .canvas(revision, 0..1, None, &mut Default::default())
+                    .unwrap();
+                let links = view["links"].as_array().unwrap();
+                assert_eq!(links.len(), 5);
+                let left = |i: usize| links[i]["left"].as_f64().unwrap();
+                let pt = 72. / 72.27;
+                let zw = points * pt * 0.962216;
+                let gap = left(1) - links[0]["right"].as_f64().unwrap();
+                assert!((gap - zw - 2. * 2.40555 * pt).abs() < 0.02, "{size}: {gap}");
+                assert!((left(2) - left(0) - zw).abs() < 0.02, "{size}: {links:?}");
+                // The color pop retains the outer half of the closing
+                // bracket. Centering translates the text by half that.
+                assert!(
+                    (left(3) - left(4) - zw / 4.).abs() < 0.02,
+                    "{size}: {links:?}"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_space_before_columns_moves_both_cells_and_the_next_paragraph_once() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*
