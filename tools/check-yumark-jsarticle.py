@@ -634,7 +634,7 @@ def check_opening_statement(root, tool):
     check_export_rows(root, a)
 
 
-def check_one_author(root, tool, date):
+def check_one_author(root, tool, date, cover=False):
     # jsclasses uses one [t] tabular for an author, including contact
     # details. Its depth forces lineskip to the next line's real ascent.
     tex = TEX.replace("@", "0").replace("BODY", r"""\title{講義}
@@ -652,10 +652,23 @@ def check_one_author(root, tool, date):
     \code("a@example.org")
 
 DATE本文。""".replace("DATE", ("\\date: " + date + "\n\n") if date else ""))
+    if cover:
+        tex = tex.replace("a4paper]", "a4paper,titlepage]")
+        yu = yu.replace("margin=25", "cover=true, margin=25")
     a, _, source = typeset(root, tool, yu, tex)
     if "\\author{著者\\\\\n  大学\\\\\n  \\texttt{a@example.org}}" not in source:
         raise ValueError(source)
     check_export_rows(root, a)
+    if "年" in date:
+        def date_positions(name):
+            xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+            return [float(c.get("x")) for c in ET.fromstring(xml).iter("char")
+                    if c.get("c") in "年月日"]
+        expected = date_positions("original.pdf")
+        actual = date_positions("native.pdf")
+        if len(expected) != 3 or len(actual) != 3 or any(
+                abs(x - y) > .05 for x, y in zip(actual, expected)):
+            raise ValueError((date, cover, expected, actual))
 
 
 def check_typewriter_kern(root, tool):
@@ -3580,9 +3593,11 @@ def main():
         check_typewriter_kern(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_opening_statement(Path(folder), str(Path(tool).resolve()))
-    for date in ["", "12月", "December"]:
+    for date in ["", "12月", "December", "2026年12月27日"]:
         with TemporaryDirectory() as folder:
             check_one_author(Path(folder), str(Path(tool).resolve()), date)
+    with TemporaryDirectory() as folder:
+        check_one_author(Path(folder), str(Path(tool).resolve()), "2026年12月27日", cover=True)
     with TemporaryDirectory() as folder:
         check_bibliography_margin(Path(folder), str(Path(tool).resolve()))
     for size, scale in [(11, 1.095), (12, 1.2)]:

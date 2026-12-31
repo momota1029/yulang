@@ -2388,6 +2388,15 @@ impl PageStyle {
             self.latin_size(self.em * 1.728) * 1.125
         } else if matches!(role, Section | Subsection) && factor > 1. {
             self.latin_size(self.em * factor) * 0.9791565
+        } else if role == Date && front.is_none() && self.xe == 0 && !self.modern && !self.bx_xe {
+            // jsclasses ends the paragraph *after* the \large group.
+            // pTeX therefore inserts normal xkanjiskip between digits
+            // and kanji. The titlepage version ends it inside the group.
+            if self.cover {
+                self.latin_size(self.em * factor) * 0.9791565
+            } else {
+                self.latin_size(self.em)
+            }
         } else if matches!(role, Title | Author | Date) {
             self.latin_size(self.em * factor)
         } else {

@@ -1012,11 +1012,11 @@ impl PageStyle {
                 // ascent of the next line. Older files use one Author
                 // paragraph per row, newer ones have explicit line breaks.
                 let multiline_author = before == Author
-                    && !self.cover
+                    && (!self.cover || role == Date)
                     && self.xe == 0
                     && i >= 2
                     && ps[rest[i - 2].paragraph].composition.role == Author;
-                if role == Date && multiline_author {
+                if role == Date && multiline_author && !self.cover {
                     v = em;
                 }
                 // \@maketitle ends with a centered block and 1.5em of
