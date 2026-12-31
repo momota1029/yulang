@@ -311,7 +311,7 @@ $\frac{a,b}{c}$ and $\frac{a,b}$ and $x^^2$ but $\frac{\frac{x}{y}}{z}$.";
     assert!(yu.contains(r#"\literal("1. Text")"#));
     // The comma belongs to the numerator. A missing denominator still
     // falls back as a unit and must not consume the next formula.
-    assert!(yu.contains(r#"$ frac(a","b,c) $"#));
+    assert!(yu.contains("$ frac(a comma b,c) $"), "{yu}");
     assert!(yu.contains(r#"\literal("$\\frac{a,b}$")"#));
     yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
     assert!(yu.contains(r#"\literal("$x^^2$")"#));

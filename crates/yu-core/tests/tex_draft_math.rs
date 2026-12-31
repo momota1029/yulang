@@ -1193,15 +1193,17 @@ $\arg; \id{x,y}+\dfrac{x,y}{z}+\begin{bmatrix}x&\vec v\\0&\frac{a,b}{c}\end{bmat
     );
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains(r#"op("arg");"#), "{yu}");
-    assert!(yu.contains(r#"id(x","y)"#), "{yu}");
-    assert!(yu.contains(r#"dfrac(x","y,z)"#), "{yu}");
-    assert!(yu.contains(r#"bmat(x,arrow(v); 0,frac(a","b,c))"#), "{yu}");
+    assert!(yu.contains("id(x comma y)"), "{yu}");
+    assert!(yu.contains("dfrac(x comma y,z)"), "{yu}");
+    assert!(yu.contains("bmat(x,arrow(v); 0,frac(a comma b,c))"), "{yu}");
     let export = render_latex(yu);
     assert!(
         export.contains(r"\begin{bmatrix}") && export.contains(r"\end{bmatrix}"),
         "{export}"
     );
     assert!(export.contains(r"\arg"), "{export}");
+    assert!(export.contains(r"\dfrac{x, y}{z}"), "{export}");
+    assert!(export.contains(r"\frac{a, b}{c}"), "{export}");
 }
 
 #[test]
