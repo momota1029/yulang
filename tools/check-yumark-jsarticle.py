@@ -332,6 +332,17 @@ $$ op("Var")(h^2) ≤ 4 bb(E)[h^2 fixed(|| ∇ h ||)_2^2] ≤ 4 bb(E)[h^2] ≤ 2
     compare_math_anchors(root, tool, yu, tex, ["終", "最"], .03)
 
 
+def check_script_runs(root, tool):
+    # A lone subscript cancels sigma's italic correction. A superscript
+    # keeps it. Both runs have several glyphs in the script-size font.
+    start = HEAD_LIST_TEX.split("上の結果")[0]
+    tex = (start + (r"添$\sigma_{a,i,n}$" * 5) + "下。\n\n"
+           + (r"添$\sigma^{a,i,n}$" * 5) + "上。\n\\end{document}\n")
+    yu = (HEAD_LIST_YU.split("上の結果")[0] + ("添$ sigma_(a,i,n) $" * 5)
+          + "下。\n\n" + ("添$ sigma^(a,i,n) $" * 5) + "上。\n")
+    compare_math_anchors(root, tool, yu, tex, ["下", "上"], .02)
+
+
 def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
     (root / "article.yu").write_text(yu, encoding="utf8")
     (root / "original.tex").write_text(tex, encoding="utf8")
@@ -4021,6 +4032,8 @@ def main():
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
     with TemporaryDirectory() as folder:
         check_js_colons(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_script_runs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_script_measure(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

@@ -373,12 +373,15 @@ def generate():
     yield "    Some(match c {"
     latin = []
     widths = {}
+    corrections = {}
 
     def advances(ch, font, index, sizes):
-        def advance(n):
-            w, _, _, italic = read_metrics(font + str(n))[0][index]
-            return w + italic
-        widths.setdefault(tuple(map(advance, sizes)), []).append(repr(ch))
+        metrics = [read_metrics(font + str(n))[0][index] for n in sizes]
+        advance = tuple(w + italic for w, _, _, italic in metrics)
+        widths.setdefault(advance, []).append(repr(ch))
+        correction = tuple(m[3] for m in metrics)
+        if any(correction):
+            corrections.setdefault(correction, []).append(repr(ch))
 
     names = lookup()
     for ch, (font, index) in sorted(names.items()):
@@ -443,6 +446,16 @@ def generate():
         yield f"        {' | '.join(chars)} => {list(values)},"
     yield "        _ => return None,"
     yield "    })"
+    yield "}"
+    yield ""
+    yield "// TeX removes the nucleus italic correction before a lone subscript."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) fn italic(c: char) -> [i32; 7] {"
+    yield "    match c {"
+    for values, chars in corrections.items():
+        yield f"        {' | '.join(chars)} => {list(values)},"
+    yield "        _ => [0; 7],"
+    yield "    }"
     yield "}"
 
 
