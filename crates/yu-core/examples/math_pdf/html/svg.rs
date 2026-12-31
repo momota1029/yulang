@@ -6,7 +6,7 @@ use super::super::{
     fonts,
     measure::{self, Table},
     outline::Path,
-    scene::{Mark, Scene, Slots},
+    scene::{Cluster, Mark, Scene, Slots},
     texts::Texts,
 };
 use glyphs::{Faces, Glyphs, Key};
@@ -220,6 +220,12 @@ fn paint(
             match mark {
                 Mark::Path(_) | Mark::Label(_) | Mark::Image(_) | Mark::Rectangle(..) => {
                     unreachable!("formula boxes have no drawings")
+                }
+                Mark::Glyph(_, _, _, cluster @ Cluster::Bars {height, weight, ..}) => {
+                    let top = y-height as f32/2.;
+                    for x in cluster.positions(x, 1.) {
+                        write!(image.marks,"<path stroke='currentColor' stroke-width='{weight}' d='M{x} {top}v{height}'/>").unwrap();
+                    }
                 }
                 Mark::Glyph(_, slot, size, cluster) => {
                     for x in cluster.positions(x, 1.) {

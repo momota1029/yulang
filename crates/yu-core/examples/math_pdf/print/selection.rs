@@ -1,6 +1,6 @@
 //! Text selection uses the clusters sent to the PDF, including generated
 //! numbers. A source span may be absent or name an entire command.
-use super::super::scene::Mark;
+use super::super::scene::{Cluster, Mark};
 use super::{Draw, Edition, KrillaGlyph};
 
 #[derive(PartialEq, serde::Serialize)]
@@ -98,7 +98,17 @@ impl Edition {
                             Mark::Glyph(f, i, n, cluster) => {
                                 let g = self.tables[f].glyphs[i];
                                 let em = n as f32 * scale;
-                                let advance = em * g.advance + 2. * cluster.step() * scale;
+                                // Keep tall delimiters on the math baseline
+                                // for copying and searching.
+                                let (x, y, advance) = if let Cluster::Bars { .. } = cluster {
+                                    (
+                                        x - 0.5 * em * g.advance,
+                                        y + 0.25 * em,
+                                        em * g.advance + cluster.step() * scale,
+                                    )
+                                } else {
+                                    (x, y, em * g.advance + 2. * cluster.step() * scale)
+                                };
                                 layer.push(
                                     x,
                                     y,

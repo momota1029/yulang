@@ -5,7 +5,7 @@ use super::{
     flow::images::Images,
     measure::Table,
     painter::fit_image,
-    scene::{Mark, Scene},
+    scene::{Cluster, Mark, Scene},
     texts::Texts,
 };
 use krilla::{Data, geom::Point, text::KrillaGlyph};
@@ -205,6 +205,13 @@ impl Page for Slide<'_> {
                         n as f32 * scale,
                         ink,
                     )
+                }
+                Mark::Glyph(_, _, _, cluster @ Cluster::Bars { height, weight, .. }) => {
+                    for x in cluster.positions(x, scale) {
+                        let start = Point::from_xy(x, y - height as f32 * scale / 2.);
+                        object.stroke(start, [0, height], i32::from(weight), scale, ink);
+                    }
+                    Ok(())
                 }
                 Mark::Glyph(f, i, n, cluster) => {
                     let glyph = deck.tables[f].glyphs[i];

@@ -1323,9 +1323,19 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
         else if symbol == "|": [401,354,343,333] else if symbol == "‖": [647,590,571,556]
         else: [770,708,685,667]
     my width = scaled size advances[design]
-    my slot = find_slot symbol
-    my b = recenter(axis, stretch(f,size,slot,total-scaled(size,12)))
-    place_fence b width total axis
+    if bar:
+        // CMEX vextendsingle and vextenddouble keep their stem weight
+        // and centre spacing as the number of 0.6em pieces grows.
+        my weight = scaled size [51,48,45,43][design]
+        my step = if symbol == "|": 0 else: scaled size [245,235,227,222][design]
+        my command = "bars " + at f.slot (find_slot "|") size + " " + at total weight step
+        my glyph = drawing::store command
+        my id = drawing::store: "shift " + at glyph (half(width-step)) (0-axis)
+        box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
+    else:
+        my slot = find_slot symbol
+        my b = recenter(axis, stretch(f,size,slot,total-scaled(size,12)))
+        place_fence b width total axis
 my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     my em = extension_em f size
     // A tall CMEX fence can have an assembly, a finite series

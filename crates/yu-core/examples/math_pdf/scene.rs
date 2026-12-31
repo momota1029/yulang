@@ -74,12 +74,18 @@ impl FontSizes {
     }
 }
 
-/// The glyphs in a mathematical ellipsis share a single source character.
+/// A mathematical ellipsis or extensible norm has one source character.
 /// The step is measured in the same units as positions in the formula box.
 #[derive(Clone, Copy)]
 pub enum Cluster {
     Single,
     Ellipsis(char, u16),
+    /// The position is the centre of the first stem on the math axis.
+    Bars {
+        height: i32,
+        weight: u16,
+        step: u16,
+    },
 }
 
 impl Cluster {
@@ -87,18 +93,21 @@ impl Cluster {
         match self {
             Self::Single => 1,
             Self::Ellipsis(..) => 3,
+            Self::Bars { step, .. } => 1 + usize::from(step != 0),
         }
     }
     pub fn symbol(self, original: char) -> char {
         match self {
             Self::Single => original,
             Self::Ellipsis(c, _) => c,
+            Self::Bars { step: 0, .. } => '|',
+            Self::Bars { .. } => '‖',
         }
     }
     pub fn step(self) -> f32 {
         match self {
             Self::Single => 0.,
-            Self::Ellipsis(_, step) => f32::from(step),
+            Self::Ellipsis(_, step) | Self::Bars { step, .. } => f32::from(step),
         }
     }
     pub fn positions(self, x: f32, scale: f32) -> impl Iterator<Item = f32> {
@@ -1920,7 +1929,7 @@ impl Scene {
                             .saturating_add(self.nodes[b.id].leaves),
                     }
                 }
-                "glyph" | "sized" | "ldots" | "cdots" => {
+                "glyph" | "sized" | "ldots" | "cdots" | "bars" => {
                     let face = index(number()?)?;
                     let slot = index(number()?)?;
                     let size = if op != "glyph" {
@@ -1940,6 +1949,23 @@ impl Scene {
                             .filter(|n| *n > 0)
                             .ok_or("invalid ellipsis step")?;
                         Cluster::Ellipsis(if op == "ldots" { '…' } else { '⋯' }, step)
+                    } else if op == "bars" {
+                        let height = number()?;
+                        let weight = u16::try_from(number()?).map_err(|_| "invalid bar width")?;
+                        let step = u16::try_from(number()?).map_err(|_| "invalid bar step")?;
+                        if height < i32::from(size)
+                            || weight == 0
+                            || weight >= size
+                            || step >= size
+                            || step != 0 && step <= weight
+                        {
+                            return Err("invalid vertical bars");
+                        }
+                        Cluster::Bars {
+                            height,
+                            weight,
+                            step,
+                        }
                     } else {
                         Cluster::Single
                     };
@@ -2387,17 +2413,56 @@ mod tests {
         assert_eq!(at, [(-1., 5.), (0., 7.)]);
     }
 
+    struct TestGlyph;
+
+    impl Slots for TestGlyph {
+        fn measured(&self, face: usize, slot: usize) -> bool {
+            face == 0 && slot == 1
+        }
+        fn glyph_count(&self, _: usize) -> Option<usize> {
+            None
+        }
+    }
+
+    #[test]
+    fn an_extensible_bar_charges_each_stem_and_preserves_one_character() {
+        for args in [
+            "1000 -1 0",
+            "1000 44 -1",
+            "2400 44 43",
+            "-100 40 0",
+            "2400 0 0",
+            "2400 43 1000",
+        ] {
+            assert!(
+                Scene::default()
+                    .push(&format!("bars 0 1 1000 {args}"), &TestGlyph, 2)
+                    .is_err()
+            );
+        }
+        for (step, symbol, count) in [(0, '|', 1), (222, '‖', 2)] {
+            let mut scene = Scene::default();
+            scene
+                .push(&format!("bars 0 1 1000 3600 43 {step}"), &TestGlyph, count)
+                .unwrap();
+            scene.push("put 0 167 -250", &TestGlyph, count).unwrap();
+            assert_eq!(scene.leaves, count);
+            scene.visit(|x, y, m, _| {
+                let Mark::Glyph(0, 1, 1000, cluster) = m else {
+                    panic!()
+                };
+                assert_eq!(cluster.symbol('|'), symbol);
+                assert_eq!(y, -250.);
+                assert_eq!(
+                    cluster.positions(x as f32, 1.).last(),
+                    Some(167. + step as f32)
+                );
+            });
+        }
+    }
+
     #[test]
     fn ellipsis_keeps_one_character_but_charges_three_glyphs() {
-        struct Dots;
-        impl Slots for Dots {
-            fn measured(&self, face: usize, slot: usize) -> bool {
-                face == 0 && slot == 1
-            }
-            fn glyph_count(&self, _: usize) -> Option<usize> {
-                None
-            }
-        }
         for (op, symbol) in [("ldots", '…'), ("cdots", '⋯')] {
             let mut scene = Scene::default();
             for args in [
@@ -2407,10 +2472,12 @@ mod tests {
                 "0 1 1000 0",
                 "0 1 1000 65536",
             ] {
-                assert!(scene.push(&format!("{op} {args}"), &Dots, 3).is_err());
+                assert!(scene.push(&format!("{op} {args}"), &TestGlyph, 3).is_err());
             }
-            scene.push(&format!("{op} 0 1 700 237"), &Dots, 3).unwrap();
-            scene.push("put 0 5 10", &Dots, 3).unwrap();
+            scene
+                .push(&format!("{op} 0 1 700 237"), &TestGlyph, 3)
+                .unwrap();
+            scene.push("put 0 5 10", &TestGlyph, 3).unwrap();
             assert_eq!(scene.leaves, 3);
             let mut text = String::new();
             scene.visit(|x, _, mark, _| {
@@ -2425,7 +2492,7 @@ mod tests {
             });
             assert_eq!(text, symbol.to_string());
             assert_eq!(
-                scene.push("put 0 5 10", &Dots, 5),
+                scene.push("put 0 5 10", &TestGlyph, 5),
                 Err("too many visible marks")
             );
         }

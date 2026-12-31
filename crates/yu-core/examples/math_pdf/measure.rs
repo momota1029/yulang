@@ -61,6 +61,9 @@ mod tex_metrics;
 
 pub struct Table {
     pub script: Option<script::ScriptFace>,
+    /// The ink of the text-size vertical bar, in em units. Its outline
+    /// also supplies a selectable stem for CMEX extensible delimiters.
+    pub bar_bounds: Option<[f32; 4]>,
     constants: [i32; 6],
     extra: Vec<i32>,
     pub glyphs: Vec<Glyph>,
@@ -584,6 +587,11 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
     }
     Ok(Table {
         script: None,
+        bar_bounds: face
+            .glyph_index('|')
+            .and_then(|id| face.glyph_bounding_box(id))
+            .filter(|b| b.x_max > b.x_min && b.y_max > b.y_min)
+            .map(|b| [b.x_min, b.y_min, b.x_max, b.y_max].map(|v| f32::from(v) / em as f32)),
         constants: fraction,
         extra,
         glyphs,

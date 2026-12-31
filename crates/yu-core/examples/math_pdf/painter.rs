@@ -149,17 +149,52 @@ impl Painter<'_> {
                 };
                 // A common text range makes the three glyphs a single
                 // ActualText span, so searching and copying keep … or ⋯.
+                let mut stem = None;
                 let glyphs: &[KrillaGlyph] = match cluster {
                     Cluster::Single => &[glyph(g.advance)],
                     Cluster::Ellipsis(..) => {
                         let step = cluster.step() / f32::from(size);
                         &[glyph(step), glyph(step), glyph(g.advance)]
                     }
+                    Cluster::Bars {
+                        height,
+                        weight,
+                        step,
+                    } => {
+                        let Some([l, b, r, t]) = self.tables[f].bar_bounds else {
+                            return false;
+                        };
+                        if g.symbol != '|' {
+                            return false;
+                        }
+                        let em = f32::from(size);
+                        let sx = f32::from(weight) / (r - l);
+                        let sy = height as f32 / (t - b);
+                        stem = Some(krilla::geom::Transform::from_row(
+                            sx / em,
+                            0.,
+                            0.,
+                            sy / em,
+                            x - 0.5 * (l + r) * sx * scale,
+                            y + 0.5 * (b + t) * sy * scale,
+                        ));
+                        if step == 0 {
+                            &[glyph(g.advance)]
+                        } else {
+                            &[glyph(f32::from(step) / sx), glyph(g.advance)]
+                        }
+                    }
                 };
                 surface.set_stroke(None);
                 surface.set_fill(Some(fill(ink)));
+                let origin = if let Some(matrix) = &stem {
+                    surface.push_transform(matrix);
+                    Point::from_xy(0., 0.)
+                } else {
+                    Point::from_xy(x, y)
+                };
                 surface.draw_glyphs(
-                    Point::from_xy(x, y),
+                    origin,
                     glyphs,
                     self.tables[f]
                         .script_at(i)
@@ -169,6 +204,9 @@ impl Painter<'_> {
                     size as f32 * scale,
                     g.outline,
                 );
+                if stem.is_some() {
+                    surface.pop();
+                }
             }
             Mark::Stroke(dx, dy, width) => {
                 surface.set_fill(None);

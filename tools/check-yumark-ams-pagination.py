@@ -2869,6 +2869,50 @@ amsart(size=SIZE, microtype=true, manuscript::get())
     roundtrip_positions(root, yulang, tex, yu, 390)
 
 
+def check_extension_ink(root, double):
+    # Each CMEX10 extension piece is .6 em tall. Sample the middle
+    # of each piece separately, including both stems of a norm. Counting
+    # coverage rather than black pixels includes antialiased stroke edges.
+    xml = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", "ref.pdf", "1")
+    glyph = "vextenddouble" if double else "vextendsingle"
+    lines = []
+    scale = 8
+    for text in ET.fromstring(xml).iter("fill_text"):
+        a, b, c, d, e, f = map(float, text.get("transform").split())
+        for span in text.iter("span"):
+            em = float(span.get("trm").split()[0])
+            for g in span.findall("g"):
+                if g.get("glyph") != glyph:
+                    continue
+                x, y = float(g.get("x")), float(g.get("y")) - .3 * em
+                for shift in ([.1665, .3885] if double else [.1665]):
+                    u = x + shift * em
+                    lines.append((scale * (a*u + c*y + e), scale * (b*u + d*y + f)))
+    if len(lines) < 8:
+        raise ValueError((glyph, lines))
+
+    def widths(name):
+        gray = run(root, "mutool", "draw", "-q", "-r", str(72*scale), "-F", "pgm", "-o", "-", name, "1")
+        header = re.match(rb"P5\s+(\d+)\s+\d+\s+255\s", gray)
+        if not header:
+            raise ValueError("expected a grayscale PGM")
+        width = int(header[1])
+        result = []
+        for x, y in lines:
+            start = header.end() + int(y)*width + round(x)
+            values = [255-c for c in gray[start-scale:start+scale]]
+            mass = sum(values)
+            if not mass:
+                raise ValueError((name, x, y, "missing stem"))
+            center = sum((i+.5-scale)*v for i,v in enumerate(values))/(scale*mass)
+            result.append((mass/(255*scale), center))
+        return result
+
+    for (w,x), (v,u) in zip(widths("ref.pdf"), widths("article.pdf")):
+        if abs(w-v) > .07 or abs(x-u) > .13:
+            raise ValueError((glyph, w, v, x, u))
+
+
 def check_middle_bars(root, yulang, size=11):
     # Neither side of \middle has the automatic spacing of \mid.
     # The tallest operand sets the required size even across two bars.
@@ -2915,6 +2959,7 @@ This identity completes the comparison.
     assert returned.count(r"\middle|") == 7
     assert r"\mid " in returned and r"\Bigm|" in returned
     assert r"\right\}_{i}" in returned
+    check_extension_ink(root, False)
 
 
 def check_scalable_norms(root, yulang, size=11):
@@ -2963,6 +3008,10 @@ The last pair has a fixed height.
     assert returned.count(r"\left\|") == returned.count(r"\right\|") == 9
     assert returned.count(r"\lVert") == returned.count(r"\rVert") == 4
     assert r"\right\|_{(d)}" in returned
+    check_extension_ink(root, True)
+    text = run(root, "mutool", "draw", "-q", "-F", "txt", "-o", "-", "article.pdf", "1").decode()
+    if text.count("‖") != 26:
+        raise ValueError(("a norm must copy as two double bars", text))
 
 
 def check_ams_ties(root, yulang):

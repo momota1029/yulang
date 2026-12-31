@@ -4,7 +4,7 @@ use super::outline::Path;
 use super::{
     measure::Table,
     print::{Faces, Pages},
-    scene::{Mark, Scene},
+    scene::{Cluster, Mark, Scene},
     texts::Texts,
 };
 use krilla::{
@@ -326,6 +326,20 @@ impl Page for Sheets<'_> {
                         n as f32 * s,
                         ink,
                     );
+                }
+                Mark::Glyph(_, _, _, cluster @ Cluster::Bars { height, weight, .. }) => {
+                    let h = height as f32 * s;
+                    for x in cluster.positions(x, s) {
+                        self.items.push(Item::Stroke(
+                            -1,
+                            x,
+                            y - h / 2.,
+                            0.,
+                            h,
+                            f32::from(weight) * s,
+                            ink,
+                        ));
+                    }
                 }
                 Mark::Glyph(f, i, n, cluster) => {
                     let glyph = key(
