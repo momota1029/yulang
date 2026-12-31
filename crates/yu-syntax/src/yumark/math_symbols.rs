@@ -209,7 +209,7 @@ pub fn yumark_math_symbol(name: &str) -> Option<char> {
         "dotless.i" => 'ı',
         "dotless.j" => 'ȷ',
         "dots.down" => '⋱',
-        "dots.h" => '…',
+        "dots" | "dots.h" => '…',
         "dots.h.c" => '⋯',
         "dots.v" => '⋮',
         "ell" => 'ℓ',

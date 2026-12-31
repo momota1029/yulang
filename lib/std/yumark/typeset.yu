@@ -2375,6 +2375,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mrow class='sans'" -> "mrow"
             "mrow class='infer'" -> "mrow"
             "mo class='varnothing'" -> "mo"
+            "mo class='dots'" -> "mo"
             "mtable class='premises'" -> "mtable"
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
@@ -2716,10 +2717,10 @@ my sans_pair(f: metrics, p: frame, words: list str, i, inherit) =
             my italic = metric f size: glyph_index(f,a.slot)+3
             my k = box {id:a.id,width:maximum(0,a.width-italic+kern),up:a.up,down:a.down,slot:a.slot}
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
-// amsmath's \extrap@ adds a thin space after \cdots before punctuation,
-// a right delimiter or the closing inline dollar. In a script the next
-// TeX token can instead be a closing brace, which adds nothing.
-my cdots_tail(words: list str, start, level) =
+// amsmath adds a thin space before a right delimiter or closing inline
+// dollar for \dots, and also before punctuation for \cdots. In a script
+// the next TeX token can instead be a closing brace, which adds nothing.
+my dots_tail(words: list str, start, level, punct) =
     my count = builtin::length words
     my $at = start
     for i in start..<count:
@@ -2728,10 +2729,26 @@ my cdots_tail(words: list str, start, level) =
     if not ($at < count): level == 1
     else:
         my (found, tag, text) = builtin::str_partition words[$at] ">"
-        found and (tag == "mo" or tag.starts_with "mo ") and text == any [",",";",".",")","]","}","⟩","⌉","⌋"]
+        found and (tag == "mo" or tag.starts_with "mo ") and
+            (text == any [")","]","}","⟩","⌉","⌋"] or (punct and text == any [",",";","."]))
+// Upper-first scripts arrive as msub(msup(base, upper), lower).
+my script_base(words: list str, i: int, count: int) =
+    if i+1 < count and words[i] == "msub>" and words[i+1] == "msup>": i+2 else: i+1
+my integral_after(words: list str, i) =
+    my count = builtin::length words
+    my base = if i < count and words[i] == any ["msub>","msup>","msubsup>"]: script_base words i count else: i
+    base < count and words[base] == any ["mo>∫","mo>∮","mo>∬","mo>∭","mo>⨌"]
 my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
     if not f.tex: p
-    else if p.mark == "⋯" and p.atom == "inner" and cdots_tail words (i+2) p.level:
+    // \dotsi starts one thin space to the left of ordinary \cdots.
+    else if p.mark == "⋯" and words[i] == "mo class='dots'>⋯" and integral_after words (i+2):
+        my a = p.a
+        my thin = std::int::div(math_quad f p.level + 3, 6)
+        my id = drawing::store: "shift " + at a.id (0-thin) 0
+        my k = box {id:id,width:a.width-thin,up:a.up,down:a.down,slot:(-1)}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    else if p.atom == "inner" and (p.mark == "⋯" or words[i] == "mo class='dots'>…")
+        and dots_tail words (i+2) p.level (p.mark == "⋯"):
         my a = p.a
         my thin = std::int::div(math_quad f p.level + 3, 6)
         my k = box {id:a.id,width:a.width+thin,up:a.up,down:a.down,slot:a.slot}
@@ -2842,9 +2859,6 @@ my group_close(word: str, inline: bool) = case word:
     "mo>(" -> if inline: "mo>)" else: ""
     "mo>[" -> if inline: "mo>]" else: ""
     _ -> ""
-// Upper-first scripts arrive as msub(msup(base, upper), lower).
-my script_base(words: list str, i: int, count: int) =
-    if i+1 < count and words[i] == "msub>" and words[i+1] == "msup>": i+2 else: i+1
 // The inner pair of F((n-1)t,2t) is part of the same inline list.
 // Its two medium skips can shrink or stretch just as in F(n-1).
 // Only flatten ordinary, matched delimiters around short material.

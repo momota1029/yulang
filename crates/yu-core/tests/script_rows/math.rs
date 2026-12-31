@@ -175,6 +175,18 @@ fn amsmath_arrows_and_argument_punctuation_keep_their_math_roles() {
 }
 
 #[test]
+fn dots_follow_the_next_operator_but_explicit_dots_keep_their_height() {
+    let ml = output(r#"say ('$x + dots , n dots + z, dots times y, dots >= x, dots$).mathml"#);
+    assert_eq!(ml.matches("<mo class='dots'>…</mo>").count(), 2, "{ml}");
+    assert_eq!(ml.matches("<mo class='dots'>⋯</mo>").count(), 3, "{ml}");
+    let ml = output(r#"say ('$x + dots.h + y, dots.h.c ,z$).mathml"#);
+    assert!(
+        ml.contains("<mo>…</mo>") && ml.contains("<mo>⋯</mo>"),
+        "{ml}"
+    );
+}
+
+#[test]
 fn math_number_sign_and_text_number_sign_are_distinct() {
     let ml = output(r##"say ('$hash T "#"$).mathml"##);
     assert!(ml.contains("<mo>#</mo><mi>T</mi>"), "{ml}");

@@ -360,6 +360,11 @@ Write `$ hash T $` for the number sign in `\#T`.
 It uses the upright math font even in an italic theorem.
 Quoted `"#"` keeps the surrounding text font.
 
+Write `$ 1,2,dots $` or `$ a+dots+b $` to let the next symbol choose the height of the dots.
+The second example uses centered dots before the plus sign.
+TeX export preserves `\dots` so editing the next symbol in TeX also changes the result.
+Use `dots.h` for `\ldots` and `dots.h.c` for `\cdots` to choose the height explicitly.
+
 With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 `overbrace` leave 0.7ex between the expression and the brace and 0.5ex
 outside it. The default is 3pt on each side. TeX export loads `mathtools`

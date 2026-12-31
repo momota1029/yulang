@@ -1,6 +1,16 @@
 use super::formula;
 
 #[test]
+fn only_automatic_ellipses_follow_the_next_operator() {
+    for (glyph, explicit) in [("…", r"\ldots"), ("⋯", r"\cdots")] {
+        let marked = format!("<mo class='dots'>{glyph}</mo>");
+        assert_eq!(formula(&marked).unwrap(), r"\dots");
+        assert_eq!(formula(&format!("<mo>{glyph}</mo>")).unwrap(), explicit);
+    }
+    assert!(formula("<mo class='dots'>+</mo>").is_err());
+}
+
+#[test]
 fn amsmath_implications_are_distinct_from_long_relation_arrows() {
     for (arrow, ams, plain) in [
         ("⟺", r"\iff", r"\Longleftrightarrow"),

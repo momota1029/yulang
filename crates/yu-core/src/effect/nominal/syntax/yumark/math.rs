@@ -22,6 +22,34 @@ fn relation(s: &str) -> Option<&str> {
     })
 }
 
+// Like amsmath's \mdots@, look at the following operator, not the
+// preceding one. Preserve the automatic spelling even when its current
+// glyph is identical to an explicit \ldots or \cdots.
+fn centered_dots(next: &str) -> bool {
+    match next {
+        "bot" => return false, // \bot and \perp share a glyph.
+        "mid" | "sum" | "product" | "integral" | "mapsto" => return true,
+        _ => {}
+    }
+    let next = relation(next).unwrap_or(next);
+    let symbol = yumark_math_symbol(next).or_else(|| {
+        let mut chars = next.chars();
+        let c = chars.next()?;
+        chars.next().is_none().then_some(c)
+    });
+    // These are the tokens for which amsmath selects \dotsb@ or
+    // \dotsi with the spellings used by the TeX writer. Macro lookahead
+    // differs from relation spacing (e.g. \notin and \coloneqq).
+    const CENTER: &str = concat!(
+        "+-*−×⋅±∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳†‡⊛⨿",
+        "=<>:≤≥∈∣⊥∥≈∼≡≃≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≐⊄⊅≢∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊩⊬",
+        "⋐⋑≰≱≇≁≄≉≮≯⋠⋡⊀⊁≶≷≒⊵⊴∤∦∵∴◀▶",
+        "→⇒←↔⇔⇐⟶⟵⟷⟺⟹⟸↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉↦⟼⇝↛⇍⇏⇎↗↘↖↙↾↿⇂⇃",
+        "∑∏∐⋃⋂⨁⨂⨀⋁⋀⨄⨆⨌∭∮∫∬",
+    );
+    symbol.is_some_and(|c| CENTER.contains(c))
+}
+
 type Item = NodeOrToken<Node, SyntaxToken>;
 type Check<T> = Result<T, Diagnostic>;
 pub(in super::super) enum Part {
@@ -571,6 +599,13 @@ impl Output {
         while !xs.is_empty() {
             let offset = items.len() - xs.len();
             let mut left = Factor::read(n, &mut xs)?;
+            if matches!(left.base, Primary::Symbol("dots"))
+                && left.first.is_none()
+                && centered_dots(symbol_at(xs))
+            {
+                self.push("<mo class='dots'>⋯</mo>");
+                continue;
+            }
             // In || dot ||_p both literal bars are ordinary operands.
             // Keep the closing one as the nucleus of its own script.
             // In lr(|| dot ||) the author explicitly asked for fences.
@@ -1042,6 +1077,10 @@ impl Output {
             "sum" => ("mo", "∑"),
             "product" => ("mo", "∏"),
             "integral" => ("mo", "∫"),
+            "dots" => {
+                self.push("<mo class='dots'>…</mo>");
+                return Ok(());
+            }
             "emptyset.alt" => {
                 self.push("<mo class='varnothing'>∅</mo>");
                 return Ok(());

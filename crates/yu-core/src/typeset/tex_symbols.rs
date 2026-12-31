@@ -237,6 +237,7 @@ pub(crate) fn atom(name: &str) -> Option<&'static str> {
         "bigcup" => "⋃",
         "bigcap" => "⋂",
         "ell" => "ℓ",
+        "dots" => "dots",
         "ldots" | "dotsc" | "dotso" => "…",
         "cdots" | "dotsb" | "dotsm" | "dotsi" => "⋯",
         "vdots" => "⋮",

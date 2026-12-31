@@ -336,6 +336,8 @@ fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
             r#"integral_0^1 op("log")(x)op("sin")x"#,
         ),
         (r"\ell_1,\ldots,\ell_n", "ℓ_1,…,ℓ_n"),
+        (r"\ell_1,\dots,\ell_n", "ℓ_1,dots,ℓ_n"),
+        (r"1+\dots+n", "1+dots+n"),
         (r"\lVert x-\lvert y\rvert\rVert", "lr(|| x-abs(y) ||)"),
         (r"\left\langle x,y\right\rangle", "lr(⟨x,y⟩)"),
         (r"\left|x\right|", "abs(x)"),

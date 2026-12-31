@@ -660,6 +660,23 @@ def check_ellipsis(root, yulang, size):
         # A later period and multiplication dot must still be searchable.
         (r"x.y\quad x\cdot y", "x.y quad x dot y"),
     ]
+    # With \dots the last token alone does not determine the spacing.
+    # A comma selects low dots without a trailing thin space.
+    automatic = [
+        (r"1,2,\dots", "1,2,dots", "…"),
+        (r"1,\dots,n", "1,dots,n", "…"),
+        (r"(a,\dots)", "(a,dots)", "…"),
+        (r"a+\dots+b", "a+dots+b", "⋯"),
+        (r"a\dots=b", "a dots=b", "⋯"),
+        (r"a\dots\sum b", "a dots sum b", "⋯"),
+        (r"a\dots\int b", "a dots integral b", "⋯"),
+        (r"a\dots\int_0^1 b", "a dots integral_0^1 b", "⋯"),
+        (r"a\dots\bot", "a dots bot", "…"),
+        (r"a\dots\perp b", "a dots perp b", "⋯"),
+        (r"a_{i,\dots}", "a_(i,dots)", "…"),
+    ]
+    cases.extend((source, yu) for source, yu, _ in automatic)
+    cases.extend([(r"\#T", "hash T"), (r"X_{\#T}", "X_(hash T)")])
     tex = rf"\documentclass[{size}pt]{{amsart}}" + "\n\\begin{document}\n"
     yu = """use std::mark::format::*
 use std::mark::typeset::*
@@ -682,7 +699,8 @@ use std::mark::ams::article::*
         if name == "article.pdf":
             actual = "".join(ch.get("c") for ch in chars)
             for cmd, symbol in [(r"\ldots", "…"), (r"\cdots", "⋯")]:
-                if actual.count(symbol) != tex.count(cmd):
+                expected = tex.count(cmd) + sum(glyph == symbol for _, _, glyph in automatic)
+                if actual.count(symbol) != expected:
                     raise ValueError((size, name, "ellipsis text", symbol, actual))
             if actual.count("⋅") != 1 or actual.count(".") != len(cases) + 1:
                 raise ValueError((size, name, "dot text", actual))
