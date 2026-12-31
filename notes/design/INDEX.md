@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [本体の制約を一度ずつ扱うための条件](2026-12-31-main-inference.md) — Draft。通常の型検査での選択順、制約の解法と具体化の境界。
 - [選択のための仮検査で何を共有できるか](2026-12-31-probe-sharing.md) — Draft。受け手の下限、複数の追加辺の再生、値の検査と巻き戻し。
 - [変数の和と検査順を必要な形で読む](2026-12-31-inference-sets.md) — Draft。変数集合の列挙、派生結果を経由する入力、自己辺と前方辺の検査順。
 - [使用位置をまたいで制約の伝播を共有する](2026-12-31-propagation-sharing.md) — Draft。辞書選択での先行点の要約と再帰群の入力成分ごとの一括伝播。

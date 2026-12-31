@@ -1341,6 +1341,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReceiverCone.receiver_bound
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind_bool
+#print axioms Yulang.UnifiedInference.ReceiverLayers.layers
+#print axioms Yulang.UnifiedInference.ReceiverLayers.exact_run
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

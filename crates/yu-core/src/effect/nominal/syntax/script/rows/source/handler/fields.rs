@@ -246,7 +246,7 @@ impl Dot {
         Declared::read(d, g, self, self.read_name(g, schedule)?)
     }
 
-    fn read_name(&self, g: &Graph, schedule: &Schedule) -> Option<&str> {
+    pub(super) fn read_name(&self, g: &Graph, schedule: &Schedule) -> Option<&str> {
         let Field::Name(name) = &self.key else {
             return None;
         };

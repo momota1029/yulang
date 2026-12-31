@@ -1684,7 +1684,7 @@ pub(super) fn solve_body(
                     || matches!(&dot.key, Field::Name(name)
                         if d.attached.fold_method(name) || d.fold_default(name).is_some())
             });
-        let mut companion = None;
+        let mut companions = smallvec::SmallVec::<[(Id, &Scheme); 2]>::new();
         for mut dot in dots {
             g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
@@ -1883,7 +1883,7 @@ pub(super) fn solve_body(
                     .and_then(|ts| ts.methods.get(name))
             {
                 let scheme = scheme.as_deref()?;
-                companion = Some((dot.result, scheme));
+                companions.push((dot.result, scheme));
                 let method = scheme.instantiate(g);
                 dot.apply_method(g, method);
                 projected = true;
@@ -2181,13 +2181,13 @@ pub(super) fn solve_body(
                 break;
             }
         }
-        if let Some(previous) = companion
+        if !companions.is_empty()
             && !pending.is_empty()
             && selected.is_empty()
             && !waiting
             && reads.is_empty()
             && positions.is_empty()
-            && chain.finish(d, g, previous, &pending, schedule).is_some()
+            && chain.finish(d, g, &companions, &pending, schedule).is_some()
         {
             finished = true;
             break;
