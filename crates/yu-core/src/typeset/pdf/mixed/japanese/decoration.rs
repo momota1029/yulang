@@ -498,6 +498,9 @@ impl PageStyle {
             japanese: 1,
             color: self.muted,
         };
+        // A standard article folio uses \normalsize, including on a
+        // plain title page. Its 12pt Roman has narrower digits than cmr10.
+        let roman = if self.extra && self.xe == 12 { 12 } else { 2 };
         let folio = Face {
             em: self.em,
             latin: if self.extra && self.custom {
@@ -505,14 +508,14 @@ impl PageStyle {
             } else if self.custom || self.book {
                 3
             } else {
-                2
+                roman
             },
             japanese: 0,
             color: self.ink,
         };
         let title = Face {
             em: self.em,
-            latin: 2,
+            latin: roman,
             japanese: 0,
             color: [0; 3],
         };
