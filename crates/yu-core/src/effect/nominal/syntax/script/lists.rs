@@ -209,8 +209,7 @@ pub(super) fn list_head(
     if name == "list"
         || lib.standard_entry && (name == "array" || numeric && matches!(name, "vec" | "mat"))
     {
-        return has_tokens(ty, [K::Identifier])
-            && !ty.children().any(|part| part.kind() == K::TypePathTail);
+        return has_tokens(ty, [K::Identifier]) && !super::super::aliases::has_path(ty);
     }
     name == "std" && linked::standard_type_path(lib, link, ty, ["data", "list", "list"], true)
 }
@@ -246,20 +245,23 @@ pub(super) struct SequenceScope<'a> {
 
 impl SequenceScope<'_> {
     fn shadowed(&self, ty: &Node) -> bool {
-        identifier(ty).is_ok_and(|name| {
+        identifier_text(ty).is_ok_and(|name| {
+            let name = name.as_ref();
+            if !matches!(name, "list" | "array" | "vec" | "mat") {
+                return false;
+            }
             let scope = self.bundled.types_at(ty, self.types, &self.lib.exports);
-            matches!(name.as_str(), "list" | "array" | "vec" | "mat")
-                && (scope.declared_type(&name)
-                    || scope.aliases.contains_at(ty, &name)
-                    || self.bundled.annotation(&name, ty) != name
-                    || self.link.is_some_and(|link| {
-                        link.applied_structure_annotation(ty).is_some()
-                            || link.endpoint_structure(ty).is_some()
-                            || link.flat
-                                && matches!(link.source_of(ty), Some(None))
-                                && self.shapes.contains_key(&name)
-                    })
-                    || self.link.is_none() && self.shapes.contains_key(&name))
+            scope.declared_type(name)
+                || scope.aliases.contains_at(ty, name)
+                || self.bundled.annotation(name, ty) != name
+                || self.link.is_some_and(|link| {
+                    link.applied_structure_annotation(ty).is_some()
+                        || link.endpoint_structure(ty).is_some()
+                        || link.flat
+                            && self.shapes.contains_key(name)
+                            && matches!(link.source_of(ty), Some(None))
+                })
+                || self.link.is_none() && self.shapes.contains_key(name)
         })
     }
 

@@ -151,7 +151,7 @@ fn builtin(name: &str) -> Option<&'static str> {
 }
 
 fn empty_tuple(ty: &Node) -> bool {
-    tokens(ty).next().is_none()
+    super::has_tokens(ty, [])
         && one(ty, K::ParenthesizedTypeGroup).is_ok_and(|g| super::acts::empty_call(&g).is_ok())
 }
 
@@ -207,11 +207,9 @@ fn column_leaf(mut ty: Node) -> Option<Node> {
     nested.then_some(ty)
 }
 
-fn bare_name(ty: &Node) -> Option<String> {
-    tokens(ty)
-        .map(|t| t.kind())
-        .eq([K::Identifier])
-        .then(|| identifier(ty).ok())
+fn bare_name(ty: &Node) -> Option<Cow<'_, str>> {
+    super::has_tokens(ty, [K::Identifier])
+        .then(|| super::identifier_text(ty).ok())
         .flatten()
 }
 
@@ -229,12 +227,26 @@ pub(super) fn after_path(ty: &Node) -> impl Iterator<Item = Node> + use<> {
 }
 
 pub(super) fn has_path(ty: &Node) -> bool {
-    ty.children().any(|n| n.kind() == K::TypePathTail)
+    path_segments(&ty.green()).next().is_some()
+}
+
+// A TypePathTail uses identifier_token directly, including on editable
+// trees. Preserve missing or ambiguous names for callers which reject
+// them. A lexical lookup can instead skip those segments as before.
+pub(super) fn path_segments(green: &rowan::GreenNodeData) -> impl Iterator<Item = Option<&str>> {
+    green
+        .children()
+        .filter_map(rowan::NodeOrToken::into_node)
+        .filter(|n| n.kind() == K::TypePathTail.into())
+        .map(|tail| super::identifier_token(tail, K::TypePathTail))
 }
 
 /// Whether a type is written with nothing after its name or its path.
 pub(super) fn atomic(ty: &Node) -> bool {
-    after_path(ty).next().is_none()
+    ty.green()
+        .children()
+        .filter_map(rowan::NodeOrToken::into_node)
+        .all(|n| n.kind() == K::TypePathTail.into())
 }
 
 /// The path that starts with a name, or the name itself. Some readers
@@ -244,12 +256,10 @@ fn spelled<'a>(site: &Node, name: &'a str) -> Cow<'a, str> {
     if name.contains("::") {
         return path;
     }
-    for tail in site.children().filter(|n| n.kind() == K::TypePathTail) {
-        if let Ok(next) = identifier(&tail) {
-            let path = path.to_mut();
-            path.push_str("::");
-            path.push_str(&next);
-        }
+    for next in path_segments(&site.green()).flatten() {
+        let path = path.to_mut();
+        path.push_str("::");
+        path.push_str(next);
     }
     path
 }
@@ -943,6 +953,31 @@ impl Aliases {
 
     pub fn unit(&self, ty: &Node) -> bool {
         empty_tuple(ty)
-            || written_name(ty).is_some_and(|name| self.canonical_at(ty, &name) == "unit")
+            || atomic(ty)
+                && bare_name(ty)
+                    .is_some_and(|name| self.canonical_at(ty, &spelled(ty, &name)) == "unit")
+    }
+}
+
+#[test]
+fn path_segments_agree_with_cursor_lookup_including_recovery() {
+    let mut builder = rowan::GreenNodeBuilder::new();
+    builder.start_node(K::TypeExpression.into());
+    builder.token(K::Identifier.into(), "pkg");
+    for names in [&["first"][..], &[], &["two", "words"], &["末尾"]] {
+        builder.start_node(K::TypePathTail.into());
+        for name in names {
+            builder.token(K::Identifier.into(), name);
+        }
+        builder.finish_node();
+    }
+    builder.finish_node();
+    let root = Node::new_root(builder.finish());
+    for ty in [root.clone(), root.clone_for_update()] {
+        let expected: Vec<_> = ty.children().map(|n| identifier(&n).ok()).collect();
+        assert!(path_segments(&ty.green()).eq(expected.iter().map(Option::as_deref)));
+        assert_eq!(spelled(&ty, "pkg"), "pkg::first::末尾");
+        assert_eq!(spelled(&ty, "a::b"), "a::b");
+        assert!(has_path(&ty) && atomic(&ty));
     }
 }

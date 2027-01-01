@@ -42,7 +42,7 @@ impl Constructor {
 
     pub(in super::super) fn at(d: &Driver<'_>, ty: &Node) -> Option<Self> {
         let scope = d.types_at(ty);
-        let mut key = identifier(ty).ok()?;
+        let mut key = identifier_text(ty).ok()?;
         let linked = d.link.and_then(|link| {
             link.applied_structure_annotation(ty)
                 .or_else(|| link.structure_annotation(ty))
@@ -59,9 +59,10 @@ impl Constructor {
         if let Some((owner, _)) = d.qualified_standard_enum(ty) {
             return Some(Self::Enum(owner));
         }
-        for part in ty.children().filter(|p| p.kind() == K::TypePathTail) {
+        for part in super::super::super::aliases::path_segments(&ty.green()) {
+            let key = key.to_mut();
             key.push_str("::");
-            key.push_str(&identifier(&part).ok()?);
+            key.push_str(part?);
         }
         if let Some(base) = scope.aliases.primitive_at(ty, &key) {
             return Some(Self::Scalar(base));
