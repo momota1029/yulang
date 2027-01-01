@@ -167,7 +167,7 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, Entry>), Err
                 _ if matches!(
                     op,
                     "ink" | "style" | "text" | "inline" | "web-url" | "end-link"
-                ) || line == "article-part italic-correction" =>
+                ) || matches!(line, "article-part italic-correction" | "glue newblock") =>
                 {
                     writeln!(runs.text, "{line}").unwrap();
                     active = Some((key, runs));

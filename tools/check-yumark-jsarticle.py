@@ -1627,7 +1627,7 @@ publisher={Example Press},year={1989}}""", encoding="utf8")
 本文。
 \backmatter
 \begin{thebibliography}{1}
-  \bibitem{one} J.~Example. \emph{First Book}. Long Press, 1986.
+  \bibitem{one} J.~Example. \newblock \emph{First Book}. \newblock Long Press, 1986.
 \end{thebibliography}
 \end{document}
 """
@@ -1647,6 +1647,40 @@ jsbook(size=11, manuscript::get())
     if a[-1][0] != 2 or r"\bibitem{one}" not in source or r"\bibitem{two}" in source:
         raise ValueError((a, source))
     check_export_rows(root, a)
+
+
+def check_abbrv_blocks(root, tool):
+    # abbrv.bst joins a book's volume to the title, but starts a fresh
+    # block at the publisher. A note starts a block of its own.
+    (root / "block-refs.bib").write_text(r"""@book{book,author={Jane Example},title={First Book},
+volume={2},series={Studies},publisher={Long Press},year={1986}}
+@article{paper,author={John Writer},title={A short note},journal={Notes},
+year={2001},note={Updated}}""", encoding="utf8")
+    tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
+本文。
+\begin{thebibliography}{1}
+  \bibitem{book} J.~Example. \newblock \emph{First Book}, volume~2 of \emph{Studies}.
+  \newblock Long Press, 1986.
+  \bibitem{paper} J.~Writer. \newblock A short note. \newblock \emph{Notes}, 2001.
+  \newblock Updated.
+\end{thebibliography}""")
+    yu = "use std::mark::bibliography::*\n" + YU.replace("@", "0").replace(
+        "width=83,", 'width=83, folio="none",').replace("BODY", r"""本文。
+
+\nocite("*")
+
+\bibtex("abbrv", "block-refs.bib")""")
+    original, _, source = typeset(root, tool, yu, tex)
+    if source.count(r"\newblock ") != 5 or r"\emph{First Book}, volume~2" not in source:
+        raise ValueError(source)
+    check_export_rows(root, original)
+    # Allow for rounding across the continuous Latin runs. A missing
+    # block on the last line would shift its next word by 1.1 bp.
+    expected = ptex_positions(root, "original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        for i, (x, u) in enumerate(zip(expected, ptex_positions(root, pdf), strict=True)):
+            if abs(x - u) > .15:
+                raise ValueError(("abbrv", pdf, i, x, u))
 
 
 def check_bibliography_page_break(root, tool):
@@ -5183,6 +5217,8 @@ def main():
         check_bibliography_page_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_nocite(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_abbrv_blocks(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_mathoff(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

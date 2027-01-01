@@ -4800,17 +4800,26 @@ my reference_spans(s:style, path:str, text:str) = {
 my work_spans s path text =
     my parts = reference_spans s path text
     if text == "" or builtin::length parts > 0: parts else: [plain s "text" text]
+// A .bbl starts a block on a fresh source line, so the sentence space
+// precedes the class's \newblock glue. Neither is part of a field.
+my work_blocks s path blocks =
+    my $out: list span = []
+    for i in 0..<(builtin::length blocks):
+        if i > 0: &out = $out + [plain s "text" " ",plain s "glue" "newblock"]
+        &out = $out + work_spans s path blocks[i]
+    $out
 my catalogue_rows mark format books path style = {
     my s = current()
     my $out = [plain s "catalogue" style]
     for i in 0..<(builtin::length books):
         my book = books[i]
-        my (value,order,credit) = format book
-        my text = field value
+        my (blocks,order,credit) = format book
+        my text = field (blocks.join " ")
         my record = column book.key + "\t" + column(mark(i+1)) + "\t" + text
         // Keep the complete work in the index even when amsplain
         // replaces a repeated credit with a horizontal rule.
-        my parts = if credit == "" or not (text.starts_with credit): reference_spans s path text
+        my parts = if not web and builtin::length blocks > 1: work_blocks s path blocks
+            else if credit == "" or not (text.starts_with credit): reference_spans s path text
             else:
                 my (_,_,tail) = builtin::str_partition text credit
                 work_spans s path credit + [plain s "work-credit" credit] + work_spans s path tail
@@ -4822,7 +4831,7 @@ my catalogue_rows mark format books path style = {
 }
 
 pub bibliography_with(mark, format, books: list publication) =
-    catalogue_rows(mark, \book -> (format book,"",""), books, "", "")
+    catalogue_rows(mark, \book -> ([format book],"",""), books, "", "")
 
 pub struct reference_entry {key:str,text:str}
 pub entry key text = reference_entry {key:key,text:text}
@@ -4938,7 +4947,7 @@ pub bib_field(books:reference_list, key:str, name:str) =
     else: phrase {items:[register]+parts,}
 my print_references(format, books: reference_list) = {
     my render item = if books.path == "": item.text else: format:reference_record item.text
-    catalogue_rows(work_mark, \item -> (render item,"",""), books.items, books.path, "")
+    catalogue_rows(work_mark, \item -> ([render item],"",""), books.items, books.path, "")
 }
 // Only the database formatter needs source details like protected title
 // case. Keep the public callback and missing/empty fields unchanged.
@@ -4953,11 +4962,16 @@ my database_work format (item:reference_entry) = case item.text.split "\t":
                 pages:cell_text pages,publisher:cell_text publisher,edition:cell_text edition,
                 note:cell_text note,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,eid,mid_note,lower}
     _ -> builtin::abort "expected a bibliography database"
-pub styled_database_bibliography style format books bysame =
+our blocked_database_bibliography style format books bysame =
     my db = books.catalogue
     my list = catalogue_rows work_mark (database_work format) db.items db.path style
     if not (style == "amsplain") or bysame == "": list
     else: rows {items:[plain current() "work-bysame" (column bysame)] + list.items}
+pub styled_database_bibliography style format books bysame =
+    my single_block b =
+        my (text,order,credit) = format b
+        ([text],order,credit)
+    blocked_database_bibliography style single_block books bysame
 pub database_bibliography format books =
     my ordinary b =
         my (text,order) = format b

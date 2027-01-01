@@ -2610,9 +2610,10 @@ impl Paper {
                         let runs = &spans[..end];
                         spans = &spans[end + 1..];
                         if runs.is_empty()
-                            || runs
-                                .iter()
-                                .any(|p| !matches!(p.kind, "inline" | "text" | "work-credit"))
+                            || runs.iter().any(|p| {
+                                !matches!(p.kind, "inline" | "text" | "work-credit")
+                                    && !(p.kind == "glue" && p.text == "newblock")
+                            })
                         {
                             return Err("invalid bibliography run".into());
                         }

@@ -104,14 +104,15 @@ my article_info ams japanese b date pages =
         my range = if volume == "": part "pages " pages "" else: volume + part ":" pages ""
         comma (comma (italic b.journal) range) date
 
-my book_info ams b date =
+my book_info ams volume_in_title b date =
     my place = comma b.publisher b.address
     if ams:
         my series = comma (comma b.series (part "vol.~" b.volume "")) (part "no.~" b.number "")
         comma (comma (part "" b.lower " ed.") series) (comma place date)
     else:
         my series =
-            if not (b.volume == ""): "volume~" + b.volume + part " of " (italic b.series) ""
+            if volume_in_title: ""
+            else if not (b.volume == ""): "volume~" + b.volume + part " of " (italic b.series) ""
             else if not (b.number == ""): "Number " + b.number + part " in " b.series ""
             else: b.series
         clause series (comma place (comma (part "" b.lower " edition") date))
@@ -179,30 +180,42 @@ my numeric_entry style b =
     my pages = ((b.pages.split "--").join "–").trim
     my book = b.kind == "book" or b.kind == "inbook" or b.kind == "proceedings"
     my title = if tjm: b.title else if ams: italic b.sentence else if book: italic b.title else: b.sentence
+    // abbrv.bst appends format.bvolume to the title. The publisher
+    // starts a new block, as does a numbered series without a volume.
+    my blocks = style == "abbrv" and b.kind == any ["article","book","inbook"]
+    my volume_in_title = blocks and book and not (b.volume == "")
     my venue =
         if tjm: tjm_info b date pages
         else if b.kind == "article": article_info ams (style == "jplain") b date pages
-        else if book: book_info ams b date
+        else if book: book_info ams volume_in_title b date
         else: publication_info ams b date pages
-    my text =
-        if tjm:
+    my parts =
+        if blocks:
+            my heading = if volume_in_title:
+                comma title (numbered "volume" b.volume + part " of " (italic b.series) "")
+            else: title
+            my $items: list str = []
+            for value in [authors,heading,venue,b.note]:
+                if not (value == ""): &items = $items + [period value]
+            $items
+        else if tjm:
             my body = comma (comma authors title) venue
-            period: comma body (if body == "": b.note else: b.mid_note)
+            [period (comma body (if body == "": b.note else: b.mid_note))]
         else if ams:
             my body = comma (comma authors title) (comma venue b.note)
-            period body + part " MR " b.mr ""
+            [period body + part " MR " b.mr ""]
         else:
             my middle = if b.kind == "misc": comma title venue else: clause title venue
-            period: clause (clause authors middle) b.note
+            [period (clause (clause authors middle) b.note)]
     my owner = if sort_name == "": b.organization else: sort_name
     my order = if style == "unsrt": "" else: owner + "    " + b.year + "    " + sort_title b.title
     // amsplain compares the actual authors after sorting and filtering
     // citations. An editor or an organization is not an author line.
     my credit = if ams and not b.people.editors: authors else: ""
-    (if text == "": b.key else: text,order,credit)
+    (if builtin::length parts == 0 or parts[0] == "": [b.key] else: parts,order,credit)
 
 pub bibtex({bysame = ""}, style:str, books) =
     case style:
         "abbrv" | "plain" | "jplain" | "amsplain" | "unsrt" | "tjm" ->
-            styled_database_bibliography style (numeric_entry style) books bysame
+            blocked_database_bibliography style (numeric_entry style) books bysame
         _ -> builtin::abort "unsupported numeric bibliography style"
