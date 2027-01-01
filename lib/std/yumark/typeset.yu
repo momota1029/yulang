@@ -3111,7 +3111,7 @@ my group_close(word: str, inline: bool) = case word:
 // Only flatten ordinary, matched delimiters around short material.
 // Record script moves in reading order during this scan. Each entry
 // is (position, script tag to reopen), with zero for a skipped tag.
-my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: bool) =
+my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: bool, relation_colon: bool) =
     my $right = 0
     my $moves: list (int,int) = []
     my close = if i+8 < count and words[i+2] == "/mo>": group_close words[i+1] inline else: ""
@@ -3119,6 +3119,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
     if not (close == ""):
         my $depth = 1
         my $scripts = 0
+        my $quoted_script = false
         my $bases: list (int,int) = []
         my $rise = 0
         // An outer script also needs the closing glyph as its base.
@@ -3128,10 +3129,17 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
             my w = words[j]
             my script = $scripts > 0
             if w == "mrow>":
-                // A named operator can have one enclosing row from the
-                // author's macro. Do not open arbitrary grouped expressions.
-                my named = operator_row words j count
-                if not script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
+                // A quoted math value adds a row even for a single atom.
+                // In {x in E_i : x <= y} this must not hide the cuts
+                // after the colon and relation. Keep compound values boxed.
+                my nested = (j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])
+                if not script and not nested and not (operator_row words j count):
+                    if not inline or not (j+3 < count): last
+                    my base = if words[j+1] == any ["msub>","msup>","msubsup>"]: script_base words (j+1) count else: j+1
+                    my name = words[base]
+                    if not (name.starts_with "mi>" or name.starts_with "mi mathvariant=" or name.starts_with "mn>"): last
+                    if base > j+1: &quoted_script = true
+                    else if not (words[j+3] == "/mrow>"): last
                 &depth = $depth+1
                 next
             if w == "/mrow>":
@@ -3181,13 +3189,22 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
                     &rise = combine_rise $rise (power_rise words j)
                     if $rise == 3: last
                 &scripts = $scripts-1
+                // Reuse the script depth to check for a sibling without
+                // scanning the subscript or superscript a second time.
+                if $quoted_script and $scripts == 0:
+                    if not (j+1 < count and words[j+1] == "/mrow>"): last
+                    &quoted_script = false
                 next
             if set_delimiter w or prefix_name w or (inline and prefix_limits w): next
-            // A colon in the body of a set is a relation. Leave colons
-            // in a nested expression under their original parent.
-            if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
+            // In TeX math a plain colon is a relation even in (f_j:j >= 1).
+            // Contextual colons are relations only at the top of a set.
+            if w == "mo>:" and not script:
+                if not relation_colon and not (set and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>"))): last
                 if inline: &flatten = true
                 next
+            // An explicit mapping colon has fixed skips, but a later
+            // relation in the same group can still end the line.
+            if inline and w == "mo lspace='0.111111em' rspace='0.333333em'>:": next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
@@ -3349,6 +3366,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     // separate slide display and explicit scalable delimiter paths.
     my adjust = wrap and f.tex and (f.alphabet == "" or cm_symbols f.alphabet or
         (level == 1 and f.alphabet == "slide"))
+    my relation_colon = adjust and level == 1 and tex_math_spacing f.alphabet (f.article_pitch > 0)
     my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0
@@ -3434,7 +3452,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // set to keep its number beside the formula. The
                 // exponent in max{1,k/(n-k)}^2 attaches to the brace.
                 my (end,moves) = if pair > 0 or not paired: (pair,[])
-                    else: flexible_group words start count (level == 1) scripted
+                    else: flexible_group words start count (level == 1) scripted relation_colon
                 if end > 0:
                     if pair == 0: &group_end = end
                     &moves = if row: moves else: moves + [(end,i)]

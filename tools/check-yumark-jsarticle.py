@@ -456,6 +456,48 @@ def check_inline_set_space(root, tool):
         raise ValueError(lines)
 
 
+def inline_article(width, definitions=""):
+    tex = PTEX_TEX.replace("@", "11").replace("amsmath", "amsmath,amssymb").replace(
+        "margin=25mm", f"top=25mm,left=25mm,textwidth={width}mm")
+    yu = YU.split("jsarticle(")[0] + definitions + (
+        f'article(stock="a4", size=11, margin=25, width={width}, folio="none", manuscript::get())\n...\n')
+    return yu, tex
+
+
+def check_inline_set_macros(root, tool):
+    # A quoted variable inside a set must leave the same breakpoints
+    # as the written-out atom, including after a set-builder colon.
+    definitions = r"""my Base = '$E$
+my Indexed = '$frak(O)_E$
+my Power = '$E^2$
+my Both = '$E_i^2$
+"""
+    atoms = [("E", "E"), (r"\Base;", "E"),
+             ("frak(O)_E", r"\mathfrak{O}_E"), (r"\Indexed;", r"\mathfrak{O}_E"),
+             (r"\Power;", "E^2"), (r"\Both;", "E_i^2")]
+    for width, fence, end in ((38, "fixed", ":"), (46, "lr", "≤")):
+        yu, tex = inline_article(width, definitions)
+        for name, literal in atoms:
+            tex += r"\noindent $A(X,Y)=\{x\in " + literal + r":x\le y\}$." + "\n\n"
+            yu += "\n\\noindent()\n\n$ A(X,Y)=" + fence + "(brace.l x in " + name + ":x <= y brace.r) $.\n"
+        lines, _, _ = typeset(root, tool, yu, tex + "\\end{document}\n")
+        if [s[-1] for _, _, s in lines if s.startswith("A(X,Y)=")] != [end] * len(atoms):
+            raise ValueError((width, lines))
+
+
+def check_inline_group_colons(root, tool):
+    # At 40 mm the narrower mapping colon fits without a break.
+    # At 38 mm both equations must be able to break after the inequality.
+    for width, endings in ((40, ["≥", "."]), (38, ["≥", "≥"])):
+        yu, tex = inline_article(width)
+        for mark, command in ((":", ":"), (" colon ", r"\colon ")):
+            tex += r"\noindent $A(X,Y)=\sigma(f_j" + command + r"j\ge1)$." + "\n\n"
+            yu += "\n\\noindent()\n\n$ A(X,Y)=sigma (f_j" + mark + "j >= 1) $.\n"
+        lines, _, _ = typeset(root, tool, yu, tex + "\\end{document}\n")
+        if [s[-1] for _, _, s in lines if s.startswith("A(X,Y)=")] != endings:
+            raise ValueError((width, lines))
+
+
 def check_inline_implications(root, tool):
     # The shorter prefix fits P and Q on one line. One more character
     # pushes Q to the next line and discards both skips after the arrow.
@@ -4160,6 +4202,10 @@ def main():
         check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_set_macros(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_group_colons(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
