@@ -1,0 +1,17 @@
+case	requests	resumes	shallow	captures	consumed	recycled	forwarded	saved	restored	in_place
+fold_equal	512	512	512	0	0	0	0	0	0	0
+fold_mixed	512	512	512	0	0	0	0	0	0	0
+interior	512	512	512	0	0	0	0	0	0	0
+map_equal	512	512	512	0	0	0	0	0	0	0
+map_mixed	512	512	512	0	0	0	0	0	0	0
+negative	1024	1024	1024	0	0	0	0	0	0	0
+offset	391	391	391	0	0	0	0	0	0	0
+quadratic	512	512	512	0	0	0	0	0	0	0
+rows32	32	32	32	0	0	0	0	0	0	0
+rows4096	4096	4096	4096	0	0	0	0	0	0	0
+rows63	63	63	63	0	0	0	0	0	0	0
+rows64	64	64	64	0	0	0	0	0	0	0
+rows7	7	7	7	0	0	0	0	0	0	0
+rows8	8	8	8	0	0	0	0	0	0	0
+segments	512	512	512	0	0	0	0	0	0	0
+selected	512	512	512	0	0	0	0	0	0	0
