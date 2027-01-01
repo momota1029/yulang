@@ -2050,12 +2050,13 @@ impl Instance<'_> {
                         .values()
                         .any(|child| g.opened_products.contains_key(child))
                 {
-                    g.opened_products.edit().entry(actual).or_default().push(
-                        defaults::OpenedProduct {
+                    g.opened_products
+                        .entry(actual)
+                        .or_default()
+                        .push(defaults::OpenedProduct {
                             demand: id,
                             required,
-                        },
-                    );
+                        });
                 }
                 actual
             }

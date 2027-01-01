@@ -495,7 +495,7 @@ impl Boundary {
             return;
         }
         if !self.consumers.is_empty() {
-            for (start, op) in g.operations.iter() {
+            for (start, op) in &g.operations {
                 self.emitted
                     .entry((op.parent, op.op))
                     .or_default()

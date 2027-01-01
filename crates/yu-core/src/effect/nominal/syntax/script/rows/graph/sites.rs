@@ -56,19 +56,13 @@ impl Graph {
         if self.has_direct() {
             self.direct.stages.enable_reuse();
         }
-        if !self.pending.is_empty() || !self.before.is_empty() {
+        if !self.pending.is_empty() {
             self.before.enable_reuse();
         }
         if !self.arrows.is_empty() {
             self.arrows.enable_reuse();
         }
         self.rows.enable_reuse();
-        if !self.opened_products.is_empty() {
-            self.opened_products.share();
-        }
-        if !self.operations.is_empty() {
-            self.operations.share();
-        }
         self.origins.share();
         self.dispatch.share();
         if !self.operator_sites.is_empty() {
@@ -85,7 +79,7 @@ impl Graph {
 }
 
 impl<T: Default> SiteTable<T> {
-    pub(super) fn share(&mut self) {
+    fn share(&mut self) {
         if let Self::Local(sites) = self {
             *self = Self::Shared(Rc::new(std::mem::take(sites)));
         }

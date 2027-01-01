@@ -4,7 +4,6 @@ use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
 mod inputs;
-pub(super) use inputs::Spare;
 mod sharing;
 #[cfg(test)]
 mod weak;
@@ -502,9 +501,7 @@ fn operator_edges_can_use_and_release_a_discarded_row_buffer() {
     assert_eq!(&g.before[out], [carrier]);
     assert!(g.rows[a].is_empty());
     assert_eq!(&g.rows[b], [a]);
-    let mut next = g.snapshot();
-    assert_eq!(next.rows.as_ptr(), g.rows.as_ptr());
-    next.rows.reserve(0);
+    let next = g.snapshot();
     assert_eq!(next.rows.as_ptr(), storage);
     assert_eq!(next.rows.len(), 2);
     assert!(next.rows[a].is_empty());

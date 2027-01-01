@@ -101,7 +101,7 @@ impl Graph {
         }
         let edges = self.count_edges();
         let mut sources = rustc_hash::FxHashMap::<Key, Successors>::default();
-        for &(i, ref op) in self.operations.iter() {
+        for &(i, ref op) in &self.operations {
             sources.entry((op.parent, op.op)).or_default().push(i);
         }
         let mut wave = Wave::new(self.rows.len());
@@ -144,7 +144,7 @@ impl Graph {
 
     fn emissions_of(&self, keys: &[Key]) -> Vec<u8> {
         let mut seeds = vec![0u8; self.rows.len()];
-        for (i, op) in self.operations.iter() {
+        for (i, op) in &self.operations {
             let key = (op.parent, op.op);
             if keys.binary_search(&key).is_ok() {
                 self.add_emission(&mut seeds[*i], *i, key);

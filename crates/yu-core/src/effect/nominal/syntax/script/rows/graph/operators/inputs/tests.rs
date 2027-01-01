@@ -17,7 +17,7 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
         for mask in 0..8 {
             let roots = (0..3).filter(|i| mask & (1 << i) != 0);
             let mut inputs = Inputs::empty(&g);
-            inputs.collect(&g, roots.clone(), true);
+            inputs.collect(&g, roots.clone(), &[], true);
             let mut order = [Id::MAX; 3];
             for (j, &i) in inputs.order.iter().enumerate() {
                 order[inputs.entries[i].mark] = j;
@@ -52,7 +52,6 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
                 assert_eq!(
                     inputs
                         .entries
-                        .rows
                         .iter()
                         .filter(|entry| entry.mark == group)
                         .count(),
@@ -204,10 +203,7 @@ fn composed_exits_match_a_separate_partition_and_fold() {
             inputs.entries[1].evidence.structured = mode & 8 != 0;
             let division = [Id::MAX, if mode & 16 != 0 { 0 } else { Id::MAX }, 1];
             let expected = reference(&g, &inputs, &division);
-            for (i, &from) in division.iter().enumerate() {
-                inputs.entries[i].division = from;
-            }
-            inputs.collect(&g, [2, 0, 1].into_iter(), true);
+            inputs.collect(&g, [2, 0, 1].into_iter(), &division, true);
             assert_eq!(
                 inputs.visits,
                 bits.count_ones() as usize + 1 + usize::from(mode & 16 != 0)
@@ -254,58 +250,9 @@ fn stack_and_edge_visits_are_linear_on_a_deep_cycle() {
     }
     g.supply(n - 1, Bound::scalar(Base::Int));
     let mut inputs = Inputs::empty(&g);
-    inputs.collect(&g, 0..n, false);
+    inputs.collect(&g, 0..n, &[], false);
     assert_eq!(inputs.visits, 2 * n);
     assert!(inputs.order.is_empty());
     assert_eq!(inputs.get(0).lower, Bound::scalar(Base::Int));
     assert_eq!(inputs.entries[0].mark, inputs.entries[n - 1].mark);
-}
-
-#[test]
-fn a_recycled_slot_is_not_a_hit_in_a_sibling_probe() {
-    let mut g = Graph {
-        operator_spare: Some(Spare::default()),
-        ..Graph::default()
-    };
-    for _ in 0..4096 {
-        g.port();
-    }
-    let mut first = Inputs::empty(&g);
-    first.entries[4095].division = 8;
-    first.entries[5].evidence.live = true;
-    let index = first.entries.index.as_ptr();
-    drop(first);
-    let fork = g.snapshot();
-    let mut second = Inputs::empty(&fork);
-    assert_eq!(second.entries.index.as_ptr(), index);
-    assert!(second.entries.rows.is_empty());
-    second.entries[7].division = 1;
-    second.entries[2].evidence.structured = true;
-    assert_eq!(second.entries[4095].division, Id::MAX);
-    assert_eq!(second.entries[5].evidence, Evidence::default());
-    let mut third = Inputs::empty(&g);
-    third.entries[7].division = 4095;
-    drop(third);
-    assert_eq!(second.entries[7].division, 1);
-    assert_eq!(second.entries.rows.len(), 2);
-    drop(second);
-    let mut sparse = Inputs::empty(&g);
-    sparse.collect(&g, [5, 7, 4095].into_iter(), false);
-    assert_eq!(sparse.entries.rows.len(), 3);
-    assert!(!sparse.open);
-    assert_eq!(sparse.visits, 0);
-}
-
-#[test]
-fn only_the_last_division_at_a_shared_output_is_virtual() {
-    let mut g = Graph::default();
-    let targets = [g.port(), g.port(), g.port(), g.port()];
-    let out = g.port();
-    for &from in &targets {
-        g.request(from, out, Arithmetic::Div);
-    }
-    let inputs = Inputs::new(&mut g);
-    assert_eq!(&g.before[out], &targets[..3]);
-    assert_eq!(inputs.entries[out].division, targets[3]);
-    assert_eq!(inputs.visits, 4);
 }

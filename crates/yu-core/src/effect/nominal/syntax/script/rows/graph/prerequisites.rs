@@ -249,11 +249,8 @@ impl Graph {
                 }
             },
         };
-        if !ops.is_empty() {
-            self.operations
-                .edit()
-                .extend(ops.iter().cloned().map(|op| (id, op)));
-        }
+        self.operations
+            .extend(ops.iter().cloned().map(|op| (id, op)));
     }
 
     pub(super) fn has_assumptions(&self) -> bool {

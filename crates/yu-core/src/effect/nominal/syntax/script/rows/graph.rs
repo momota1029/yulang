@@ -191,7 +191,6 @@ pub(super) struct InfixCall {
 // before the next one, and snapshots and nested solves keep their own data.
 #[derive(Default)]
 pub(super) struct Buffers {
-    operator_spare: operators::Spare,
     ports: ports::Ports<Port>,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
@@ -205,7 +204,6 @@ impl Buffers {
         debug_assert!(
             g.ports.is_empty() && g.arrows.is_empty() && g.rows.is_empty() && g.pending.is_empty()
         );
-        g.operator_spare = Some(self.operator_spare.clone());
         g.ports = std::mem::take(&mut self.ports);
         g.before = std::mem::take(&mut self.before);
         g.arrows = std::mem::take(&mut self.arrows);
@@ -289,7 +287,6 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
-    operator_spare: Option<operators::Spare>,
     bound_support: bound_support::Support,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
@@ -442,7 +439,7 @@ pub(super) struct Graph {
     strict_binding_fields: Vec<(Id, Field, Node)>,
     strict_binding_views: Vec<(Id, Node)>,
     strict_called_products: Vec<(Id, Node)>,
-    pub opened_products: sites::SiteTable<HashMap<Id, Vec<defaults::OpenedProduct>>>,
+    pub opened_products: HashMap<Id, Vec<defaults::OpenedProduct>>,
     product_bounds: PortMap<Vec<Id>>,
     // Ordinary covariant arm-result joins, not pattern binding alternatives
     // or the shared invariant center of a collection.
@@ -470,7 +467,7 @@ pub(super) struct Graph {
     pub(super) last: HashMap<Id, Last>,
     pub(super) repeated_emissions: HashSet<(Id, Key)>,
     before_collapse: Option<Box<families::count::Projection>>,
-    operations: sites::SiteTable<Vec<(Id, Operation)>>,
+    operations: Vec<(Id, Operation)>,
     siblings: Option<Rc<HashMap<u64, Box<[u64]>>>>,
     // The input and private filters of an ordinary callback. Never mark
     // a shared output, which can also carry a direct computation.
@@ -963,7 +960,7 @@ impl Graph {
     }
 
     pub fn emit(&mut self, op: Operation, to: Id) {
-        self.operations.edit().push((to, op));
+        self.operations.push((to, op));
     }
 
     pub fn forward(&mut self, from: Id, to: Id) {

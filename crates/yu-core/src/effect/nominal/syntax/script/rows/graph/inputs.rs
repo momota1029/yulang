@@ -43,10 +43,6 @@ impl Inputs {
         (0..self.slots.len()).flat_map(|to| self[to].iter().map(move |&from| (from, to)))
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.slots.is_empty()
-    }
-
     pub(super) fn enable_reuse(&mut self) {
         self.slots.enable_reuse();
         if !self.joins.is_empty() {
@@ -70,31 +66,30 @@ impl Inputs {
         const { assert!(size_of::<Port>() > 1 && size_of::<Predecessors>() > 1) }
         debug_assert!(src < HIGH && dst < HIGH);
         self.prepare(dst + 1);
-        let slot = self.slots[dst];
-        if slot == EMPTY {
-            self.slots[dst] = src;
-        } else if slot < HIGH {
+        let slot = &mut self.slots[dst];
+        if *slot == EMPTY {
+            *slot = src;
+        } else if *slot < HIGH {
             let j = self.joins.len();
-            self.joins.push(Predecessors::from_buf([slot, src]));
-            self.slots[dst] = HIGH + j;
+            self.joins.push(Predecessors::from_buf([*slot, src]));
+            *slot = HIGH + j;
         } else {
-            self.joins[slot - HIGH].push(src);
+            self.joins[*slot - HIGH].push(src);
         }
     }
 
     // A promoted slot stays private even if a rollback leaves it
     // with less than two edges. Future appends reuse that row.
     pub(super) fn truncate(&mut self, dst: Id, n: usize) {
-        // Rollback checks every row. No edit is needed for unchanged
-        // lengths, and truncating a join does not change its index.
-        if self[dst].len() <= n {
+        let Some(slot) = self.slots.get_mut(dst) else {
             return;
-        }
-        let slot = self.slots[dst];
-        if slot < HIGH {
-            self.slots[dst] = EMPTY;
-        } else {
-            self.joins[slot - HIGH].truncate(n);
+        };
+        if *slot < HIGH {
+            if n == 0 {
+                *slot = EMPTY;
+            }
+        } else if *slot != EMPTY {
+            self.joins[*slot - HIGH].truncate(n);
         }
     }
 
