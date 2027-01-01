@@ -544,6 +544,23 @@ def check_ja_fractions(root, tool):
         raise ValueError(exported)
 
 
+def check_math_italic_pairs(root, tool):
+    # OML d has both positive and negative kerns. A script on
+    # the right letter leaves the kern in place, one on d blocks it.
+    cases = [
+        ("d f_epsilon -> d f", r"df_{\varepsilon}\to df"),
+        ("d Y+d Z+d j^2", "dY+dZ+dj^2"),
+        ("X_(d f)+X_(d Y)", "X_{df}+X_{dY}"),
+        ("d_1 f+d thin f+upright(d) f", r"d_1f+d\,f+\mathrm{d}f"),
+    ]
+    def body(i):
+        return "\n\n".join("式$ " + case[i] + " $終。" for case in cases)
+
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + body(1) + "\n\\end{document}\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + body(0) + "\n"
+    compare_math_anchors(root, tool, yu, tex, list("ff終YZj終fY終fff終"), .05)
+
+
 def check_inline_atom_spacing(root, tool):
     # Check the line and position of the script in each example.
     # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
@@ -5073,6 +5090,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_js_text_fractions(Path(folder), str(Path(tool).resolve()))
         check_ja_fractions(Path(folder), str(Path(tool).resolve()))
+        check_math_italic_pairs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_math_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

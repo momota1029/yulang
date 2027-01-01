@@ -3176,6 +3176,17 @@ my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
         my steps = if p.tag == "mi" and (next == "mo>," or next == "mo>."):
             punctuation_steps p.mark false
         else if f.alphabet == "newtx": 0
+        // The only letter-to-letter kern pairs in cmmi and lmmi
+        // start with d. TeX's make_ord can see the right nucleus
+        // through its script, but not through a group or a space.
+        else if row and not sans and p.tag == "mi" and p.mark == "d" and (is_ams f.alphabet or f.alphabet == ""):
+            my right = if next == any ["msub>","msup>","msubsup>"] and i+3 < builtin::length words: words[i+3] else: next
+            case right:
+                "mi>f" -> 6
+                "mi>j" -> 4
+                "mi>Z" -> 2
+                "mi>Y" -> (-2)
+                _ -> 0
         else if p.tag == "mi" and next == "mo>/": punctuation_steps p.mark true
         else if p.tag == "mo" and p.mark == "/":
             if next == "mi>Y": (-2)
