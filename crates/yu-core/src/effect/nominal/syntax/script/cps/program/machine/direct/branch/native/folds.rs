@@ -1,10 +1,10 @@
-//! Pure integer reductions with no per-element calls. For a tuple
-//! the iteration must be exactly one shift and one two-lag update.
-//! For a scalar, check the two original operands before reassociating.
+//! Integer reductions over ranges. Each fast path checks the exact
+//! callback before replacing the original left-to-right traversal.
 use super::*;
 use batch::Source;
 
 mod affine;
+mod tropical;
 
 fn slot(s: Src) -> Option<u32> {
     match s {
@@ -162,6 +162,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let compound = match p.code.get(f.pc..)? {
             [Instr::Unpack(3, _, _), ..] => false,
             [
+                Instr::Binary(3, Arithmetic::Less | Arithmetic::Greater, _, _),
+                Instr::Unless(..),
+                ..,
+            ] if fresh => true,
+            [
                 Instr::Binary(3, Arithmetic::Add | Arithmetic::Mul | Arithmetic::Sub, a, b),
                 next,
                 ..,
@@ -203,15 +208,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if !fresh {
                 return None;
             }
-            let plan = affine::Plan::read(p, f.pc)?;
-            return self.ordered_fold(plan, root, budget, dst, first, last, len);
-        }
-        let seed = &self.regs[dst];
-        if let V::Tuple(xs, false) = seed {
-            shifts(p, f.pc, xs, len)
+            if let Some(plan) = affine::Plan::read(p, f.pc) {
+                return self.ordered_fold(plan, root, budget, dst, first, last, len);
+            }
+        } else if let V::Tuple(xs, false) = &self.regs[dst] {
+            if let Some(result) = shifts(p, f.pc, xs, len) {
+                return Some(result);
+            }
         } else {
-            scalar(p, f.pc, seed, first, last, len)
+            return scalar(p, f.pc, &self.regs[dst], first, last, len);
         }
+        if !fresh || len < 64 {
+            return None;
+        }
+        tropical::run(p, f.pc, &self.regs[dst], first, len)
     }
 }
 
