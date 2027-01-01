@@ -470,6 +470,7 @@ impl Graph {
             names.into_boxed_slice()
         };
         Some(Scheme {
+            program: Default::default(),
             higher: None,
             constructor_demands: (!demands.is_empty()).then(|| demands.into()),
             // Even a closed choice has a body-relative evidence plan.

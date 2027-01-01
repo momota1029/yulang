@@ -57,6 +57,7 @@ impl Scheme {
         demands: Box<[(Id, graph::DemandSite)]>,
     ) -> Self {
         Self {
+            program: Default::default(),
             ty,
             dispatch,
             demands,

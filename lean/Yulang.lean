@@ -226,6 +226,9 @@ import Yulang.ScalarShare
 import Yulang.ScalarTrie
 import Yulang.OrderedCalls
 import Yulang.OutputInputs
+import Yulang.OpeningProgram
+import Yulang.OpeningSlots
+import Yulang.OpeningResidual
 import Yulang.BatchReplay
 import Yulang.ValueCheckpoint
 import Yulang.ReceiverCone

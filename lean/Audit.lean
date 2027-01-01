@@ -15808,3 +15808,18 @@ run_cmd do
 #print axioms Yulang.BoundaryFactors.shared_iff
 #print axioms Yulang.BoundaryFactors.factor_iff
 #print axioms Yulang.BoundaryFactors.rectangle
+
+#print axioms Yulang.OpeningProgram.emit_exact
+#print axioms Yulang.OpeningProgram.execute_exact
+#print axioms Yulang.OpeningProgram.emit_length
+#print axioms Yulang.OpeningProgram.compile_length
+
+#print axioms Yulang.OpeningSlots.exact_opening
+#print axioms Yulang.OpeningSlots.calls_compile
+
+#print axioms Yulang.OpeningResidual.compile_exact
+#print axioms Yulang.OpeningResidual.replay_exact
+#print axioms Yulang.OpeningResidual.instances_exact
+#print axioms Yulang.OpeningResidual.work_exact
+#print axioms Yulang.OpeningResidual.delayedWork_exact
+#print axioms Yulang.OpeningResidual.fused_exact

@@ -45,6 +45,7 @@ pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
 mod opening;
+mod opening_program;
 mod output_inputs;
 #[cfg(not(target_family = "wasm"))]
 mod portable;
@@ -301,6 +302,9 @@ impl Formatting {
 )]
 #[derive(Debug)]
 pub struct Scheme {
+    // Derived from the completed type and arithmetic requirements only.
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    program: opening_program::Cache,
     result_requirements: Option<Arc<[source::ResultRequirement]>>,
     higher: Option<Arc<graph::constructors::Header>>,
     constructor_demands: Option<Arc<[Vec<(kinds::Term, Ty)>]>>,
@@ -1468,7 +1472,7 @@ impl Scheme {
         }
         // DirectArrow.project_iff. The outer declaration has no other
         // consumer. Argument, result and effect variables stay fresh.
-        let target = if direct
+        let direct = direct
             && self.template.is_none()
             && self.captures.is_none()
             && self.stored.is_none()
@@ -1477,17 +1481,21 @@ impl Scheme {
             && self.constructor_demands.is_none()
             && self.higher.is_none()
             && self.value_record_presence.is_none()
-            && exposure.is_none()
-            && let Ty::Arrow(dom, row, cod) = &self.ty
-            && !row.block_document
-        {
-            let stage = instance.open_stage(g, dom, row, cod, true);
-            g.direct_stage(stage)
-        } else {
-            CallTarget::Value(match self.template.as_deref() {
-                Some(t) => t.instantiate(g, &mut instance, &self.ty),
-                None => instance.open(g, &self.ty, true),
-            })
+            && exposure.is_none();
+        let target = match (&self.template, &self.ty) {
+            (Some(t), ty) => CallTarget::Value(t.instantiate(g, &mut instance, ty)),
+            (None, Ty::Arrow(dom, row, cod)) => {
+                let direct = direct && !row.block_document;
+                if let Some(program) = self.program.get(dom, row, cod, &self.arithmetic) {
+                    program.execute(g, &mut instance, row, direct)
+                } else if direct {
+                    let stage = instance.open_stage(g, dom, row, cod, true);
+                    g.direct_stage(stage)
+                } else {
+                    CallTarget::Value(instance.open(g, &self.ty, true))
+                }
+            }
+            (None, ty) => CallTarget::Value(instance.open(g, ty, true)),
         };
         #[cfg(test)]
         {
@@ -2041,45 +2049,57 @@ impl Instance<'_> {
                 id
             }
             Ty::Output(inputs, lower) => {
-                let id = g.literal(*lower);
-                // Reopening a polymorphic join must not turn one
-                // positive argument into a demand on the others.
-                if inputs.len() > 1 && *lower == Bound::NEVER {
-                    g.note_branch_join(id);
-                }
-                // Keep the original arity for branch joins and forwarding.
-                // A derived result already receives its operands when the
-                // requirement opens. A second edge can force a product
-                // shape before dictionary selection.
+                let id = Self::start_output(g, *lower, inputs.len());
                 self.for_output_input(inputs, |this, i| {
                     let from = this.value(g, i);
-                    if *lower == Bound::default() {
-                        g.flow(from, id);
-                        if inputs.len() == 1 {
-                            g.forwarded_output(id, from);
-                        }
-                    } else {
-                        g.alternative(from, id);
-                    }
+                    Self::connect_output(g, id, from, *lower, inputs.len());
                 });
                 id
             }
             Ty::Arrow(dom, row, cod) => {
-                let graph::Arrow {
-                    input,
-                    output,
-                    latent,
-                } = self.open_stage(g, dom, row, cod, pos);
-                let id = g.arrow(input, output, latent);
-                if row.block_document {
-                    g.mark_block_document(id);
-                }
-                if !pos {
-                    g.callable(id);
-                }
-                id
+                let stage = self.open_stage(g, dom, row, cod, pos);
+                Self::materialize(g, stage, row.block_document, pos)
             }
         }
+    }
+
+    fn start_output(g: &mut Graph, lower: Bound, arity: usize) -> Id {
+        let id = g.literal(lower);
+        // Preserve the original arity even when some sources reach this
+        // result through an arithmetic carrier.
+        if arity > 1 && lower == Bound::NEVER {
+            g.note_branch_join(id);
+        }
+        id
+    }
+
+    fn connect_output(g: &mut Graph, id: Id, from: Id, lower: Bound, arity: usize) {
+        if lower == Bound::NEVER {
+            g.flow(from, id);
+            if arity == 1 {
+                g.forwarded_output(id, from);
+            }
+        } else {
+            g.alternative(from, id);
+        }
+    }
+
+    fn materialize(g: &mut Graph, stage: graph::Arrow, block_document: bool, pos: bool) -> Id {
+        let id = g.arrow(stage.input, stage.output, stage.latent);
+        if block_document {
+            g.mark_block_document(id);
+        }
+        if !pos {
+            g.callable(id);
+        }
+        id
+    }
+
+    fn named_input(g: &mut Graph, input: Id) -> Id {
+        let occurrence = g.port();
+        g.bind_named_value(occurrence, input);
+        g.declared_input(occurrence, input);
+        occurrence
     }
 
     fn open_stage(
@@ -2092,12 +2112,19 @@ impl Instance<'_> {
     ) -> graph::Arrow {
         let mut input = self.open(g, dom, !pos);
         if row.named_input {
-            let occurrence = g.port();
-            g.bind_named_value(occurrence, input);
-            g.declared_input(occurrence, input);
-            input = occurrence;
+            input = Self::named_input(g, input);
         }
         let output = self.open(g, cod, pos);
+        self.finish_stage(g, input, row, output)
+    }
+
+    fn finish_stage(
+        &mut self,
+        g: &mut Graph,
+        input: Id,
+        row: &ArrowRows,
+        output: Id,
+    ) -> graph::Arrow {
         if let Some(view) = &row.output_record_presence {
             // The codomain is already an opened occurrence.
             // Do not replace any producer edges with the view.

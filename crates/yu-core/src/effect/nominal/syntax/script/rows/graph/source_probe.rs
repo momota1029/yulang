@@ -558,3 +558,16 @@ example : ¬ r1.fits q1 [.bool false,.bool true] := by decide +kernel
         std::fs::write(path, proof).unwrap();
     }
 }
+
+// Compare the ordered graph edits of two opening interpreters before
+// solving can absorb redundant edges or merge the endpoints.
+impl Graph {
+    pub(in super::super) fn opening_trace(&self) -> impl PartialEq + std::fmt::Debug + use<> {
+        let ports = self
+            .ports
+            .iter()
+            .map(|p| (p.lower, p.upper, p.item_origin, p.branch_join()))
+            .collect::<Vec<_>>();
+        (ports, self.pending.clone())
+    }
+}
