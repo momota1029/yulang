@@ -617,6 +617,31 @@ def check_inline_set_space(root, tool):
         raise ValueError(lines)
 
 
+def check_inline_set_text(root, tool):
+    # A Japanese condition is indivisible. Relations before the
+    # condition remain breakable with both ordinary and fixed braces.
+    def line(n, formula):
+        return "甲" * n + "$ " + formula + " $を集めたものとする。"
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    original = "\n\n".join(line(n, r"A=\{a\in B:a\text{は正の数}\}") for n in (17, 19))
+    body = "\n\n".join(line(n, f'A={fence}(brace.l a in B:a"は正の数" brace.r)')
+                       for n, fence in ((17, "lr"), (19, "fixed")))
+    lines, _, _ = typeset(root, tool, YU.replace("@", "0").replace("BODY", body),
+                          tex.replace("@", "0").replace("BODY", original))
+    if [s[-1] for _, _, s in lines if s.startswith("甲")] != [":", "∈"]:
+        raise ValueError(lines)
+
+    def right_braces(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [float(ch.get("x")) for ch in ET.fromstring(xml).iter("char") if ch.get("c") == "}"]
+
+    ref, actual = right_braces("original"), right_braces("native")
+    if len(ref) != 2 or len(actual) != 2 or any(abs(x-y) > .05 for x, y in zip(ref, actual)):
+        raise ValueError((ref, actual))
+    check_export_rows(root, lines)
+
+
 def inline_article(width, definitions=""):
     tex = PTEX_TEX.replace("@", "11").replace("amsmath", "amsmath,amssymb").replace(
         "margin=25mm", f"top=25mm,left=25mm,textwidth={width}mm")
@@ -1451,6 +1476,21 @@ def check_flexible_radical(root, tool):
                                      for (x, y), (u, v) in zip(expected, actual, strict=True)):
             raise ValueError((name, expected, actual))
 
+
+
+def check_fixed_radical_spacing(root, tool):
+    # In fixed parentheses the radical is boxed but the minus still
+    # contributes two flexible skips. The long prefix requires a cut
+    # inside the formula. A shorter prefix only needs the shrink.
+    def body(pair, bracket):
+        return "\n\n".join("例" * n + "$ " + formula + " $で得られる値の差を記録しておく。"
+                           for n, formula in ((2, pair), (3, bracket), (19, pair), (19, bracket)))
+
+    original = body(r"U_i(\sqrt m\,|p-q|)", r"V_j[\sqrt m\,|p-q|]")
+    source = body("U_i fixed((sqrt(m) thin|p-q|))", "V_j fixed([sqrt(m) thin|p-q|])")
+    tex = TEX.replace("@", "0").replace("BODY", "\\pagestyle{empty}\n" + original)
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",').replace("BODY", source)
+    compare_math_anchors(root, tool, yu, tex, list("pq値") * 4, .12)
 
 
 def check_split(root, tool):
@@ -4966,6 +5006,7 @@ def main():
         check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
+        check_inline_set_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_abstract_wrapping(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -5152,6 +5193,8 @@ def main():
         check_split(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_flexible_radical(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_fixed_radical_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
     for placement, height in (("htbp", 70), ("htbp", 71), ("htbp", 72), ("t", 70)):

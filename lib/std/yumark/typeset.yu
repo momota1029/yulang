@@ -3037,9 +3037,10 @@ my can_break(parent: frame, wrap, ancestors: list surrounding, implicit) =
 my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implicit) =
     if not can_break(parent, wrap, ancestors, implicit): ""
     else if is_arrow p: "rel"
-    // A scripted relation still has elastic glue on its left. Keep
-    // the script box intact when the surrounding line is justified.
-    else if p.level == 1 and p.atom == "rel" and p.tag == any ["msub","msup","msubsup"]: "rel"
+    // Scripted relations and binary operators still have elastic glue
+    // on their left. An initial binary sign remains an ordinary atom.
+    else if p.level == 1 and (p.atom == "rel" or p.atom == "bin") and p.tag == any ["msub","msup","msubsup"]:
+        normalize_atom parent.atom p.atom
     else if p.tag == "mo" or p.mark == "note": normalize_atom parent.atom p.atom
     else: ""
 my resume_row(level, prev: frame) =
@@ -3242,6 +3243,11 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                         &boxes = $boxes-1
                         next
                     if $boxes > 0: next
+                    // An explicit math skip stays in its fragment. It
+                    // must not freeze the two medium skips around a
+                    // later minus in (\sqrt m\,|p-q|).
+                    if inline and w == any ["mspace width='0.166667em'/>","mspace width='0.222222em'/>",
+                        "mspace width='0.277778em'/>","mspace width='-0.166667em'/>"]: next
                     // A plain \Vert in \Vert\cdot\Vert is an ordinary
                     // atom. The central dot retains both medium skips.
                     if w == "mo fence='false'>‖" or w == "mo fence='false'>|": next
@@ -3371,6 +3377,9 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
             // An explicit text space has no height. It cannot enlarge
             // the enclosing delimiters or freeze the surrounding list.
             if inline and (w == "mtext> " or w == "/mtext>" or w == word_space): next
+            // A plain \text condition is a single atom, like a variable.
+            // Keep the text boxed but expose the relations in the set.
+            if inline and set and w.starts_with "mtext>": next
             if inline and close == "mo stretchy='false'>}" and w == "mspace width='0.166667em'/>": next
             if inline and w.starts_with "mo class='dots'>": next
             // Inline named limits set ordinary side scripts. In
@@ -3508,18 +3517,29 @@ my flexible_norm(words: list str, i: int, count: int, bare: bool) =
                 [_,text] -> tex_atom: operator_glyph text
                 _ -> ""
             if atom == "bin" or atom == "rel":
-                if j == begin: last
-                if not $script and $rows == 0: &elastic = true
+                // In a ⊗_i b the subscript travels with the operator.
+                // Only the base of a script can supply the two elastic
+                // skips. A sign inside an index such as a_(i+j) cannot.
+                my base = $script and words[j-1] == any ["msub>","msup>","msubsup>"]
+                if j == begin or (base and j == begin+1): last
+                if (not $script or base) and $rows == 0: &elastic = true
             else if not (atom == "ord" or atom == "punct"): last
     // A row which begins with a pair, such as {(s,i) | s >= r_i},
     // can have the same prefix shape as a norm with a grouped argument.
     // Only a matched bar owns those rows. Otherwise skipping the two
     // presumed row edges can consume the final script's closing tag.
     if $right > 0: ($right,outer,inner) else: (0,false,0)
-my row_delimiter(f: metrics, level, word: str) =
+my row_delimiter(f: metrics, level, word: str, before) =
     my (_,_,text) = builtin::str_partition word ">"
     my size = em_at f level
-    my b = fence_box f size text 0 (metric f size 0) false
+    my glyph = fence_box f size text 0 (metric f size 0) false
+    // A flattened set bypasses add_child's closing brace. Keep the
+    // xkanjiskip between a Japanese condition and the short CMSY glyph.
+    my b = if text == "}" and kanji_end before:
+        my gap = kanji_gap f 1000
+        my id = drawing::store: "shift " + at glyph.id gap 0
+        box {id:id,width:glyph.width+gap,up:glyph.up,down:glyph.down,slot:glyph.slot}
+    else: glyph
     frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom_class text,mark:"fixed",cols:0,rows:0}
 // Function arguments and the AMS adapter each group their operands.
 // Strip only rows which wrap the entire single operator.
@@ -3735,7 +3755,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 else: parent
             else if closing: parent
             else if not ordinary_bar and (($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word)):
-                row_delimiter f level word
+                row_delimiter f level word parent.atom
             else:
                 // Open one child for a ligature. The following kern
                 // belongs to its last letter, not to the initial f.

@@ -236,6 +236,9 @@ def definition_signs(tex, yu, lmodern):
     for term, value in [(r"\left\|X_i-Y_i\right\|_2", "norm(X_i-Y_i)_2"),
                         (r"\norm{X_i-Y_i}_2", "fixed(|| X_i-Y_i ||)_2"),
                         (r"\norm{X_i-Y_i}_2", "fixednorm(X_i-Y_i)_2"),
+                        (r"\norm{A_j\otimes_k B_j}", "fixednorm(A_j times.circle_k B_j)"),
+                        (r"\lvert a=_i b\rvert", "fixed(| a =_i b |)"),
+                        (r"\norm{a_{i+j}}", "fixednorm(a_(i+j))"),
                         (r"\lvert X_i-Y_i\rvert_2", "fixed(| X_i-Y_i |)_2"),
                         (r"\lvert X_i-Y_i\rvert_2", "abs(X_i-Y_i)_2")]:
         prefix = "Suppose the map from the real line to this normed space is continuous. Then "
