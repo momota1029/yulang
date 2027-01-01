@@ -97,7 +97,7 @@ say: pair "hi""#
     let direct = run::<false>(&p, false, &expected);
     assert!(direct.iter().any(|&pc| matches!(
         p.graph.0[pc],
-        Block::Bind(_, Def::Build(_), Next::Exit(Exit::Caller))
+        Block::Build(Target(_, Next::Exit(Exit::Caller)), _)
     ) && observed.contains(&(pc + 1))
         && !direct.contains(&(pc + 1))));
 }
@@ -143,10 +143,9 @@ fn empty_and_invalid_entries_are_rejected() {
     }
 }
 
-#[cfg(target_pointer_width = "64")]
 #[test]
 fn a_wide_jump_keeps_the_full_target() {
-    let wide = u32::MAX as usize + 2;
+    let wide = u16::MAX as usize + 2;
     assert_eq!(Next::after(0, Some(&Jump(wide))), Next::Bind);
     assert_eq!(
         Next::after(0, Some(&Unless(Src::Local(0), wide))),

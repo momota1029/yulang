@@ -6,7 +6,7 @@ use direct::Word;
 use std::sync::{Arc, OnceLock};
 use value::{Row, RowLayout};
 
-mod definition;
+mod application;
 mod execute;
 mod graph;
 use graph::Exit;

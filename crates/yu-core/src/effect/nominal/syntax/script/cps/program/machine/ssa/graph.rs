@@ -9,7 +9,26 @@ pub(in super::super::super) struct Graph(pub(super) Box<[Block]>);
 
 #[derive(Clone, Copy)]
 pub(super) enum Block {
-    Bind(u32, Def, Next),
+    // Single results carry their destination and continuation together.
+    Copy(Target, Src),
+    Binary(Target, Arithmetic, Src, Src),
+    Not(Target, Src),
+    Closure(Target, u32, Args),
+    SelectWidths(Target, Src, Args),
+    Sibling(Target, Src, u32),
+    Primitive(Target, Builtin, Args, u32),
+    Label(Target),
+    Format(Target, Src, Option<u32>),
+    Cast(Target, Src, u32),
+    Width(Target, u32),
+    Widen(Target, Src, Src, bool),
+    Build(Target, u32),
+    Project(Target, Src, u32),
+    Index(Target, Src, Src),
+    Range(Target, Src, Src, bool),
+    OpenRange(Target, Src, bool),
+    Load(Target, Src),
+    Patch(Target, Src, Src, u32),
     Exit(Exit, Src),
     Jump(usize),
     Branch(Src, usize),
@@ -20,7 +39,8 @@ pub(super) enum Block {
     Argument(u32, Src, Src, bool),
     Apply(u32, Src, Args, CallMode),
     Install(usize, u32),
-    Request(u32, Request),
+    Request(u32, usize, Option<Src>, Src),
+    Throw(u32, Src),
     Forward(u32, usize, usize),
     Write(Src, bool),
     Publish(u32, Src),
@@ -41,38 +61,11 @@ pub(super) enum Block {
     Halt,
 }
 
-// The destination is a property of the continuation, independent of
-// the definition's type. A definition may itself enter a comparison,
-// deliver multiple results, or fail before giving a value to Next.
+// Keep the operation and its result edge in one dispatch. A definition
+// that calls a comparison or supplies multiple results may transfer the
+// window itself instead of passing a single value to this continuation.
 #[derive(Clone, Copy)]
-pub(super) enum Def {
-    Copy(Src),
-    Binary(Arithmetic, Src, Src),
-    Not(Src),
-    Closure(u32, Args),
-    SelectWidths(Src, Args),
-    Sibling(Src, u32),
-    Primitive(Builtin, Args, u32),
-    Label,
-    Format(Src, Option<u32>),
-    Cast(Src, u32),
-    Width(u32),
-    Widen(Src, Src, bool),
-    Build(u32),
-    Project(Src, u32),
-    Index(Src, Src),
-    Range(Src, Src, bool),
-    OpenRange(Src, bool),
-    Load(Src),
-    Patch(Src, Src, u32),
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Request {
-    Send(usize, Src),
-    Addressed(usize, Src, Src),
-    Throw(Src),
-}
+pub(super) struct Target(pub u32, pub Next);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Exit {
@@ -85,8 +78,8 @@ pub(super) enum Next {
     Bind,
     Exit(Exit),
     // A wider target still has a full-sized branch or jump at the next entry.
-    Branch(u32),
-    Jump(u32),
+    Branch(u16),
+    Jump(u16),
 }
 
 impl Next {
@@ -98,9 +91,9 @@ impl Next {
             Some(&Instr::Return(Src::Local(i))) if i == dst => Self::Exit(Exit::Caller),
             Some(&Instr::Leave(Src::Local(i))) if i == dst => Self::Exit(Exit::Delimiter),
             Some(&Instr::Unless(Src::Local(i), miss)) if i == dst => {
-                u32::try_from(miss).map_or(Self::Bind, Self::Branch)
+                u16::try_from(miss).map_or(Self::Bind, Self::Branch)
             }
-            Some(&Instr::Jump(to)) => u32::try_from(to).map_or(Self::Bind, Self::Jump),
+            Some(&Instr::Jump(to)) => u16::try_from(to).map_or(Self::Bind, Self::Jump),
             _ => Self::Bind,
         }
     }
@@ -124,27 +117,27 @@ impl Program {
 impl Block {
     fn lower(op: Instr, next: Option<&Instr>) -> Self {
         use Instr::*;
-        let bind = |d, def| Self::Bind(d, def, Next::after(d, next));
+        let target = |d| Target(d, Next::after(d, next));
         match op {
-            Copy(d, x) => bind(d, Def::Copy(x)),
-            Not(d, x) => bind(d, Def::Not(x)),
-            Binary(d, op, x, y) => bind(d, Def::Binary(op, x, y)),
-            Closure(d, id, up) => bind(d, Def::Closure(id, up)),
-            SelectWidths(d, x, args) => bind(d, Def::SelectWidths(x, args)),
-            Sibling(d, x, id) => bind(d, Def::Sibling(x, id)),
-            Primitive(d, op, args, depth) => bind(d, Def::Primitive(op, args, depth)),
-            Label(d) => bind(d, Def::Label),
-            Format(d, x, fmt) => bind(d, Def::Format(x, fmt)),
-            Cast(d, x, ty) => bind(d, Def::Cast(x, ty)),
-            Width(d, id) => bind(d, Def::Width(id)),
-            Widen(d, x, src, cmp) => bind(d, Def::Widen(x, src, cmp)),
-            Build(d, id) => bind(d, Def::Build(id)),
-            Project(d, x, id) => bind(d, Def::Project(x, id)),
-            Index(d, x, i) => bind(d, Def::Index(x, i)),
-            Range(d, x, y, inc) => bind(d, Def::Range(x, y, inc)),
-            OpenRange(d, x, ex) => bind(d, Def::OpenRange(x, ex)),
-            Load(d, x) => bind(d, Def::Load(x)),
-            Patch(d, x, y, path) => bind(d, Def::Patch(x, y, path)),
+            Copy(d, x) => Self::Copy(target(d), x),
+            Not(d, x) => Self::Not(target(d), x),
+            Binary(d, op, x, y) => Self::Binary(target(d), op, x, y),
+            Closure(d, id, up) => Self::Closure(target(d), id, up),
+            SelectWidths(d, x, args) => Self::SelectWidths(target(d), x, args),
+            Sibling(d, x, id) => Self::Sibling(target(d), x, id),
+            Primitive(d, op, args, depth) => Self::Primitive(target(d), op, args, depth),
+            Label(d) => Self::Label(target(d)),
+            Format(d, x, fmt) => Self::Format(target(d), x, fmt),
+            Cast(d, x, ty) => Self::Cast(target(d), x, ty),
+            Width(d, id) => Self::Width(target(d), id),
+            Widen(d, x, src, cmp) => Self::Widen(target(d), x, src, cmp),
+            Build(d, id) => Self::Build(target(d), id),
+            Project(d, x, id) => Self::Project(target(d), x, id),
+            Index(d, x, i) => Self::Index(target(d), x, i),
+            Range(d, x, y, inc) => Self::Range(target(d), x, y, inc),
+            OpenRange(d, x, ex) => Self::OpenRange(target(d), x, ex),
+            Load(d, x) => Self::Load(target(d), x),
+            Patch(d, x, y, path) => Self::Patch(target(d), x, y, path),
             Return(x) => Self::Exit(Exit::Caller, x),
             Leave(x) => Self::Exit(Exit::Delimiter, x),
             Jump(to) => Self::Jump(to),
@@ -162,9 +155,9 @@ impl Block {
                 edge,
             } => Self::Apply(dest, function, args, CallMode { tail, edge }),
             Enter(table, width) => Self::Install(table, width),
-            Addressed(d, key, label, x) => Self::Request(d, Request::Addressed(key, label, x)),
-            Send(d, key, x) => Self::Request(d, Request::Send(key, x)),
-            Throw(d, x) => Self::Request(d, Request::Throw(x)),
+            Addressed(d, key, label, x) => Self::Request(d, key, Some(label), x),
+            Send(d, key, x) => Self::Request(d, key, None, x),
+            Throw(d, x) => Self::Throw(d, x),
             Forward(width, table, key) => Self::Forward(width, table, key),
             Write(x, nl) => Self::Write(x, nl),
             Publish(i, x) => Self::Publish(i, x),
