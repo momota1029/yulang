@@ -1,0 +1,181 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 9527105994..1c2959002c 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -79,0 +80,14 @@ impl Slot {
++    #[cfg(feature = "syntax")]
++    #[inline]
++    fn write_bit(&mut self, bit: bool) {
++        if let Self::Atom(Atom {
++            tag: None,
++            value: Value::Bit(old),
++        }) = self
++        {
++            *old = bit;
++        } else {
++            self.replace_scalar(&Value::Bit(bit));
++        }
++    }
++
+@@ -572,9 +586,4 @@ impl Program {
+-                match *step {
+-                    Step::Assign(ref assignment) => {
+-                        assignment.execute(
+-                            &exe.0,
+-                            &mut machine.stack,
+-                            &mut choices,
+-                            &mut observe,
+-                        )?;
+-                    }
++                let jump = match *step {
++                    Step::Assign(ref assignment) => assignment
++                        .execute(&exe.0, &mut machine.stack, &mut choices, &mut observe)?
++                        .next_jump(steps, &mut pc),
+@@ -593 +602,8 @@ impl Program {
+-                        *choices.destination(&mut machine.stack, i)? = Slot::scalar(v);
++                        let out = choices.destination(&mut machine.stack, i)?;
++                        if let Value::Bit(b) = v {
++                            out.write_bit(b);
++                            select::Stored::Bit(i, b).next_jump(steps, &mut pc)
++                        } else {
++                            *out = Slot::scalar(v);
++                            None
++                        }
+@@ -599,5 +615 @@ impl Program {
+-                        if !b {
+-                            handlers.jump(target, steps)?;
+-                            choices.jump(target);
+-                            pc = target;
+-                        }
++                        (!b).then_some(target)
+@@ -605,0 +618,5 @@ impl Program {
++                };
++                if let Some(target) = jump {
++                    handlers.jump(target, steps)?;
++                    choices.jump(target);
++                    pc = target;
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index e28ad5c02a..10c90975ff 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -203,0 +204,22 @@ impl Binary {
++/// Only the immediately following guard may use the saved bit. The
++/// register itself remains live for merges, snapshots and later reads.
++#[derive(Debug, PartialEq, Eq)]
++pub(super) enum Stored {
++    Bit(usize, bool),
++    Other,
++}
++
++impl Stored {
++    #[inline]
++    pub(super) fn next_jump(self, steps: &[Step], pc: &mut usize) -> Option<usize> {
++        if let Self::Bit(to, bit) = self
++            && let Some(Step::Unless { test, target }) = steps.get(*pc)
++            && *test == to
++        {
++            *pc += 1;
++            return (!bit).then_some(*target);
++        }
++        None
++    }
++}
++
+@@ -204,0 +227 @@ impl Assignment {
++    #[inline]
+@@ -211 +234 @@ impl Assignment {
+-    ) -> Option<()> {
++    ) -> Option<Stored> {
+@@ -213,3 +236,3 @@ impl Assignment {
+-        // Preserve the ordinary Eval notification, even for a one-step
+-        // assignment. A failed publication must neither save nor write.
+-        match self.sources[arm(self.test, cells)?] {
++        // Check the selected source and publish before recording a write.
++        // A boolean fits in a local across the snapshot of the old registers.
++        let bit = match self.sources[arm(self.test, cells)?] {
+@@ -217,3 +239,0 @@ impl Assignment {
+-                // PrefixTransfer.earlier. decode checked i < to. Publish
+-                // before saving the complete old register file, then
+-                // borrow the input from the disjoint earlier prefix.
+@@ -221 +241 @@ impl Assignment {
+-                let cell = cells.get(i)?.atom()?;
++                let cell = cells.get(..to)?.get(i)?.atom()?;
+@@ -226,3 +246,8 @@ impl Assignment {
+-                choices.before_write(cells, to)?;
+-                let (prefix, out) = cells.split_at_mut(to);
+-                out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
++                let Value::Bit(b) = cell.value else {
++                    // PrefixTransfer.earlier: saving cannot change the prefix.
++                    choices.before_write(cells, to)?;
++                    let (prefix, out) = cells.split_at_mut(to);
++                    out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
++                    return Some(Stored::Other);
++                };
++                b
+@@ -232 +257 @@ impl Assignment {
+-                choices.destination(cells, to)?.copy_scalar(&Value::Bit(b));
++                b
+@@ -237 +262,5 @@ impl Assignment {
+-                choices.destination(cells, to)?.copy_scalar(v);
++                let Value::Bit(b) = *v else {
++                    choices.destination(cells, to)?.copy_scalar(v);
++                    return Some(Stored::Other);
++                };
++                b
+@@ -239,2 +268,3 @@ impl Assignment {
+-        }
+-        Some(())
++        };
++        choices.destination(cells, to)?.write_bit(bit);
++        Some(Stored::Bit(to, bit))
+diff --git a/crates/yu-core/src/recursive/branch/numbers.rs b/crates/yu-core/src/recursive/branch/numbers.rs
+index dd2b40c..8b6812f 100644
+--- a/crates/yu-core/src/recursive/branch/numbers.rs
++++ b/crates/yu-core/src/recursive/branch/numbers.rs
+@@ -228,0 +229,2 @@ impl Op {
++    // Let a caller consuming a boolean immediately keep it in a register.
++    // Arithmetic and concatenation still return owned values.
+@@ -229,0 +232 @@ impl Op {
++    #[inline]
+@@ -230,0 +234,13 @@ impl Op {
++        match self {
++            Self::Eq
++            | Self::Less
++            | Self::Greater
++            | Self::TextEq
++            | Self::TextLess
++            | Self::TextGreater => Some(Exit::Return(Value::Bit(self.compare(left, right)?))),
++            _ => self.calculate(left, right),
++        }
++    }
++
++    #[cfg(feature = "syntax")]
++    fn calculate(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
+@@ -242 +258,2 @@ impl Op {
+-            _ => self.compare_or_append(left, right)?,
++            (Self::Append, Value::Text(a), Value::Text(b)) => append(a, b),
++            _ => return None,
+@@ -259 +276,2 @@ impl Op {
+-            (op, x, y) => op.compare_or_append(&x, &y)?,
++            (Self::Append, Value::Text(a), Value::Text(b)) => append(&a, &b),
++            (op, x, y) => Value::Bit(op.compare(&x, &y)?),
+@@ -264,2 +282,2 @@ impl Op {
+-    fn compare_or_append(self, left: &Value, right: &Value) -> Option<Value> {
+-        use Value::{Bit, Num, Text};
++    fn compare(self, left: &Value, right: &Value) -> Option<bool> {
++        use Value::{Num, Text};
+@@ -267,2 +285,2 @@ impl Op {
+-            (Self::Eq, Num(x), Num(y)) => Bit(x == y),
+-            (Self::TextEq, Text(x), Text(y)) => Bit(x == y),
++            (Self::Eq, Num(x), Num(y)) => x == y,
++            (Self::TextEq, Text(x), Text(y)) => x == y,
+@@ -270,5 +288,4 @@ impl Op {
+-            (Self::TextLess, Text(x), Text(y)) => Bit(x < y),
+-            (Self::TextGreater, Text(x), Text(y)) => Bit(x > y),
+-            (Self::Less, Num(x), Num(y)) => Bit(x < y),
+-            (Self::Greater, Num(x), Num(y)) => Bit(x > y),
+-            (Self::Append, Text(a), Text(b)) => append(a, b),
++            (Self::TextLess, Text(x), Text(y)) => x < y,
++            (Self::TextGreater, Text(x), Text(y)) => x > y,
++            (Self::Less, Num(x), Num(y)) => x < y,
++            (Self::Greater, Num(x), Num(y)) => x > y,

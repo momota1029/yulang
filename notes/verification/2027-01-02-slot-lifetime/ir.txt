@@ -1,0 +1,24 @@
+before
+desc: I1 cache:         32768 B, 64 B, 8-way associative
+desc: D1 cache:         49152 B, 64 B, 12-way associative
+desc: LL cache:         27262976 B, 64 B, 13-way associative
+events: Ir I1mr ILmr Dr D1mr DLmr Dw D1mw DLmw
+summary: 852992602 2425265 24235 225538820 8139404 791865 132890214 1924884 777745
+bit
+desc: I1 cache:         32768 B, 64 B, 8-way associative
+desc: D1 cache:         49152 B, 64 B, 12-way associative
+desc: LL cache:         27262976 B, 64 B, 13-way associative
+events: Ir I1mr ILmr Dr D1mr DLmr Dw D1mw DLmw
+summary: 840153133 2545442 24124 221934663 8184420 791691 129537531 1862496 777733
+guard
+desc: I1 cache:         32768 B, 64 B, 8-way associative
+desc: D1 cache:         49152 B, 64 B, 12-way associative
+desc: LL cache:         27262976 B, 64 B, 13-way associative
+events: Ir I1mr ILmr Dr D1mr DLmr Dw D1mw DLmw
+summary: 831860732 2422640 24252 220351833 8196437 791148 131160604 1852244 777721
+bool
+desc: I1 cache:         32768 B, 64 B, 8-way associative
+desc: D1 cache:         49152 B, 64 B, 12-way associative
+desc: LL cache:         27262976 B, 64 B, 13-way associative
+events: Ir I1mr ILmr Dr D1mr DLmr Dw D1mw DLmw
+summary: 824969388 2495079 24254 218138031 8194400 791613 128886020 1854784 777741

@@ -1,0 +1,71 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 9527105994..cad5698d7e 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -79,0 +80,14 @@ impl Slot {
++    #[cfg(feature = "syntax")]
++    #[inline]
++    fn write_bit(&mut self, bit: bool) {
++        if let Self::Atom(Atom {
++            tag: None,
++            value: Value::Bit(old),
++        }) = self
++        {
++            *old = bit;
++        } else {
++            self.replace_scalar(&Value::Bit(bit));
++        }
++    }
++
+@@ -593 +607,6 @@ impl Program {
+-                        *choices.destination(&mut machine.stack, i)? = Slot::scalar(v);
++                        let out = choices.destination(&mut machine.stack, i)?;
++                        if let Value::Bit(b) = v {
++                            out.write_bit(b);
++                        } else {
++                            *out = Slot::scalar(v);
++                        }
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index e28ad5c02a..ee76c46597 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -204,0 +205 @@ impl Assignment {
++    #[inline]
+@@ -213,26 +214,11 @@ impl Assignment {
+-        // Preserve the ordinary Eval notification, even for a one-step
+-        // assignment. A failed publication must neither save nor write.
+-        match self.sources[arm(self.test, cells)?] {
+-            Source::Cell(i) => {
+-                // PrefixTransfer.earlier. decode checked i < to. Publish
+-                // before saving the complete old register file, then
+-                // borrow the input from the disjoint earlier prefix.
+-                let i = i as usize;
+-                let cell = cells.get(i)?.atom()?;
+-                if cell.tag.is_some() {
+-                    return None;
+-                }
+-                publish(Some(to), &cell.value)?;
+-                choices.before_write(cells, to)?;
+-                let (prefix, out) = cells.split_at_mut(to);
+-                out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
+-            }
+-            Source::Bit(b) => {
+-                publish(Some(to), &Value::Bit(b))?;
+-                choices.destination(cells, to)?.copy_scalar(&Value::Bit(b));
+-            }
+-            Source::Literal(i) => {
+-                let v = literal(image, to, i as usize)?;
+-                publish(Some(to), v)?;
+-                choices.destination(cells, to)?.copy_scalar(v);
+-            }
++        // Check the selected source and publish before recording a write.
++        // A boolean fits in a local across the snapshot of the old registers.
++        let source = self.sources[arm(self.test, cells)?];
++        let value = source.scalar(image, cells.get(..to)?)?;
++        publish(Some(to), value)?;
++        if let Value::Bit(b) = *value {
++            choices.destination(cells, to)?.write_bit(b);
++        } else {
++            choices.before_write(cells, to)?;
++            let (prefix, out) = cells.split_at_mut(to);
++            out[0].copy_scalar(source.scalar(image, prefix)?);
