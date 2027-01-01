@@ -1,0 +1,44 @@
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -108,3 +108,27 @@
+-    // Index within this destination's body. Rebinding a literal must
+-    // be visible without rebuilding the control tape.
+-    Literal(u32),
++    Literal(Literal),
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Literal {
++    Position(u32),
++    Bit(bool),
++}
++
++impl Literal {
++    // Only a standalone text input can be rebound (Program::rebind_text).
++    // The two arms of a checked branch are outside every such window.
++    fn prepare(value: &Value, offset: u32) -> Self {
++        match value {
++            Value::Bit(b) if matches!(offset, 2 | 4) => Self::Bit(*b),
++            _ => Self::Position(offset),
++        }
++    }
++
++    #[inline]
++    fn read(self, image: &Image, to: usize) -> Option<&Value> {
++        match self {
++            Self::Bit(true) => Some(&Value::Bit(true)),
++            Self::Bit(false) => Some(&Value::Bit(false)),
++            Self::Position(i) => literal(image, to, i as usize),
++        }
++    }
+@@ -121 +145 @@
+-                I::Push(_) => Some(Source::Literal(offset)),
++                I::Push(v) => Some(Source::Literal(Literal::prepare(v, offset))),
+@@ -175 +199 @@
+-            Self::Literal(i) => literal(image, inputs.len(), i as usize),
++            Self::Literal(value) => value.read(image, inputs.len()),
+@@ -224,2 +248,2 @@
+-            Source::Literal(i) => {
+-                let v = literal(image, to, i as usize)?;
++            Source::Literal(value) => {
++                let v = value.read(image, to)?;

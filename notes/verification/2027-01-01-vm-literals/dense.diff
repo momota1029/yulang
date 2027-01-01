@@ -1,0 +1,114 @@
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -541,0 +542 @@
++        let mut literals = select::Literals::new(&exe.0);
+@@ -637 +638,6 @@
+-                    assignment.execute(&exe.0, &mut machine.stack, &mut choices, &mut publish)?;
++                    assignment.execute(
++                        &mut literals,
++                        &mut machine.stack,
++                        &mut choices,
++                        &mut publish,
++                    )?;
+@@ -640 +646 @@
+-                    pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
++                    pc += run.execute(&mut literals, &mut machine.stack, &mut choices)? - 1;
+@@ -647 +653 @@
+-                            if let Some(result) = binary.evaluate(&exe.0, &machine.stack) {
++                            if let Some(result) = binary.evaluate(&mut literals, &machine.stack) {
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -169 +169,5 @@
+-    fn scalar<'a>(self, image: &'a Image, inputs: &'a [Slot]) -> Option<&'a Value> {
++    fn scalar<'a, 'image: 'a>(
++        self,
++        literals: &mut Literals<'image>,
++        inputs: &'a [Slot],
++    ) -> Option<&'a Value> {
+@@ -175,10 +179,52 @@
+-            Self::Literal(i) => literal(image, inputs.len(), i as usize),
+-        }
+-    }
+-}
+-
+-#[inline(never)]
+-fn literal(image: &Image, to: usize, offset: usize) -> Option<&Value> {
+-    match image.bodies.get(image.public() + to)?.code.get(offset)? {
+-        I::Push(v) => Some(v),
+-        _ => None,
++            Self::Literal(i) => literals.get(inputs.len() as u32, i),
++        }
++    }
++}
++
++// A Short initializer has at most two literal sites. Its shape fixes
++// their offsets: (0, 1) for binary, (2, 4) for selection, 0 for atom.
++// Each run borrows from the current image, never a previous binding.
++pub(super) struct Literals<'a> {
++    image: &'a Image,
++    values: Vec<Option<&'a Value>>,
++    remaining: usize,
++}
++
++impl<'a> Literals<'a> {
++    pub(super) fn new(image: &'a Image) -> Self {
++        Self {
++            image,
++            values: Vec::new(),
++            remaining: 512,
++        }
++    }
++
++    #[inline]
++    fn get(&mut self, to: u32, offset: u32) -> Option<&'a Value> {
++        let index = to as usize * 2 + usize::from(matches!(offset, 1 | 4));
++        if let Some(&Some(value)) = self.values.get(index) {
++            return Some(value);
++        }
++        self.read(to, offset, index)
++    }
++
++    #[inline(never)]
++    fn read(&mut self, to: u32, offset: u32, index: usize) -> Option<&'a Value> {
++        let body = self.image.bodies.get(self.image.public() + to as usize)?;
++        let I::Push(value) = body.code.get(offset as usize)? else {
++            return None;
++        };
++        if self.values.is_empty() {
++            self.remaining -= 1;
++            if self.remaining != 0 {
++                return Some(value);
++            }
++            self.values = vec![None; self.image.initializers * 2];
++        }
++        let value = match value {
++            Value::Bit(true) => &Value::Bit(true),
++            Value::Bit(false) => &Value::Bit(false),
++            other => other,
++        };
++        self.values[index] = Some(value);
++        Some(value)
+@@ -190 +236,5 @@
+-    pub(super) fn evaluate(&self, image: &Image, cells: &[Slot]) -> Option<Exit<Value>> {
++    pub(super) fn evaluate(
++        &self,
++        literals: &mut Literals<'_>,
++        cells: &[Slot],
++    ) -> Option<Exit<Value>> {
+@@ -192,2 +242,2 @@
+-        let left = self.inputs[0].scalar(image, inputs)?;
+-        let right = self.inputs[1].scalar(image, inputs)?;
++        let left = self.inputs[0].scalar(literals, inputs)?;
++        let right = self.inputs[1].scalar(literals, inputs)?;
+@@ -201 +251 @@
+-        image: &Image,
++        literals: &mut Literals<'_>,
+@@ -225 +275 @@
+-                let v = literal(image, to, i as usize)?;
++                let v = literals.get(self.to, i)?;
+@@ -258 +308 @@
+-        image: &Image,
++        literals: &mut Literals<'_>,
+@@ -280 +330 @@
+-                dst.copy_scalar(pair[b].scalar(image, inputs)?);
++                dst.copy_scalar(pair[b].scalar(literals, inputs)?);

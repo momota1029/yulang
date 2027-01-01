@@ -1,0 +1,16 @@
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -110,0 +111,3 @@
++    // Branch arms are part of the checked control flow. Only standalone
++    // text inputs can be rebound after preparation (Program::rebind_text).
++    Bit(bool),
+@@ -120,0 +124 @@
++                I::Push(Value::Bit(b)) if matches!(offset, 2 | 4) => Some(Source::Bit(*b)),
+@@ -174,0 +179,2 @@
++            Self::Bit(false) => Some(&Value::Bit(false)),
++            Self::Bit(true) => Some(&Value::Bit(true)),
+@@ -222,0 +229,4 @@
++            }
++            Source::Bit(b) => {
++                publish(Some(to), &Value::Bit(b))?;
++                choices.destination(cells, to)?.copy_scalar(&Value::Bit(b));

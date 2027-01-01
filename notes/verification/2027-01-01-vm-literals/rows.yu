@@ -1,0 +1,15 @@
+// Alternate sides of the origin. Include both a threshold and a category.
+my h = std::io::float_rows::create()
+for i in 0..<4096:
+    my x = i*0.25-500.0
+    std::io::float_rows::push (h, [x, x*x+1.0])
+my $area = 0.0
+my $count = 0
+for i in 0..<4096:
+    my row = std::io::float_rows::get (h, i)
+    my category = if row[0] < 0.0: "left" else: "right"
+    if category == "right" and row[1] > 100.0:
+        &count += 1
+        &area += row[1]
+std::io::float_rows::close h
+say ($count, $area)

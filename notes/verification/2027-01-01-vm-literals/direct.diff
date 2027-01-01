@@ -1,0 +1,41 @@
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -108,3 +108,3 @@
+-    // Index within this destination's body. Rebinding a literal must
+-    // be visible without rebuilding the control tape.
+-    Literal(u32),
++    // Body indices stay fixed across input rebinding. Keep the address
++    // in the prepared operand, but always fetch the current value.
++    Literal { body: u32, offset: u8 },
+@@ -116 +116,2 @@
+-            let body = image.bodies.get(image.public() + to)?;
++            let index = image.public() + to;
++            let body = image.bodies.get(index)?;
+@@ -121 +122,4 @@
+-                I::Push(_) => Some(Source::Literal(offset)),
++                I::Push(_) => Some(Source::Literal {
++                    body: index.try_into().ok()?,
++                    offset: u8::try_from(offset).ok()?,
++                }),
+@@ -175,8 +179,8 @@
+-            Self::Literal(i) => literal(image, inputs.len(), i as usize),
+-        }
+-    }
+-}
+-
+-#[inline(never)]
+-fn literal(image: &Image, to: usize, offset: usize) -> Option<&Value> {
+-    match image.bodies.get(image.public() + to)?.code.get(offset)? {
++            Self::Literal { body, offset } => literal(image, body, offset),
++        }
++    }
++}
++
++#[inline]
++fn literal(image: &Image, body: u32, offset: u8) -> Option<&Value> {
++    match image.bodies.get(body as usize)?.code.get(offset as usize)? {
+@@ -224,2 +228,2 @@
+-            Source::Literal(i) => {
+-                let v = literal(image, to, i as usize)?;
++            Source::Literal { body, offset } => {
++                let v = literal(image, body, offset)?;

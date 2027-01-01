@@ -1,0 +1,24 @@
+math sessions 1 slots 122616 reads 678393 distinct 4851 bit_arms 323787
+offset {0: 28563, 1: 277990, 2: 36696, 4: 335144}
+type {'bit': 327197, 'empty': 26064, 'minus': 11136, 'one': 20485, 'other': 36334, 'real': 140, 'text': 191432, 'zero': 65605}
+hits {64: 16873, 256: 105894, 1024: 377245, 4096: 588471, 16384: 641889}
+paper sessions 1 slots 110150 reads 141730 distinct 1480 bit_arms 69630
+offset {0: 8402, 1: 63166, 2: 5782, 4: 64380}
+type {'bit': 71668, 'empty': 3594, 'minus': 18, 'one': 7665, 'other': 179, 'real': 140, 'text': 52789, 'zero': 5677}
+hits {64: 32149, 256: 73608, 1024: 114432, 4096: 131926, 16384: 131933}
+rows sessions 1 slots 44 reads 47172 distinct 19 bit_arms 2000
+offset {0: 8252, 1: 32824, 2: 2000, 4: 4096}
+type {'bit': 2000, 'one': 14400, 'real': 18481, 'text': 8192, 'zero': 4099}
+hits {64: 47153, 256: 47153, 1024: 47153, 4096: 47153, 16384: 47153}
+fit sessions 1 slots 39770 reads 3594 distinct 377 bit_arms 307
+offset {0: 1521, 1: 1728, 2: 107, 4: 238}
+type {'bit': 309, 'empty': 59, 'one': 1001, 'other': 414, 'real': 960, 'text': 75, 'zero': 776}
+hits {64: 2568, 256: 3045, 1024: 3171, 4096: 3189, 16384: 3189}
+effects sessions 0 slots 0 reads 0 distinct 0 bit_arms 0
+offset {}
+type {}
+hits {}
+moments sessions 0 slots 0 reads 0 distinct 0 bit_arms 0
+offset {}
+type {}
+hits {}
