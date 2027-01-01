@@ -373,7 +373,7 @@ fn build_pass(
             &mut rendered,
             fonts,
             tables,
-            bodies,
+            bodies.into_iter().map(Data::from).collect(),
             flow::Document {
                 path: Path::new(source),
                 text: &text,

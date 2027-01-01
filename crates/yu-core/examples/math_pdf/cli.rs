@@ -33,7 +33,7 @@ pub(super) struct Renderer {
     font: Font,
     math_data: Data,
     table: measure::Table,
-    bodies: Vec<Vec<u8>>,
+    bodies: Vec<Data>,
     texts: texts::Texts,
 }
 
@@ -72,7 +72,7 @@ impl Renderer {
             math_data: data,
             font,
             table,
-            bodies,
+            bodies: bodies.into_iter().map(Data::from).collect(),
             texts,
         })
     }
@@ -139,7 +139,9 @@ pub(super) fn publish(
             }
             layout.commands = flow::resolve(commands, source, text, files)?;
             remaining -= 1;
-            let data = if remaining == 0 {
+            // Documents can extend their own list of faces. The underlying
+            // font files stay shared, including across PDF and PPTX output.
+            let bodies = if remaining == 0 {
                 std::mem::take(bodies)
             } else {
                 bodies.clone()
@@ -147,7 +149,6 @@ pub(super) fn publish(
             if presentation {
                 #[cfg(not(target_family = "wasm"))]
                 {
-                    let bodies = data.into_iter().map(Data::from).collect::<Vec<_>>();
                     let tables = std::slice::from_ref(table);
                     let (mut scene, paragraphs, labels) = scene::Scene::flow_observed(
                         &layout.commands,
@@ -190,7 +191,7 @@ pub(super) fn publish(
                     layout,
                     std::slice::from_ref(font),
                     std::slice::from_ref(table),
-                    data,
+                    bodies,
                     flow::Document {
                         path: source,
                         text,

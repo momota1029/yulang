@@ -2,7 +2,7 @@
 use super::{
     measure::Table, origins, painter::Painter, scene::Scene, texts::Texts, timing::Timing,
 };
-use krilla::text::Font;
+use krilla::{Data, text::Font};
 use yu_core::effect::nominal::syntax::script::DeferredBoxes;
 use yu_core::typeset::pdf::{Error as PdfError, Settings, mixed};
 
@@ -50,7 +50,7 @@ pub(super) fn flow_pdf(
     layout: &mut Layout,
     fonts: &[Font],
     tables: &[Table],
-    mut bodies: Vec<Vec<u8>>,
+    mut bodies: Vec<Data>,
     source: Document,
     entries: Option<&mut Vec<origins::Entry>>,
     timing: &mut Timing,
@@ -64,11 +64,11 @@ pub(super) fn flow_pdf(
             || super::texts::extra_latin(&layout.commands))
         && let Some(roman) = super::fonts::roman(None)
     {
-        bodies.extend(roman);
+        bodies.extend(roman.into_iter().map(Data::from));
         if super::texts::extended(&layout.commands)
             && let Some(family) = super::fonts::japanese(None)
         {
-            bodies.extend(family);
+            bodies.extend(family.into_iter().map(Data::from));
         }
     }
     #[cfg(not(target_family = "wasm"))]
@@ -97,13 +97,14 @@ pub(super) fn flow_pdf(
         })
     });
     book.columns = scene.columns;
+    // Object text and paragraph layout borrow the same body font bytes.
     let text_fonts = if texts.runs.is_empty() && !scene.has_drawing_text && scene.optical.is_none()
     {
         Vec::new()
     } else {
         bodies
             .iter()
-            .map(|data| Font::new(data.clone().into(), 0).ok_or("invalid body font"))
+            .map(|data| Font::new(data.clone(), 0).ok_or("invalid body font"))
             .collect::<Result<Vec<_>, _>>()?
     };
     #[cfg(not(target_family = "wasm"))]
@@ -134,19 +135,19 @@ pub(super) fn flow_pdf(
     };
     let mut invalid = false;
     timing.end("scene");
-    let bytes = mixed::render_book_deferred(
+    let bytes = mixed::layout_book_deferred(
         &paragraphs,
-        bodies,
+        &bodies,
         &book,
         book.line_clearance(),
         1_000_000,
-        |surface, id, x, y, size, ink| {
+        mixed::pdf_target(|surface, id, x, y, size, ink| {
             let scale = size / 1000.;
             scene.visit_placed(id, [x, y], scale, |x, y, mark, tint| {
                 let ink = tint.unwrap_or(ink);
                 invalid |= !painter.draw(surface, x, y, scale, mark, ink);
             });
-        },
+        }),
         mixed::BookTrace {
             placements: record.as_mut().map(|f| f as &mut dyn FnMut(_)),
             phase: &mut |stage| timing.book(stage),
