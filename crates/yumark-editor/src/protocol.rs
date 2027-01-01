@@ -15,6 +15,7 @@ pub enum Feature {
     Draft,
     Place,
     RequestId,
+    Navigation,
     #[serde(other)]
     Unknown,
 }
@@ -27,6 +28,7 @@ pub const FEATURES: &[Feature] = &[
     Feature::Draft,
     Feature::Place,
     Feature::RequestId,
+    Feature::Navigation,
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,6 +78,12 @@ pub enum Request {
         base: Option<u64>,
         #[serde(default, skip_serializing_if = "is_false")]
         reset: bool,
+    },
+    /// Query links without fetching the rendered pages or touching outline caches.
+    Navigation {
+        revision: u64,
+        first: usize,
+        end: usize,
     },
     Locate {
         revision: u64,
@@ -127,6 +135,7 @@ impl Request {
             Self::Hello => None,
             Self::Build { revision, .. }
             | Self::View { revision, .. }
+            | Self::Navigation { revision, .. }
             | Self::Locate { revision, .. }
             | Self::Draft { revision, .. }
             | Self::Place { revision, .. }

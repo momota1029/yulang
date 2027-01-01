@@ -19,11 +19,24 @@ fn local(x: Src) -> Option<usize> {
 }
 
 impl Cycle {
-    pub(super) fn read(p: &Program, steps: &[Step], width: usize) -> Option<Box<Self>> {
+    pub(super) fn read(
+        p: &Program,
+        steps: &[Step],
+        width: usize,
+        shot: usize,
+    ) -> Option<Box<Self>> {
         let mut code = Series::default();
         let mut edges = SmallVec::<[_; 2]>::new();
         let mut args = SmallVec::<[Input; LIMIT]>::new();
-        args.extend((0..width).map(|i| Input::Slot(i as u8)));
+        // Preserve source positions while composing calls. The graph
+        // forbids reading the shot, so only numeric inputs need columns.
+        for i in 0..width {
+            args.push(if i == shot {
+                Input::Literal(0)
+            } else {
+                Input::Slot((i - usize::from(i > shot)) as u8)
+            });
+        }
         let mut previous = None;
         let mut counter = 0;
         let mut at = 0;
@@ -100,6 +113,12 @@ impl Cycle {
                 if args.len() != width || code.shift(index, args[counter])? != -1 {
                     return None;
                 }
+                // The entry point includes the shot index. Remove its
+                // placeholder only on a complete return to that point.
+                if slot != shot {
+                    return None;
+                }
+                args.remove(shot);
                 return Some(Box::new(Self {
                     counter,
                     edges,

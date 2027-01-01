@@ -1,5 +1,6 @@
 //! Evaluate only strict, effect-free decisions in a private window. A
 //! failed guard leaves the caller in exactly the state needed by cut.
+use super::super::scalar::Cell;
 use super::*;
 use direct::Word;
 use linear::routes::{Batch, Cycle, Delta, Routes, SLOTS, Step};
@@ -16,7 +17,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         &self,
         pass: &linear::Forward,
         owner: Option<Return>,
-        mut callee: V,
+        callee: V,
         id: u32,
         routes: &Routes,
         read: impl Fn(Src) -> Option<V>,
@@ -33,7 +34,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             1,
         )?;
         let mut regs = [Word::Unit; SLOTS];
-        let mut top = pass.args.len() + 1;
+        let top = pass.args.len() + 1;
         for (j, &x) in pass.args.iter().enumerate() {
             if j != pass.shot {
                 regs[j + 1] = scalar(&read(x)?)?;
@@ -61,31 +62,72 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         } else if let Some(cycle) = &routes.cycle
             && matches!(callee, V::Function(_))
-            && let Some(repeats) = cycle.apply(&mut regs[1..top], pass.shot)
+            && let Some((initial, repeats)) = cycle.inputs::<TRACE>(&regs[1..top], pass.shot)
         {
-            self.cycles(&mut path, &cycle.edges, repeats)?;
-            #[cfg(test)]
-            {
-                path.trace.batched = repeats * cycle.edges.len();
+            let initial = &initial[..top - 2];
+            // Check the depth and the guard budget on the private path
+            // before potentially expensive integer powers. If they fail,
+            // no arithmetic or handler state will have been published.
+            let preflight = !TRACE && series::Series::can_widen(initial, repeats);
+            if preflight {
+                self.cycles(&mut path, &cycle.edges, repeats)?;
+            }
+            match cycle.series.forward(initial, repeats, preflight) {
+                Some(series::Batch::Checked(values)) => {
+                    if !preflight {
+                        self.cycles(&mut path, &cycle.edges, repeats)?;
+                    }
+                    let mut values = values.into_iter();
+                    for (i, slot) in regs[1..top].iter_mut().enumerate() {
+                        if i != pass.shot {
+                            *slot = Word::Int(values.next()?);
+                        }
+                    }
+                }
+                Some(series::Batch::Wide(values)) => {
+                    let mut values = values.into_iter();
+                    let mut wide = [const { V::Unit }; SLOTS];
+                    for (i, slot) in wide[1..top].iter_mut().enumerate() {
+                        if i != pass.shot {
+                            *slot = V::pack(Value::Num(values.next()?));
+                        }
+                    }
+                    return self.finish_route(path, callee, routes, &mut wide, top);
+                }
+                None if preflight => return None,
+                None => {}
             }
         }
+        self.finish_route(path, callee, routes, &mut regs, top)
+    }
+
+    // A full turn returns to the original function and shot position.
+    // Use the same graph for residual calls and exits at either width.
+    fn finish_route<T: Cell>(
+        &self,
+        mut path: Path,
+        mut callee: V,
+        routes: &Routes,
+        regs: &mut [T; SLOTS],
+        mut top: usize,
+    ) -> Option<Prepared> {
         let mut pc = 0;
         for _ in 0..2048 {
             if self.used.checked_add(path.extra)? > self.depth {
                 return None;
             }
             let get = |x| match x {
-                Src::Local(j) | Src::Take(j) => regs[..top].get(j as usize).copied(),
+                Src::Local(j) | Src::Take(j) => regs[..top].get(j as usize).cloned(),
                 Src::Up(j) => {
                     let V::Closure(_, c) = &callee else {
                         return None;
                     };
-                    scalar(c.captures.get(j as usize)?)
+                    scalar(c.captures.get(j as usize)?).map(T::lift)
                 }
-                Src::Const(i) => scalar(self.constants.get(i as usize)?),
-                Src::Small(n) => Some(Word::Int(n.into())),
-                Src::Unit => Some(Word::Unit),
-                Src::Bit(b) => Some(Word::Bit(b)),
+                Src::Const(i) => scalar(self.constants.get(i as usize)?).map(T::lift),
+                Src::Small(n) => Some(T::lift(Word::Int(n.into()))),
+                Src::Unit => Some(T::lift(Word::Unit)),
+                Src::Bit(b) => Some(T::lift(Word::Bit(b))),
                 _ => None,
             };
             match routes.steps[pc] {
@@ -93,12 +135,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Step::Stop(x) => return Some(path.finish(None, SmallVec::new(), get(x)?.expand())),
                 Step::Eval(at, next) => {
                     let (dst, v) = match self.p.code[at] {
-                        Instr::Binary(d, op, x, y) => (d, get(x)?.binary(op, get(y)?)?),
+                        Instr::Binary(d, op, x, y) => (d, get(x)?.combine(op, get(y)?)?),
                         Instr::Copy(d, x) => (d, get(x)?),
-                        Instr::Not(d, x) => {
-                            let Word::Bit(b) = get(x)? else { return None };
-                            (d, Word::Bit(!b))
-                        }
+                        Instr::Not(d, x) => (d, T::lift(Word::Bit(!get(x)?.truth()?))),
                         _ => return None,
                     };
                     if dst as usize > top {
@@ -109,8 +148,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     pc = next;
                 }
                 Step::Unless(x, yes, no) => {
-                    let Word::Bit(b) = get(x)? else { return None };
-                    pc = if b { yes } else { no };
+                    pc = if get(x)?.truth()? { yes } else { no };
                 }
                 Step::Tail {
                     id,
@@ -119,7 +157,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     edge,
                     next,
                 } => {
-                    let mut actuals = [Word::Unit; 8];
+                    let mut actuals: [T; 8] = std::array::from_fn(|_| T::lift(Word::Unit));
                     for (j, &x) in args.slice(self.p).iter().enumerate() {
                         if j != slot {
                             actuals[j] = get(x)?;
@@ -127,7 +165,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     self.hop(&mut path, id, slot, CallMode { tail: true, edge }, 1)?;
                     top = 1 + args.count as usize;
-                    regs[1..top].copy_from_slice(&actuals[..top - 1]);
+                    regs[1..top].clone_from_slice(&actuals[..top - 1]);
                     callee = V::Function(id);
                     pc = next;
                 }
@@ -139,7 +177,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 } => {
                     let answer = if let Some((args, begin, end)) = thunk {
                         path.trace.thunk = true;
-                        shallow::input(&self.p.code[begin..end], 1, input, |x| {
+                        let body = &self.p.code[begin..end];
+                        if !T::allow_thunk(body) {
+                            return None;
+                        }
+                        shallow::input(body, 1, input, |x| {
                             let src = match x {
                                 Src::Up(i) => *args.slice(self.p).get(i as usize)?,
                                 Src::Local(_) | Src::Take(_) => return None,
@@ -155,7 +197,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     let mut window = SmallVec::new();
                     window.push(callee);
-                    window.extend(regs[1..dest as usize].iter().copied().map(Word::expand));
+                    window.extend(regs[1..dest as usize].iter().cloned().map(T::expand));
                     return Some(path.finish(Some(after), window, answer));
                 }
             }
@@ -191,10 +233,14 @@ impl Batch {
 }
 
 impl Cycle {
-    fn apply(&self, args: &mut [Word], shot: usize) -> Option<usize> {
-        let Word::Int(n @ 1..=65536) = args[self.counter] else {
+    fn inputs<const TRACE: bool>(&self, args: &[Word], shot: usize) -> Option<([i64; 8], usize)> {
+        let Word::Int(n) = args[self.counter] else {
             return None;
         };
+        let limit = if TRACE { 65536 } else { 1 << 20 };
+        if !(1..=limit).contains(&n) {
+            return None;
+        }
         let repeats = n as usize / self.edges.len();
         if repeats == 0 {
             return None;
@@ -203,15 +249,9 @@ impl Cycle {
         for (i, &x) in args.iter().enumerate() {
             if i != shot {
                 let Word::Int(v) = x else { return None };
-                initial[i] = v;
+                initial[i - usize::from(i > shot)] = v;
             }
         }
-        let values = self.series.run(&initial[..args.len()], repeats)?;
-        for (i, word) in args.iter_mut().enumerate() {
-            if i != shot {
-                *word = Word::Int(values[i]);
-            }
-        }
-        Some(repeats)
+        Some((initial, repeats))
     }
 }

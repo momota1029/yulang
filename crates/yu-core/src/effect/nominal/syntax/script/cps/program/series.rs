@@ -131,7 +131,7 @@ impl Series {
     fn differences(&self, initial: &[i64], count: usize) -> Option<[i64; WIDTH]> {
         let width = initial.len();
         debug_assert_eq!(width, self.result.len());
-        let n = i128::from(u32::try_from(count).ok()?);
+        let n = u64::from(u32::try_from(count).ok()?);
         if n == 0 {
             return None;
         }
@@ -140,12 +140,10 @@ impl Series {
         let mut limits = [(0i64, 0i64); OPS];
         let mut answer = [0i64; WIDTH];
         answer[..width].copy_from_slice(initial);
-        let mut choose = 1u64;
+        let mut last = 1u64;
         for degree in 0..=width {
-            let k = degree as i128;
             // Operations are evaluated at entries 0..n-1. Their kth
             // coefficient therefore ranges from 0 to C(n-1,k) for k>0.
-            let last = i128::from(choose) * (n - k) / n;
             let output = self.column(&mut v, degree == 0)?;
             for (j, &value) in v[WIDTH..WIDTH + self.code.len()].iter().enumerate() {
                 if degree == 0 {
@@ -153,7 +151,7 @@ impl Series {
                 } else {
                     let (low, high) = &mut limits[j];
                     let bound = if value < 0 { low } else { high };
-                    *bound = add(*bound, value, last)?;
+                    *bound = add(*bound, value, i128::from(last))?;
                 }
             }
 
@@ -167,12 +165,25 @@ impl Series {
             if done {
                 return Some(answer);
             }
-            choose = (i128::from(choose) * (n - k) / (k + 1)).try_into().ok()?;
+            // last = C(n-1, degree). Choose the next answer weight
+            // and recover the next bound by Pascal's rule. The product
+            // can overflow before division even if the quotient fits.
+            let k = degree as u64 + 1;
+            let choose = if degree == 0 {
+                n
+            } else if let Some(product) = last.checked_mul(n) {
+                product / k
+            } else {
+                (u128::from(last) * u128::from(n) / u128::from(k))
+                    .try_into()
+                    .ok()?
+            };
+            last = choose.checked_sub(last)?;
             for j in 0..width {
                 answer[j] = add(answer[j], delta[j], i128::from(choose))?;
                 v[j] = delta[j];
             }
-            if k + 1 == n {
+            if k == n {
                 return Some(answer);
             }
         }
@@ -186,4 +197,25 @@ fn add(base: i64, coefficient: i64, weight: i128) -> Option<i64> {
     (i128::from(base) + i128::from(coefficient) * weight)
         .try_into()
         .ok()
+}
+
+#[test]
+fn a_binomial_weight_can_fit_after_a_wide_product() {
+    let mut code = Series::default();
+    let x = code.push(Arithmetic::Add, Slot(0), Literal(1)).unwrap();
+    let y = code.push(Arithmetic::Add, Slot(1), Slot(0)).unwrap();
+    let z = code.push(Arithmetic::Add, Slot(2), Slot(1)).unwrap();
+    let code = code.finish(&[x, y, z]);
+    for n in [1i128, 2, 3, 64, 3_500_000, 4_000_000] {
+        let a = n * (n - 1) / 2;
+        let b = a * (n - 2) / 3;
+        if n == 3_500_000 {
+            assert!(3 * b > i128::from(u64::MAX) && b <= i128::from(i64::MAX));
+        }
+        let result = code.differences(&[0, 0, 0], n as usize);
+        match i64::try_from(b) {
+            Ok(b) => assert_eq!(result.unwrap()[..3], [n as i64, a as i64, b]),
+            Err(_) => assert!(result.is_none()),
+        }
+    }
 }

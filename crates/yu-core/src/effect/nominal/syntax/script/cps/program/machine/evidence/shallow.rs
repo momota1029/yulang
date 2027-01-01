@@ -111,25 +111,41 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else if self.calls.len() != at.calls || self.base != at.base {
             return None;
         }
-        let V::Small(n) = *reply else { return None };
-        let mut value = Word::Int(n);
         let slot = (self.regs.len() - self.base) as u32;
-        for &op in self.p.code.get(self.pc..)?.iter().take(9) {
+        let code = self.p.code.get(self.pc..)?;
+        match reply {
+            V::Small(n) => self.scalar_suffix(slot, detached, Word::Int(*n), code),
+            V::Scalar(n) if !TRACE && matches!(n.as_ref(), Value::Num(_)) => {
+                self.scalar_suffix(slot, detached, reply.clone(), code)
+            }
+            _ => None,
+        }
+    }
+
+    fn scalar_suffix<T: super::scalar::Cell>(
+        &self,
+        slot: u32,
+        detached: bool,
+        mut value: T,
+        code: &[Instr],
+    ) -> Option<V> {
+        for &op in code.iter().take(9) {
             let read = |x| match x {
-                Src::Local(j) | Src::Take(j) if j == slot => match value {
-                    Word::Int(x) => Some(x),
-                    _ => None,
-                },
-                Src::Local(j) | Src::Take(j) => match self.regs.get(self.base + j as usize)? {
-                    V::Small(x) => Some(*x),
-                    _ => None,
-                },
-                Src::Small(x) => Some(i64::from(x)),
+                Src::Local(j) | Src::Take(j) if j == slot && value.is_integer_cell() => {
+                    Some(value.clone())
+                }
+                Src::Local(j) | Src::Take(j) if j != slot => {
+                    match self.regs.get(self.base + j as usize)? {
+                        V::Small(x) => Some(T::lift(direct::Word::Int(*x))),
+                        _ => None,
+                    }
+                }
+                Src::Small(x) => Some(T::lift(direct::Word::Int(i64::from(x)))),
                 _ => None,
             };
             match op {
                 Instr::Binary(d, op, x, y) if d == slot => {
-                    value = Word::whole(read(x)?, op, read(y)?)?
+                    value = read(x)?.combine(op, read(y)?)?
                 }
                 Instr::Leave(Src::Local(j)) if j == slot && !detached => {
                     return Some(value.expand());

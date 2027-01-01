@@ -160,6 +160,33 @@ impl PageStyle {
         }
     }
 
+    // article.cls uses \addvspace before \l@section and \l@part.
+    // Keep the wider skip with its own stretch, not the sum of the
+    // two. \@dottedtocline instead adds 0pt plus .2pt to the list.
+    fn article_heading_gap(&self, before: Role, next: &super::BlockStyle) -> (f32, f32) {
+        let ex = self.article_ex();
+        let (after, stretch) = match before {
+            Section => (2.3 * ex, 0.2 * ex),
+            Subsection | SmallSection => (1.5 * ex, 0.2 * ex),
+            _ => (0., 0.),
+        };
+        if let Some(entry) = next.contents {
+            if !entry.primary {
+                return (after, stretch + 0.2 * PT);
+            }
+            let unit = if next.size == 10 {
+                self.article_quad()
+            } else {
+                self.em * self.article_size(u32::from(next.size))
+            };
+            let skip = if entry.part { 2.25 * unit } else { unit };
+            if skip > after {
+                return (skip, PT);
+            }
+        }
+        (after, stretch)
+    }
+
     pub(super) fn article_center_skip(&self) -> f32 {
         PT * match self.xe {
             11 => 12.,
@@ -309,21 +336,36 @@ impl PageStyle {
         {
             return self.proof_flex();
         }
-        if detached {
-            return (0., 0.);
-        }
-        if !short && let Some(flex) = self.display_flex {
-            return flex;
-        }
-        let index = if !short {
-            0
-        } else if above {
-            1
+        let (plus, minus) = if detached {
+            (0., 0.)
+        } else if !short && let Some(flex) = self.display_flex {
+            flex
         } else {
-            2
+            let index = if !short {
+                0
+            } else if above {
+                1
+            } else {
+                2
+            };
+            let (_, plus, minus) = self.article_display(b.size)[index];
+            (plus * PT, minus * PT)
         };
-        let (_, plus, minus) = self.article_display(b.size)[index];
-        (plus * PT, minus * PT)
+        if !above
+            && let Some(next) = rows.get(at + 1).map(|row| &ps[row.paragraph].composition)
+            && let Some(seq) = next.sequence
+            && let Some(item) = next.item.as_ref().filter(|item| !item.first)
+        {
+            let list = ArticleList::new(self.xe, next.size, seq.depth);
+            // \addvspace chooses between \belowdisplayskip and
+            // \itemsep. The new paragraph still contributes \parsep.
+            if detached || item.sep > self.display_skips(&ps[r.paragraph], short).1 {
+                return list.flex(seq.group, false, true);
+            }
+            let (add, remove) = list.flex(seq.group, false, false);
+            return (plus + add, minus + remove);
+        }
+        (plus, minus)
     }
 
     fn display_elasticity(&self, p: &Paragraph, short_above: bool) -> (f32, f32) {
@@ -929,7 +971,17 @@ impl PageStyle {
                 if matches!(before, Sub | Claim) {
                     v += self.sub_after * scale;
                 }
-                if p.composition.hanging
+                if self.xe > 0
+                    && p.composition.bib_label.is_some()
+                    && ps[prev.paragraph].composition.bib_label.is_some()
+                {
+                    // article.cls implements thebibliography as a list.
+                    let list = ArticleList::new(self.xe, p.composition.size, 0);
+                    v = list.par()
+                        + p.composition
+                            .bib_sep
+                            .map_or(list.item(), |gap| gap.resolve(pitch, point));
+                } else if p.composition.hanging
                     && ps[prev.paragraph].composition.hanging
                     && let Some(gap) = p.composition.bib_sep
                 {
@@ -1021,20 +1073,15 @@ impl PageStyle {
                 if before == Chapter {
                     v = 3. * self.cv;
                 }
-                if let Some(entry) = p.composition.contents.filter(|line| line.primary)
+                if self.xe > 0 && p.composition.contents.is_some() {
+                    v += self.article_heading_gap(before, &p.composition).0;
+                } else if let Some(entry) = p.composition.contents.filter(|line| line.primary)
                     && (before != Chapter || self.book)
                 {
                     // jsbook inserts a running mark after the contents
                     // title. Without that mark (jsreport), \addvspace
                     // coalesces with the chapter's larger 3 Cvs skip.
-                    // article.cls measures \l@section's 1em skip at
-                    // the local size in effect around \tableofcontents.
-                    let unit = if self.xe > 0 {
-                        em * self.article_size(u32::from(p.composition.size))
-                    } else {
-                        em
-                    };
-                    v += if entry.part { 2.25 * unit } else { unit };
+                    v += if entry.part { 2.25 * em } else { em };
                 }
                 if role == Subtitle {
                     v = 0.;
@@ -1179,13 +1226,8 @@ impl PageStyle {
                         step = pitch.max(clearance);
                     }
                     if matches!(before, Section | Subsection | SmallSection) {
-                        v = par
-                            + if before == Section {
-                                2.3 * ex
-                            } else {
-                                1.5 * ex
-                            };
-                        step = pitch.max(extent);
+                        v = par + self.article_heading_gap(before, &p.composition).0;
+                        step = interline;
                     }
                 }
                 let topsep = match self.xe {
@@ -1267,6 +1309,8 @@ impl PageStyle {
                     if let Some(item) = p.composition.item.as_ref() {
                         if item.first {
                             v = v.max(seq.group.top(item.em, list_top(&p.composition)) + parskip);
+                        } else if self.xe > 0 && before == Display {
+                            v = v.max(item.sep) + if seq.group.compact { 0. } else { parsep };
                         } else {
                             // The preceding display already contributed
                             // its below-display skip, even at an item end.
@@ -1797,10 +1841,10 @@ impl PageStyle {
         let mut breaks = self.chain(rows, ps, shaped, capacity, true)?;
         let costs = |i: usize| {
             let block = &ps[i].composition;
-            // jsarticle.cls and ltjsarticle.cls set both registers to
+            // article.cls and jsclasses set both registers to
             // 4000 inside thebibliography. A two-line entry pays both.
             // Keep stricter document-level prohibitions in force.
-            if block.js_text && block.bib_label.is_some() {
+            if (block.js_text || self.xe > 0) && block.bib_label.is_some() {
                 super::super::book::ParagraphPenalties {
                     club: penalties.club.max(4_000),
                     widow: penalties.widow.max(4_000),
@@ -1915,6 +1959,8 @@ impl PageStyle {
                         // Ordinary jsclasses paragraphs have zero parskip shrink.
                         if self.xe > 0 && prev.paragraph != r.paragraph {
                             let next = &ps[r.paragraph].composition;
+                            let between_refs = next.bib_label.is_some()
+                                && ps[prev.paragraph].composition.bib_label.is_some();
                             // article.cls adds 0pt plus 1pt to a new
                             // paragraph. The stretch affects TeX's page
                             // costs even on ragged-bottom pages. A display
@@ -1922,6 +1968,7 @@ impl PageStyle {
                             // one paragraph, as do rows of an alignment.
                             if next.class_parskip
                                 && next.sequence.is_none()
+                                && !between_refs
                                 && match a {
                                     Body => {
                                         b != Display
@@ -1950,10 +1997,15 @@ impl PageStyle {
                                     (0., 0.)
                                 };
                                 (grow + add, shrink + remove)
-                            } else if matches!(b, Section | Subsection | SmallSection) {
+                            } else if between_refs {
+                                ArticleList::new(self.xe, next.size, 0)
+                                    .inner_flex(next.bib_sep.is_none())
+                            } else if next.contents.is_some()
+                                || matches!(b, Section | Subsection | SmallSection)
+                            {
                                 // \@nobreak suppresses the next heading's
                                 // preskip, including a run-in \paragraph.
-                                (0.2 * self.article_ex(), 0.)
+                                (self.article_heading_gap(b, next).1, 0.)
                             } else if next.runin || matches!(a, Section | Subsection | SmallSection)
                             {
                                 (self.article_ex(), 0.2 * self.article_ex())
@@ -2446,8 +2498,12 @@ impl PageStyle {
                         -300
                     } else if rows[at].paragraph == rows[end].paragraph {
                         rows[end].page_penalty
-                    } else if self.xe == 0 && next.contents.is_some_and(|line| line.primary) {
-                        if self.part_page { -301 } else { -300 }
+                    } else if next.contents.is_some_and(|line| line.primary) {
+                        if self.xe == 0 && self.part_page {
+                            -301
+                        } else {
+                            -300
+                        }
                     } else if self.xe == 0
                         && ps[rows[at].paragraph]
                             .composition
@@ -2462,7 +2518,9 @@ impl PageStyle {
                     } else if matches!(next.role, Statement | Entry | Node)
                         || next.after_statement
                         || next.after_proof.is_some()
-                        || next.js_text && next.bib_label.is_some() && block.bib_label.is_some()
+                        || (next.js_text || self.xe > 0)
+                            && next.bib_label.is_some()
+                            && block.bib_label.is_some()
                     {
                         -51
                     } else {

@@ -309,6 +309,12 @@ pub link_colors({link = "000000", cite = link, url = link, toc = "section"}) =
     my settings = "link-colors "+link+" "+cite+" "+url+" "+toc
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
 
+// Reader decoration is separate from ink and never affects line breaking.
+pub navigation_style({hover = "168773", underline = false}) =
+    my mode = if underline: "on" else: "off"
+    my settings = "navigation-style "+hover+" "+mode
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
+
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
 // jsarticle can use 付録A as the section label, or add 付録 only
 // when printing the heading. Both variants can number lemmas A.1.

@@ -456,6 +456,48 @@ def check_inline_set_space(root, tool):
         raise ValueError(lines)
 
 
+def inline_article(width, definitions=""):
+    tex = PTEX_TEX.replace("@", "11").replace("amsmath", "amsmath,amssymb").replace(
+        "margin=25mm", f"top=25mm,left=25mm,textwidth={width}mm")
+    yu = YU.split("jsarticle(")[0] + definitions + (
+        f'article(stock="a4", size=11, margin=25, width={width}, folio="none", manuscript::get())\n...\n')
+    return yu, tex
+
+
+def check_inline_set_macros(root, tool):
+    # A quoted variable inside a set must leave the same breakpoints
+    # as the written-out atom, including after a set-builder colon.
+    definitions = r"""my Base = '$E$
+my Indexed = '$frak(O)_E$
+my Power = '$E^2$
+my Both = '$E_i^2$
+"""
+    atoms = [("E", "E"), (r"\Base;", "E"),
+             ("frak(O)_E", r"\mathfrak{O}_E"), (r"\Indexed;", r"\mathfrak{O}_E"),
+             (r"\Power;", "E^2"), (r"\Both;", "E_i^2")]
+    for width, fence, end in ((38, "fixed", ":"), (46, "lr", "≤")):
+        yu, tex = inline_article(width, definitions)
+        for name, literal in atoms:
+            tex += r"\noindent $A(X,Y)=\{x\in " + literal + r":x\le y\}$." + "\n\n"
+            yu += "\n\\noindent()\n\n$ A(X,Y)=" + fence + "(brace.l x in " + name + ":x <= y brace.r) $.\n"
+        lines, _, _ = typeset(root, tool, yu, tex + "\\end{document}\n")
+        if [s[-1] for _, _, s in lines if s.startswith("A(X,Y)=")] != [end] * len(atoms):
+            raise ValueError((width, lines))
+
+
+def check_inline_group_colons(root, tool):
+    # At 40 mm the narrower mapping colon fits without a break.
+    # At 38 mm both equations must be able to break after the inequality.
+    for width, endings in ((40, ["≥", "."]), (38, ["≥", "≥"])):
+        yu, tex = inline_article(width)
+        for mark, command in ((":", ":"), (" colon ", r"\colon ")):
+            tex += r"\noindent $A(X,Y)=\sigma(f_j" + command + r"j\ge1)$." + "\n\n"
+            yu += "\n\\noindent()\n\n$ A(X,Y)=sigma (f_j" + mark + "j >= 1) $.\n"
+        lines, _, _ = typeset(root, tool, yu, tex + "\\end{document}\n")
+        if [s[-1] for _, _, s in lines if s.startswith("A(X,Y)=")] != endings:
+            raise ValueError((width, lines))
+
+
 def check_inline_implications(root, tool):
     # The shorter prefix fits P and Q on one line. One more character
     # pushes Q to the next line and discards both skips after the arrow.
@@ -2789,6 +2831,36 @@ PTEX_YU = YU.split("jsarticle(")[0] + r"""article(stock="a4", size=@, margin=25,
 """
 
 
+def check_ptex_contents(root, tool):
+    # Entry 25 can fit at the foot of page one. With article.cls's
+    # stretchable skips and section penalty, TeX instead starts page two
+    # there, keeping the section with the subsection that follows it.
+    tex = PTEX_TEX.replace("@", "11") + r"""\setlength{\parskip}{2.7375pt}
+\tableofcontents
+\newpage
+"""
+    yu = PTEX_YU.replace("@", "11").replace("margin=25", "margin=25, parskip=2.7375") + r"""
+\contents(depth=3)()
+
+\newpage()
+
+"""
+    for i in range(28):
+        command, heading = ("subsection", "##") if i in (2, 4, 26) else ("section", "#")
+        tex += f"\\{command}{{Entry {i:02}}}\nText.\n"
+        yu += f"{heading} Entry {i:02}\n\nText.\n\n"
+    tex += "\\end{document}\n"
+    # The first pass creates original.toc, the second accounts for its
+    # second page, and typeset reads the updated page numbers.
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    for _ in range(2):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    expected, _, _ = typeset(root, tool, yu, tex)
+    page_two = [s for page, _, s in expected if page == 1]
+    if not page_two or "Entry25" not in page_two[0]:
+        raise ValueError(page_two)
+
+
 def check_ptex_mixed(root, tool):
     # A change of font must carry the DVI pen's rounding error. Brackets
     # and stops also exercise explicit glue among implicit kanjiskips.
@@ -2815,6 +2887,66 @@ def check_ptex_mixed(root, tool):
         for i, (x, u) in enumerate(zip(expected, actual, strict=True)):
             if abs(x - u) > 0.001:
                 raise ValueError((sample.name, i, x, u))
+
+
+def check_ptex_list_spacing(root, tool):
+    # Only the larger of \itemsep and the display skip survives.
+    # The next item's paragraph adds \parsep in either case.
+    for spacing in ("0.25", "1.5"):
+        tex = PTEX_TEX.replace("@", "11").replace(
+            r"\begin{document}", r"\usepackage{enumitem}\begin{document}") + r"""
+\begin{enumerate}[itemsep=@em,leftmargin=2em,topsep=0.35em]
+\item This sentence is long enough to require a normal skip after the formula.
+\[x=y\]
+\item Short.
+\[y=z\]
+\item Last.
+\end{enumerate}
+\end{document}
+""".replace("@", spacing)
+        yu = PTEX_YU.replace("@", "11") + r"""
+\enumerate(spacing=@, margin=2, around=0.35):
+    1. This sentence is long enough to require a normal skip after the formula.
+
+        $$ x = y $$
+
+    2. Short.
+
+        $$ y = z $$
+
+    3. Last.
+""".replace("@", spacing)
+        typeset(root, tool, yu, tex)
+
+    # thebibliography is a first-level list. An explicit \itemsep
+    # replaces only that register, leaving \parsep untouched.
+    for size in ("10", "11", "12"):
+        for override in (False, True):
+            tex = PTEX_TEX.replace("@", size) + r"""\begin{thebibliography}{9}
+@
+\bibitem{a}Alpha.
+\bibitem{b}Beta.
+\bibitem{c}Gamma.
+\end{thebibliography}
+\end{document}
+""".replace("@", r"\setlength{\itemsep}{1.5pt}" if override else "")
+            yu = PTEX_YU.replace("@", size) + r"""
+\reference_section(widest="9", @"References"):
+    \bibitem("a", "1")Alpha.
+
+    \bibitem("b", "2")Beta.
+
+    \bibitem("c", "3")Gamma.
+""".replace("@", "itemsep=1.5, " if override else "")
+            typeset(root, tool, yu, tex)
+            # At 11 and 12pt the half-em label separator differs from
+            # the 5pt horizontal skip used by an amsthm proof heading.
+            def positions(doc):
+                tree = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", doc))
+                return [float(c.get("x")) for c in tree.iter("char") if c.get("c") in ("A", "B", "G")]
+            expected, actual = positions("original.pdf"), positions("native.pdf")
+            if len(expected) != 3 or any(abs(x-y) > 0.12 for x, y in zip(expected, actual, strict=True)):
+                raise ValueError((size, expected, actual))
 
 
 def check_ptex_math(root, tool):
@@ -4071,6 +4203,10 @@ def main():
     with TemporaryDirectory() as folder:
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_inline_set_macros(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_group_colons(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_theorem_math_text(Path(folder), str(Path(tool).resolve()))
@@ -4128,6 +4264,8 @@ def main():
     with TemporaryDirectory() as folder:
         check_ptex_article(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_ptex_contents(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_ptex_mixed(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ptex_math(Path(folder), str(Path(tool).resolve()))
@@ -4165,6 +4303,8 @@ def main():
         check_article_display_tag(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_proof(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ptex_list_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_formula_gaps(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

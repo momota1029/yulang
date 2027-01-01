@@ -9,6 +9,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         edges: &[(u32, usize, Edge)],
         repeats: usize,
     ) -> Option<()> {
+        #[cfg(test)]
+        {
+            path.trace.batched = repeats * edges.len();
+        }
         if matches!(path.guards.history, History::Exact) {
             path.guards.history = History::Cycle;
         }

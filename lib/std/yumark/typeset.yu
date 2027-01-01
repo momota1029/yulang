@@ -3111,7 +3111,7 @@ my group_close(word: str, inline: bool) = case word:
 // Only flatten ordinary, matched delimiters around short material.
 // Record script moves in reading order during this scan. Each entry
 // is (position, script tag to reopen), with zero for a skipped tag.
-my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: bool) =
+my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: bool, relation_colon: bool) =
     my $right = 0
     my $moves: list (int,int) = []
     my close = if i+8 < count and words[i+2] == "/mo>": group_close words[i+1] inline else: ""
@@ -3119,6 +3119,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
     if not (close == ""):
         my $depth = 1
         my $scripts = 0
+        my $quoted_script = false
         my $bases: list (int,int) = []
         my $rise = 0
         // An outer script also needs the closing glyph as its base.
@@ -3128,10 +3129,17 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
             my w = words[j]
             my script = $scripts > 0
             if w == "mrow>":
-                // A named operator can have one enclosing row from the
-                // author's macro. Do not open arbitrary grouped expressions.
-                my named = operator_row words j count
-                if not script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
+                // A quoted math value adds a row even for a single atom.
+                // In {x in E_i : x <= y} this must not hide the cuts
+                // after the colon and relation. Keep compound values boxed.
+                my nested = (j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])
+                if not script and not nested and not (operator_row words j count):
+                    if not inline or not (j+3 < count): last
+                    my base = if words[j+1] == any ["msub>","msup>","msubsup>"]: script_base words (j+1) count else: j+1
+                    my name = words[base]
+                    if not (name.starts_with "mi>" or name.starts_with "mi mathvariant=" or name.starts_with "mn>"): last
+                    if base > j+1: &quoted_script = true
+                    else if not (words[j+3] == "/mrow>"): last
                 &depth = $depth+1
                 next
             if w == "/mrow>":
@@ -3181,13 +3189,22 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
                     &rise = combine_rise $rise (power_rise words j)
                     if $rise == 3: last
                 &scripts = $scripts-1
+                // Reuse the script depth to check for a sibling without
+                // scanning the subscript or superscript a second time.
+                if $quoted_script and $scripts == 0:
+                    if not (j+1 < count and words[j+1] == "/mrow>"): last
+                    &quoted_script = false
                 next
             if set_delimiter w or prefix_name w or (inline and prefix_limits w): next
-            // A colon in the body of a set is a relation. Leave colons
-            // in a nested expression under their original parent.
-            if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
+            // In TeX math a plain colon is a relation even in (f_j:j >= 1).
+            // Contextual colons are relations only at the top of a set.
+            if w == "mo>:" and not script:
+                if not relation_colon and not (set and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>"))): last
                 if inline: &flatten = true
                 next
+            // An explicit mapping colon has fixed skips, but a later
+            // relation in the same group can still end the line.
+            if inline and w == "mo lspace='0.111111em' rspace='0.333333em'>:": next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
@@ -3349,6 +3366,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     // separate slide display and explicit scalable delimiter paths.
     my adjust = wrap and f.tex and (f.alphabet == "" or cm_symbols f.alphabet or
         (level == 1 and f.alphabet == "slide"))
+    my relation_colon = adjust and level == 1 and tex_math_spacing f.alphabet (f.article_pitch > 0)
     my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0
@@ -3434,7 +3452,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // set to keep its number beside the formula. The
                 // exponent in max{1,k/(n-k)}^2 attaches to the brace.
                 my (end,moves) = if pair > 0 or not paired: (pair,[])
-                    else: flexible_group words start count (level == 1) scripted
+                    else: flexible_group words start count (level == 1) scripted relation_colon
                 if end > 0:
                     if pair == 0: &group_end = end
                     &moves = if row: moves else: moves + [(end,i)]
@@ -4188,20 +4206,47 @@ pub latex_statement family caption ref style title (body: rows) =
 pub latex_note (note: phrase) =
     phrase {items:[plain standard "note-start" ""] + note.items + [plain standard "note-end" ""],}
 
+// Preserve a single paragraph, including its source anchor, for each
+// statement. Only separate a name at an explicit ideographic space.
+my display_statement(face: style, s: style, definition: bool, parts: list span) =
+    my gap = plain s "text" "　\n　"
+    case parts:
+        [x,..rest] ->
+            my (found,term,tail) = builtin::str_partition x.content "　"
+            if definition and found and x.kind == "text" and x.target.family == "" and same_ink x.font.ink s.ink and not (term == "" or term.contains "。" or term.contains "、") and term.len < 37:
+                [plain face "text" ("　"+term),gap,plain x.font "text" tail] + rest
+            else: [gap] + parts
+        _ -> parts
+
 // Supply an ordinary, already rendered block. The heading has its own
 // style, independent of the body, and also supplies the reference text.
 pub statement(family: str, title: str, name: str, body: rows) = {
     my s = current()
-    my prefix = [span {font:s,kind:"heading",content:title,target:cite family name}]
+    // Only native Japanese math environments use the reading face.
+    // Preserve custom ink and the print class of imported environments.
+    my primary = family == "theorem" or family == "definition" or family == "lemma" or family == "proposition" or family == "corollary" or family == "exercise"
+    my native = not s.english and (primary or family == "example" or family == "remark")
+    my accent = if primary: rgb {red:0,green:102,blue:95} else: rgb {red:75,green:89,blue:98}
+    my face = if native and s.fonts.regular == 0:
+        change s {fonts:single 1,heavy:false,slanted:false,ink:(if same_ink s.ink black: accent else: s.ink)}
+    else: s
+    my prefix = [span {font:face,kind:"heading",content:title,target:cite family name}]
+    my reserve = if native and primary and print_flow:
+        [span {font:s,kind:"statement-end",content:"",target:cite "layout" "need-lines auto 3"}]
+    else: []
     my space = plain s "text": if s.english: " " else: "　"
     my end = [plain s "statement-end" ""]
     my first = body.items[0]
     if first.kind == "paragraph":
         case body.items:
-            [p,..rest] -> rows {items:[p] + prefix + [space] + rest + end,}
+            [p,..rest] ->
+                my lines = if native and primary and print_flow and not (family == "exercise"):
+                    display_statement face s (family == "definition") rest
+                else: [space] + rest
+                rows {items:reserve + [p] + prefix + lines + end,}
             _ -> builtin::abort "empty statement"
     else:
-        rows {items:[plain s "paragraph" ""] + prefix + body.items + end,}
+        rows {items:reserve + [plain s "paragraph" ""] + prefix + body.items + end,}
 }
 
 // Book template. The author supplies the reference width sample and
@@ -4272,11 +4317,12 @@ pub composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text
         _ -> head
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
-pub section_outline(depth: int, sample: str, name: str) =
+pub scoped_section_outline(depth: int, sample: str, name: str, within: str) =
     if depth < 0 or depth > 3: builtin::abort "contents depth must be 1, 2 or 3"
     my kind = if sample == "": "auto-outline" else: "outline"
     my text = if sample == "": "8" else: sample
-    rows {items:[span {font:current(),kind:kind,content:text,target:cite_at "depth" (field name) depth}],}
+    my group = if within == "": "depth" else: "within "+field within
+    rows {items:[span {font:current(),kind:kind,content:text,target:cite_at group (field name) depth}],}
 my panel kind data = rows {items:[plain current() kind data],}
 pub two_columns(gutter: int, before: int) = panel "columns": xy gutter before
 // Page dimensions in points. A template may emit one setup block anywhere
@@ -4433,6 +4479,9 @@ pub tabular name title body = captioned "numbered-caption" "table" name "表" ti
 pub bottom_text(size: int, mark, text) = phrase {items:[
     plain(current(), "bottom", size.show + " " + mark + " " + text)
 ],}
+
+pub section_outline(depth: int, sample: str, name: str) =
+    scoped_section_outline depth sample name ""
 
 // The work key names the publication, while the mark names its position.
 // These functions control how a catalogue is printed in both formats.
@@ -5473,7 +5522,7 @@ my opening(p: para, gap: int) =
 // destination. Neither introduces a label in the manuscript or LaTeX.
 my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division" or kind == "plain-division"
 my outline_depth(h: span) =
-    if not (h.target.family == "depth"): 0
+    if not (h.target.family == "depth" or h.target.family.starts_with "within "): 0
     else if h.target.level == 0: 2
     else: h.target.level
 my independent_entry(kind: str, target: citation) = kind == "statement-end" and target.family == "contents-entry"
@@ -5519,8 +5568,19 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         print_job::line "whole"
         print_job::line "keep"
         &before = 0
+    // Resolve by the stable heading label on each run, including after moves.
+    my (scoped,_,parent) = builtin::str_partition item.target.family " "
+    my $inside = not scoped
+    my $rank = 0
     for i in indexes:
         my head = sections[i]
+        if scoped:
+            if not $inside:
+                if is_heading head.kind and head.target.name == parent:
+                    &inside = true
+                    &rank = head.target.level
+                next
+            if is_heading head.kind and not (head.target.level > $rank): last
         my listed = head.kind == "listed-section" or independent_entry head.kind head.target or reference_head head.kind head.target
         if reference_head head.kind head.target and not ams: next
         if not english and head.kind == "section" and head.content == "": next
@@ -5569,6 +5629,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
                 print_job::line "text 　"
             outline_style item.font
             page_command kind:span {font:item.font,kind:kind,content:item.content,target:h.target}
+    if scoped and not $inside: builtin::abort "unknown contents parent"
 }
 // A paragraph opens before the source sites around its first item.
 // Only that item identifies a heading, statement or caption.

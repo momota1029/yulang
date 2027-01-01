@@ -1,4 +1,5 @@
 //! One in-memory typesetting session for the native editor and Wasm.
+mod navigation;
 #[cfg(any(target_arch = "wasm32", test))]
 mod reveal;
 
@@ -263,6 +264,7 @@ pub struct Proof {
     pub(crate) entries: Vec<origins::Entry>,
     pub(crate) starts: Vec<usize>,
     pub(crate) edition: print::Edition,
+    navigation: navigation::Navigation,
     #[cfg(any(target_arch = "wasm32", test))]
     captured: Option<reveal::Captured>,
 }
@@ -305,6 +307,15 @@ impl Proof {
     #[cfg(target_arch = "wasm32")]
     pub fn info(&self) -> Result<String, String> {
         serde_json::to_string(&self.frame).map_err(|e| e.to_string())
+    }
+
+    /// Navigation data for the immutable edition, also exposed to Wasm readers.
+    #[cfg(target_arch = "wasm32")]
+    pub fn navigation_json(&self, first: usize, end: usize) -> Result<String, String> {
+        if first > end || end > self.pages.len() {
+            return Err("invalid page range".into());
+        }
+        Ok(self.navigation.view(first, end).to_string())
     }
 
     pub fn view(&self, first: usize, end: usize) -> Result<String, String> {
@@ -880,6 +891,7 @@ impl Layout<'_> {
         let mut entries = Vec::new();
         let mut starts = Vec::new();
         let mut print = print::Pages::default();
+        let mut geometry = navigation::Geometry::default();
         let pages = mixed::layout_book_deferred(
             &paragraphs,
             bodies,
@@ -895,6 +907,7 @@ impl Layout<'_> {
                     if starts.len() <= p.page {
                         starts.resize(p.page + 1, entries.len());
                     }
+                    geometry.place(&p, &paragraphs[p.paragraph]);
                     let anchor = paragraphs[p.paragraph].bottom_at;
                     sites.project(p, anchor, &mut entries)
                 }),
@@ -962,6 +975,14 @@ impl Layout<'_> {
             #[cfg(any(target_arch = "wasm32", test))]
             captured: None,
             entry: entry.to_owned(),
+            navigation: navigation::Navigation::build(
+                &paragraphs,
+                geometry,
+                &labels,
+                std::mem::take(&mut print.references),
+                frame.width,
+                frame.height,
+            ),
             frame,
             edition: print::Edition {
                 pages: print,
@@ -993,6 +1014,10 @@ impl Proof {
                 (!previous.is_some_and(|p| p.edition.selection(page) == runs)).then_some(runs)
             })
             .collect()
+    }
+
+    pub fn navigation(&self, first: usize, end: usize) -> serde_json::Value {
+        self.navigation.view(first, end)
     }
 
     pub fn links(&self, first: usize, end: usize) -> Vec<serde_json::Value> {
