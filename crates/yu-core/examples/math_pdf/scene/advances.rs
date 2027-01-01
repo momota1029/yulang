@@ -10,19 +10,37 @@ struct Advance {
     size: u16,
 }
 
-// Standard LaTeX text/script pairs. The optical design alone cannot
-// distinguish 10 and 10.95 pt, but their script scales differ.
-fn script(design: usize, size: u16) -> Option<(usize, f64, f64)> {
+// Standard LaTeX script and scriptscript sizes. The optical design alone
+// cannot distinguish 10 and 10.95 pt, but their script scales differ.
+// Return the font, text and script points, and expected parent scale.
+fn script(design: usize, size: u16) -> Option<(usize, f64, f64, u16)> {
     Some(match (design, size) {
-        (1, 833) => (0, 6., 5.),
-        (2, 714) => (0, 7., 5.),
-        (3, 750) => (1, 8., 6.),
-        (4, 667) => (1, 9., 6.),
-        (5, 700) => (2, 10., 7.),
-        (5, 731) => (3, 10.95, 8.),
-        (6, 667) => (3, 12., 8.),
+        (1, 833) => (0, 6., 5., 1000),
+        (2, 714) => (0, 7., 5., 1000),
+        (3, 750) => (1, 8., 6., 1000),
+        (3, 625) => (0, 8., 5., 750),
+        (4, 667) => (1, 9., 6., 1000),
+        (4, 556) => (0, 9., 5., 667),
+        (5, 700) => (2, 10., 7., 1000),
+        (5, 500) => (0, 10., 5., 700),
+        (5, 731) => (3, 10.95, 8., 1000),
+        (5, 548) => (1, 10.95, 6., 731),
+        (6, 667) => (3, 12., 8., 1000),
+        (6, 500) => (1, 12., 6., 667),
         _ => return None,
     })
+}
+
+fn optical(design: usize, size: u16) -> Option<(usize, f64)> {
+    if size == 1000 {
+        return Some((design, 1.));
+    }
+    let (font, base, points, _) = script(design, size)?;
+    Some((font, points / base))
+}
+
+fn scaled(value: f64, size: u16) -> i32 {
+    (value.round() * f64::from(size) / 1000.).round() as i32
 }
 
 impl Advance {
@@ -63,18 +81,31 @@ impl Advance {
         design: usize,
     ) -> Option<Self> {
         match nodes[prior.len()].item {
-            Item::Leaf(Mark::Glyph(face, slot, size, Cluster::Single)) => {
-                let (font, base, points) = if size == 1000 {
-                    (design, 1., 1.)
-                } else {
-                    script(design, size)?
-                };
+            Item::Leaf(Mark::Glyph(face, slot, size, cluster)) => {
+                let (font, scale) = optical(design, size)?;
                 let width = tables.get(face)?.inline_advance(slot, font)?;
-                Some(Self {
-                    edge: (width.round() * f64::from(size) / 1000.).round() as i32,
-                    width: width * points / base,
+                let mut glyph = Self {
+                    edge: scaled(width, size),
+                    width: width * scale,
                     size,
-                })
+                };
+                match cluster {
+                    Cluster::Single => {}
+                    // tex_dots packs three glyphs and two thin skips in
+                    // one drawing node. In scripts the skips disappear.
+                    Cluster::Ellipsis(_, step) => {
+                        let step = i32::from(step);
+                        let gap = match (size, step - glyph.edge) {
+                            (1000, 167) => 1000. / 6.,
+                            (_, 0) if size != 1000 => 0.,
+                            _ => return None,
+                        };
+                        glyph.edge += 2 * step;
+                        glyph.width = 3. * glyph.width + 2. * gap;
+                    }
+                    _ => return None,
+                }
+                Some(glyph)
             }
             Item::Blank => Some(Self {
                 edge: 0,
@@ -87,32 +118,48 @@ impl Advance {
                 Self::beside(prior[a.id], b.x, prior[b.id]?)
             }
             Item::Pair(a, b) if a.x == 0 && a.y == 0 && b.x > 0 && b.y != 0 => {
-                // One horizontal script on a single glyph. Verify both
-                // the rounded offset of the script and the drawing's
-                // full width, including the 0.5pt \scriptspace.
-                let Item::Leaf(Mark::Glyph(face, slot, 1000, Cluster::Single)) = nodes[a.id].item
+                // scripts() attaches the upper script first, then the
+                // lower one to the same nucleus. Both end in a single
+                // 0.5pt \scriptspace, including in nested scripts.
+                let small = prior[b.id]?;
+                let (root, upper) = match nodes[a.id].item {
+                    Item::Pair(l, r) if b.y > 0 && r.y < 0 && prior[r.id]?.size == small.size => {
+                        // Reading the upper pair already checked both offsets.
+                        (l.id, Some(prior[a.id]?))
+                    }
+                    _ => (a.id, None),
+                };
+                let Item::Leaf(Mark::Glyph(face, slot, _, Cluster::Single)) = nodes[root].item
                 else {
                     return None;
                 };
-                let main = prior[a.id]?;
-                let small = prior[b.id]?;
-                let (_, base, _) = script(design, small.size)?;
+                let main = prior[root]?;
+                let (_, base, _, parent) = script(design, small.size)?;
+                if main.size != parent {
+                    return None;
+                }
+                let (font, scale) = optical(design, main.size)?;
                 let italic = if b.y > 0 {
-                    tables.get(face)?.inline_italic(slot, design)?
+                    tables.get(face)?.inline_italic(slot, font)?
                 } else {
                     0.
                 };
-                if b.x != main.edge - italic.round() as i32 {
+                if b.x != main.edge - scaled(italic, main.size) {
                     return None;
                 }
-                Some(Self {
+                let mut result = Self {
                     edge: b
                         .x
                         .checked_add(small.edge)?
                         .checked_add((500_f64 / base).round() as i32)?,
-                    width: main.width - italic + small.width + 500. / base,
-                    size: 1000,
-                })
+                    width: main.width - italic * scale + small.width + 500. / base,
+                    size: main.size,
+                };
+                if let Some(top) = upper {
+                    result.edge = result.edge.max(top.edge);
+                    result.width = result.width.max(top.width);
+                }
+                Some(result)
             }
             _ => None,
         }

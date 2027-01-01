@@ -3106,6 +3106,26 @@ $$
     if any(abs(a - b) > 0.001 for a, b in zip(expected, actual, strict=True)):
         raise ValueError((expected, actual))
 
+    # A wide lower or upper script determines the width independently.
+    # Check the following text after an ellipsis and a nested subscript
+    # with an italic correction at both script levels.
+    tex = PTEX_TEX.replace("@", "11") + r"""
+$x_i^l,\ldots,x_m^l$Z
+
+$J_{f_m}$Q
+
+$f^L_h f^L_h$R
+\end{document}
+"""
+    yu = PTEX_YU.replace("@", "11") + r"""
+$ x_i^l, dots.h, x_m^l $Z
+
+$ J_(f_m) $Q
+
+$ f^L_h f^L_h $R
+"""
+    compare_math_anchors(sample, tool, yu, tex, ["Z", "Q", "R"], .002)
+
 
 def check_substack_pitch(root, tool):
     # amsmath's subarray uses script-size symbol and extension fonts.
@@ -3537,6 +3557,22 @@ def check_js_script_text(root, tool):
     compare_math_anchors(root, tool, yu, tex, list("XYは有限ZA"), .25)
 
 
+def check_inner_product_glue(root, tool):
+    # The skips around the tensor product share line justification
+    # with the neighboring Japanese text inside a short inline formula.
+    body = "二つの引数に対して，$FORM$の値の差を考える。このとき，次の評価が成り立つ。"
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",').replace(
+        "BODY", body.replace("FORM", " lr(angle.l R,u times.circle v angle.r) "))
+    tex = TEX.replace("@", "0").replace(
+        "BODY", "\\pagestyle{empty}\n" + body.replace("FORM", r"\langle R,u\otimes v\rangle"))
+    typeset(root, tool, yu, tex)
+    expected = ptex_positions(root, "original.pdf")
+    actual = ptex_positions(root, "native.pdf")
+    for i, (x, u) in enumerate(zip(expected, actual, strict=True)):
+        if abs(x - u) > .04:
+            raise ValueError((i, x, u))
+
+
 def check_word_space_and_parenthesis_scripts(root, tool):
     # A control space keeps the classes of its neighbors. Scripts on
     # \left(...\right) use the height of the entire inner formula.
@@ -3811,6 +3847,21 @@ See \section_sign;4 and \section_sign;a. Keep §6.""")
         got = positions(pdf)
         if len(wanted) != 7 or len(got) != 7 or any(abs(x - y) > .08 for x, y in zip(wanted, got)):
             raise ValueError((pdf, wanted, got))
+
+
+def check_js_punctuation_bearings(root, tool):
+    # The JFM supplies a half-zw or quarter-zw bearing where Japanese
+    # punctuation meets ASCII. Ordinary text still follows xspcode.
+    body = "文，[A]．[B]「例」-終\n\n文；[C]・[D]。終\n\n文[A]語-語"
+    tex = TEX.replace("@", "0").replace("BODY", "\\pagestyle{empty}\n" + body)
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    original, _, _ = typeset(root, tool, yu.replace("BODY", body), tex)
+    check_export_rows(root, original)
+    expected = ptex_positions(root, "original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        for i, (x, u) in enumerate(zip(expected, ptex_positions(root, pdf), strict=True)):
+            if abs(x - u) > .04:
+                raise ValueError((pdf, i, x, u))
 
 
 def check_js_text_arrows(root, tool):
@@ -4406,6 +4457,8 @@ def main():
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_js_punctuation_bearings(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_js_text_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))
@@ -4417,6 +4470,7 @@ def main():
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
         check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))
+        check_inner_product_glue(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

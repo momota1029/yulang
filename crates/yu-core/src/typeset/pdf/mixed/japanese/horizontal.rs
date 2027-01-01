@@ -1311,14 +1311,15 @@ pub(in super::super) fn layout(
             };
             let zw = if ptex_cm { (zw / sp).round() * sp } else { zw };
             let ptex = article || ptex_slide;
+            let ascii_text = |k: usize| {
+                matches!(p.runs[owners[k]].content, Content::Text)
+                    && p.text[g.items[k].text_range.clone()]
+                        .ends_with(|c: char| c.is_ascii_graphic())
+            };
             let (left, right) = if p.slide_format.is_some()
                 && class == Open
                 && i > 0
-                && (matches!(prev, Latin | Object)
-                    || prev == Other
-                        && matches!(p.runs[owners[i - 1]].content, Content::Text)
-                        && p.text[g.items[i - 1].text_range.clone()]
-                            .ends_with(|c: char| c.is_ascii_graphic()))
+                && (matches!(prev, Latin | Object) || prev == Other && ascii_text(i - 1))
             {
                 // In the slide JFM an opening bracket after Latin text,
                 // a reference or inline math has the same half-zw glue
@@ -1343,6 +1344,15 @@ pub(in super::super) fn layout(
                 let t = &p.text[item.text_range.clone()];
                 let glue = t.chars().next().is_some_and(|c| xspace(c, true));
                 (prev, if glue { Latin } else { Other })
+            } else if ptex && !p.composition.lua && i > 0 {
+                // pTeX gives Japanese punctuation its JFM bearing next
+                // to ASCII punctuation, even when xspcode suppresses
+                // inter-script glue. In ，[1] the comma keeps half a zw.
+                match (prev, class) {
+                    (Close | Dot | Mid, Other) if ascii_text(i) => (prev, Latin),
+                    (Other, Open | Mid) if ascii_text(i - 1) => (Latin, class),
+                    _ => (prev, class),
+                }
             } else {
                 (prev, class)
             };

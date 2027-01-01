@@ -3104,9 +3104,9 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                 else if not (atom == "ord" or atom == "punct" or atom == "rel"): last
         $right
 my set_opener(word: str) =
-    word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or word == "mo>[" or word == "mo>|" or word == "mo>‖"
+    word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or word == "mo>[" or word == "mo>⟨" or word == "mo>|" or word == "mo>‖"
 my set_delimiter(word: str) =
-    set_opener word or word == "mo>}" or word == "mo stretchy='false'>}" or word == "mo>)" or word == "mo>]"
+    set_opener word or word == "mo>}" or word == "mo stretchy='false'>}" or word == "mo>)" or word == "mo>]" or word == "mo>⟩"
 // A short set is an ordinary math list in the LaTeX
 // exporter. The rows around { ... ( { |f-g| > e } ) ... } do not
 // prevent a break after the minus sign. Check the entire group before
@@ -3133,6 +3133,9 @@ my group_close(word: str, inline: bool) = case word:
     "mo stretchy='false'>{" -> "mo stretchy='false'>}"
     "mo>(" -> if inline: "mo>)" else: ""
     "mo>[" -> if inline: "mo>]" else: ""
+    // Short inner products expose the glue around binary operators.
+    // Explicit stretchy fences and tall operands still stay boxed.
+    "mo>⟨" -> if inline: "mo>⟩" else: ""
     _ -> ""
 // The inner pair of F((n-1)t,2t) is part of the same inline list.
 // Its two medium skips can shrink or stretch just as in F(n-1).
