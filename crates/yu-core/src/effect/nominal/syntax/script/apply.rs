@@ -696,7 +696,21 @@ impl Driver<'_> {
                 } else {
                     arg
                 };
-                self.parameter(&mut part.local, scope.argument, node, arg, site)?
+                if f.inferred.get().is_some()
+                    && f.receiver.is_none()
+                    && f.clauses.is_empty()
+                    && let Ok(shape) = bindings::BindingShape::read(node)
+                    && shape.head.kind() == K::IdentifierPattern
+                    && references::key(&shape.head).is_none()
+                    && shape.annotation.as_ref().is_some_and(|ty| {
+                        rows::annotation(ty).is_none() && self.open_enum_parameter(ty).is_some()
+                    })
+                {
+                    let arg = self.hidden_callback(scope.argument, arg);
+                    self.bind_checked_enum_argument(&mut part.local, node, arg, site)?;
+                } else {
+                    self.parameter(&mut part.local, scope.argument, node, arg, site)?;
+                }
             }
         }
         Ok(())
@@ -803,6 +817,14 @@ impl Driver<'_> {
 
     fn check_return(&mut self, f: &Definition, site: &Node, first: usize, v: Data) -> Check<Data> {
         match &f.result {
+            Some(t)
+                if f.inferred.get().is_some()
+                    && f.receiver.is_none()
+                    && f.clauses.is_empty()
+                    && self.open_enum_parameter(t).is_some() =>
+            {
+                self.writes(t, site, &f.body, |d| d.checked_enum_header(v, t, site))
+            }
             Some(t) if f.inferred.get().is_some() && product::value_variable(t).is_some() => Ok(v),
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
                 self.writes(t, site, &f.body, |d| d.checked_result(v, t, site, true))

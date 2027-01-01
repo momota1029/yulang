@@ -35,7 +35,14 @@ for (const c of cases) {
       assert.equal(r.status, c.error ? 1 : 0, c.name + ': ' + r.stderr);
       if (c.error) {
         assert.equal(r.stdout, '', c.name);
-        assert.equal(r.stderr.split('\n')[0], `<stdin>.yu:${start}..${end}: ${c.error}`, c.name);
+        if (c.shape_detail) {
+          const expected = args[0] === 'check'
+            ? `detail: ${c.shape_detail}\n<stdin>.yu:${start}..${end}: ${c.error}\n`
+            : `compile error [yulang.lowering]: source has lowering errors\n  detail: ${c.shape_detail}\n  hint: run \`yuami check\` to see source ranges before running\n`;
+          assert.equal(r.stderr, expected, c.name);
+        } else {
+          assert.equal(r.stderr.split('\n')[0], `<stdin>.yu:${start}..${end}: ${c.error}`, c.name);
+        }
       } else {
         assert.equal(r.stderr, '', c.name);
         const types = c.types.map(([name, ty]) => `${name}: ${ty ?? '…'}\n`).join('');

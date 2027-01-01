@@ -306,6 +306,7 @@ impl Driver<'_> {
         value: Data,
         ty: &Node,
         site: &Node,
+        header: bool,
     ) -> Check<Data> {
         if let Some(tags) = super::super::super::symbols::annotation(ty) {
             return self.expect_symbol(value, &tags, site);
@@ -363,6 +364,7 @@ impl Driver<'_> {
         // A packed child refers to this same family. Inspect each
         // constructor once, without recursively expanding that child.
         let packed = matches!(&value, Data::Variant(i, _) if self.effects.trees.contains_key(&self.effects.origin(*i)));
+        let open = header.then(|| self.open_enum_parameter(ty)).flatten();
         let check = |d: &mut Self, v: Data| {
             let Data::Symbol(tag, payload) = v else {
                 return Err(mismatch(site));
@@ -414,7 +416,8 @@ impl Driver<'_> {
                 if identifier(&args[i]).is_ok_and(|n| n == "_") {
                     return Ok(Data::Symbol(tag, Some(x)));
                 }
-                Ok(tag.build(d.expect(Rc::unwrap_or_clone(x), &args[i], site)?))
+                let named = matches!(&tag, Tag::Enum(key) if open.as_ref().is_some_and(|(owner, _)| key.owner == *owner));
+                Ok(tag.build(d.expect_in(Rc::unwrap_or_clone(x), &args[i], site, named)?))
             } else {
                 Ok(Data::Symbol(tag, payload))
             }

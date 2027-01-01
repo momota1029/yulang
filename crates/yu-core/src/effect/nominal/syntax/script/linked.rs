@@ -167,6 +167,33 @@ impl<'link> Driver<'link> {
         }
     }
 
+    // The ordinary unary enum's value parameter is a named header
+    // binder. Resolve its declaration before connecting the payload.
+    // Product variants and prelude error/option families have separate
+    // annotation contracts.
+    pub(super) fn open_enum_parameter(&self, ty: &Node) -> Option<(usize, String)> {
+        let (owner, length) = self.annotated_enum(ty)?;
+        if self.lib.exports.enums().contains(&owner)
+            || self.types.product_patterns(owner)
+            || self.types.layout(owner).0 != 1
+        {
+            return None;
+        }
+        let mut parts = ty.children().peekable();
+        parts.next_if(|part| part.kind() == K::BracketRow);
+        for _ in 0..length {
+            if parts.next()?.kind() != K::TypePathTail {
+                return None;
+            }
+        }
+        let arg = parts.next()?;
+        if arg.kind() != K::TypeApplyArgument || parts.next().is_some() {
+            return None;
+        }
+        let item = one(&arg, K::TypeExpression).ok()?;
+        Some((owner, product::parameter_variable(&item)?))
+    }
+
     // The prelude re-exports std::io's net module. An explicit local
     // declaration takes precedence over this short namespace.
     pub(super) fn qualified(&self, path: &str, name: &str, site: &Node) -> Option<&Data> {
