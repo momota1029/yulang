@@ -35,10 +35,7 @@ impl<'a> File<'a> {
         // Mirror cursor::parse_root_with_depth, including unmatched closers.
         let _nesting = crate::nesting::Guard::enter();
         let mut remaining = source;
-        let mut recover = Recover::new(operators);
-        recover.unmatched = Some(crate::lexical::unmatched::UnmatchedOpeners::scan(
-            source, operators,
-        ));
+        let mut recover = Recover::for_source(source, operators);
         let mut output = Output::default();
         output.start_node(K::Root.into());
         crate::root_statement::parse_root_statements(

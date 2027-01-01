@@ -453,11 +453,11 @@ fn literal_lead(source: &str) -> bool {
 
 /// Source matching reuses the committed lexer's opaque-body scanner. It does
 /// not tokenize or build a second literal/comment grammar.
-pub(crate) fn skip_source_opaque(
+pub(super) fn skip_source_opaque(
     i: LexIn,
     origin: usize,
     line_indent: Option<usize>,
-    unmatched: &mut [bool],
+    unmatched: &mut super::unmatched::Positions,
 ) -> bool {
     // The delimiter walk already consumes identifiers. Avoid scanning
     // ordinary words twice or looking up the dash operator for each one.
@@ -470,7 +470,7 @@ fn scan_source_opaque(
     mut i: LexIn,
     origin: usize,
     line_indent: Option<usize>,
-    unmatched: &mut [bool],
+    unmatched: &mut super::unmatched::Positions,
 ) -> bool {
     let mut scan = Scan {
         origin,
@@ -486,7 +486,7 @@ fn scan_source_opaque(
         // supplies closure evidence without exposing literal contents to the
         // outer delimiter stack; the grammar owner still chooses its meaning.
         if apostrophe_bracket && !closed {
-            unmatched[origin + 1] = true;
+            unmatched.insert(origin + 1);
         }
         return true;
     }
@@ -503,7 +503,7 @@ fn scan_source_opaque(
             }
             let opener = origin + length - 1;
             if !scan.code(i, '}') {
-                unmatched[opener] = true;
+                unmatched.insert(opener);
             }
             return true;
         }

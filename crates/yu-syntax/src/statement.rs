@@ -180,7 +180,7 @@ pub(super) fn canonical_statement_from_admission_normalized(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn canonical_statement_contents_from_admission_normalized(
-    i: SyntaxIn,
+    mut i: SyntaxIn,
     item: Item,
     admission: StatementAdmission,
     baseline: usize,

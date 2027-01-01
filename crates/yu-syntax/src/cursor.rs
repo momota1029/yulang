@@ -248,13 +248,14 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
     }
 
     pub(crate) fn statement_indentation(
-        &self,
+        &mut self,
         item: &crate::lexical::item::Item,
         origin: usize,
         fallback: usize,
     ) -> usize {
-        self.recover.unmatched.as_ref().map_or(fallback, |source| {
-            source.line_indentation(item.extent(origin).payload().start)
+        self.recover.unmatched.as_mut().map_or(fallback, |source| {
+            let at = item.extent(origin).payload().start;
+            source.line_indentation(at)
         })
     }
 
@@ -306,8 +307,8 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
         self.recover.delimiter.baseline
     }
 
-    pub(crate) fn closer_is_paired(&self, successor: usize) -> bool {
-        self.recover.unmatched.as_ref().is_some_and(|delimiters| {
+    pub(crate) fn closer_is_paired(&mut self, successor: usize) -> bool {
+        self.recover.unmatched.as_mut().is_some_and(|delimiters| {
             successor
                 .checked_sub(1)
                 .is_some_and(|at| delimiters.closer_is_paired(at))
@@ -320,7 +321,7 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
         body: impl FnOnce(SyntaxIn<'_, 'source, 'operators>, DelimiterScope) -> R,
     ) -> R {
         let previous = self.recover.delimiter;
-        let unmatched = self.recover.unmatched.as_ref().is_some_and(|openers| {
+        let unmatched = self.recover.unmatched.as_mut().is_some_and(|openers| {
             opener_end
                 .checked_sub(1)
                 .is_some_and(|at| openers.contains(at))
@@ -411,7 +412,7 @@ pub(crate) struct DelimiterScope {
 
 pub(crate) struct Recover<'operators> {
     operators: &'operators OperatorTable,
-    unmatched: Option<crate::lexical::unmatched::UnmatchedOpeners>,
+    unmatched: Option<crate::lexical::unmatched::Matching<'operators>>,
     delimiter: DelimiterScope,
     statement_indent: usize,
     statement_bases: Vec<usize>,
@@ -430,10 +431,7 @@ pub(crate) fn parse_root_with_depth(
 ) -> (rowan::GreenNode, usize, bool) {
     let _nesting = crate::nesting::Guard::enter();
     let mut remaining = source;
-    let mut recover = Recover::new(operators);
-    recover.unmatched = Some(crate::lexical::unmatched::UnmatchedOpeners::scan(
-        source, operators,
-    ));
+    let mut recover = Recover::for_source(source, operators);
     let mut output = RootOutput::new();
     output.start_node(crate::SyntaxKind::Root.into());
     crate::root_statement::parse_root_statements(
@@ -470,6 +468,13 @@ impl SyntaxOutput for HeaderOutput {
 }
 
 impl<'operators> Recover<'operators> {
+    fn for_source(source: &'operators str, operators: &'operators OperatorTable) -> Self {
+        Self {
+            unmatched: Some(crate::lexical::unmatched::Matching::new(source, operators)),
+            ..Self::new(operators)
+        }
+    }
+
     pub(crate) fn new(operators: &'operators OperatorTable) -> Self {
         Self {
             operators,
