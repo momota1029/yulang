@@ -269,3 +269,18 @@ fn remote_sources_are_bound_to_their_origin_and_entire_verified_tree() {
     assert!(matches!(load(), Err(Error::Invalid(..))));
     assert_eq!(s.take(), ["/demo/yulang.json", "/demo/1.0.0.json"]);
 }
+
+#[test]
+fn packed_syntax_is_verified_once_and_read_on_offline_import() {
+    use crate::effect::nominal::syntax::script::cached_syntax::RESTORED;
+    let s = Server::new();
+    s.publish("syntax", "1.0.0", "pub item = (21, 21)\n");
+    let source = format!("use {}/syntax/colors::item v1\nsay item\n", s.host);
+    RESTORED.set(0);
+    assert_eq!(check(&s, &source, Access::Missing, true), "(21, 21)\n");
+    assert!(RESTORED.take() > 0);
+    assert_eq!(s.take(), ["/syntax/yulang.json", "/syntax/1.0.0.json"]);
+    assert_eq!(check(&s, &source, Access::Offline, false), "(21, 21)\n");
+    assert!(RESTORED.take() > 0);
+    assert!(s.take().is_empty());
+}

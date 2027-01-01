@@ -33,7 +33,14 @@ fn pack_appends_utf8_releases_and_never_replaces_a_version() {
     let list = read("yulang");
     assert!(old.contains("色") && !old.contains("not part"));
     let doc: Value = serde_json::from_str(&old).unwrap();
-    assert_eq!(doc["format"], 1);
+    assert_eq!(doc["format"], 2);
+    for member in doc["files"].as_array().unwrap() {
+        let source = member["path"].as_str().unwrap().ends_with(".yu");
+        assert_eq!(member.get("syntax").is_some(), source);
+        if source {
+            assert!(!member["syntax"].as_str().unwrap().is_empty());
+        }
+    }
     assert_eq!(doc["version"], "1.9.12");
     let paths: Vec<_> = doc["files"]
         .as_array()
@@ -186,4 +193,22 @@ fn fetch_is_a_check_and_does_not_publish_a_lock_or_execute_initializers() {
     assert_eq!(p.ok(&["fetch", "paper.yu"]), "");
     assert_eq!(p.lock(), saved);
     p.fails(&["fetch", "--update", "paper.yu"], "usage:");
+}
+
+#[test]
+fn packed_syntax_is_optional_and_does_not_validate_unreachable_files() {
+    let p = Project::new();
+    theme(&p, "1.0.0");
+    p.write("theme/bad.yu", "pub broken = (\n");
+    p.write("theme/large.yu", &" ".repeat(256 * 1024 + 1));
+    p.ok(PACK);
+    let data = fs::read(p.root().join("public/theme/1.0.0.json")).unwrap();
+    let doc: Value = serde_json::from_slice(&data).unwrap();
+    for file in doc["files"].as_array().unwrap() {
+        match file["path"].as_str().unwrap() {
+            "bad.yu" | "large.yu" => assert!(file.get("syntax").is_none()),
+            "tools/colors.yu" => assert!(file["syntax"].is_string()),
+            _ => {}
+        }
+    }
 }

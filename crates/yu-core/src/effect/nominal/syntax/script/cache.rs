@@ -15,6 +15,7 @@ mod functions;
 #[cfg(feature = "pdf")]
 pub(super) mod print;
 mod store;
+pub(in super::super) mod syntax;
 pub(super) use functions::{FunctionWriter, Functions};
 use store::Slot;
 

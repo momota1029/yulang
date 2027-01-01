@@ -76,6 +76,11 @@ yuami realm pack examples/realm-band-cache/red --out public/lab/theme
 配下の `.yu` ファイルが含まれる。`.git`、`.yulang`、`target` は除く。
 使っていない原稿も収録されるため、公開するディレクトリの内容を事前に確認する。
 
+版ごとの JSON は形式 2 で、標準の演算子で解析できたソースには構文木を表す
+`syntax` が付くことがある。取得した側はソースと照合してから手元に保存する。
+構文木がなくてもソースから解析できる。形式 1 だけに対応した旧版を使っている場合は、
+新しい配布物の取得前に CLI を更新する。
+
 配布先が `packages.example.org` の場合、次の原稿は `red` と出力する。
 
 ```yuami

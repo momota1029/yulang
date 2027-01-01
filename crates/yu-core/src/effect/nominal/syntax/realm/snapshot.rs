@@ -22,6 +22,9 @@ pub(super) struct Snapshot {
     files: Contents,
     pub digest: String,
     meta: Metadata,
+    // Untrusted, transient build products. Never part of source resolution
+    // or snapshot metadata. Consume only after verification and publication.
+    pub(super) syntax: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -84,6 +87,7 @@ impl Snapshot {
         Self {
             files,
             meta,
+            syntax: BTreeMap::new(),
             digest,
         }
     }
@@ -135,8 +139,30 @@ impl Snapshot {
         Ok(Self {
             files,
             digest: meta.source_hash.clone(),
+            syntax: BTreeMap::new(),
             meta,
         })
+    }
+
+    pub(super) fn prepare_syntax(&self) {
+        let mut batch = super::super::script::cached_syntax::Batch::default();
+        let site = self
+            .meta
+            .origin
+            .as_ref()
+            .is_some_and(|o| matches!(o.source, super::remote::Method::Static { .. }));
+        for (path, bytes) in &self.files {
+            if !path.ends_with(".yu") {
+                continue;
+            }
+            let hint = self.syntax.get(path).map(String::as_str);
+            if site && hint.is_none() {
+                continue;
+            }
+            if let Ok(text) = std::str::from_utf8(bytes) {
+                let _ = batch.install(text, hint);
+            }
+        }
     }
 
     pub fn sources(self, root: &Path) -> Result<super::super::modules::Sources, Error> {

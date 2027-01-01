@@ -77,6 +77,36 @@ impl ChildInput<'_, '_> {
         file: &super::super::SourceFile,
         sources: Option<&Sources>,
     ) -> Result<surface::Surface, Diagnostic> {
+        #[cfg(not(target_family = "wasm"))]
+        if self.prepared.is_none()
+            && sources.is_none()
+            && self
+                .bands
+                .current
+                .as_ref()
+                .is_some_and(|l| l.digest.is_some())
+            && let Some(tree) = super::super::script::cached_syntax::load(lib, file.text())
+        {
+            let text = file.0.1.clone();
+            let header = Arc::new(scan_header(text.clone()));
+            let (syntax, infixes) = Discovery {
+                lib,
+                sources,
+                bands: self.bands,
+                disk_candidate: &mut |_| {},
+                active: HashSet::new(),
+            }
+            .imports(&tree, &header, Some(file))?;
+            // A selected operator changes the parse. Keep the exact child
+            // revisions from this discovery and parse the body in that table.
+            if !Arc::ptr_eq(&syntax, &lib.syntax) {
+                return Prelude::prepared_surface((parse_file(text, header, syntax), infixes));
+            }
+            let mut result = surface::project_root(&tree, &text)?;
+            result.sites.infixes = infixes;
+            super::super::binders::exports(&result.root)?;
+            return Ok(result);
+        }
         Prelude::prepared_surface(self.parse(lib, file, sources, |_| {})?)
     }
 }
@@ -199,10 +229,30 @@ impl Discovery<'_, '_> {
         path: Option<&Path>,
     ) -> Result<Prepared, Diagnostic> {
         let mut file = parse_file(text.clone(), header.clone(), self.lib.syntax.clone());
+        let (syntax, mut infixes) = self.imports(file.green(), &header, path)?;
+        if !Arc::ptr_eq(&syntax, &self.lib.syntax) {
+            file = parse_file(text, header, syntax);
+        }
+        for op in file
+            .resolved_operators()
+            .iter()
+            .filter(|o| o.fixity() == OperatorFixity::Infix)
+        {
+            infixes.names.insert(op.name().to_owned(), op.clone());
+        }
+        Ok((file, infixes))
+    }
+
+    fn imports(
+        &mut self,
+        tree: &rowan::GreenNode,
+        header: &HeaderInfo,
+        path: Option<&Path>,
+    ) -> Result<(Arc<yu_syntax::SyntaxEnvironment>, Infixes), Diagnostic> {
+        let mut syntax = self.lib.syntax.clone();
         let mut infixes = Infixes::default();
         if let Some(dir) = path.and_then(|p| Directories::for_file(p, 0)) {
-            let root = Node::new_root(file.green().clone());
-            let mut syntax = self.lib.syntax.clone();
+            let root = Node::new_root(tree.clone());
             let requests = requests(&root)?;
             // One syntax entry per spelling. Prefer explicit names and leave
             // duplicate declarations or ambiguous glob reads to the linker.
@@ -323,18 +373,8 @@ impl Discovery<'_, '_> {
                         })?,
                 );
             }
-            if !Arc::ptr_eq(&syntax, &self.lib.syntax) {
-                file = parse_file(text, header.clone(), syntax);
-            }
         }
-        for op in file
-            .resolved_operators()
-            .iter()
-            .filter(|o| o.fixity() == OperatorFixity::Infix)
-        {
-            infixes.names.insert(op.name().to_owned(), op.clone());
-        }
-        Ok((file, infixes))
+        Ok((syntax, infixes))
     }
 
     fn files(&self) -> Option<&Sources> {

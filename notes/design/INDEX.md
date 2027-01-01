@@ -2,7 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
-- [ライブラリの公開時に作る検査用データ](2027-01-01-library-publication.md) — Draft。標準書式の事前生成、外部配布の補助ファイルと利用側の検証。
+- [ライブラリの公開時に作る検査用データ](2027-01-01-library-publication.md) — Draft。標準書式の事前生成、静的配布の構文木と利用側の検証、型の証拠の案。
 - [受け手を省略したラムダ](2027-01-01-receiver-lambda.md) — Authoritative。受理条件、本体の終端と通常のラムダへの展開。
 - [未解決の演算子の到達範囲を合流後も使う](2026-12-31-operator-sharing.md) — Draft。入力の同値閉包と追加した辺からの伝播。
 - [列の要素と探索順を一度ずつ持つ](2026-12-31-single-list-table.md) — Draft。リスト要素の直接参照と合流点の列挙。

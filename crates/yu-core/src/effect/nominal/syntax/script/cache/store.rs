@@ -25,6 +25,22 @@ impl Slot {
         Some(Self::at(&root, entry))
     }
 
+    pub(super) fn for_syntax(text: &str) -> Option<Self> {
+        #[cfg(test)]
+        let root = {
+            thread_local! {
+                static ROOT: tempfile::TempDir = tempfile::tempdir().unwrap();
+            }
+            ROOT.with(|r| r.path().join("cache"))
+        };
+        #[cfg(not(test))]
+        let root = cache_root()?;
+        let dir = root.join("yulang").join("checked");
+        let index = Sha256::digest(text.as_bytes())[0];
+        let path = dir.join(format!("{index:02x}.yus"));
+        Some(Self { dir, path })
+    }
+
     pub(super) fn for_library(file: &Path) -> Option<Self> {
         let mut slot = Self::for_entry(file)?;
         slot.path.set_extension("yuf");

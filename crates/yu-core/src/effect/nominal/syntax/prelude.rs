@@ -14,7 +14,7 @@ use yu_syntax::{OperatorFixity, SyntaxEnvironment};
 
 mod imports;
 #[cfg(not(target_family = "wasm"))]
-mod packed;
+pub(super) mod packed;
 
 const PRELUDE: &str = include_str!("../../../../../../lib/std/prelude.yu");
 const TESTING: &str = include_str!("../../../../../../lib/std/testing.yu");

@@ -49,6 +49,7 @@ pub fn install(path: &Path, version: Option<&str>) -> Result<PathBuf, Error> {
     snapshot.check_main(&path)?;
     snapshot.publish(&frozen, &name)?;
     snapshot.publish(&dest, &name)?;
+    snapshot.prepare_syntax();
     Ok(dest)
 }
 

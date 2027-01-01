@@ -32,19 +32,33 @@ pub fn pack(root: &Path, out: &Path) -> Result<PathBuf, Error> {
     files.insert(MANIFEST.into(), release.frozen);
     validate(&files)?;
     super::super::check::check_main(&root, &files)?;
-    let bundle = Bundle {
-        format: 1,
+    let mut cache = crate::effect::nominal::syntax::script::cached_syntax::Batch::default();
+    let mut bundle = Bundle {
+        format: 2,
         version: release.version,
         files: files
             .into_iter()
-            .map(|(path, data)| Member {
-                path,
-                text: String::from_utf8(data).expect("validated UTF-8"),
+            .map(|(path, data)| {
+                let text = String::from_utf8(data).expect("validated UTF-8");
+                let syntax = if path.ends_with(".yu") {
+                    cache.pack(&text)
+                } else {
+                    None
+                };
+                Member { path, text, syntax }
             })
             .collect(),
     };
     let path = out.join(format!("{version}.json"));
-    let bytes = encode(&path, &bundle, BUNDLE_LIMIT)?;
+    let bytes = encode(&path, &bundle, BUNDLE_LIMIT).or_else(|e| {
+        if !bundle.files.iter().any(|m| m.syntax.is_some()) {
+            return Err(e);
+        }
+        for member in &mut bundle.files {
+            member.syntax = None;
+        }
+        encode(&path, &bundle, BUNDLE_LIMIT)
+    })?;
     fs::create_dir_all(out).map_err(|e| Error::io(out, e))?;
     let _guard = directory_lock(out)?;
     let index = out.join(INDEX);
@@ -114,6 +128,8 @@ struct Bundle {
 struct Member {
     path: String,
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    syntax: Option<String>,
 }
 
 fn stage(dir: &Path, data: &[u8]) -> Result<tempfile::NamedTempFile, Error> {
@@ -181,11 +197,18 @@ pub(super) fn decode(
     }
     let doc: Bundle =
         serde_json::from_slice(data).map_err(|e| Error::invalid(path, e.to_string()))?;
-    if doc.format != 1 || doc.version != version {
+    if !matches!(doc.format, 1 | 2) || doc.version != version {
         return Err(Error::invalid(path, "unexpected release format or version"));
     }
     let mut files = Contents::new();
+    let mut syntax = std::collections::BTreeMap::new();
     for member in doc.files {
+        if let Some(tape) = member.syntax {
+            if doc.format != 2 || !member.path.ends_with(".yu") {
+                return Err(Error::invalid(path, "unexpected syntax in release"));
+            }
+            syntax.insert(member.path.clone(), tape);
+        }
         if files
             .insert(member.path, member.text.into_bytes())
             .is_some()
@@ -193,7 +216,7 @@ pub(super) fn decode(
             return Err(Error::invalid(path, "duplicate file in release"));
         }
     }
-    Snapshot::remote(
+    let mut release = Snapshot::remote(
         files,
         version,
         Origin {
@@ -202,7 +225,9 @@ pub(super) fn decode(
                 sha256: expected.into(),
             },
         },
-    )
+    )?;
+    release.syntax = syntax;
+    Ok(release)
 }
 
 #[cfg(test)]

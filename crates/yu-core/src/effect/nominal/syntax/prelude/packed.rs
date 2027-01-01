@@ -13,9 +13,9 @@ pub(super) fn bootstrap() -> (rowan::GreenNode, rowan::GreenNode) {
     )
 }
 
-// Only consumes the matching, build-generated tree in this binary. No file
-// lookup, platform-dependent layout or pointers from the build host.
-pub(super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
+// Only for compiler-generated images. A realm must verify its tree locally
+// and authenticate the source, build and bytes before reaching this decoder.
+pub(in super::super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
     use rowan::{GreenNode, GreenToken, NodeOrToken, SyntaxKind};
     // Only elements referenced again have an index. Every definition
     // leaves its original element on the stack for the enclosing node.
@@ -23,18 +23,8 @@ pub(super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
     let depth = u32::from_le_bytes(image[4..8].try_into().unwrap()) as usize;
     let mut table: Vec<NodeOrToken<GreenNode, GreenToken>> = Vec::with_capacity(count);
     let mut stack = Vec::with_capacity(depth);
-    let mut words = image[8..]
-        .chunks_exact(2)
-        .map(|w| u16::from_le_bytes([w[0], w[1]]));
-    while let Some(tag) = words.next() {
-        let mask = if tag < 0x8000 { 0x7fff } else { 7 };
-        let mut n = usize::from(tag & mask);
-        if tag & mask == mask {
-            n = usize::from(words.next().unwrap());
-            if n == 0xffff {
-                n = usize::from(words.next().unwrap()) | (usize::from(words.next().unwrap()) << 16);
-            }
-        }
+    let mut words = image[8..].chunks_exact(2);
+    while let Some((tag, n)) = instruction(&mut words) {
         if tag < 0x8000 {
             text = &text[usize::from(table[n].text_len())..];
             stack.push(table[n].clone());
@@ -57,8 +47,24 @@ pub(super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
     stack.pop().unwrap().into_node().unwrap()
 }
 
-#[cfg(test)]
+fn instruction(words: &mut std::slice::ChunksExact<'_, u8>) -> Option<(u16, usize)> {
+    let mut word = || words.next().map(|w| u16::from_le_bytes([w[0], w[1]]));
+    let tag = word()?;
+    let mask = if tag < 0x8000 { 0x7fff } else { 7 };
+    let mut n = usize::from(tag & mask);
+    if tag & mask == mask {
+        n = usize::from(word()?);
+        if n == 0xffff {
+            n = usize::from(word()?) | (usize::from(word()?) << 16);
+        }
+    }
+    Some((tag, n))
+}
+
+mod verify;
+pub(in super::super) use verify::verify;
 mod encode;
+pub(in super::super) use encode::tree;
 
 #[test]
 fn private_definitions_do_not_shift_shared_children_or_byte_boundaries() {

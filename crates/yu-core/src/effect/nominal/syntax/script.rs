@@ -27,6 +27,8 @@ mod bindings;
 #[cfg(not(target_family = "wasm"))]
 mod cache;
 #[cfg(not(target_family = "wasm"))]
+pub(super) use cache::syntax as cached_syntax;
+#[cfg(not(target_family = "wasm"))]
 static STANDARD_HEADERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/standard.headers"));
 mod casts;
 use casts::Casts;

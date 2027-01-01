@@ -128,6 +128,7 @@ impl Library {
                 // path so the next band sees exactly the same files.
                 root = dest.join(&version);
                 snapshot.publish(&root, library)?;
+                snapshot.prepare_syntax();
                 shelf.installed.push(selected.clone());
                 snapshot
             };

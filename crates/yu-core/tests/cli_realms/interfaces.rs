@@ -457,3 +457,60 @@ fn an_imported_list_annotation_rejects_the_same_invalid_argument() {
     );
     assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
 }
+
+#[test]
+fn installed_trees_follow_the_current_operator_selection_and_survive_a_cache_miss() {
+    let p = Project::new();
+    let ops = r#"pub infix (pairing) 2.0.0 2.0.1 = \a -> \b -> a * 10 + b
+pub infix (attach) 3.0.0 3.0.1 = \a -> \b -> a + b
+"#;
+    p.install("ink", "1.0.0", ops);
+    p.write(
+        "theme/realm.toml",
+        "[realm]\nname='theme'\nversion='1.0.0'\n",
+    );
+    p.write(
+        "theme/colors.yu",
+        "use local/ink/colors::* v1\npub value = 3 attach 2 pairing 1\n",
+    );
+    p.write("theme/leaf.yu", "pub answer = 6 * 7\n");
+    let cached = |args: &[&str]| {
+        let out = p
+            .command()
+            .env("YUAMI_CACHE", "on")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out
+    };
+    cached(&["realm", "install", "theme"]);
+    let mut dir = p.root().join("cache");
+    if cfg!(target_os = "macos") {
+        dir.push("Library/Caches");
+    }
+    let images: Vec<_> = fs::read_dir(dir.join("yulang/checked"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|s| s == "yus"))
+        .collect();
+    assert!(!images.is_empty());
+    p.write(
+        "paper.yu",
+        "use local/theme/colors::value\nuse local/theme/leaf::answer\nsay: (value, answer)\n",
+    );
+    let args = ["run", "paper.yu"];
+    assert_eq!(cached(&args).stdout, b"(51, 42)\n");
+    p.install("ink", "1.0.1", &ops.replace("2.0.0 2.0.1", "4.0.0 4.0.1"));
+    let fresh = p.call(&args);
+    assert_eq!(fresh.stdout, b"(24, 42)\n");
+    assert_eq!(cached(&args), fresh);
+    for path in images {
+        fs::write(path, b"truncated").unwrap();
+    }
+    p.write(
+        "other.yu",
+        &fs::read_to_string(p.root().join("paper.yu")).unwrap(),
+    );
+    assert_eq!(cached(&["run", "other.yu"]), fresh);
+}
