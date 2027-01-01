@@ -553,3 +553,30 @@ impl Driver<'_> {
         self.check_record_formal_defaults(&head, &ty)
     }
 }
+
+#[test]
+fn only_unresolved_bare_formals_skip_the_refutation_walk() {
+    let lib = Prelude::standard().unwrap();
+    let types = super::super::declarations::Scope::child(lib.exports.clone());
+    for (source, ordinary) in [
+        ("my f 名 x = x", true),
+        ("my f(x,_,y) = y", true),
+        ("my f(nil) = 1", false),
+        ("my f(x,true) = x", false),
+        ("my f(x:int) = x", false),
+        ("my f((x,y)) = y", false),
+        ("my f(x as y) = y", false),
+        ("my x = 1", false),
+    ] {
+        let root = lib.parse(source.into()).unwrap();
+        let header = root
+            .descendants()
+            .find(|n| n.kind() == K::BindingHeader)
+            .unwrap();
+        assert_eq!(
+            ordinary_formals(header.kind(), &header.green(), &types),
+            ordinary,
+            "{source}"
+        );
+    }
+}

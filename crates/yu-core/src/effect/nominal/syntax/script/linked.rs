@@ -1228,3 +1228,26 @@ impl<'link> Driver<'link> {
         Ok(self.lib.forward(&rhs)?.map(|v| (names, Data::literal(v))))
     }
 }
+
+#[test]
+fn only_plain_computed_initializers_skip_the_literal_reader() {
+    let lib = Prelude::standard().unwrap();
+    for (source, skip) in [
+        ("my x = keep (0+1)", true),
+        ("my 名 = f 2", true),
+        ("my x = 1", false),
+        ("my x = (1)", false),
+        ("my x:int = f 1", false),
+        ("my x as y = f 1", false),
+        ("my $x = f 1", false),
+        ("my f x = g x", false),
+    ] {
+        let root = lib.parse(source.into()).unwrap();
+        let item = root
+            .descendants()
+            .find(|n| n.kind() == K::BindingStatement)
+            .unwrap();
+        assert_eq!(computed_initializer(&item), skip, "{source}");
+        assert!(!computed_initializer(&item.clone_for_update()));
+    }
+}
