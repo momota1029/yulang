@@ -1,0 +1,22 @@
+3.60% _mi_page_malloc_zero
+3.25% miniz_oxide::deflate::core::compress_inner
+2.69% yuami::invoke::{closure#16}
+2.18% yu_core::recursive::branch::vm::select::literal
+1.81% __memmove_avx_unaligned_erms
+1.79% <yu_core::effect::nominal::syntax::script::Driver>::apply
+1.51% <yu_core::effect::nominal::syntax::script::expression::Chains>::get
+1.49% mi_free
+1.05% __memcmp_avx2_movbe
+1.03% mi_theap_malloc_aligned
+0.96% <yu_core::effect::nominal::syntax::script::Driver>::emit_expression
+0.94% <rowan::utility_types::NodeOrToken<&rowan::green::node::GreenNodeData, &rowan::green::token::GreenTokenData> as core::fmt::Display>::fmt
+0.81% <rowan::cursor::SyntaxNode>::first_child
+0.76% core::fmt::write
+0.68% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+0.66% mi_theap_umalloc
+0.61% <rowan::cursor::SyntaxNode>::next_sibling
+0.57% <yu_core::effect::nominal::syntax::script::Driver>::sequence
+0.57% <yu_core::recursive::branch::vm::Slot>::copy_scalar
+0.55% <yu_core::effect::nominal::syntax::script::Driver>::parameter
+0.52% <yu_core::recursive::branch::vm::select::Selection>::execute
+0.50% <yu_core::effect::nominal::syntax::modules::At>::lookup

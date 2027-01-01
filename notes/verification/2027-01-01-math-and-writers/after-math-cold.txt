@@ -1,0 +1,23 @@
+4.05% miniz_oxide::deflate::core::compress_inner
+3.21% _mi_page_malloc_zero
+2.98% yu_core::recursive::branch::vm::select::literal
+2.56% yuami::invoke::{closure#16}
+2.20% __memmove_avx_unaligned_erms
+1.65% <yu_core::effect::nominal::syntax::script::Driver>::apply
+1.62% <yu_core::effect::nominal::syntax::script::expression::Chains>::get
+1.39% __memcmp_avx2_movbe
+1.20% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+1.13% mi_free
+1.00% mi_theap_malloc_aligned
+0.81% <yu_core::effect::nominal::syntax::script::Driver>::emit_expression
+0.81% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::expand_shapes
+0.78% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::merge_roots
+0.78% yu_core::effect::nominal::syntax::script::bindings::local_binding
+0.68% yu_core::effect::nominal::syntax::surface::project_tree::<false>
+0.65% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::joined_literals
+0.65% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::split_join_bounds
+0.65% <yu_core::recursive::branch::vm::select::Assignment>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std:
+0.62% rowan::cursor::free
+0.55% yu_core::recursive::branch::specialize::scalars
+0.52% <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+0.52% yu_core::effect::nominal::syntax::branch::condition::group

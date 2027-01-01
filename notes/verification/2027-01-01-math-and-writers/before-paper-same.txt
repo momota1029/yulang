@@ -1,0 +1,45 @@
+7.63% yuami::invoke::{closure#16}
+7.25% miniz_oxide::inflate::core::decompress_fast
+3.44% <yu_core::recursive::branch::Program>::from_print_image
+3.44% <yu_core::recursive::branch::image::Image>::link
+3.44% ttf_parser::tables::cff::cff1::_parse_char_string
+2.67% <yu_core::recursive::branch::Program>::group_selections::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+2.67% mi_free
+2.29% <yu_core::recursive::branch::vm::lists::Instruction>::execute
+2.29% miniz_oxide::deflate::core::compress_inner
+1.91% __memmove_avx_unaligned_erms
+1.91% <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::vm::Step> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+1.91% <yu_core::recursive::branch::Program>::validate_steps::<<yu_core::recursive::branch::Program>::solved_types::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#3}
+1.91% <yu_core::recursive::branch::vm::Slot>::copy_scalar
+1.91% <yu_core::recursive::branch::vm::lists::List as core::ops::drop::Drop>::drop
+1.53% <yu_core::recursive::branch::image::tape::Operand as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+1.53% <yu_core::recursive::branch::vm::select::Assignment>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std:
+1.53% _mi_page_malloc_zero
+1.15% <alloc::vec::Vec<yu_core::recursive::branch::vm::Slot>>::resize_with::<<yu_core::recursive::branch::vm::deferred::Session>::registers::{closure#0}>
+1.15% <yu_core::recursive::branch::Op as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+1.15% <yu_core::recursive::branch::vm::Slot as core::clone::Clone>::clone
+1.15% <yu_core::recursive::branch::vm::Step as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+1.15% <yu_core::recursive::branch::vm::lists::Instruction>::read_into
+1.15% <yu_core::recursive::branch::vm::lists::walk::Cursor>::at
+1.15% mi_theap_malloc_aligned
+1.15% miniz_oxide::inflate::core::apply_match
+1.15% yu_core::recursive::branch::vm::select::literal
+0.76% <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::Instruction> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+0.76% <char as unicode_script::UnicodeScript>::script
+0.76% <core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::try_init::<<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::get_or_init<<yu_core::recursive::branch::vm::lists:
+0.76% <postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+0.76% <yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}, <yu_core::effect::nomina
+0.76% <yu_core::recursive::branch::Op>::borrowed
+0.76% <yu_core::recursive::branch::vm::Machine>::direct
+0.76% <yu_core::recursive::branch::vm::Slot>::copy_scalar
+0.76% <yu_core::recursive::branch::vm::choices::Choices>::jump
+0.76% <yu_core::recursive::branch::vm::handlers::closure::Closing>::execute
+0.76% <yu_core::recursive::branch::vm::lists::List>::append
+0.76% <yu_core::recursive::branch::vm::lists::List>::collect_words
+0.76% __rustc::__rust_alloc
+0.76% __rustc::__rust_no_alloc_shim_is_unstable_v2
+0.76% core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+0.76% core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+0.76% core::ptr::drop_glue::<yu_core::recursive::branch::vm::Step>
+0.76% mi_arena_try_alloc_at
+0.76% mi_theap_malloc_zero_aligned_at_overalloc
