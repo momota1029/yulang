@@ -1,0 +1,8 @@
+group,samples,inference,upper,upper_inference,upper_matched,mi_inference,rowan_inference,expand_inference,local_inference,local_inner,local_apply,graph_inference,expr_inference,component_inner,surface_at,link_script,compile_body,solve_with,check_expression,check_function_field,solve_component,collect,solve,solve_inner,prepare_shapes,finish_values_from,route_rows,check_bounds,resolve_operators,discharge,resume,start_upper,snapshot,resolve_writes,apply
+warmup,232,127,0,0,0,17,15,0,29,5,4,41,64,15,5,11,215,118,6,0,114,110,3,15,8,10,0,1,7,0,0,0,3,2,29
+total,12757,5629,54,52,51,687,529,0,1420,170,296,1934,2315,754,379,492,11852,4833,629,0,4617,4316,167,844,561,432,97,24,176,49,5,0,200,76,1082
+large,9873,4933,47,45,44,580,466,0,1317,159,272,1749,2062,667,14,464,9382,4269,502,0,4107,3823,162,738,505,376,83,15,152,43,4,0,183,68,920
+rest,2884,696,7,7,7,107,63,0,103,11,24,185,253,87,365,28,2470,564,127,0,510,493,5,106,56,56,14,9,24,6,1,0,17,8,162
+w1,3987,1795,13,12,12,215,160,0,456,53,93,650,733,253,112,158,3706,1549,193,0,1490,1395,53,280,185,138,34,9,52,11,2,0,73,27,338
+w2,4429,1919,18,18,18,240,180,0,481,48,103,638,780,247,128,169,4119,1646,213,0,1567,1459,60,280,192,140,30,6,54,15,3,0,76,23,380
+w3,4341,1915,23,22,21,232,189,0,483,69,100,646,802,254,139,165,4027,1638,223,0,1560,1462,54,284,184,154,33,9,70,23,0,0,51,26,364

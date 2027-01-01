@@ -1,0 +1,235 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 478" role="img">
+<title>Yuami · check_at の呼び出し経路</title>
+<rect width="1280" height="478" fill="#f7fafc"/>
+<g fill="#17344a" font-family="sans-serif">
+<text x="32" y="34" font-size="21" font-weight="bold">Yuami   /   check_at の CPU 標本</text>
+<text x="1248" y="33" text-anchor="end" font-size="16">17,282 samples</text>
+<text x="32" y="61" font-size="14">上から下へ呼び出す。幅は全標本に占める割合。主な関数に絞り、幅 0.4% 未満の枝は省略。</text>
+<text x="32" y="462" font-size="13">各段の余白には、選択した関数の先に表示対象の呼び出しがない標本も含む。</text>
+</g><g font-family="monospace" font-size="13" fill="#102d41">
+<g><title>check_at · 17,282 (100.00%)</title>
+<rect x="32.00" y="82" width="1214.60" height="30" rx="3" fill="#d3dfed"/>
+<text x="640.00" y="102" text-anchor="middle">check_at  100.0%</text>
+</g>
+<g><title>Prelude.compile_body · 16,167 (93.55%)</title>
+<rect x="32.00" y="114" width="1136.15" height="30" rx="3" fill="#d3dfed"/>
+<text x="600.77" y="134" text-anchor="middle">Prelude.compile_body  93.5%</text>
+</g>
+<g><title>Driver.infer_linked_rows · 6,474 (37.46%)</title>
+<rect x="32.00" y="146" width="454.13" height="30" rx="3" fill="#9ddbcf"/>
+<text x="259.76" y="166" text-anchor="middle">Driver.infer_linked_rows  37.5%</text>
+</g>
+<g><title>solve_component · 5,773 (33.40%)</title>
+<rect x="32.00" y="178" width="404.80" height="30" rx="3" fill="#9ddbcf"/>
+<text x="235.10" y="198" text-anchor="middle">solve_component  33.4%</text>
+</g>
+<g><title>Source.expr · 2,860 (16.55%)</title>
+<rect x="32.00" y="210" width="199.84" height="30" rx="3" fill="#9ddbcf"/>
+<text x="132.62" y="230" text-anchor="middle">Source.expr  16.5%</text>
+</g>
+<g><title>Source.local_functions · 1,370 (7.93%)</title>
+<rect x="32.00" y="242" width="95.00" height="30" rx="3" fill="#9ddbcf"/>
+<text x="80.20" y="262" text-anchor="middle">local fn</text>
+</g>
+<g><title>solve_component · 1,053 (6.09%)</title>
+<rect x="32.00" y="274" width="72.69" height="30" rx="3" fill="#9ddbcf"/>
+<text x="69.05" y="294" text-anchor="middle">solve</text>
+</g>
+<g><title>handler.solve_in · 417 (2.41%)</title>
+<rect x="32.00" y="306" width="27.94" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.solve_from · 288 (1.67%)</title>
+<rect x="32.00" y="338" width="18.86" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Source.expr · 395 (2.29%)</title>
+<rect x="61.34" y="306" width="26.39" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.local_functions · 173 (1.00%)</title>
+<rect x="61.34" y="338" width="10.77" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>solve_component · 127 (0.73%)</title>
+<rect x="61.34" y="370" width="7.54" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.apply · 161 (0.93%)</title>
+<rect x="73.51" y="338" width="9.93" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.expr · 128 (0.74%)</title>
+<rect x="73.51" y="370" width="7.61" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.apply · 79 (0.46%)</title>
+<rect x="73.51" y="402" width="4.16" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Graph.generalize_slice · 128 (0.74%)</title>
+<rect x="89.13" y="306" width="7.61" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.take_plans · 98 (0.57%)</title>
+<rect x="106.09" y="274" width="5.50" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Source.apply · 1,027 (5.94%)</title>
+<rect x="128.40" y="242" width="70.86" height="30" rx="3" fill="#9ddbcf"/>
+<text x="164.53" y="262" text-anchor="middle">apply</text>
+</g>
+<g><title>Source.expr · 715 (4.14%)</title>
+<rect x="128.40" y="274" width="48.91" height="30" rx="3" fill="#9ddbcf"/>
+<text x="153.55" y="294" text-anchor="middle">expr</text>
+</g>
+<g><title>Source.apply · 399 (2.31%)</title>
+<rect x="128.40" y="306" width="26.67" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.expr · 256 (1.48%)</title>
+<rect x="128.40" y="338" width="16.61" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.apply · 144 (0.83%)</title>
+<rect x="128.40" y="370" width="8.73" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.expr · 100 (0.58%)</title>
+<rect x="128.40" y="402" width="5.64" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.local_functions · 89 (0.51%)</title>
+<rect x="156.47" y="306" width="4.86" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>rowan · 132 (0.76%)</title>
+<rect x="200.66" y="242" width="7.89" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>handler.solve_in · 2,038 (11.79%)</title>
+<rect x="233.24" y="210" width="142.00" height="30" rx="3" fill="#a4cdf4"/>
+<text x="304.94" y="230" text-anchor="middle">handler.solve_in</text>
+</g>
+<g><title>Graph.solve_from · 1,717 (9.94%)</title>
+<rect x="233.24" y="242" width="119.41" height="30" rx="3" fill="#a4cdf4"/>
+<text x="293.64" y="262" text-anchor="middle">solve_from</text>
+</g>
+<g><title>Graph.prepare_shapes · 392 (2.27%)</title>
+<rect x="233.24" y="274" width="26.18" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.expand_shapes · 178 (1.03%)</title>
+<rect x="233.24" y="306" width="11.12" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.finish_values_from · 277 (1.60%)</title>
+<rect x="260.82" y="274" width="18.09" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.resolve_operators · 119 (0.69%)</title>
+<rect x="260.82" y="306" width="6.97" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.solve_inner · 232 (1.34%)</title>
+<rect x="280.31" y="274" width="14.92" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.prepare_shapes · 151 (0.87%)</title>
+<rect x="280.31" y="306" width="9.22" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.expand_shapes · 136 (0.79%)</title>
+<rect x="296.63" y="274" width="8.17" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>mimalloc · 87 (0.50%)</title>
+<rect x="306.20" y="274" width="4.72" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>Graph.generalize_slice · 295 (1.71%)</title>
+<rect x="376.63" y="210" width="19.36" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>rowan · 125 (0.72%)</title>
+<rect x="397.39" y="210" width="7.40" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>rowan · 85 (0.49%)</title>
+<rect x="438.20" y="178" width="4.58" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>Driver.expand_call · 4,861 (28.13%)</title>
+<rect x="487.53" y="146" width="340.63" height="30" rx="3" fill="#ffca83"/>
+<text x="658.54" y="166" text-anchor="middle">Driver.expand_call  28.1%</text>
+</g>
+<g><title>rowan · 1,035 (5.99%)</title>
+<rect x="487.53" y="178" width="71.42" height="30" rx="3" fill="#e0c3eb"/>
+<text x="523.94" y="198" text-anchor="middle">rowan</text>
+</g>
+<g><title>mimalloc · 122 (0.71%)</title>
+<rect x="487.53" y="210" width="7.18" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>mimalloc · 506 (2.93%)</title>
+<rect x="560.35" y="178" width="34.20" height="30" rx="3" fill="#e0c3eb"/>
+<text x="578.15" y="198" text-anchor="middle">mi</text>
+</g>
+<g><title>outside · 202 (1.17%)</title>
+<rect x="595.95" y="178" width="12.81" height="30" rx="3" fill="#d3dfed"/>
+</g>
+<g><title>rowan · 1,209 (7.00%)</title>
+<rect x="829.56" y="146" width="83.67" height="30" rx="3" fill="#e0c3eb"/>
+<text x="872.09" y="166" text-anchor="middle">rowan</text>
+</g>
+<g><title>mimalloc · 169 (0.98%)</title>
+<rect x="829.56" y="178" width="10.49" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>Driver.check_expression · 827 (4.79%)</title>
+<rect x="914.62" y="146" width="56.79" height="30" rx="3" fill="#9ddbcf"/>
+<text x="943.72" y="166" text-anchor="middle">check</text>
+</g>
+<g><title>Source.local_functions · 426 (2.46%)</title>
+<rect x="914.62" y="178" width="28.57" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>solve_component · 387 (2.24%)</title>
+<rect x="914.62" y="210" width="25.83" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.expr · 193 (1.12%)</title>
+<rect x="914.62" y="242" width="12.18" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>Source.local_functions · 97 (0.56%)</title>
+<rect x="914.62" y="274" width="5.43" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>solve_component · 87 (0.50%)</title>
+<rect x="914.62" y="306" width="4.72" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>handler.solve_in · 146 (0.84%)</title>
+<rect x="928.20" y="242" width="8.87" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.solve_from · 125 (0.72%)</title>
+<rect x="928.20" y="274" width="7.40" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>handler.solve_in · 116 (0.67%)</title>
+<rect x="944.60" y="178" width="6.76" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Graph.solve_from · 94 (0.54%)</title>
+<rect x="944.60" y="210" width="5.21" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Source.expr · 84 (0.49%)</title>
+<rect x="952.76" y="178" width="4.51" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>mimalloc · 321 (1.86%)</title>
+<rect x="972.81" y="146" width="21.19" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>Graph.solve_from · 159 (0.92%)</title>
+<rect x="995.40" y="146" width="9.79" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>solve_component · 132 (0.76%)</title>
+<rect x="1006.59" y="146" width="7.89" height="30" rx="3" fill="#9ddbcf"/>
+</g>
+<g><title>handler.solve_in · 70 (0.41%)</title>
+<rect x="1015.88" y="146" width="3.53" height="30" rx="3" fill="#a4cdf4"/>
+</g>
+<g><title>Prelude.link_with_lock · 622 (3.60%)</title>
+<rect x="1169.55" y="114" width="42.37" height="30" rx="3" fill="#d3dfed"/>
+<text x="1191.43" y="134" text-anchor="middle">link</text>
+</g>
+<g><title>rowan · 206 (1.19%)</title>
+<rect x="1169.55" y="146" width="13.09" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<g><title>rowan · 87 (0.50%)</title>
+<rect x="1213.31" y="114" width="4.72" height="30" rx="3" fill="#e0c3eb"/>
+</g>
+<text x="420" y="272" font-family="sans-serif" font-size="15" font-weight="bold">全経路での出現率　再帰は各標本で一度だけ数える</text>
+<text x="420" y="295">solve_component</text>
+<rect x="620" y="285" width="147.5" height="10" fill="#437692"/>
+<text x="852" y="295" text-anchor="end">36.4%</text>
+<text x="420" y="319">Driver.expand_call</text>
+<rect x="620" y="309" width="113.9" height="10" fill="#437692"/>
+<text x="852" y="319" text-anchor="end">28.1%</text>
+<text x="420" y="343">Source.expr</text>
+<rect x="620" y="333" width="76.0" height="10" fill="#437692"/>
+<text x="852" y="343" text-anchor="end">18.8%</text>
+<text x="420" y="367">Graph.solve_from</text>
+<rect x="620" y="357" width="61.4" height="10" fill="#437692"/>
+<text x="852" y="367" text-anchor="end">15.2%</text>
+<text x="420" y="391">mimalloc</text>
+<rect x="620" y="381" width="54.8" height="10" fill="#437692"/>
+<text x="852" y="391" text-anchor="end">13.5%</text>
+<text x="420" y="415">Source.local_functions</text>
+<rect x="620" y="405" width="45.5" height="10" fill="#437692"/>
+<text x="852" y="415" text-anchor="end">11.2%</text>
+</g></svg>
