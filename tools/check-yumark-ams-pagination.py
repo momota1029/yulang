@@ -1714,6 +1714,19 @@ Write down the resulting identity.
  a&\equiv b \pmod {p^2}.
 \end{align*}
 Write down both congruences.
+
+\[ a+b=c. \]
+
+\[ x+y=z. \]
+The next display continues this sentence
+\[ p+q=r. \]
+Here the alignment opens a paragraph.
+
+\begin{align*}
+ a&=b,\\
+ c&=d.
+\end{align*}
+These equations have the same value.
 \end{document}
 """.replace("SIZE", str(size))
     yu = r"""use std::mark::typeset::*
@@ -1744,6 +1757,29 @@ $$
 $$
 
 Write down both congruences.
+
+\new_paragraph()
+
+$$ a+b=c. $$
+
+\new_paragraph()
+
+$$ x+y=z. $$
+
+The next display continues this sentence
+
+$$ p+q=r. $$
+
+Here the alignment opens a paragraph.
+
+\new_paragraph()
+
+$$
+    a & =b, \
+    c & =d.
+$$
+
+These equations have the same value.
 """.replace("SIZE", str(size))
     return roundtrip_positions(root, yulang, tex, yu, 80, project=text_lines)
 

@@ -231,7 +231,8 @@ pub(super) fn place(
             &starts,
             &requests,
             &glue,
-            (policy.pages == BreakAlgorithm::Tex).then_some(paragraphs),
+            paragraphs,
+            policy.pages,
             if edges == ParagraphPenalties::PAIRS {
                 pagination::Fragments::Pairs
             } else {
@@ -332,7 +333,7 @@ pub(super) fn place(
         let ragged = book.policy().ragged_bottom;
         if !glue.is_empty() {
             let bottom = bottom - insertion(rows, a, &rows[b - 1]);
-            let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style);
+            let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style, paragraphs);
             let mut closing = 0;
             if policy.pages == BreakAlgorithm::Tex {
                 if let Some(tail) = ams::float_tail(&rows[..n], paragraphs, b) {
@@ -511,12 +512,14 @@ fn display_skips(
         let after_display = i > 0 && paragraphs[i - 1].display_math;
         // A display in vertical mode follows an empty first line, even
         // when the preceding proof ended with a right-aligned QED.
-        let starts_paragraph = matches!(
-            p.article_after,
-            super::ArticleSkip::Theorem | super::ArticleSkip::Proof
-        ) || (i > 0
-            && paragraphs[i - 1].keep_next
-            && paragraphs[i - 1].article_skip == super::ArticleSkip::Section);
+        let starts_paragraph = (i > 0 && p.article_paragraph_start)
+            || matches!(
+                p.article_after,
+                super::ArticleSkip::Theorem | super::ArticleSkip::Proof
+            )
+            || (i > 0
+                && paragraphs[i - 1].keep_next
+                && paragraphs[i - 1].article_skip == super::ArticleSkip::Section);
         let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
         // TeX omits the display skip on the side occupied by a detached
         // number. That extra baseline stays inside the indivisible row.
@@ -548,10 +551,14 @@ fn display_skips(
         } else {
             let natural = below + if short || offset < 0. { 0 } else { medium };
             if starts_paragraph {
-                // The heading or statement skip precedes the empty
-                // first line of the paragraph. Keep the two skips
-                // independent, including the zero-width short skip.
+                // The previous display's below skip, or a heading or
+                // statement skip, precedes the empty first line. Keep
+                // it independent of the (possibly short) above skip.
                 skips[i] = u8::from(offset >= 0.);
+                if after_display && below != 0 {
+                    rows[start].before += below;
+                    skips[i] += 1;
+                }
             } else if rows[start].before <= natural {
                 rows[start].before = natural;
                 skips[i] = u8::from(below != 0) + u8::from(offset >= 0.);
@@ -667,7 +674,8 @@ pub(super) fn pages(
         &[],
         &[],
         &ams::Skips::default(),
-        None,
+        &[],
+        BreakAlgorithm::Yumark,
         pagination::Fragments::Pairs,
     )
 }
@@ -682,7 +690,8 @@ fn with_starts(
     starts: &[usize],
     requests: &[(usize, u64)],
     glue: &ams::Skips,
-    tex_paragraphs: Option<&[Paragraph]>,
+    ps: &[Paragraph],
+    algorithm: BreakAlgorithm,
     fragments: pagination::Fragments,
 ) -> Result<pagination::Layout, Error> {
     let Metrics {
@@ -700,7 +709,7 @@ fn with_starts(
     // keep group or a later locked boundary makes its choice impossible.
     // Retry the same unmodified list with the constrained suffix search.
     let tables = rows.iter().any(|r| r.table.is_some());
-    if let Some(ps) = tex_paragraphs
+    if algorithm == BreakAlgorithm::Tex
         && let Some(layout) = tex::paginate(
             rows,
             ps,
@@ -744,7 +753,7 @@ fn with_starts(
             let depth = if glue.is_empty() {
                 0
             } else {
-                tex::allowed_depth(b, style)
+                tex::allowed_depth(b, style, ps)
             };
             top_skip(a, style)
                 + (b.baseline - a.baseline)
@@ -926,7 +935,12 @@ mod tests {
                         &[],
                         &[],
                         &ams::Skips::default(),
-                        use_tex.then_some(ps.as_slice()),
+                        &ps,
+                        if use_tex {
+                            BreakAlgorithm::Tex
+                        } else {
+                            BreakAlgorithm::Yumark
+                        },
                         pagination::Fragments::Priced,
                     )
                     .unwrap()

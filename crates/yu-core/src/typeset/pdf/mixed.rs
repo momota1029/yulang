@@ -278,6 +278,9 @@ pub struct Paragraph {
     /// A color boundary on the vertical list hides the previous skip
     /// from LaTeX's \addvspace at the next statement or section.
     pub article_separate_skips: bool,
+    /// An explicit paragraph boundary before this block. A display
+    /// then opens a paragraph with a zero-height first text line.
+    pub article_paragraph_start: bool,
     article_head_space: Option<usize>,
     article_label_end: usize,
     article_control_space: Option<usize>,

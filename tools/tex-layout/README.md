@@ -538,6 +538,19 @@ AMS の証明や定理を閉じた直後に別行数式を置くと、TeX と同
 $$ y^2 >= 0 $$
 ```
 
+通常の本文に続く別行数式は、前の文と同じ段落に属する。TeX で数式の前に
+空行または `\par` を入れた場合は、Yumark の式の前に
+`\new_paragraph()` を置く。直接 PDF では新しい段落の空の先頭行も
+行送りに含め、LaTeX に戻すと式の前に空行を出力する。
+
+```text
+First consider the following identity.
+
+\new_paragraph()
+
+$$ x^2 + y^2 = 1 $$
+```
+
 ## 手書きの参考文献をそろえる
 
 `std::mark::print::*` を読み込んだ AMS 論文では、手書きの文献も本文より

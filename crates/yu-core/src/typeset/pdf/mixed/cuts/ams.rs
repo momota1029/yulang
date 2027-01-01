@@ -307,10 +307,14 @@ impl Skips {
                     }
                     ArticleSkip::Theorem if before == half.max(rounded) => theorem,
                     ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
-                    _ if p.display_math && (after_head || outgoing.0 != 0) => {
-                        // A display opens a paragraph after a section,
-                        // theorem or proof. The latter two contribute
-                        // their own outgoing skip below.
+                    _ if p.display_math
+                        && (after_head
+                            || outgoing.0 != 0
+                            || p.article_paragraph_start && previous.is_some()) =>
+                    {
+                        // A display opens a paragraph at an explicit
+                        // break or after a section, theorem or proof.
+                        // Statements contribute their own skip below.
                         // The empty first line has no height or depth.
                         // It still takes an interline skip on each side.
                         let first = lead.saturating_sub(depth).max(tex_pitch(1000));
@@ -320,14 +324,16 @@ impl Skips {
                             || p.composition.ams_first
                             || p.article_skip == ArticleSkip::Alignment
                         {
-                            display * medium
+                            // A preceding display's skip is already in
+                            // before. Only the new above skip goes here.
+                            display.min(1) * medium
                         } else {
                             0
                         };
                         row.exact_gap = true;
                         let head = if outgoing.0 != 0 {
                             0
-                        } else if before <= half {
+                        } else if after_head && before <= half {
                             class_pitch / 2
                         } else {
                             before

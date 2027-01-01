@@ -6255,6 +6255,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if not web: print_command: "layout sequence " + (if inherit: "italic 1 " else: "") + field target_name
         if kind == "statement-end" and target_family == "paragraph-start":
             &after_display = false
+            if english and print_article: print_job::line "article-part paragraph-start"
         if kind == "statement-end" and target_family == "abstract-end" and english and print_article:
             my font: style = part.font
             print_job::line: "article-part end-abstract " + font.paragraph.indent.show

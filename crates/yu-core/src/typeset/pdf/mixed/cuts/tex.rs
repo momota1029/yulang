@@ -7,11 +7,35 @@ use super::{PageStyle, Paragraph, Row, ams::Skips, insertion, pagination, top_sk
 
 // TeX carries the last box's depth separately from page_total. Only
 // the part exceeding \maxdepth consumes any of the remaining height.
-pub(super) fn allowed_depth(last: &Row, style: PageStyle) -> u64 {
+pub(super) fn allowed_depth(last: &Row, style: PageStyle, ps: &[Paragraph]) -> u64 {
     if style == PageStyle::AmsArticle && last.table.is_none() {
+        // amsmath ends an alignment row with a penalty and zero glue
+        // before \postdisplaypenalty. Even zero glue transfers the full
+        // depth into page_total. A boxed equation has no such glue.
+        if ps.get(last.paragraph).is_some_and(|p| {
+            matches!(
+                p.article_skip,
+                ArticleSkip::Alignment | ArticleSkip::AlignmentRow
+            )
+        }) {
+            return 0;
+        }
         last.down.min(tex_pitch(4_000))
     } else {
         0
+    }
+}
+
+#[test]
+fn alignment_glue_consumes_depth_before_the_display_break() {
+    let mut p = Paragraph::default();
+    p.display_math = true;
+    let row = super::super::tests::row(tex_pitch(7_000), tex_pitch(4_100));
+    let depth = |p: &Paragraph| allowed_depth(&row, PageStyle::AmsArticle, std::slice::from_ref(p));
+    assert_eq!(depth(&p), tex_pitch(4_000));
+    for kind in [ArticleSkip::Alignment, ArticleSkip::AlignmentRow] {
+        p.article_skip = kind;
+        assert_eq!(depth(&p), 0);
     }
 }
 
@@ -118,7 +142,7 @@ pub(in super::super) fn paginate(
             let notes = insertion(rows, first, last);
             let goal = glue.goals.sheet(height, first, end).0.checked_sub(notes);
             let line = top + (last.baseline - start.baseline) + last.down;
-            let listed = line - allowed_depth(last, style);
+            let listed = line - allowed_depth(last, style, ps);
             let closing = end == rows.len() && glue.closing > 0;
             let total = if closing {
                 line + glue.closing

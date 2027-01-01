@@ -138,6 +138,7 @@ pub(super) struct Article<'a> {
     next: &'a str,
     after: ArticleSkip,
     separate_skips: bool,
+    paragraph_start: bool,
 }
 
 impl<'a> Article<'a> {
@@ -172,6 +173,7 @@ impl<'a> Article<'a> {
             next: "",
             after: ArticleSkip::Fixed,
             separate_skips: false,
+            paragraph_start: false,
         }
     }
 
@@ -318,6 +320,8 @@ impl<'a> Article<'a> {
             self.after = ArticleSkip::Theorem;
         } else if name == "separate-skips" {
             self.separate_skips = true;
+        } else if name == "paragraph-start" {
+            self.paragraph_start = true;
         } else {
             self.next = name;
         }
@@ -326,6 +330,7 @@ impl<'a> Article<'a> {
     pub fn take_postskip(&mut self, p: &mut Paragraph) {
         p.article_after = std::mem::take(&mut self.after);
         p.article_separate_skips = std::mem::take(&mut self.separate_skips);
+        p.article_paragraph_start = std::mem::take(&mut self.paragraph_start);
     }
 
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
