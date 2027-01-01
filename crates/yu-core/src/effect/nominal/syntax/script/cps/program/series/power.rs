@@ -41,12 +41,48 @@ impl Series {
         if count < MIN_STEPS {
             return None;
         }
-        let base = self.matrix(initial.len())?;
-        if let Some(out) = self.checked_power(&base, initial, count) {
+        let base = self.matrix(initial.len());
+        if let Some(out) = base
+            .as_ref()
+            .and_then(|m| self.checked_power(m, initial, count))
+            .or_else(|| self.orbit(initial, count))
+        {
             return Some(Batch::Checked(out));
         }
         if allow_wide {
-            return Self::wide_power(&base, initial, count).map(Batch::Wide);
+            return Self::wide_power(&base?, initial, count).map(Batch::Wide);
+        }
+        None
+    }
+
+    // The full matrix can grow exponentially even on a bounded orbit.
+    // If F(x_p)-x_p = F(x_0)-x_0 then h = x_p-x_0 satisfies A h = h.
+    // Hence x_(qp+r) = x_r + q h. For fixed r every intermediate
+    // operation is affine in q too. Check both extreme full periods,
+    // then execute any remaining steps without extrapolating them.
+    fn orbit(&self, initial: &[i64], count: usize) -> Option<[i64; WIDTH]> {
+        debug_assert!(count >= MIN_STEPS);
+        let w = initial.len();
+        let mut v = [0; WIDTH + OPS];
+        v[..w].copy_from_slice(initial);
+        let first = self.column(&mut v, true)?;
+        v[..w].copy_from_slice(&first[..w]);
+        let sub = |x: i64, y: i64| i128::from(x) - i128::from(y);
+        for p in 1..=8 {
+            let next = self.column(&mut v, true)?;
+            if (0..w).all(|i| sub(next[i], v[i]) == sub(first[i], initial[i])) {
+                let last = i128::from(u32::try_from(count / p - 1).ok()?);
+                for i in 0..w {
+                    let x = initial[i];
+                    v[i] = (i128::from(x) + last * sub(v[i], x)).try_into().ok()?;
+                }
+                for _ in 0..p + count % p {
+                    let out = self.column(&mut v, true)?;
+                    v[..w].copy_from_slice(&out[..w]);
+                }
+                return Some(std::array::from_fn(|i| v[i]));
+            }
+            v[..w].copy_from_slice(&next[..w]);
         }
         None
     }
@@ -249,6 +285,11 @@ mod tests {
                                 assert_eq!(y, BigInt::from(small[1]));
                                 accepted += 1;
                             }
+                            if let Some(small) = code.orbit(&seed, n) {
+                                assert!(fits);
+                                assert_eq!(x, BigInt::from(small[0]));
+                                assert_eq!(y, BigInt::from(small[1]));
+                            }
                             assert_eq!(Series::wide_power(&base, &seed, n).unwrap(), [x, y]);
                         }
                     }
@@ -256,6 +297,39 @@ mod tests {
             }
         }
         assert!(accepted >= 90);
+    }
+
+    #[test]
+    fn exponential_coefficients_can_have_a_short_period_on_the_actual_inputs() {
+        let mut code = Series::default();
+        let delta = code.push(Sub, Slot(1), Slot(2)).unwrap();
+        let scaled = code.push(Mul, Literal(1_000_000_000), delta).unwrap();
+        let a = code.push(Sub, scaled, Slot(1)).unwrap();
+        let b = code.push(Sub, Literal(0), Slot(2)).unwrap();
+        let n = code.push(Sub, Slot(0), Literal(1)).unwrap();
+        let code = code.finish(&[n, a, b]);
+        for count in [256, 257, 32780, 1_000_001] {
+            let seed = [count as i64, 1, 1];
+            assert!(
+                code.checked_power(&code.matrix(3).unwrap(), &seed, count)
+                    .is_none()
+            );
+            let sign = if count % 2 == 0 { 1 } else { -1 };
+            assert_eq!(code.run(&seed, count).unwrap()[..3], [0, sign, sign]);
+        }
+    }
+
+    #[test]
+    fn a_late_overflow_can_hide_in_the_last_period_or_the_remainder() {
+        let mut code = Series::default();
+        let plus = code.push(Add, Slot(1), Literal(2)).unwrap();
+        let x = code.push(Sub, plus, Literal(1)).unwrap();
+        let code = code.finish(&[x, Slot(0)]);
+        let top = i64::MAX;
+        assert!(code.orbit(&[top - 256, top - 256], 512).is_none());
+        assert!(code.orbit(&[top - 257, top - 257], 513).is_none());
+        let ok = code.orbit(&[top - 257, top - 257], 512).unwrap();
+        assert_eq!(ok[..2], [top - 1, top - 1]);
     }
 
     #[test]
