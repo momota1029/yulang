@@ -214,3 +214,44 @@ theorem evaluate (P L : (I → Int) → Int)
 #print axioms stopped
 #print axioms evaluate
 end Series
+
+namespace Series
+/-- With a fixed trip count, a single affine step preserves dependence
+    on the input index. u is the difference between adjacent inputs. -/
+theorem spread {I : Type} (F A : (I → Int) → I → Int)
+    (affine : ∀ x y i, F x i - F y i = A (fun j => x j - y j) i)
+    (row : Nat → I → Int) (u : I → Int)
+    (step : ∀ n i, row (n+1) i - row n i = u i) (n : Nat) (i : I) :
+    F (row (n+1)) i - F (row n) i = A u i := by
+  rw [affine, show (fun j => row (n+1) j - row n j) = u from funext (step n)]
+
+def total (a d : Int) : Nat → Int
+  | 0 => 0
+  | n+1 => total a d n + (a + n * d)
+
+theorem progression (a d : Int) (n : Nat) :
+    2 * total a d (n+1) = ((n : Int) + 1) * (a + (a + n*d)) := by
+  induction n with
+  | zero => simp [total]; omega
+  | succ n ih =>
+    rw [total, Int.mul_add, ih]
+    simp only [Int.natCast_succ]
+    grind
+
+theorem between (a d : Int) (n i : Nat) (h : i ≤ n) :
+    min a (a + n*d) ≤ a + i*d ∧ a + i*d ≤ max a (a + n*d) := by
+  have le : (i : Int) ≤ n := by omega
+  by_cases pos : 0 ≤ d
+  · have := Int.mul_le_mul_of_nonneg_right le pos
+    have := Int.mul_nonneg (Int.natCast_nonneg i) pos
+    omega
+  · have neg : 0 ≤ -d := by omega
+    have s := Int.mul_le_mul_of_nonneg_right le neg
+    have t := Int.mul_nonneg (Int.natCast_nonneg i) neg
+    simp only [Int.mul_neg] at s t
+    omega
+
+#print axioms spread
+#print axioms progression
+#print axioms between
+end Series

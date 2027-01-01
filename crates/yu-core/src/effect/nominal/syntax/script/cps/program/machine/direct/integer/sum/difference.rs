@@ -6,6 +6,19 @@ use crate::effect::nominal::syntax::script::cps::program::series::{Input, Series
 pub(super) fn run(path: &mut Path) -> Option<usize> {
     let width = path.args.len();
     let (guard, body) = path.ops.split_first()?;
+    let (code, count) = prepare(path, guard, body, *path.values.get(guard.x as usize)?)?;
+    let values = code.run(&path.values[..width], count)?;
+    path.values[..width].copy_from_slice(&values[..width]);
+    Some(count)
+}
+
+pub(in super::super) fn prepare(
+    path: &Path,
+    guard: &Step,
+    body: &[Step],
+    start: i64,
+) -> Option<(Series, usize)> {
+    let width = path.args.len();
     let Op::Guard(test, expected) = guard.op else {
         return None;
     };
@@ -13,7 +26,6 @@ pub(super) fn run(path: &mut Path) -> Option<usize> {
     if index >= width || (guard.y as usize) < width || path.primitives != 0 {
         return None;
     }
-    let start = path.values[index];
     let stop = path.values[guard.y as usize];
     if start.abs_diff(stop) < 31 {
         return None;
@@ -47,7 +59,5 @@ pub(super) fn run(path: &mut Path) -> Option<usize> {
     }
     let delta = code.shift(Input::Slot(guard.x), result[index])?;
     let (_, count) = series::extent(test, expected, stop, delta, start)?;
-    let values = code.finish(&result).run(&path.values[..width], count)?;
-    path.values[..width].copy_from_slice(&values[..width]);
-    Some(count)
+    Some((code.finish(&result), count))
 }

@@ -2,7 +2,7 @@
 //! Keep each term separate. In particular a later subtraction cannot
 //! cancel an earlier overflow before the ordinary integer path sees it.
 use super::*;
-mod difference;
+pub(super) mod difference;
 mod series;
 
 #[derive(Clone, Copy)]

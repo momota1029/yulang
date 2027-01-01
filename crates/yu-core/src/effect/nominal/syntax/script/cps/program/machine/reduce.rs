@@ -126,14 +126,35 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
         }
-        // A wrapper over a closed tail loop may itself be numeric.
-        if (!f.numeric
-            || (!MAP && matches!(self.p.code[f.pc], Instr::Closure(..) | Instr::Jump(_)))
-            || (matches!(f.entry, Entry::Code)
-                && matches!(self.p.code[f.pc], Instr::Call { args, .. }
-                    if (!MAP && args.count >= 2)
-                        || cfg!(all(feature = "jit", target_pointer_width = "64")))))
-            && !TRACE
+        // A numeric unary callback may bind the fixed arguments of a tail loop.
+        let recursive = || {
+            if !f.numeric
+                || (!MAP && matches!(self.p.code[f.pc], Instr::Closure(..) | Instr::Jump(_)))
+            {
+                return true;
+            }
+            if !matches!(f.entry, Entry::Code) {
+                return false;
+            }
+            let Instr::Call { function, args, .. } = self.p.code[f.pc] else {
+                return false;
+            };
+            if cfg!(all(feature = "jit", target_pointer_width = "64")) {
+                return true;
+            }
+            if MAP || args.count != 1 {
+                return !MAP && args.count >= 2;
+            }
+            let Src::Function(g) = function else {
+                return false;
+            };
+            matches!(
+                self.p.code.get(self.p.functions[g as usize].pc),
+                Some(Instr::Call { tail: true, .. })
+            )
+        };
+        if !TRACE
+            && recursive()
             && (!MAP || self.regs[dst].len().ok() == Some(0))
             && self
                 .recursive_items::<MAP>(id, up, sequence, value, dst, exit)

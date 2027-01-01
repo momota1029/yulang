@@ -219,6 +219,58 @@ impl<F: FnMut(i64) -> Option<i64>> Answers<F> {
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    fn iteration(
+        &self,
+        target: u32,
+        root: u32,
+        args: Args,
+        item: u32,
+        up: &[V],
+    ) -> Option<integer::recur::Iteration> {
+        if !(2..=4).contains(&args.count) {
+            return None;
+        }
+        let mut initial = SmallVec::new();
+        for &operand in args.slice(self.p) {
+            initial.push(match operand {
+                Src::Local(i) | Src::Take(i) if i == item => None,
+                Src::Small(n) => Some(i64::from(n)),
+                Src::Const(i) if let V::Small(n) = self.constants[i as usize] => Some(n),
+                Src::Up(i) if let V::Small(n) = *up.get(i as usize)? => Some(n),
+                _ => return None,
+            });
+        }
+        integer::recur::Iteration::read(self.p, target, root, initial)
+    }
+
+    // A unary function may just bind the fixed arguments. Account for
+    // its actual tail edge before checking the child's back edge.
+    fn through_wrapper(
+        &self,
+        target: u32,
+        root: u32,
+        budget: usize,
+    ) -> Option<integer::recur::Iteration> {
+        let f = &self.p.functions[target as usize];
+        if f.arity != 1 || !strict(f) || f.lexical != 0 || !f.lists.is_empty() {
+            return None;
+        }
+        let Instr::Call {
+            function: Src::Function(id),
+            args,
+            tail: true,
+            edge: edge @ (Edge::Ordinary | Edge::Invoke),
+            ..
+        } = self.p.code[f.pc]
+        else {
+            return None;
+        };
+        let child = &self.p.functions[id as usize];
+        let (cost, next) = child.enter(self.p, id, Some(root), CallMode { tail: true, edge });
+        budget.checked_sub(cost)?;
+        self.iteration(id, next, args, 1, &[])
+    }
+
     #[inline(never)]
     pub(in super::super::super) fn recursive_items<const MAP: bool>(
         &mut self,
@@ -307,44 +359,59 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             (id, root, budget)
         };
-        if let Some(ref join) = fold
-            && let Some((args, item)) = join.operands
-        {
-            let mut initial = SmallVec::new();
-            for &operand in args.slice(self.p) {
-                initial.push(match operand {
-                    Src::Local(i) | Src::Take(i) if i == item => None,
-                    Src::Small(n) => Some(i64::from(n)),
-                    Src::Const(i) if let V::Small(n) = self.constants[i as usize] => Some(n),
-                    Src::Up(i) if let V::Small(n) = *up.get(i as usize)? => Some(n),
-                    _ => return None,
-                });
-            }
-            let mut call = integer::recur::Iteration::read(self.p, target, root, initial)?;
-            let mut run = |input: &Source| {
-                join.apply(&mut Answers::new(|x| call.at(x)), input, offset, len, acc)
-            };
-            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-            let result = if let Source::Range(first) = xs
+        if let Some(join) = &fold {
+            let sum = matches!(join.op, Arithmetic::Add | Arithmetic::Sub)
+                && !join.reverse
                 && join.index.is_none()
-            {
-                self.promote_range::<false>(first, len, || run(&Source::Range(first)))
+                && matches!(xs, Source::Range(_));
+            let mut call = if let Some((args, item)) = join.operands {
+                Some(self.iteration(target, root, args, item, up)?)
+            } else if sum {
+                self.through_wrapper(target, root, budget)
             } else {
-                run(&xs)
+                None
             };
-            #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-            let result = run(&xs);
-            if let Some(value) = result {
+            if let Some(ref call) = call
+                && sum
+                && let Source::Range(first) = xs
+                && let Word::Int(seed) = acc
+                && let Some(value) = call.range_sum(first, len, seed, join.op == Arithmetic::Sub)
+            {
                 #[cfg(test)]
                 {
                     self.report.grouped_steps += len;
                 }
-                self.regs[dst] = value;
+                self.regs[dst] = V::Small(value);
                 self.pc = exit;
+                return Some(());
             }
-            // A failed checked traversal already exhausted its attempt.
-            // Leave the original Step live rather than retrying SSA.
-            return Some(());
+            if join.operands.is_some() {
+                let call = call.as_mut()?;
+                let mut run = |input: &Source| {
+                    join.apply(&mut Answers::new(|x| call.at(x)), input, offset, len, acc)
+                };
+                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                let result = if let Source::Range(first) = xs
+                    && join.index.is_none()
+                {
+                    self.promote_range::<false>(first, len, || run(&Source::Range(first)))
+                } else {
+                    run(&xs)
+                };
+                #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+                let result = run(&xs);
+                if let Some(value) = result {
+                    #[cfg(test)]
+                    {
+                        self.report.grouped_steps += len;
+                    }
+                    self.regs[dst] = value;
+                    self.pc = exit;
+                }
+                // A failed checked traversal already exhausted its attempt.
+                // Leave the original Step live rather than retrying SSA.
+                return Some(());
+            }
         }
         let branch = Unary::read(self.p, target, root, budget);
         #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]

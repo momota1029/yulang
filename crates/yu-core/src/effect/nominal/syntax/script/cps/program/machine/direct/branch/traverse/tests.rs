@@ -296,3 +296,48 @@ say: (0..<250).fold 0: \s i -> s + recover(calc i)"#,
         0,
     );
 }
+
+#[test]
+fn fixed_length_recurrences_are_affine_in_the_range_item() {
+    let src = r#"my walk n a b = if n == 0: b else: walk (n-1) (a+n) (b+a)
+my one i = walk 64 i 5
+say: (0..<256).fold 0: \s i -> s + one i
+say: (5..<133).fold 17: \s i -> s - walk 4096 i 5"#;
+    let step = |x, n| {
+        let (mut a, mut b) = (x, 5i64);
+        for j in (1..=n).rev() {
+            (a, b) = (a + j, b + a);
+        }
+        b
+    };
+    let total: i64 = (0..256).map(|i| step(i, 64)).sum();
+    let reverse = (5..133).fold(17, |s, i| s - step(i, 4096));
+    check(src, &format!("{total}\n{reverse}\n"), 384);
+    let program = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    for depth in 0..=8 {
+        assert_eq!(
+            program.run(depth),
+            program.observe(depth).map(|(bytes, _)| bytes)
+        );
+    }
+}
+
+#[test]
+fn an_inner_overflow_or_an_early_fold_overflow_cannot_be_cancelled() {
+    // The last input would overflow the addition before the subtraction.
+    // The returned sum of the counters stays small.
+    check(
+        r#"my walk n x y = if n == 0: y else: walk (n-1) (x+1-1) (y+1)
+my one i = walk 48 i 0
+say: (9223372036854775679..9223372036854775807).fold 0: \s i -> s + one i"#,
+        "6192\n",
+        0,
+    );
+    let source = r#"my walk n x = if n == 0: x else: walk (n-1) (x+1-1)
+my one i = walk 48 i
+say: ((-64)..64).fold 9223372036854775807: \s i -> s - one i"#;
+    check(source, "9223372036854775807\n", 0);
+}
