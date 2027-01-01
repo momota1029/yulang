@@ -481,6 +481,44 @@ fn transfers_restore_wide_integers_after_repeated_counter_writes() {
 
 #[cfg(feature = "syntax")]
 #[test]
+fn integer_transfers_keep_the_first_snapshot_across_zero_and_wide_values() {
+    use num_bigint::BigInt;
+    let wide = (BigInt::from(1) << 521usize) + 7u32;
+    let number = |n: BigInt| Slot::scalar(Value::Num(n));
+    let mut cells = [
+        number(0.into()),
+        number(0.into()),
+        Slot::scalar(Value::Bit(false)),
+    ];
+    let mut choices = choices::Choices::default();
+    choices.offer(0..2, 1, 2, true, 4, Default::default());
+    // Even a zero-to-zero transfer must save the old destination.
+    choices.transfer(&mut cells, 0, 1).unwrap();
+    cells[1] = number(wide.clone());
+    for n in [
+        -&wide,
+        0.into(),
+        0.into(),
+        1.into(),
+        (-1).into(),
+        u64::MAX.into(),
+        7.into(),
+        wide.clone(),
+        wide,
+        7.into(),
+    ] {
+        cells[0] = number(n.clone());
+        choices.transfer(&mut cells, 0, 1).unwrap();
+        let result = cells[1].atom().unwrap();
+        assert_eq!(result.tag, None);
+        assert_eq!(result.value, Value::Num(n));
+    }
+    assert!(choices.resolve(2, true, &mut cells).is_none());
+    assert_eq!(cells[1].atom().unwrap().value, Value::Num(0.into()));
+}
+
+#[cfg(feature = "syntax")]
+#[test]
 fn switch_checks_the_index_type_the_table_and_the_selected_case() {
     use super::super::Binding;
     let program = Program::closed(
