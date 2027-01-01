@@ -2625,7 +2625,9 @@ impl PageStyle {
             // Both pLaTeX and LuaTeX-ja select gtfamily with em. The
             // Latin shape, its italic correction and xeCJK are independent.
             let gothic = r.face == 10
-                || (r.form == super::runs::TextForm::Emphasis && self.xe == 0 && !self.bx_xe);
+                || (r.form == super::runs::TextForm::Emphasis
+                    && (self.xe == 0 || self.ptex_article)
+                    && !self.bx_xe);
             if r.face == 2
                 && next.is_none_or(|n| n.face != 2)
                 && end + '\u{fffc}'.len_utf8() != p.composition.inline_label_end
@@ -2691,7 +2693,10 @@ impl PageStyle {
                                 || p.composition.lua_skip.is_some()
                                 || p.script_mark_at(byte))
                         || mono.is_none()
-                            && super::latin::western_mark(&p.text, byte, c)
+                            // The pTeX article writer uses Latin quote ligatures
+                            // and text quote commands even around Japanese text.
+                            && (self.ptex_article && matches!(c, '“' | '”' | '‘' | '’')
+                                || super::latin::western_mark(&p.text, byte, c))
                             && !p.script_mark_at(byte)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());
@@ -2863,4 +2868,32 @@ impl PageStyle {
             p.colors.clear();
         }
     }
+}
+
+#[test]
+fn ptex_article_keeps_latin_quotes_around_japanese_emphasis() {
+    let mut style = PageStyle::read(concat!(
+        "class=article xe=11 article_font=cm article_japanese=ptex em=10.95 zw=10.54 ",
+        "cv=13.6 leading=13.6 indent=17 left=50 even=50 top=60 width=400 height=630 ",
+        "top_skip=10 title=16 rule_only=0 rule_before=0 rule_after=0 sub_before=0 sub_after=0 ",
+        "above=11 below=9 above_short=0 below_short=9 headsep=0 footskip=20 ",
+        "cover=false custom=false open=0"
+    ))
+    .unwrap();
+    let faces = |style: &PageStyle| {
+        let mut p = Paragraph::default();
+        p.composition.size = 10;
+        p.styled_text("“和”‘文’", 2, None);
+        p.emphasis_from(0);
+        style.style(&mut p, true, Default::default());
+        p.runs.iter().map(|r| r.face).collect::<Vec<_>>()
+    };
+    // Only pTeX article emits Latin quotation marks here. Keep xeCJK
+    // emphasis in Mincho, and jsclasses emphasis entirely in Gothic.
+    assert_eq!(faces(&style), [2, 1, 2, 1, 2]);
+    style.ptex_article = false;
+    style.article_font = None;
+    assert_eq!(faces(&style), [0]);
+    style.xe = 0;
+    assert_eq!(faces(&style), [1]);
 }

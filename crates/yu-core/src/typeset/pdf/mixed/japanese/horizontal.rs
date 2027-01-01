@@ -580,7 +580,7 @@ fn choose(
             // TeX packs a justified line with all the available stretch,
             // even a very loose line selected with \sloppy. The single
             // glyph check below still rejects spurious breaks.
-            let ratio = if p.article_ink && justify {
+            let ratio = if justify && (p.article_ink || p.composition.ptex_article) {
                 ratio
             } else {
                 ratio.min(2.5)
@@ -680,6 +680,70 @@ fn choose(
         paths.finish(&mut choices)?;
     }
     choices[0].cost.is_finite().then_some(choices)
+}
+
+#[test]
+fn ptex_article_packs_loose_references_and_penalizes_dash_breaks() {
+    use crate::typeset::pdf::mixed::English;
+    use krilla::text::GlyphId;
+    let first_line = |text: &str, room: u32| {
+        let mut p = Paragraph::default();
+        p.block.align = Alignment::Justify;
+        p.composition.enabled = true;
+        p.composition.ptex_article = true;
+        p.composition.bib_label = Some(("1".into(), 1));
+        p.english = Some(English { hyphenation: None }.into());
+        p.styled_text(text, 2, None);
+        let mut g = Glyphs::default();
+        let mut pieces = typeset::measure(text, 0, 10000, 50, true, &mut |_, start, s| {
+            for (i, c) in s.char_indices() {
+                g.items.push(KrillaGlyph::new(
+                    GlyphId::new(1),
+                    0.2,
+                    0.,
+                    0.,
+                    0.,
+                    start + i..start + i + c.len_utf8(),
+                    None,
+                ));
+                g.ends.push(20 * g.items.len() as u64);
+            }
+            Ok::<_, typeset::Error>(typeset::Advance::plain(s.chars().count() * 20))
+        })
+        .unwrap();
+        super::super::glue::join(&mut pieces, |end| super::super::latin::before_dash(&p, end));
+        let owners = vec![0; g.items.len()];
+        let rows = layout(
+            &p,
+            &[],
+            &mut g,
+            &owners,
+            &mut [],
+            &mut vec![],
+            &[],
+            |_| 100.,
+            &pieces,
+            room,
+            room,
+            [0.; 2],
+            0,
+            1.,
+            1.,
+            0.,
+            Default::default(),
+            Default::default(),
+            u32::MAX,
+            &mut vec![],
+        )
+        .unwrap();
+        let end = rows.lines[0].visible_end;
+        (end, g.ends[text[..end].chars().count() - 1])
+    };
+    // One interword space stretches to fill 60 units of slack in \sloppy.
+    assert_eq!(first_line("A B CCCCC", 120), (3, 120));
+    // The ligature fits at the right edge, but breaking there costs more
+    // than stretching the five preceding spaces.
+    assert_eq!(first_line("A A A A A A B–CCCC DDDD", 280).0, 11);
 }
 
 /// Return None before changing any glyph if a paragraph needs another
@@ -1610,7 +1674,8 @@ pub(in super::super) fn layout(
                 && !piece.hard
                 && piece.visible == piece.end
                 && (p.text[..piece.end].ends_with(['-', '‐'])
-                    || tex_paragraph && super::super::latin::after_dash(p, piece.end)),
+                    || (tex_paragraph || p.composition.ptex_article)
+                        && super::super::latin::after_dash(p, piece.end)),
             dash: None,
         });
     }
