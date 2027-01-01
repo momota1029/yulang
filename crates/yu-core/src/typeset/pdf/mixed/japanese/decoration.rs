@@ -321,6 +321,23 @@ impl super::BlockStyle {
 }
 
 impl PageStyle {
+    pub(super) fn item_latin(&self, block: &super::BlockStyle, em: f32) -> usize {
+        if block.italic_label
+            && let Some(base) = block.italic
+        {
+            let design = if self.fixed_design {
+                10. * em / self.em
+            } else {
+                em
+            };
+            base + [7.5, 8.5, 9.5, 11.5].partition_point(|x| design >= *x)
+        } else if self.roman {
+            2
+        } else {
+            0
+        }
+    }
+
     fn label<'a>(
         &self,
         s: &'a str,
@@ -713,18 +730,6 @@ impl PageStyle {
                 && first.glyphs.start == 0
             {
                 let face = if self.roman { 2 } else { 0 };
-                let latin = if block.italic_label
-                    && let Some(base) = block.italic
-                {
-                    let design = if self.fixed_design {
-                        10. * item.em / self.em
-                    } else {
-                        item.em
-                    };
-                    base + [7.5, 8.5, 9.5, 11.5].partition_point(|x| design >= *x)
-                } else {
-                    face
-                };
                 let value = if item.label == "•"
                     && let Some((id, shape)) =
                         shapers.iter().enumerate().find(|(_, s)| half_em_bullet(s))
@@ -741,7 +746,7 @@ impl PageStyle {
                         &item.label,
                         Face {
                             em: item.em,
-                            latin,
+                            latin: self.item_latin(block, item.em),
                             japanese: face,
                             color: [0; 3],
                         },

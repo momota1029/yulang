@@ -632,6 +632,24 @@ impl PageStyle {
                     r.down += mp(p.composition.side.unwrap_or(0.));
                 }
             }
+            // The list label is painted separately but still belongs to
+            // the first line box. Its parentheses can be the only depth
+            // before an item that starts with a display.
+            if p.composition.js_text
+                && r.glyphs.start == 0
+                && let Some(item) = &p.composition.item
+            {
+                let face = self.item_latin(&p.composition, item.em);
+                let size = self.latin_size(item.em);
+                for c in item.label.chars().filter(char::is_ascii_graphic) {
+                    if let Some((up, down)) =
+                        super::super::latin::dimensions(p, face, size, c.encode_utf8(&mut [0; 4]))
+                    {
+                        r.up = r.up.max(up);
+                        r.down = r.down.max(down);
+                    }
+                }
+            }
             // Single equations already include the tag at its final offset.
             if p.composition.measure_tag
                 && !p.tagged_equation()

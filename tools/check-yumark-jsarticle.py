@@ -809,6 +809,36 @@ def check_heading_list(root, tool, upright):
                 raise ValueError((pdf, (x, y, c), (u, v, d)))
 
 
+def check_item_label_depth(root, tool):
+    # When an item starts with a display, only the label contributes
+    # depth to the preceding line. The parentheses in (ii) descend
+    # below the baseline, while the digits and period in 2. do not.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""条件。
+\begin{enumerate}[label=@]
+\item First.
+\item \[A=\frac{B}{C}\]
+\item Last.
+\end{enumerate}
+結論。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""条件。
+
+\enumerate(label="@", spacing=0.25, margin=2, around=0.4):
+    1. First.
+
+    2. \glue(0)
+
+        $$ A = frac(B,C) $$
+
+    3. Last.
+
+結論。
+"""
+    for label, pattern in ((r"(\roman*)", "(i)"), (r"\arabic*.", "1.")):
+        typeset(root, tool, yu.replace("@", pattern), tex.replace("@", label))
+
+
 def check_display_page(root, tool, height, first):
     # In jsclasses a section's initial null box preserves its flexible
     # skip on a new page. The second display has zero short skip above
@@ -4566,6 +4596,8 @@ def main():
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    with TemporaryDirectory() as folder:
+        check_item_label_depth(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_proof_title_shape(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
