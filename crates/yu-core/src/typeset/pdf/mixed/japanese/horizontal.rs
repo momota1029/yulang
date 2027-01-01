@@ -1011,8 +1011,9 @@ pub(in super::super) fn layout(
                 // No break is allowed there, but justification still
                 // stretches or shrinks it. Like an explicit control space
                 // it does not take on the preceding sentence factor.
-                let tied = (tex_paragraph || article_prose || ragged_column) && text == "\u{a0}";
                 let at = item.text_range.start;
+                let tied = (tex_paragraph || article_prose || ragged_column) && text == "\u{a0}"
+                    || p.article_ink && text == " " && p.citation_gap(at);
                 if k == Space
                     && !ties.is_empty()
                     && ties
@@ -1210,6 +1211,14 @@ pub(in super::super) fn layout(
             f64::INFINITY
         } else if keep {
             9_999. * 9_999.
+        } else if p.article_ink
+            && run.boxed_reference()
+            && item.text_range.start > 0
+            && p.citation_gap(item.text_range.start - 1)
+        {
+            // LaTeX separates \cite keys with ,\penalty\@m\ :
+            // discourage breaking there, but keep a last resort.
+            break_cost(1000)
         } else {
             0.
         };

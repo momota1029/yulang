@@ -6567,6 +6567,13 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             write_part english size effective scales: write_block english left leading em $jot effective scales
             if english and print_article and target_family == "tex-emph-corrected":
                 print_job::line "article-part italic-correction"
+            else if english and print_article and not initial and kind == "text" and target_family == "tex-emph":
+                // LaTeX corrects the final italic letter before returning to
+                // upright prose. A following period or comma suppresses it.
+                my following = first_item document.items i
+                if following.kind == "text" and not (following.target.family == any ["tex-emph","tex-emph-corrected"]) and
+                    not (following.content.starts_with "." or following.content.starts_with ","):
+                    print_job::line "article-part italic-correction"
             if close: print_job::line "article-part work-gap"
     if $listing: print_job::line "list-end"
     else: ()

@@ -430,6 +430,27 @@ mod tests {
         );
         let out = export(input).unwrap();
         assert!(out.contains(r"\cite{first,other}"), "{out}");
+        let colored = format!(
+            "article-ink 0 \n\n|255 0 0\ntext 1 \n\n|Read \n\
+             inline-rule 0 rule\nemph\n|\narticle-ink 0 \n\n|255 0 0\ntext 1 \n\n|this\n\
+             inline-rule 0 rule\nend\n|\narticle-ink 0 \n\n|255 0 0\ntext 1 \n\n| here \n\
+             article-ink 0 \n\n|255 0 0\n{input}"
+        );
+        let colored = colored.replace(
+            "\ntext 1 \n\n|, ",
+            "\narticle-ink 0 \n\n|255 0 0\ntext 1 \n\n|, ",
+        ).replacen(
+            "\ntext 1 \n\n|]\n",
+            "\narticle-ink 0 \n\n|255 0 0\ntext 1 \n\n|]\narticle-ink 0 \n\n|255 0 0\ntext 1 \n\n| once.\n",
+            1,
+        );
+        let colored = export(&colored).unwrap();
+        assert!(
+            colored.contains(
+                r"\textcolor[RGB]{255,0,0}{Read \emph{this} here \cite{first,other} once.}"
+            ),
+            "{colored}"
+        );
         assert!(out.contains(r"\begin{thebibliography}{A\&B}"));
         assert!(out.contains(r"\bibitem{other}"));
         assert!(out.contains(r"\bibitem[A\&B]{first}"));

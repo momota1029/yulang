@@ -1228,6 +1228,41 @@ def check_final_color_space(root, yulang):
         raise ValueError("The two paragraphs no longer exercise the alternate final break")
 
 
+def check_ams_inked_citations(root, yulang):
+    tex = r"""\documentclass{amsart}
+\usepackage{xcolor}
+\begin{document}
+\textcolor{red}{A word in \emph{italic} returns to normal. See \cite{a,b} once.}
+
+An \emph{italic}, the final \emph{word}. A final \emph{case} follows.
+
+\begin{thebibliography}{1}
+\bibitem{a} A. Smith.
+\bibitem{b} B. Brown.
+\end{thebibliography}
+\end{document}"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+\textcolor(255,0,0)[A word in \emph[italic] returns to normal. See \citations[\bibref("a"), \bibref("b")] once.]
+
+An \emph[italic], the final \emph[word]. A final \emph[case] follows.
+
+\reference_list(widest="1", "References"):
+    \bibitem("a", "1")A. Smith.
+
+    \bibitem("b", "2")B. Brown.
+"""
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 80)
+    if r"\emph{italic} returns" not in source or r"\cite{a,b} once." not in source:
+        raise ValueError(source)
+
+
 def check_end_display_ink(root, yulang):
     # A color pop in vertical mode hides the glue after an AMS display
     # from \addvspace. Two consecutive theorem environments expose it.
@@ -4512,7 +4547,7 @@ if __name__ == "__main__":
                      check_bib_math, check_same_author, check_bib_stretch,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
-                     check_end_display_ink,
+                     check_end_display_ink, check_ams_inked_citations,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_power_fences, check_tall_pairs,

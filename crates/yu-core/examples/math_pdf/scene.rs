@@ -1513,7 +1513,9 @@ impl Scene {
                     if let Some(class) = &article {
                         let start = p.byte_len();
                         class.text(p, &text, face, size, target.map(|to| to.paragraph));
-                        if op == "paren-ref" || target.is_some_and(|to| to.family == "tex-bib") {
+                        if target.is_some_and(|to| to.family == "tex-bib") {
+                            p.boxed_bibliography_from(start);
+                        } else if op == "paren-ref" {
                             p.boxed_reference_from(start);
                         } else if op == "citation"
                             && let Some(to) = target

@@ -25,6 +25,7 @@ pub(super) enum TextForm {
     Typewriter,
     Emphasis,
     BoxedReference,
+    CitationMark,
     /// Last box of an inline formula, distinct from an interior cut
     /// or an unrelated inline picture.
     MathEnd,
@@ -46,7 +47,7 @@ impl Run {
     }
 
     pub(super) fn boxed_reference(&self) -> bool {
-        self.form == TextForm::BoxedReference
+        matches!(self.form, TextForm::BoxedReference | TextForm::CitationMark)
     }
 }
 
@@ -66,6 +67,37 @@ impl Paragraph {
     /// Keep the original text and link ranges for selection.
     pub fn boxed_reference_from(&mut self, start: usize) {
         self.form_from(start, TextForm::BoxedReference);
+    }
+
+    /// Keep the marks of a bracketed manual citation distinct from
+    /// equation numbers, bare links and an optional locator.
+    pub fn boxed_bibliography_from(&mut self, start: usize) {
+        if self.text.get(..start).is_some_and(|s| {
+            s.ends_with('[')
+                || s.ends_with(", ")
+                    && self.runs[..self.runs.partition_point(|r| r.start < start - 2)]
+                        .last()
+                        .is_some_and(|r| r.form == TextForm::CitationMark)
+        }) {
+            self.form_from(start, TextForm::CitationMark);
+        } else {
+            self.boxed_reference_from(start);
+        }
+    }
+
+    pub(super) fn citation_gap(&self, at: usize) -> bool {
+        if !self.text.get(..at).is_some_and(|s| s.ends_with(','))
+            || self.text.as_bytes().get(at) != Some(&b' ')
+        {
+            return false;
+        }
+        let mark = |r: &Run| r.form == TextForm::CitationMark;
+        self.runs[..self.runs.partition_point(|r| r.start < at - 1)]
+            .last()
+            .is_some_and(mark)
+            && self.runs[self.runs.partition_point(|r| r.start <= at)..]
+                .first()
+                .is_some_and(|r| r.start == at + 1 && mark(r))
     }
 
     /// A BibTeX link includes the surrounding brackets and any locator.
@@ -337,6 +369,28 @@ pub(super) fn continues_word(text: &str, next: usize) -> bool {
         .and_then(|s| s.chars().next_back())
         .is_some_and(|c| c.is_alphanumeric() || c == '\u{fffc}')
         && tail.starts_with(char::is_alphanumeric)
+}
+
+#[test]
+fn citation_gaps_only_separate_keys_in_brackets() {
+    let mut p = Paragraph::default();
+    for (prefix, key) in [
+        ("", "7"),
+        (", ", "8"),
+        (" [", "9"),
+        (", ", "10"),
+        (", ", "11"),
+    ] {
+        p.styled_text(prefix, 0, None);
+        let start = p.byte_len();
+        p.styled_text(key, 0, None);
+        p.boxed_bibliography_from(start);
+        assert!(p.runs.last().unwrap().boxed_reference());
+    }
+    p.styled_text(", p. 7]", 0, None);
+    assert_eq!(p.plain_text(), "7, 8 [9, 10, 11, p. 7]");
+    let gaps: Vec<_> = (0..p.byte_len()).filter(|&n| p.citation_gap(n)).collect();
+    assert_eq!(gaps, [8, 12]);
 }
 
 #[test]

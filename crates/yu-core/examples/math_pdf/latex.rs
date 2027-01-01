@@ -260,7 +260,7 @@ impl<'a> Span<'a> {
 }
 fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
     let mut lines = input.lines().peekable();
-    let mut result = vec![];
+    let mut result: Vec<Span<'_>> = vec![];
     let mut languages = language::Languages::default();
     let mut slide_size = None;
     let mut slide_style = None;
@@ -291,6 +291,23 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
         match kind {
             "inline-rule" if name == "end" => {
                 rules = rules.checked_sub(1).ok_or("unmatched inline rule")?;
+                // Keep a single emphasized word in the surrounding ink run.
+                // A color pop inside \emph hides its last glyph from \/ and
+                // a new \textcolor would eat the space after the word.
+                if let [.., open, body] = result.as_slice()
+                    && open.kind == "inline-rule"
+                    && open.name == "emph"
+                    && body.kind == "text"
+                    && body.family.is_empty()
+                    && body.article_ink.is_some()
+                    && body.points.is_none()
+                    && body.article_size.is_none()
+                {
+                    let mut word = result.pop().unwrap();
+                    word.family = "tex-emph";
+                    *result.last_mut().unwrap() = word;
+                    continue;
+                }
             }
             "inline-rule" if rules < 64 => rules += 1,
             "inline-rule" => return Err("too many nested inline rules".into()),
@@ -1044,8 +1061,51 @@ fn inline_run(
         *tail = &tail[end + 1..];
         return Ok(Some(format!(r"\footnote{mark}{{{text}}}")));
     }
+    // A text color can cover prose and several formulas. Each
+    // \textcolor also inserts whatsits into the horizontal list.
+    // A complete cleveref command owns its links. Keep separate
+    // link captions, raw reference markers and boxes intact.
+    let same_ink = |s: &Span| {
+        matches!(
+            (s.kind, s.family),
+            (
+                "text" | "inline",
+                "" | "tex-italic" | "tex-strong" | "tex-emph" | "tex-sans"
+            ) | ("auto-ref", "cref" | "Cref")
+        ) && s.points.is_none()
+            && s.article_size.is_none()
+            && s.slide_style.is_none()
+            && s.article_ink == first.article_ink
+    };
+    // The marks borrow the color of the brackets. Strip it once
+    // around the complete group so that \cite still owns its keys
+    // and \textcolor cannot swallow the space following the group.
+    if first.article_ink.is_some() && same_ink(first) && !index.manual.is_empty() {
+        let key = |s: &Span| s.kind == "ref" && s.family == "tex-bib";
+        let n = tail.iter().take_while(|s| same_ink(s) || key(s)).count();
+        if let Some(last) = tail[..n].iter().rposition(key)
+            && tail[last + 1..n]
+                .iter()
+                .any(|s| s.kind == "text" && s.text == "]")
+        {
+            let plain: Vec<_> = std::iter::once(first)
+                .chain(&tail[..n])
+                .map(|s| Span {
+                    article_ink: None,
+                    ..s.clone()
+                })
+                .collect();
+            let mut body = plain.as_slice();
+            let text = take_text(&mut body, index)?;
+            if !body.is_empty() {
+                return Err("expected inline citation text".into());
+            }
+            *tail = &tail[n..];
+            return Ok(Some(first.colored(text, index)));
+        }
+    }
     if let Some(part) = manual::List::citation(first, tail, index)? {
-        return Ok(Some(part));
+        return Ok(Some(first.colored(part, index)));
     }
     if let Some(part) = manual::slide_citation(first, tail, index)? {
         return Ok(Some(part));
@@ -1056,21 +1116,9 @@ fn inline_run(
             .take_while(|s| named_size(s, index) == name)
             .count()
     } else {
-        // A text color can cover prose and several formulas. Each
-        // \textcolor also inserts whatsits into the horizontal list.
-        // A complete cleveref command owns its links. Keep separate
-        // link captions, raw reference markers and boxes intact.
+        // Do not consume the opening bracket of a more complex locator.
         let same_ink = |s: &Span| {
-            matches!(
-                (s.kind, s.family),
-                (
-                    "text" | "inline",
-                    "" | "tex-italic" | "tex-strong" | "tex-emph" | "tex-sans"
-                ) | ("auto-ref", "cref" | "Cref")
-            ) && s.points.is_none()
-                && s.article_size.is_none()
-                && s.slide_style.is_none()
-                && s.article_ink == first.article_ink
+            same_ink(s) && !(s.kind == "text" && s.text == "[" && !index.manual.is_empty())
         };
         if first.article_ink.is_none() || !same_ink(first) || !tail.first().is_some_and(same_ink) {
             return inline(first, index);
