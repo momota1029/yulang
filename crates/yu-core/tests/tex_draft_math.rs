@@ -2421,7 +2421,11 @@ Compare $(n^{-1/2}h^{-d/2-1})$ and $f(x^2+y^2)$.",
     let tex = render_latex(yu);
     assert_eq!(tex.matches(r"\left(").count(), 2, "{tex}");
     assert!(
-        tex.contains(r"\left( n^{- 1 / 2} h^{- d / 2 - 1} \right)"),
+        tex.contains(r"\left(n^{- 1 / 2} h^{- d / 2 - 1}\right)"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(r"\left((n h^{d + 2})^{- 1 / 2}\right)"),
         "{tex}"
     );
     assert!(tex.contains(r"(n^{- 1 / 2} h^{- d / 2 - 1})"), "{tex}");
