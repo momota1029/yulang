@@ -371,6 +371,11 @@ pub(super) fn validate_divider(n: Element<'_>) -> Result<(), String> {
 }
 
 pub(super) fn plain_fences(base: Element<'_>) -> bool {
+    // mathtools supplies a mathopen and a mathclose. Wrapping the pair
+    // before adding a script would insert a thin space after e.g. \sin.
+    if base.attribute("class") == Some("paired") {
+        return true;
+    }
     if !base.has_tag_name("mrow") || base.attributes().len() != 0 {
         return false;
     }
@@ -574,6 +579,23 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     Ok(format!("{l}{gap}{body}{r}"))
 }
 
+pub(super) fn paired_matrix(items: &[Element<'_>]) -> Tex {
+    if let [row] = items
+        && row.has_tag_name("mrow")
+        && row.attributes().len() == 0
+        && let [left, table, right] = children(*row).as_slice()
+        && explicit_fence(*left)
+        && explicit_fence(*right)
+        && let Some((_, _, env)) = delimiters(*left, *right)
+        && !env.is_empty()
+        && table.has_tag_name("mtable")
+        && table.attribute("data-smallmatrix") == Some("true")
+    {
+        return matrix(*table, env, None);
+    }
+    Err("invalid paired small matrix".into())
+}
+
 pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) -> Tex {
     let split = n.has_attribute("data-ams-split");
     if split && n.document().root_element().attribute("display") != Some("block") {
@@ -731,7 +753,12 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         ));
     }
     if n.has_attribute("data-smallmatrix") {
-        return Ok(format!(r"\begin{{smallmatrix}}{body}\end{{smallmatrix}}"));
+        let prefix = env
+            .strip_suffix("matrix")
+            .ok_or("invalid small matrix environment")?;
+        return Ok(format!(
+            r"\begin{{{prefix}smallmatrix}}{body}\end{{{prefix}smallmatrix}}"
+        ));
     }
     // The amsmath matrix environments default to ten columns. Use
     // explicit array columns beyond that without changing document state.

@@ -139,6 +139,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             }
             ("mrow", "class", "bin")
                 if n.attributes().len() == 1 && n.first_element_child().is_some() => {}
+            ("mrow", "class", "paired") if n.attributes().len() == 1 => (),
             ("mpadded", "data-yu", _) => (),
             ("mover", "data-yu", _) if !n.has_attribute("accent") => (),
             ("menclose", "notation", "updiagonalstrike" | "box") => (),
@@ -354,6 +355,7 @@ fn render(n: Element<'_>) -> Tex {
             let body = row::typeset(n, &children(n))?;
             Ok(format!(r"\mathbin{{{body}}}"))
         }
+        "mrow" if n.attribute("class") == Some("paired") => row::paired_matrix(&children(n)),
         "mrow" if is_inference(n) => inference(n),
         "mtable" if n.attribute("class") == Some("premises") => premise_list(n, r" \qquad "),
         "mrow" if n.attribute("class") == Some("sans") => {

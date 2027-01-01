@@ -1047,12 +1047,20 @@ LaTeX に書き出すと `\mathsf{x_{i} + \mathcal{P}}` のようにまとまっ
   `Vmat` は二重縦棒、`matrix` は囲みなしとする。
 - `smallmatrix(a,b; c,d)` は本文中にも置ける小さな行列とする。各セルを数式の
   添字サイズで中央にそろえ、行間・列間・両端の空きは amsmath の
-  `smallmatrix` に合わせる。丸括弧で囲むときは `lr((smallmatrix(a,b; c,d)))` と書く。
+  `smallmatrix` に合わせる。
   LaTeX との間で `\begin{smallmatrix}…\end{smallmatrix}` と相互に変換する。
   `script(matrix(...))` は従来どおり式のスタイル指定として扱う。
   表示と変換の指定であり、評価や型推論、証明の核に変更はない。
 
   出典　2027-01-02 のユーザー決定、`amsmath.sty` の `smallmatrix` 環境。
+- `psmallmatrix(a,b; c,d)` は丸括弧、`bsmallmatrix` は角括弧、`Bsmallmatrix` は
+  波括弧、`vsmallmatrix` は縦棒、`Vsmallmatrix` は二重縦棒で小行列を囲む。
+  中身に応じて括弧を伸縮し、外側の空きは開き括弧と閉じ括弧の組として扱う。
+  LaTeX では mathtools の同名の環境と相互に変換する。
+  `lr((smallmatrix(a,b; c,d)))` は従来どおり `\left( … \right)` として
+  組む。たとえば小行列どうしを並べると、こちらは式の間に細い空きが入る。
+
+  出典　2027-01-02 のユーザー決定、`mathtools.sty` の `\MT_fenced_sm_generator:nnn`。
 - 区切りはその呼び出しの直下に限る。入れ子の式や文字列の中の記号は数えない。
   数式中で二重引用符に囲んだ和文・欧文は本文の書体で組む。空白を保ち、
   文字列内ではコマンドを展開しない。`x_"初期値"` のような添字では縮小する。

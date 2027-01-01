@@ -1047,6 +1047,7 @@ fn validate(fragment: &str) -> Result<(), String> {
             "mrow"
                 | "mrow class='sans'"
                 | "mrow class='bin'"
+                | "mrow class='paired'"
                 | "mrow class='infer'"
                 | "mo class='varnothing'"
                 | "mo class='dots'"
@@ -1353,6 +1354,27 @@ fn smallmatrix_accepts_only_the_generated_marker() {
     assert!(validate(table).is_ok());
     assert!(validate(&table.replace("true", "false")).is_err());
     assert!(validate(&table.replace("true", "true' scriptlevel='1")).is_err());
+}
+
+#[test]
+fn paired_smallmatrix_retains_its_fences_in_accessible_math() {
+    let table = "<mtable data-smallmatrix='true'><mtr><mtd><mi>a</mi></mtd></mtr></mtable>";
+    let fence = |c| format!("<mo fence='true' stretchy='true'>{c}</mo>");
+    for (left, right) in [('(', ')'), ('[', ']'), ('{', '}'), ('|', '|'), ('‖', '‖')] {
+        let content = format!(
+            "<mrow class='paired'><mrow>{}{table}{}</mrow></mrow>",
+            fence(left),
+            fence(right)
+        );
+        let mut cells = Formulas::default();
+        let mut page = String::new();
+        cells
+            .insert(&mut page, &content, false, String::new(), false)
+            .unwrap();
+        let page = cells.finish(page, |_| vec![Some("<svg/>".into())]);
+        assert!(page.contains(&format!("<math display='inline'>{content}</math>")));
+        assert!(validate(&content.replace("class='paired'", "class='paired' style='x'")).is_err());
+    }
 }
 
 #[test]

@@ -723,6 +723,23 @@ fn smallmatrix_keeps_its_own_environment_and_outer_delimiters() {
 }
 
 #[test]
+fn paired_smallmatrix_requires_a_matching_pair_and_a_small_table() {
+    let table = "<mtable data-smallmatrix='true'><mtr><mtd><mi>a</mi></mtd></mtr></mtable>";
+    let pair = format!(
+        "<mrow class='paired'><mrow><mo fence='true' stretchy='true'>(</mo>{table}<mo fence='true' stretchy='true'>)</mo></mrow></mrow>"
+    );
+    for malformed in [
+        pair.replace(" data-smallmatrix='true'", ""),
+        pair.replace(">)</mo>", ">]</mo>"),
+        pair.replace(table, "<mi>x</mi>"),
+        pair.replace(" fence='true'", ""),
+        pair.replace("class='paired'", "class='paired' scriptlevel='1'"),
+    ] {
+        assert!(formula(&malformed).is_err(), "{malformed}");
+    }
+}
+
+#[test]
 fn xml_and_tex_control_characters_never_become_user_commands() {
     let tex = formula("<mtext>20%&amp;{a}</mtext><mo>&lt;</mo><mo>&amp;</mo>").unwrap();
     assert_eq!(tex, r"\text{20\%\&\{a\}} < \&");

@@ -2686,6 +2686,7 @@ my attributed_tag(raw: str) = case raw:
     "mo stretchy='false'" -> "mo"
     "mrow class='sans'" -> "mrow"
     "mrow class='bin'" -> "mrow"
+    "mrow class='paired'" -> "mrow"
     "mrow class='infer'" -> "mrow"
     "mo class='varnothing'" -> "mo"
     "mo class='dots'" -> "mo"
@@ -3672,13 +3673,20 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my ordinary_bar = f.tex and (word == "mo>|" or word == "mo>‖")
             and parent.tag == "mrow" and parent.mark == ""
             and (scripted_bar words i count or bar_before_operator words i count)
-        // Finish the nucleus with normal internal spacing. Only its
-        // parent sees a binary operator, subject to the usual TeX
-        // demotion at a boundary and the same break rules as a plus.
-        my atom = if closing and word == "/mrow>" and builtin::length $parents > 0 and binary_row words $parents[0].start i parent.cols:
-                my body = finish_group f parent
-                my b = if body.width < 0: box {id:body.id,width:0,up:body.up,down:body.down,slot:body.slot} else: body
-                frame {tag:"mo",level:parent.level,tight:parent.tight,a:b,b:empty,c:empty,atom:"bin",mark:"",cols:0,rows:0}
+        my atom = if closing and word == "/mrow>" and builtin::length $parents > 0:
+                my row_start = $parents[0].start
+                // mathtools wraps a scalable pair in \mathopen{}\mathclose{...}.
+                // The inner row has already sized both fences.
+                if words[row_start] == "mrow class='paired'>":
+                    if not (parent.cols == 1): builtin::abort "expected one fenced expression"
+                    first_child(start "mrow" parent.level parent.tight, finish_group f parent, "paired")
+                // Only the parent sees a binary operator, subject to the
+                // usual TeX demotion and the same break rules as a plus.
+                else if binary_row words row_start i parent.cols:
+                    my body = finish_group f parent
+                    my b = if body.width < 0: box {id:body.id,width:0,up:body.up,down:body.down,slot:body.slot} else: body
+                    frame {tag:"mo",level:parent.level,tight:parent.tight,a:b,b:empty,c:empty,atom:"bin",mark:"",cols:0,rows:0}
+                else: parent
             else if closing: parent
             else if not ordinary_bar and (($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word)):
                 row_delimiter f level word

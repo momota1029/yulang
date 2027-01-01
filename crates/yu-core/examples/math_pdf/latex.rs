@@ -2863,14 +2863,29 @@ impl Paper {
                     class.preamble(ja, self.page.as_ref(), self.structure.document_equations),
             )
         };
+        let uses = |cmd: &str| document.contains(cmd) || self.front.contains(cmd);
+        let paired_matrix = uses("smallmatrix}")
+            && [
+                r"\begin{psmallmatrix}",
+                r"\begin{bsmallmatrix}",
+                r"\begin{Bsmallmatrix}",
+                r"\begin{vsmallmatrix}",
+                r"\begin{Vsmallmatrix}",
+            ]
+            .into_iter()
+            .any(uses);
+        // The picture-only Beamer preamble loads just amsmath and amssymb.
+        if slides.is_some() && paired_matrix && !out.contains("mathtools") {
+            out.push_str("\\usepackage{mathtools}\n");
+        }
         // Some symbols need mathtools even in an AMS paper that uses
         // the original LaTeX braces. The package saves both definitions.
         if slides.is_none()
             && !self.structure.ams.as_ref().is_some_and(|a| a.mathtools)
             && let Some(i) = out.find(",mathtools,bm}")
         {
-            let uses = |cmd: &str| document.contains(cmd) || self.front.contains(cmd);
             if !out.contains(r"\newtagform")
+                && !paired_matrix
                 && ![r"\coloneqq", r"\eqqcolon", r"\xmapsto"]
                     .into_iter()
                     .any(uses)
@@ -3220,6 +3235,47 @@ mod tests {
         );
         assert!(doc.contains("\\author{Alex\\\\\n  {}*Institute}"), "{doc}");
         assert!(doc.contains("First\\newline\nLast"), "{doc}");
+    }
+
+    #[test]
+    fn paired_smallmatrix_environments_load_mathtools_and_keep_scripts_on_the_closing_atom() {
+        let print = |xml: &str| {
+            export(&format!(
+                "amsart 0 \n\n|10 letter 0 document left\nparagraph 1 \n\n|\ninline 1 \n\n|{xml}\n"
+            ))
+            .unwrap()
+        };
+        let table = "<mtable data-smallmatrix='true'><mtr><mtd><mi>a</mi></mtd></mtr></mtable>";
+        let fence = |c| format!("<mo fence='true' stretchy='true'>{c}</mo>");
+        for (left, right, name) in [
+            ('(', ')', "psmallmatrix"),
+            ('[', ']', "bsmallmatrix"),
+            ('{', '}', "Bsmallmatrix"),
+            ('|', '|', "vsmallmatrix"),
+            ('‖', '‖', "Vsmallmatrix"),
+        ] {
+            let pair = format!(
+                "<mrow class='paired'><mrow>{}{table}{}</mrow></mrow>",
+                fence(left),
+                fence(right)
+            );
+            let doc = print(&format!(
+                "<mo form='prefix'>sin</mo><msub>{pair}<mi>x</mi></msub><mi>A</mi>"
+            ));
+            assert!(doc.contains(r"\usepackage{amssymb,mathtools}"), "{doc}");
+            let tex = format!(r"\sin \begin{{{name}}}{{a}}\end{{{name}}}_{{x}} A");
+            assert!(doc.contains(&tex), "{doc}");
+        }
+        let lr = print(&format!(
+            "<mrow>{}<mrow>{table}</mrow>{}</mrow>",
+            fence('('),
+            fence(')')
+        ));
+        assert!(!lr.contains("mathtools"), "{lr}");
+        assert!(
+            lr.contains(r"\left(\begin{smallmatrix}{a}\end{smallmatrix}\right)"),
+            "{lr}"
+        );
     }
 
     #[test]

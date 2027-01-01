@@ -500,6 +500,29 @@ say ('$cases(\ping("A") & "a  <&>", bmat(1,2;3,4) & \ping("B"), 0,)$).mathml"#,
 }
 
 #[test]
+fn paired_small_matrices_retain_their_outer_spacing_class() {
+    for (name, l, r) in [
+        ("psmallmatrix", "(", ")"),
+        ("bsmallmatrix", "[", "]"),
+        ("Bsmallmatrix", "{", "}"),
+        ("vsmallmatrix", "|", "|"),
+        ("Vsmallmatrix", "‖", "‖"),
+    ] {
+        let out = output(&format!("say ('${name}(a,b; c,d)_x$).mathml"));
+        assert!(out.contains(&format!("<mrow class='paired'><mrow><mo fence='true' stretchy='true'>{l}</mo><mtable data-smallmatrix='true'>")), "{out}");
+        assert!(
+            out.contains(&format!(
+                "</mtable><mo fence='true' stretchy='true'>{r}</mo></mrow></mrow>"
+            )),
+            "{out}"
+        );
+        assert_eq!(out.matches("<mtd>").count(), 4);
+    }
+    let ordinary = output("say ('$lr((smallmatrix(a,b; c,d)))$).mathml");
+    assert!(!ordinary.contains("class='paired'"), "{ordinary}");
+}
+
+#[test]
 fn smallmatrix_keeps_local_rows_and_is_distinct_from_script_matrix() {
     let out = output("say ('$smallmatrix(a,b; c,d)$).mathml");
     assert!(out.contains("<mtable data-smallmatrix='true'>"), "{out}");

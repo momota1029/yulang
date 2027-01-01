@@ -2725,6 +2725,8 @@ def check_array_styles(root, yulang):
     # empty left column in each continuation of the inner alignment.
     # In smallmatrix, short and tall rows exercise both baseline and
     # minimum clearance. Only the outer spaces shrink in a subscript.
+    # mathtools gives the five fenced variants Open and Close edges.
+    # Ordinary \left...\right keeps its Inner spacing before punctuation.
     tex = r"""\documentclass[11pt]{amsart}
 \usepackage{mathtools}
 \pdfpagewidth=\paperwidth
@@ -2746,7 +2748,7 @@ The style can also be chosen explicitly.
  \begin{pmatrix} \displaystyle\sum_{i=1}^n i & x \\ 0 & 1 \end{pmatrix}
 \]
 Take $\begin{smallmatrix}u&v\\x&y\end{smallmatrix}$ and
-$\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}$ as blocks.
+$\sin\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}_x A$ as blocks.
 \[
  A_{\begin{smallmatrix}1&2\\3&4\end{smallmatrix}}
  = \begin{smallmatrix}r&\frac{u}{v}\\w&z\end{smallmatrix}.
@@ -2754,6 +2756,13 @@ $\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}$ as blocks.
 \[
  R=\left(\begin{smallmatrix}\cos\theta&-\sin\theta\\
               \sin\theta&\cos\theta\end{smallmatrix}\right).
+\]
+\[
+ \begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}\quad
+ \begin{bsmallmatrix}a&b\\c&d\end{bsmallmatrix}\quad
+ \begin{Bsmallmatrix}a&b\\c&d\end{Bsmallmatrix}\quad
+ \begin{vsmallmatrix}a&b\\c&d\end{vsmallmatrix}\quad
+ \begin{Vsmallmatrix}a&b\\c&d\end{Vsmallmatrix}
 \]
 The remaining text follows the displays.
 
@@ -2801,11 +2810,16 @@ The style can also be chosen explicitly.
 
 $$ mat(display(sum_(i=1)^n i),x; 0,1) $$
 
-Take $ smallmatrix(u,v; x,y) $ and $ lr((smallmatrix(a,b; c,d))) $ as blocks.
+Take $ smallmatrix(u,v; x,y) $ and $ op("sin") psmallmatrix(a,b; c,d)_x A $ as blocks.
 
 $$ A_(smallmatrix(1,2; 3,4)) = smallmatrix(r,frac(u,v); w,z). $$
 
 $$ R=lr((smallmatrix(op("cos") theta,-op("sin") theta; op("sin") theta,op("cos") theta))). $$
+
+$$
+    psmallmatrix(a,b; c,d) quad bsmallmatrix(a,b; c,d) quad Bsmallmatrix(a,b; c,d)
+    quad vsmallmatrix(a,b; c,d) quad Vsmallmatrix(a,b; c,d)
+$$
 
 The remaining text follows the displays.
 
@@ -2834,10 +2848,13 @@ The next text begins here.
     for size in (10, 11, 12):
         source = tex.replace("11pt", f"{size}pt")
         draft = yu.replace("size=11", f"size={size}")
-        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 290)
-        for env in ("cases", "bmatrix", "pmatrix", "smallmatrix", "aligned"):
+        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 315)
+        for env in ("cases", "bmatrix", "pmatrix", "smallmatrix", "aligned", "psmallmatrix",
+                    "bsmallmatrix", "Bsmallmatrix", "vsmallmatrix", "Vsmallmatrix"):
             if r"\begin{" + env + "}" not in returned:
                 raise ValueError(("expected environment", env))
+        if not re.search(r"\\left\(\s*\\begin\{smallmatrix\}", returned):
+            raise ValueError("explicit left/right lost on smallmatrix")
     print("AMS array cell styles, extensible fences and aligned rows at 10/11/12pt OK")
 
 

@@ -1009,6 +1009,24 @@ impl Output {
                     "cases" | "rcases" | "aligned" | "stack" | "gathered" | "substack"
                     | "subarray" => self.grouped_rows(g, &inner, op)?,
                     "matrix" | "smallmatrix" => self.matrix(g, &inner, op == "smallmatrix")?,
+                    "psmallmatrix" | "bsmallmatrix" | "Bsmallmatrix" | "vsmallmatrix" | "Vsmallmatrix" => {
+                        // mathtools gives the scalable pair open/close spacing
+                        // on the outside, including under a following script.
+                        let (left, right) = match op {
+                            "psmallmatrix" => ("(", ")"),
+                            "bsmallmatrix" => ("[", "]"),
+                            "Bsmallmatrix" => ("{", "}"),
+                            "vsmallmatrix" => ("|", "|"),
+                            _ => ("‖", "‖"),
+                        };
+                        self.push("<mrow class='paired'><mrow><mo fence='true' stretchy='true'>");
+                        self.push(left);
+                        self.push("</mo>");
+                        self.matrix(g, &inner, true)?;
+                        self.push("<mo fence='true' stretchy='true'>");
+                        self.push(right);
+                        self.push("</mo></mrow></mrow>");
+                    }
                     "premises" => self.premises(g, &inner)?,
                     "infer" => self.inference(g, &inner)?,
                     "array" => self.array(g, &inner)?,
@@ -1236,7 +1254,8 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
             | "cancel" | "boxed" | "bin" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big"
             | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array"
-            | "smallmatrix" | "cases" | "infer" | "premises" | "rcases" | "aligned" | "stack"
+            | "smallmatrix" | "psmallmatrix" | "bsmallmatrix" | "Bsmallmatrix" | "vsmallmatrix"
+            | "Vsmallmatrix" | "cases" | "infer" | "premises" | "rcases" | "aligned" | "stack"
             | "substack" | "subarray" | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal"
             | "mono" | "sans" | "italic" | "normal" | "upright" | "widehat" | "widetilde"
             | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
