@@ -15879,3 +15879,20 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedSolver.reverse_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedSolver.allows_iff
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Rust.frontier_result
+
+#print axioms Yulang.SymbolicJudgement.narrow
+#print axioms Yulang.SymbolicJudgement.compile_iff
+#print axioms Yulang.SymbolicJudgement.substitute
+#print axioms Yulang.SymbolicJudgement.discard
+#print axioms Yulang.SymbolicJudgement.guard_iff
+#print axioms Yulang.SymbolicJudgement.least
+
+#print axioms Yulang.ImmediateRows.fresh_empty
+#print axioms Yulang.ImmediateRows.immediate
+#print axioms Yulang.ImmediateRows.observation
+#print axioms Yulang.ImmediateRows.extend_iff
+
+#print axioms Yulang.SymbolicJudgement.Cost.record_exact
+#print axioms Yulang.SymbolicJudgement.Cost.balance
+#print axioms Yulang.SymbolicJudgement.Cost.chain_exact
+#print axioms Yulang.SymbolicJudgement.Cost.duplicate_exact

@@ -143,7 +143,7 @@ impl Source<'_, '_> {
                 }
                 fields.entry(key).or_insert(value);
             } else {
-                let (value, row) = self.computation(|s, r| s.actual(&arg, r))?;
+                let (value, row) = self.actual_computation(&arg, now)?;
                 early += usize::from(index < call.named_end);
                 args.push((value, row, arg));
             }

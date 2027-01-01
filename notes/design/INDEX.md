@@ -2,6 +2,8 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [式から型と残る条件を直接組み立てる](2027-01-01-symbolic-values.md) — Draft。私有中間変数の消去、未使用の引数、外部境界。
+- [実引数の空の効果行を発行前に省く](2027-01-01-immediate-rows.md) — Draft。空の行の制約と観測。
 - [連続する適用と射影の内部変数を消去する](2027-01-01-fused-application.md) — Draft。矢印列の解と観測、組の要求、操作族の値の辺。
 - [型の供給と要求を、呼出しと戻りが対応する経路で解く](2027-01-01-matched-paths.md) — Draft。明示スタックと最小関係、解決済みの定義の合成。
 - [型スキームの具体化手順を共有する](2027-01-01-shared-instance.md) — Draft。仮変数の初出、演算入力、効果行の順序。

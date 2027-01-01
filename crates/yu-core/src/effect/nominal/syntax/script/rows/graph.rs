@@ -1197,6 +1197,29 @@ impl Graph {
         self.operations.len()
     }
 
+    // A plain lexical read can neither force a computation nor reopen a
+    // stored or recursive signature. No fresh row can escape the read.
+    pub(super) fn immediate_locals(&self) -> bool {
+        self.locals.is_empty() && self.signatures.is_empty() && self.computations.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn argument_state(&self, now: Id) -> [usize; 3] {
+        [self.rows.len(), self.rows[now].len(), self.emissions()]
+    }
+
+    #[cfg(test)]
+    pub(super) fn immediate_argument(&self) {
+        routes::observations::application::argument(
+            self,
+            self.rows.len(),
+            self.emissions(),
+            false,
+            &[],
+            None,
+        );
+    }
+
     pub fn empty_receiver(&self, row: Id) -> bool {
         self.rows[row].is_empty() && !self.operations.iter().any(|(id, _)| *id == row)
     }

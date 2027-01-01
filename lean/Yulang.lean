@@ -2434,3 +2434,6 @@ import Yulang.MatchedFrontier
 import Yulang.FrameOffsets
 import Yulang.MatchedCost
 import Yulang.MatchedSolver
+import Yulang.SymbolicJudgement
+import Yulang.ImmediateRows
+import Yulang.SymbolicCost

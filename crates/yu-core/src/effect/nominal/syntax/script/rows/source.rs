@@ -19,12 +19,14 @@ mod errors;
 mod field_rows;
 mod flow;
 mod handler;
+mod immediate_rows;
 mod local;
 mod members;
 mod methods;
 mod result_calls;
 #[cfg(test)]
 mod returned_views;
+mod symbolic;
 mod symbols;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
 mod recursive_columns;
@@ -766,10 +768,16 @@ fn solve_component(
             let action = *source.g.computations.get(&input)?;
             source.handle(h.clone(), action, input, *now, handler::Site::Function)?
         } else if f.clauses.is_empty() {
+            let simple = fs.len() == 1 && lexical.is_none();
             #[cfg(test)]
-            let _capture =
-                (fs.len() == 1 && lexical.is_none()).then(|| events::begin(source.g, f, *root));
-            source.expr(&f.body, *now)?
+            let _capture = simple.then(|| events::begin(source.g, f, *root)).flatten();
+            #[cfg(test)]
+            let simple = simple && _capture.is_none();
+            if simple && let Some(value) = source.symbolic_body(f, *result) {
+                value
+            } else {
+                source.expr(&f.body, *now)?
+            }
         } else {
             let mut statements = f
                 .body
@@ -2800,7 +2808,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     || self.d.global_at(self.position, name, op).ok()?.is_some()
                 {
                     let f = self.name(name, op, now)?;
-                    return self.application(f, now, |s, r| s.group(*arg, r));
+                    return self.application(f, now, *arg);
                 }
                 let method = self.d.lib.projections.get(name)?.clone();
                 let action = self.g.row();
@@ -2824,8 +2832,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let f = self.lazy_argument(f, *left, now)?;
                     self.lazy_argument(f, *right, now)
                 } else {
-                    let f = self.application(f, now, |s, r| s.group(*left, r))?;
-                    self.application(f, now, |s, r| s.group(*right, r))
+                    let f = self.application(f, now, *left)?;
+                    self.application(f, now, *right)
                 }
             }
             Group::Prelude(op, first, second) => {
@@ -2841,7 +2849,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = if lazy {
                         self.lazy_argument(f, *operand, now)?
                     } else {
-                        self.application(f, now, |s, r| s.group(*operand, r))?
+                        self.application(f, now, *operand)?
                     };
                 }
                 Some(f)
@@ -2872,11 +2880,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             Group::Binary(Infix::Pipe, arg, callee) => {
                 let f = self.group(*callee, now)?;
-                self.application(f, now, |source, row| source.group(*arg, row))
+                self.application(f, now, *arg)
             }
             Group::Binary(Infix::Inclusive | Infix::HalfOpen, start, end) => {
                 for endpoint in [*start, *end] {
-                    let value = self.ordered(now, |s, r| s.group(endpoint, r))?;
+                    let value = self.ordered_operand(endpoint, None, now)?;
                     self.g.require(value, Bound::scalar(Base::Int));
                 }
                 Some(self.g.literal(Bound::RANGE))
@@ -2884,8 +2892,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Group::Binary(op, left, right) if op.method().is_some() => {
                 let site = right.start();
                 let origin = right.first_node().clone();
-                let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
-                let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
+                let a = self.ordered_operand(*left, Some(op), now)?;
+                let b = self.ordered_operand(*right, Some(op), now)?;
                 let out = self.infix_result(op, &origin, site, a, b, now)?;
                 if op == Infix::Add
                     && self.d.may_use_any
@@ -3060,7 +3068,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<CallTarget> {
         let node = single(tail).ok()?;
-        let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
+        let (value, row) = self.actual_computation(&node, now)?;
         let input = self.g.constructor_argument(f, value, &node);
         let result = self.g.call_stage_from_source(f, input, row, now, tail);
         self.g.argument_site(f, &node);
@@ -3068,13 +3076,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
         Some(result)
     }
 
-    fn application(
-        &mut self,
-        f: Id,
-        now: Id,
-        argument: impl FnOnce(&mut Self, Id) -> Option<Id>,
-    ) -> Option<Id> {
-        let (x, arg) = self.computation(argument)?;
+    fn application(&mut self, f: Id, now: Id, argument: Group<'_>) -> Option<Id> {
+        let (x, arg) = self.operand_computation(argument, now)?;
         Some(self.g.call(f, x, arg, now))
     }
 
@@ -3138,6 +3141,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
         } else {
             0
         };
+        if direct > 0
+            && direct == parts.len()
+            && parts.peek().is_some_and(|p| p.kind() != K::CallTail)
+            && let Some(result) = self.closed_call(value, head, parts.clone())
+        {
+            return Some(result);
+        }
         let Some(f) = self.global_target(value, Some(head), direct) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep

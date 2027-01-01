@@ -124,6 +124,29 @@ impl Relation {
         })
     }
 
+    // Substitution needs one independent name per argument. In
+    // particular, a repeated name denotes a join, not the last actual.
+    pub(super) fn substitution(&self, arity: usize) -> Option<()> {
+        (self.arity() == arity
+            && self.layout.as_ref()?.len() == arity
+            && !self.inputs.iter().any(|i| i.named))
+        .then_some(())
+    }
+
+    pub(super) fn arguments(&self) -> impl Iterator<Item = (Id, Option<Bound>)> + '_ {
+        self.inputs.iter().map(|i| (i.name, i.cap))
+    }
+
+    pub(super) fn result(&self) -> (Bound, impl ExactSizeIterator<Item = usize> + '_) {
+        (
+            self.lower,
+            self.sources.iter().map(|s| match *s {
+                Source::Argument(col) => col,
+                Source::External(_) => unreachable!("substitution requires a closed layout"),
+            }),
+        )
+    }
+
     pub(super) fn frame(&self, g: &Graph) -> Option<Frame<'_>> {
         Some(Frame {
             base: g.next_port(),

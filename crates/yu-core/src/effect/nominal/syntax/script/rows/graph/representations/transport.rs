@@ -181,6 +181,17 @@ impl Graph {
         values: &Values,
         offsets: Option<super::super::super::matched::Frame<'_>>,
     ) {
+        self.bind_values(site, root.value(), bindings, values, offsets);
+    }
+
+    pub(in super::super::super) fn bind_values(
+        &mut self,
+        site: &Node,
+        root: Option<Id>,
+        bindings: &Bindings,
+        values: &Values,
+        offsets: Option<super::super::super::matched::Frame<'_>>,
+    ) {
         let cache = &bindings.cache;
         // Frames share the formal order, including across probes with
         // different caller port numbers. Only the absolute IDs escape.
@@ -201,7 +212,7 @@ impl Graph {
             self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
-                    root: root.value().unwrap_or(Links::CONSUMED),
+                    root: root.unwrap_or(Links::CONSUMED),
                     callee: Arc::downgrade(cache),
                     names,
                 },
