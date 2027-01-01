@@ -34,6 +34,16 @@ pub(super) struct Width {
     absent: Vec<(Id, Field)>,
 }
 
+fn insert_required(g: &mut Graph, id: Id, key: &Field, keys: &Required) -> bool {
+    let required = g.required.get_mut(&id).unwrap();
+    if keys.singleton() && required.is_empty() {
+        *required = keys.clone();
+        true
+    } else {
+        required.insert(key.clone())
+    }
+}
+
 impl Width {
     pub(super) fn new(g: &mut Graph) -> Self {
         // Every non-producer gets an entry, even for an empty pattern.
@@ -203,6 +213,72 @@ impl Width {
         records
     }
 
+    // SharedRequirements. The first incoming row supplies a whole
+    // snapshot. Even {} requires a record. Edges between distinct
+    // snapshots, and those with shadowing, still owe individual keys.
+    fn relay_requirements(&self, g: &mut Graph) -> Vec<Id> {
+        use std::collections::hash_map::Entry;
+        let mut ports: Vec<_> = g.required.keys().copied().collect();
+        let mut deferred = Vec::new();
+        while let Some(id) = ports.pop() {
+            let Some(preds) = self.before.get(&id) else {
+                continue;
+            };
+            let mut keys = g.required[&id].clone();
+            let mut indexed = false;
+            let masked = g.spreads.get(&id).is_some_and(|s| !s.fixed.is_empty());
+            for &p in preds {
+                match g.required.entry(p) {
+                    Entry::Vacant(entry) => {
+                        ports.push(p);
+                        if !masked {
+                            indexed |= keys.index_for_relay();
+                            entry.insert(keys.clone());
+                            continue;
+                        }
+                        entry.insert(Required::default());
+                    }
+                    Entry::Occupied(entry) if keys.shared_with(entry.get()) => continue,
+                    Entry::Occupied(_) => (),
+                }
+                if !keys.is_empty() {
+                    deferred.push((id, p));
+                }
+            }
+            if indexed {
+                // The seed and all its descendants share one index.
+                // The original layout remains available in g.products.
+                g.required.insert(id, keys);
+            }
+        }
+
+        // Every newly added key is forwarded along *all* predecessor
+        // edges. Thus no update can be lost behind a shared prefix, even
+        // if the edge back to that prefix was already processed.
+        for (source, target) in deferred {
+            let keys = g.required[&source].clone();
+            for key in keys.iter() {
+                if g.shadows(source, key) {
+                    continue;
+                }
+                if !insert_required(g, target, key, &keys) {
+                    continue;
+                }
+                ports.push(target);
+                while let Some(id) = ports.pop() {
+                    if !g.shadows(id, key) {
+                        for &p in self.before.get(&id).into_iter().flatten() {
+                            if insert_required(g, p, key, &keys) {
+                                ports.push(p);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ports
+    }
+
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
         // A projected demand used to contribute an edge to before.
         // Even when it was the only product edge, retain its full width.
@@ -230,48 +306,7 @@ impl Width {
             }
         }
         self.projectable_inputs(g);
-        // A pattern {} still requires a record, even without any keys.
-        // This first walk only adds empty sets, so snapshot the initial
-        // nonempty demands here, before following any incoming edges.
-        let mut ports = Vec::with_capacity(g.required.len());
-        let mut demands = Vec::new();
-        for (&id, keys) in &g.required {
-            ports.push(id);
-            if !keys.is_empty() {
-                demands.push((id, keys.clone()));
-            }
-        }
-        while let Some(id) = ports.pop() {
-            for &p in self.before.get(&id).into_iter().flatten() {
-                if let std::collections::hash_map::Entry::Vacant(slot) = g.required.entry(p) {
-                    slot.insert(Required::default());
-                    ports.push(p);
-                }
-            }
-        }
-        // FieldStack.equivalent. Drain one field before the next seed.
-        for (start, keys) in demands.into_iter().rev() {
-            let singleton = keys.singleton();
-            for k in keys.iter() {
-                ports.push(start);
-                while let Some(id) = ports.pop() {
-                    if g.shadows(id, k) {
-                        continue;
-                    }
-                    for &p in self.before.get(&id).into_iter().flatten() {
-                        // The preceding reachability pass installed every
-                        // predecessor, including empty record demands.
-                        let required = g.required.get_mut(&p).unwrap();
-                        if singleton && required.is_empty() {
-                            *required = keys.clone();
-                            ports.push(p);
-                        } else if required.insert(k.clone()) {
-                            ports.push(p);
-                        }
-                    }
-                }
-            }
-        }
+        let mut ports = self.relay_requirements(g);
         // A default checks a field if present. Propagate that check
         // without strengthening it to a requirement for presence.
         if !g.optional.is_empty() {
@@ -1432,4 +1467,101 @@ fn field_alignment_matches_lookup_across_widths_and_writes() {
             assert_eq!(width.absent, absent);
         }
     }
+}
+
+#[test]
+fn forest_matches_independent_fixed_points_including_shadowed_cycles() {
+    // Every directed relation on three points, with independent seeds
+    // and different masks. Bit 2 is the empty-record requirement.
+    let x = Field::Name("x".into());
+    let y = Field::Name("y".into());
+    for edges in 0..512 {
+        let mut width = Width::default();
+        for i in 0..3 {
+            for j in 0..3 {
+                if edges & (1 << (3 * i + j)) != 0 {
+                    width.before.entry(i).or_default().push(j);
+                }
+            }
+        }
+        for variant in 0..8 {
+            let mut g = Graph::default();
+            let mut expect = [
+                7u8,
+                if variant & 1 != 0 { 5 } else { 0 },
+                if variant & 2 != 0 { 4 } else { 0 },
+            ];
+            let mask = if variant & 4 != 0 { [1, 2, 0] } else { [0; 3] };
+            for i in 0..3 {
+                if expect[i] != 0 {
+                    let entry = g.required.entry(i).or_default();
+                    if expect[i] & 1 != 0 {
+                        entry.insert(x.clone());
+                    }
+                    if expect[i] & 2 != 0 {
+                        entry.insert(y.clone());
+                    }
+                }
+                if mask[i] != 0 {
+                    g.spreads.insert(
+                        i,
+                        product::Spread {
+                            tail: (i + 1) % 3,
+                            fixed: [if mask[i] == 1 { x.clone() } else { y.clone() }]
+                                .into_iter()
+                                .collect(),
+                        },
+                    );
+                }
+            }
+            for _ in 0..3 {
+                let prev = expect;
+                for i in 0..3 {
+                    for (j, dst) in expect.iter_mut().enumerate() {
+                        if edges & (1 << (3 * i + j)) != 0 {
+                            *dst |= prev[i] & !mask[i];
+                        }
+                    }
+                }
+            }
+            width.relay_requirements(&mut g);
+            for (i, bits) in expect.into_iter().enumerate() {
+                let got = g.required.get(&i).map_or(0, |r| {
+                    4 | u8::from(r.contains(&x)) | (u8::from(r.contains(&y)) << 1)
+                });
+                assert_eq!(got, bits, "edges={edges} variant={variant} port={i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn one_snapshot_for_a_wide_cyclic_region() {
+    let mut g = Graph::default();
+    let mut width = Width::default();
+    let layout = product::FieldPorts::from(
+        (0..128)
+            .map(|i| (Field::Name(format!("key{i}")), i))
+            .collect::<Product<_>>(),
+    );
+    let keys = Required::new(&layout, None);
+    g.required.insert(0, keys.clone());
+    for i in 0..256 {
+        width
+            .before
+            .entry(i)
+            .or_default()
+            .extend([(i + 1) % 256, (i + 9) % 256]);
+    }
+    width.relay_requirements(&mut g);
+    assert_eq!(g.required.len(), 256);
+    let shared = &g.required[&0];
+    assert!(g.required.values().all(|r| shared.shared_with(r)));
+    assert!(keys.iter().all(|key| shared.contains(key)));
+    g.required
+        .get_mut(&77)
+        .unwrap()
+        .insert(Field::Name("extra".into()));
+    assert_eq!(g.required[&77].iter().count(), 129);
+    assert_eq!(g.required[&78].iter().count(), 128);
 }

@@ -15911,3 +15911,11 @@ run_cmd do
 #print axioms Yulang.DirectSignature.Sig.call_checks
 #print axioms Yulang.DirectSignature.Sig.call_iff
 #print axioms Yulang.DirectSignature.direct_iff
+
+#print axioms Yulang.SharedRequirements.Forest.copy
+#print axioms Yulang.SharedRequirements.Forest.barrier
+#print axioms Yulang.SharedRequirements.Forest.valid
+#print axioms Yulang.SharedRequirements.Forest.registered
+#print axioms Yulang.SharedRequirements.Forest.exact
+#print axioms Yulang.SharedRequirements.Run.exact
+#print axioms Yulang.SharedRequirements.chain_cost
