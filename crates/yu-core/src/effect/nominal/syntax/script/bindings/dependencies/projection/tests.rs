@@ -77,6 +77,35 @@ fn paths_recursion_arguments_and_nested_shadowing() {
 }
 
 #[test]
+fn local_parameters_expire_before_the_next_header_and_defaults_see_earlier_parameters() {
+    let bodies = compare(
+        r#"my outer z =
+    my wrap y =
+        my f x q = (x, q, y, free, f)
+        my h() = (f, x)
+        my g a {b = a+seed} = (a, b, f)
+        (h, g, q)
+    wrap z"#,
+    );
+    let slices = bodies.nested.borrow();
+    assert_eq!(slices.len(), 4);
+    let wrap = slices.values().find(|s| s.depth == 1).unwrap();
+    let mut reads = all();
+    wrap.replay(&mut reads, "wrap", &|word| word == "y");
+    // f is free in its own RHS, then visible to h and g. Only the
+    // second parameter of g has a default, so the entire header must
+    // use the pattern visitor with a already in scope.
+    assert_eq!(
+        reads
+            .references
+            .iter()
+            .map(SyntaxToken::text)
+            .collect::<Vec<_>>(),
+        ["free", "f", "x", "seed", "q"]
+    );
+}
+
+#[test]
 fn pending_names_records_and_annotations_survive_replay() {
     let bodies = compare(
         r#"my outer x =

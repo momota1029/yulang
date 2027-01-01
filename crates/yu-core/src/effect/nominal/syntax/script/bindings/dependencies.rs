@@ -502,7 +502,17 @@ impl Scope<'_> {
                             PendingNames::One(SmolStr::new(local.name)),
                             scope.capture.depth(),
                         ));
-                        next_function = false;
+                        // Arguments are local to this declaration. Install
+                        // them at the enclosing depth before opening its RHS
+                        // so a replay can still apply its own bound names.
+                        next_function = local.parameters.is_some()
+                            && nested
+                            && walk.next_kind() == Some(K::BindingBody);
+                        if let Some(params) = local.parameters {
+                            for param in params {
+                                scope.hide(SmolStr::new(param), local.ready);
+                            }
+                        }
                         walk.skip_subtree();
                         continue;
                     }
@@ -702,7 +712,7 @@ impl Scope<'_> {
         }
     }
 
-    fn hide(&mut self, name: String, end: u32) {
+    fn hide(&mut self, name: impl Into<SmolStr>, end: u32) {
         self.until
             .entry(name.into())
             .or_default()

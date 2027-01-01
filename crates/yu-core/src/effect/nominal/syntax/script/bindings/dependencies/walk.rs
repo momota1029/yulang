@@ -21,9 +21,20 @@ struct Frame<'a> {
 
 pub(super) struct Local<'a> {
     pub name: &'a str,
+    // Some([]) still opens a nested body for f().
+    pub parameters: Option<smallvec::SmallVec<[&'a str; 2]>>,
     pub pattern: u32,
     pub ready: u32,
     pub end: u32,
+}
+
+fn plain_identifier(head: &GreenNodeData) -> Option<&str> {
+    if head.kind() != K::IdentifierPattern.into()
+        || head.children().any(|c| c.into_node().is_some())
+    {
+        return None;
+    }
+    single_name(head)
 }
 
 impl<'a> Walk<'a> {
@@ -104,8 +115,8 @@ impl<'a> Walk<'a> {
     }
 
     // Scope::binding uses the first pattern of the declaration and
-    // the end of the enclosing block. A lone identifier has no defaults,
-    // aliases or parameters, so these offsets suffice for the whole visit.
+    // the end of the enclosing block. Check the entire signature before
+    // committing any names. Even one default needs the full pattern walk.
     pub(super) fn plain_local(&self) -> Option<Local<'a>> {
         let [.., block, statement, binding, header] = self.path.as_slice() else {
             return None;
@@ -130,16 +141,33 @@ impl<'a> Walk<'a> {
                 None
             }
         })?;
-        let head = single_child(pattern)?;
-        if pattern.kind() != K::Pattern.into()
-            || head.kind() != K::IdentifierPattern.into()
-            || head.children().any(|c| c.into_node().is_some())
-        {
+        if pattern.kind() != K::Pattern.into() {
             return None;
         }
-        let name = single_name(head)?;
+        let mut parts = pattern.children().filter_map(NodeOrToken::into_node);
+        let name = plain_identifier(parts.next()?)?;
+        let mut parameters = None;
+        for part in parts {
+            if !matches!(
+                YulangLanguage::kind_from_raw(part.kind()),
+                K::PatternCallTail | K::PatternMlApplicationTail
+            ) {
+                return None;
+            }
+            let names = parameters.get_or_insert_with(smallvec::SmallVec::new);
+            for arg in part.children().filter_map(NodeOrToken::into_node) {
+                if arg.kind() != K::Pattern.into() {
+                    return None;
+                }
+                let param = plain_identifier(single_child(arg)?)?;
+                if param != "_" {
+                    names.push(param);
+                }
+            }
+        }
         (name != "_").then(|| Local {
             name,
+            parameters,
             pattern: start.into(),
             ready: (binding.start + binding.green.text_len()).into(),
             end: (block.start + block.green.text_len()).into(),
@@ -280,6 +308,7 @@ mod tests {
         let green = body.green();
         let mut walk = Walk::new(&body, &green);
         let mut count = 0;
+        let mut functions = 0;
         while let Some(kind) = walk.next() {
             if kind != K::BindingHeader {
                 continue;
@@ -295,10 +324,17 @@ mod tests {
                 assert_eq!(local.pattern, u32::from(pat.text_range().start()));
                 assert_eq!(local.ready, u32::from(binding.text_range().end()));
                 assert_eq!(local.end, u32::from(block.text_range().end()));
-                count += 1;
+                if let Some(params) = local.parameters {
+                    assert_eq!(local.name, "f");
+                    assert_eq!(params.as_slice(), &["y"]);
+                    functions += 1;
+                } else {
+                    count += 1;
+                }
             }
         }
         assert_eq!(count, 2);
+        assert_eq!(functions, 1);
         let mut reads = super::super::Reads::default();
         reads.scan(None, &body, "outer", &|name| name == "z");
         assert_eq!(
