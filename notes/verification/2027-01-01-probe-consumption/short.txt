@@ -1,0 +1,6 @@
+index.yu check Ok(([], [])) Ok([])
+index.yu script [] [] Ok(["()"]) [50, 10]
+index.yu cps [] Ok(["()"]) [50, 10] Err(Invalid)
+method.yu check Ok(([], [])) Ok([])
+method.yu script [] [] Ok(["()"]) [50, 10]
+method.yu cps [] Ok(["()"]) [50, 10] Ok([50, 10])
