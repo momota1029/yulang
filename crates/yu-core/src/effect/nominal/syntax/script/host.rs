@@ -373,7 +373,7 @@ impl Location {
                 name_end,
                 call_end,
             } => {
-                let source = tree.to_string();
+                let source = through_call_line(tree, *start);
                 (
                     super::super::source_span(&source, *start, *name_end),
                     super::super::source_span(&source, *start, *call_end),
@@ -382,6 +382,77 @@ impl Location {
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
             Self::Printed(labels) => labels.spans.clone(),
         }
+    }
+}
+
+// Host diagnostics show the name and the application on the same first
+// line. Keep its terminator (including CRLF) and the prefix for line
+// numbers and insertion context, but never walk the rest of the module.
+fn through_call_line(tree: &rowan::GreenNode, start: usize) -> String {
+    use rowan::NodeOrToken;
+    let mut source = String::with_capacity(start.saturating_add(128).min(tree.text_len().into()));
+    let mut stack = vec![tree.children()];
+    while let Some(children) = stack.last_mut() {
+        match children.next() {
+            Some(NodeOrToken::Node(node)) => stack.push(node.children()),
+            Some(NodeOrToken::Token(token)) => {
+                let chunk = token.text();
+                let from = start.saturating_sub(source.len());
+                if from < chunk.len()
+                    && let Some(i) = chunk[from..].find('\n')
+                {
+                    source.push_str(&chunk[..from + i + 1]);
+                    break;
+                }
+                source.push_str(chunk);
+            }
+            None => {
+                stack.pop();
+            }
+        }
+    }
+    source
+}
+
+#[test]
+fn host_excerpts_match_the_full_module_through_the_call_line() {
+    for (src, needle, name) in [
+        (
+            "my α = 1\r\n\tmy λ = use_host(\r\n  α)\r\nsay 2",
+            "use_host",
+            "use_host",
+        ),
+        (
+            "// 一\nmy a = long_name()\n\nmy b = 2",
+            "long_name",
+            "long_name",
+        ),
+        ("my a = read", "read", "read"),
+        ("my a = 1\n\n", "\n\n", ""),
+        ("my a = 1\n", "", ""),
+    ] {
+        let src: Arc<str> = src.into();
+        let header = Arc::new(yu_syntax::scan_header(src.clone()));
+        let parsed = yu_syntax::parse_file(src.clone(), header, Arc::default());
+        let tree = parsed.green().clone();
+        assert_eq!(tree.to_string(), src.as_ref());
+        let start = src.rfind(needle).unwrap();
+        let end = start + name.len();
+        let limit = src[start..].find('\n').map_or(src.len(), |i| start + i + 1);
+        assert_eq!(through_call_line(&tree, start), &src[..limit]);
+        let site = Location::Syntax {
+            tree,
+            start,
+            name_end: end,
+            call_end: src.len(),
+        };
+        assert_eq!(
+            site.render(),
+            (
+                super::super::source_span(&src, start, end),
+                super::super::source_span(&src, start, src.len()),
+            )
+        );
     }
 }
 
