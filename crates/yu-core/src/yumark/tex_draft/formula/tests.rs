@@ -533,6 +533,50 @@ fn middle_separators_stay_in_their_own_scalable_pair() {
 }
 
 #[test]
+fn fixed_absolute_values_keep_explicit_inner_sizes() {
+    for size in ["big", "Big", "bigg", "Bigg"] {
+        let body = format!("{size}(paren.l) x {size}(paren.r)");
+        let expected = format!("fixed(| {body} |)");
+        for pair in [
+            format!(r"\{size}l(x\{size}r)"),
+            format!(r"\{size}(x\{size})"),
+            format!(r"\mathopen{{\{size}(}}x\mathclose{{\{size})}}"),
+        ] {
+            assert_eq!(simple(&format!(r"\lvert{pair}\rvert")).unwrap(), expected);
+            assert_eq!(
+                simple(&format!(r"\left|{pair}\right|")).unwrap(),
+                format!("lr(| {body} |)")
+            );
+            let tex = format!(r"\abs{{{pair}}}+\abs{{x}}");
+            let out = translate(&tex, false, &mut |name| {
+                Ok((name == "abs").then_some(Target::FixedAbs([0, 1])))
+            })
+            .unwrap();
+            assert_eq!(out.text, format!("{expected}+abs(x)"));
+            assert!(!out.normalized_size);
+            assert_eq!(
+                out.uses
+                    .iter()
+                    .map(|site| &out.text[site.yu_start..site.yu_end])
+                    .collect::<Vec<_>>(),
+                ["fixed", "abs"]
+            );
+        }
+    }
+    assert_eq!(
+        simple(r"\lvert x\Bigm|y\rvert").unwrap(),
+        "fixed(| x Big(mid) y |)"
+    );
+    assert_eq!(
+        simple(r"\lvert\text{big(x)}\rvert").unwrap(),
+        r#"abs("big(x)")"#
+    );
+    assert!(simple(r"\lvert\bigl(x\Bigr)\rvert").is_err());
+    assert!(simple(r"\mathopen{\big(x}").is_err());
+    assert!(simple(r"\mathclose{\big(}").is_err());
+}
+
+#[test]
 fn sized_middle_bars_keep_their_relation_class() {
     for size in ["big", "Big", "bigg", "Bigg"] {
         for tex in [

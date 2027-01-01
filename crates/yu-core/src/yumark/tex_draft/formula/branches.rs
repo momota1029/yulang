@@ -109,6 +109,7 @@ pub(in super::super) fn translate(
         s,
         at: 0,
         tall_operators: 0,
+        inside_abs: false,
         parameter: false,
         labels,
         lookup,

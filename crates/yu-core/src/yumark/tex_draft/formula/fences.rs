@@ -57,13 +57,14 @@ impl Formula<'_, '_> {
         false
     }
 
-    // An infix bar has no partner. Do not let it open or close a
-    // surrounding pair, and never discard another \mathrel nucleus.
-    pub(super) fn sized_mid(&mut self, name: &str) -> Result<(), String> {
+    // A single sized atom can be an opener or closer in another cell.
+    // Require exactly one delimiter and keep its TeX math class.
+    pub(super) fn sized_atom(&mut self, name: &str) -> Result<(), String> {
         self.space();
-        let size = if name == "mathrel" {
+        let wrapped = name.starts_with("math");
+        let size = if wrapped {
             if !self.consume("{") {
-                return Err("expected a braced relation".into());
+                return Err("expected a braced delimiter".into());
             }
             self.space();
             let mut found = None;
@@ -74,22 +75,59 @@ impl Formula<'_, '_> {
                 }
             }
             self.space();
-            found.ok_or("unsupported relation")?
+            found.ok_or("unsupported delimiter size")?
         } else {
             name.strip_suffix('m').ok_or("expected a delimiter size")?
         };
-        if !(self.consume("|") || self.take_command("vert")?) {
-            return Err("expected a vertical relation bar".into());
-        }
-        if name == "mathrel" {
+        let atom = match name {
+            "mathopen" if self.consume("(") => "paren.l",
+            "mathclose" if self.consume(")") => "paren.r",
+            "mathopen" if self.consume("[") => "bracket.l",
+            "mathclose" if self.consume("]") => "bracket.r",
+            "mathopen" if self.take_command("{")? || self.take_command("lbrace")? => "brace.l",
+            "mathclose" if self.take_command("}")? || self.take_command("rbrace")? => "brace.r",
+            "mathopen" if self.take_command("langle")? => "angle.l",
+            "mathclose" if self.take_command("rangle")? => "angle.r",
+            "mathopen" if self.take_command("lfloor")? => "floor.l",
+            "mathclose" if self.take_command("rfloor")? => "floor.r",
+            "mathopen" if self.take_command("lceil")? => "ceil.l",
+            "mathclose" if self.take_command("rceil")? => "ceil.r",
+            "mathord" if self.consume("/") => "slash",
+            "mathord" if self.consume("|") || self.take_command("vert")? => "bar",
+            "mathord" if self.take_command("|")? || self.take_command("Vert")? => "norm",
+            "mathrel" | "bigm" | "Bigm" | "biggm" | "Biggm"
+                if self.consume("|") || self.take_command("vert")? =>
+            {
+                "mid"
+            }
+            _ => return Err("unsupported sized delimiter".into()),
+        };
+        if wrapped {
             self.space();
             if !self.consume("}") {
-                return Err("unsupported compound relation".into());
+                return Err("unsupported compound delimiter".into());
             }
         }
-        self.emit(size);
-        self.emit("(mid)");
+        self.emit_sized_atom(size, atom);
         Ok(())
+    }
+
+    fn emit_sized_atom(&mut self, size: &str, atom: &str) {
+        if self.out.text.ends_with([')', ']', '′']) {
+            self.emit(" ");
+        }
+        self.emit(size);
+        self.emit(&format!("({atom})"));
+        let rest = self.rest().trim_start();
+        if !rest.is_empty()
+            && !rest.starts_with([')', ']', '}', ',', '^', '_', '\'', '&'])
+            && ![r"\right", r"\rvert", r"\rVert", r"\\", r"\end"]
+                .iter()
+                .any(|s| rest.starts_with(s))
+        {
+            self.emit(" ");
+        }
+        self.tall_operators += 1;
     }
 
     // The target derives fence sizes from the contents. Match both the
@@ -154,7 +192,6 @@ impl Formula<'_, '_> {
         ] {
             if self.take_delimiter(open)? {
                 self.fence(open, Some(prefix), depth)?;
-                self.out.normalized_size |= name != "left";
                 return Ok(());
             }
         }
@@ -182,6 +219,34 @@ impl Formula<'_, '_> {
             "|" => ("|", "abs(", ")"),
             _ => unreachable!(),
         };
+        // A fixed absolute value must keep the manually sized marks
+        // inside it, even if their own contents are short. The matching
+        // TeX closer still has to agree with the opener and size.
+        if let Some(size) = prefix.filter(|&name| name != "right") {
+            if self.inside_abs {
+                let size = size.strip_suffix('r').unwrap_or(size);
+                let (l, r) = match open {
+                    "(" => ("paren.l", "paren.r"),
+                    "[" => ("bracket.l", "bracket.r"),
+                    r"\{" => ("brace.l", "brace.r"),
+                    r"\langle" => ("angle.l", "angle.r"),
+                    r"\lfloor" => ("floor.l", "floor.r"),
+                    r"\lceil" => ("ceil.l", "ceil.r"),
+                    _ if left == "abs(" => ("bar", "bar"),
+                    _ => ("norm", "norm"),
+                };
+                self.emit_sized_atom(size, l);
+                self.row(End::Fence { close, prefix }, depth + 1)?;
+                let r = match self.s[..self.at].as_bytes().last() {
+                    Some(b')') => "paren.r",
+                    Some(b']') => "bracket.r",
+                    _ => r,
+                };
+                self.emit_sized_atom(size, r);
+                return Ok(());
+            }
+            self.out.normalized_size = true;
+        }
         // A literal parenthesis after a named symbol must not turn that
         // symbol into a function call. Generated calls emit their own '('.
         if open == "("
@@ -202,7 +267,10 @@ impl Formula<'_, '_> {
         let start = self.out.text.len() - left.len();
         let body = self.out.text.len();
         let operators_before = self.tall_operators;
+        let inside_abs = self.inside_abs;
+        self.inside_abs |= left == "abs(";
         let parts = self.row(End::Fence { close, prefix }, depth + 1)?;
+        self.inside_abs = inside_abs;
         // Ordinary TeX marks stay on the baseline even around a tall
         // fraction or an iterated power. Keep short calls as f(x), and
         // reserve explicit fixed pairs for content that would grow.
@@ -282,7 +350,10 @@ impl Formula<'_, '_> {
         // that need a wrapper for commas or nested bars stay short too.
         if fixed || prefix.is_none() && left == "lr(|| " {
             self.fix_pair(start, first_use, left);
-        } else if scripted_pair || parts.middle && !left.starts_with("lr(") {
+        } else if scripted_pair
+            || parts.middle && !left.starts_with("lr(")
+            || prefix == Some("right") && left == "abs(" && self.tall_operators != operators_before
+        {
             self.wrap_pair(start, first_use, left, "lr");
         }
         Ok(())

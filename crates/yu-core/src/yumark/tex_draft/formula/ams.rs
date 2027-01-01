@@ -26,6 +26,7 @@ pub(in super::super) fn aligned(
         s,
         at: opening.len(),
         tall_operators: 0,
+        inside_abs: false,
         parameter: false,
         labels,
         lookup,

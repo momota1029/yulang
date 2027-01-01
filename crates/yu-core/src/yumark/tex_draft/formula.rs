@@ -70,6 +70,7 @@ pub(super) fn translate_in(
         s,
         at: 0,
         tall_operators: 0,
+        inside_abs: false,
         parameter,
         labels,
         lookup,
@@ -83,6 +84,7 @@ struct Formula<'s, 'f> {
     s: &'s str,
     at: usize,
     tall_operators: usize,
+    inside_abs: bool,
     parameter: bool,
     labels: &'f super::Labels<'f>,
     lookup: &'f mut dyn FnMut(&str) -> Result<Option<Target>, String>,
@@ -153,6 +155,7 @@ impl<'s> Formula<'s, '_> {
                     | "bmod"
                     | "bin"
                     | "space"
+                    | "thin"
             ) && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
@@ -634,7 +637,10 @@ impl<'s> Formula<'s, '_> {
                     self.emit("))");
                 } else {
                     let operators = self.tall_operators;
+                    let inside_abs = self.inside_abs;
+                    self.inside_abs |= callee == "abs";
                     self.arguments(arity, depth, command)?;
+                    self.inside_abs = inside_abs;
                     if matches!(target, Target::FixedAbs(_))
                         && self.needs_fixed(&self.out.text[yu_end + 1..], operators, true)
                     {
@@ -763,7 +769,8 @@ impl<'s> Formula<'s, '_> {
             "xrightarrow" | "xleftarrow" | "xmapsto" | "underbrace" | "overbrace" => {
                 self.annotation(name, depth)?
             }
-            "bigm" | "Bigm" | "biggm" | "Biggm" | "mathrel" => self.sized_mid(name)?,
+            "bigm" | "Bigm" | "biggm" | "Biggm" | "mathrel" | "mathopen" | "mathclose"
+            | "mathord" => self.sized_atom(name)?,
             "left" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" => {
                 self.sized_fence(name, depth)?
             }
