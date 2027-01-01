@@ -322,6 +322,7 @@ pub fn yumark_math_symbol(name: &str) -> Option<char> {
         "rho" => 'ρ',
         "rho.alt" => 'ϱ',
         "section" => '§',
+        "semicolon" => ';',
         "sharp" => '♯',
         "sigma" => 'σ',
         "sigma.alt" => 'ς',

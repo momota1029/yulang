@@ -1440,6 +1440,26 @@ a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
 }
 
 #[test]
+fn gathered_punctuation_round_trips_without_creating_another_row() {
+    let d = draft(
+        r"\section{Test}
+\[\begin{gathered}x;y\\z\end{gathered}\]",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("gathered(x semicolon y; z)"), "{yu}");
+    let tex = render_latex(yu);
+    let body = tex
+        .split_once(r"\begin{gathered}")
+        .unwrap()
+        .1
+        .split_once(r"\end{gathered}")
+        .unwrap()
+        .0;
+    assert_eq!(body.matches(r"\\").count(), 1, "{tex}");
+    assert!(body.contains("x; y"), "{tex}");
+}
+
+#[test]
 fn grouped_equations_preserve_row_gaps_and_keep_nested_rows_separate() {
     let tex = render_latex(
         r#"use std::mark::format::*
