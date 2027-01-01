@@ -1114,10 +1114,17 @@ pub(in super::super) fn layout(
         } else if let Some(cut) = cut {
             use super::super::MathBreak::*;
             let w = if p.inline_advances.is_some() {
+                let skip = |n: f64| {
+                    if p.composition.ptex_article && !p.lmodern {
+                        n * super::ptex::math_unit(unit, pt)
+                    } else {
+                        unit * n / 18.
+                    }
+                };
                 match cut {
-                    Relation(278) | Modulo(278) => unit * 5. / 18.,
-                    Relation(556) => unit * 10. / 18.,
-                    Binary(222) => unit * 4. / 18.,
+                    Relation(278) | Modulo(278) => skip(5.),
+                    Relation(556) => skip(10.),
+                    Binary(222) => skip(4.),
                     _ => f64::from(cut.space()) * unit / 1000.,
                 }
             } else {

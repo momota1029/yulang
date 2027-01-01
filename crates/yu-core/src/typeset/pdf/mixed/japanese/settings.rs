@@ -78,6 +78,11 @@ pub(super) fn decode(s: &str) -> Result<String, &'static str> {
 }
 
 impl PageStyle {
+    /// The standard pTeX article keeps its Computer Modern optical designs.
+    pub fn ptex_computer_modern(&self) -> bool {
+        self.ptex_article && self.article_font == Some(false)
+    }
+
     pub(super) fn read(s: &str) -> Result<Self, &'static str> {
         let (s, guides) = match s.split_once(" guides=") {
             Some((fields, guides)) if guides.len() <= 786432 => (fields, Some(guides.to_owned())),

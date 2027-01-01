@@ -1,7 +1,7 @@
 //! Measure horizontal math in the original units of a TeX font.
 //! The drawing stream places nodes in thousandths of an em. Summing the
 //! rounded advances of every atom can change the winning TeX line break.
-use super::{Cluster, Item, Mark, Node, Paragraph, Scene, Table};
+use super::{Cluster, Item, Mark, Node, Object, Paragraph, Scene, Table};
 
 #[derive(Clone, Copy)]
 struct Advance {
@@ -119,8 +119,110 @@ impl Advance {
     }
 }
 
+// Translate the same horizontal tree that we measured, keeping its ink,
+// order and vertical offsets. Opaque operands such as scripts and stretched
+// delimiters retain the drawing stream's original coordinates.
+fn horizontal(
+    nodes: &[Node],
+    measured: &[Option<Advance>],
+    root: usize,
+    x: f64,
+    positions: &mut Vec<f64>,
+    stack: &mut Vec<(usize, f64)>,
+) -> Option<()> {
+    stack.push((root, x));
+    while let Some((id, x)) = stack.pop() {
+        let line = measured[id]?;
+        match nodes[id].item {
+            Item::Leaf(Mark::Glyph(_, _, 1000, Cluster::Single)) => positions.push(x),
+            Item::Paint(child, _) => stack.push((child, x)),
+            Item::Pair(a, b) if a.x == 0 && a.y == 0 && b.y == 0 && b.x > 0 => {
+                // Advance::beside has already restored the exact mu skip.
+                stack.push((b.id, x + line.width - measured[b.id]?.width));
+                stack.push((a.id, x));
+            }
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+fn positions(
+    nodes: &[Node],
+    measured: &[Option<Advance>],
+    obj: Object,
+    display: bool,
+) -> Option<(f64, Box<[f64]>)> {
+    let edge = i32::try_from(obj.width).ok()?;
+    let mut xs = Vec::new();
+    let mut stack = Vec::new();
+    if let Some(a) = measured[obj.id] {
+        if a.edge != edge || a.size != 1000 || nodes[obj.id].leaves < 2 {
+            return None;
+        }
+        horizontal(nodes, measured, obj.id, 0., &mut xs, &mut stack)?;
+        return Some((a.width, xs.into_boxed_slice()));
+    }
+    if !display {
+        return None;
+    }
+    // matrix_rows builds a gathered column by shifting each row to
+    // half its spare width, then centering the stack on the math axis.
+    // Verify that shape, including every rounded shift, before using the
+    // fractional widths. An aligned or multi-column matrix must keep its
+    // original alignment tabs.
+    let Item::Shift(top) = nodes[obj.id].item else {
+        return None;
+    };
+    if top.x != 0 {
+        return None;
+    }
+    let mut id = top.id;
+    let mut rows = Vec::new();
+    let mut widest = 0;
+    let mut width = 0_f64;
+    let mut last_y = i32::MAX;
+    loop {
+        let (row, above) = match nodes[id].item {
+            Item::Pair(a, b) if a.x == 0 && a.y == 0 && b.x == 0 && b.y > 0 && b.y < last_y => {
+                last_y = b.y;
+                (b.id, Some(a.id))
+            }
+            _ => (id, None),
+        };
+        let Item::Shift(cell) = nodes[row].item else {
+            return None;
+        };
+        let a = measured[cell.id]?;
+        if cell.y != 0 || a.size != 1000 || a.edge > edge || cell.x != (edge - a.edge) / 2 {
+            return None;
+        }
+        widest = widest.max(a.edge);
+        width = width.max(a.width);
+        rows.push((cell.id, a.width));
+        let Some(next) = above else {
+            break;
+        };
+        id = next;
+    }
+    if rows.len() < 2 || widest != edge {
+        return None;
+    }
+    for (id, row_width) in rows.into_iter().rev() {
+        horizontal(
+            nodes,
+            measured,
+            id,
+            (width - row_width) / 2.,
+            &mut xs,
+            &mut stack,
+        )?;
+    }
+    Some((width, xs.into_boxed_slice()))
+}
+
 impl Scene {
-    pub(super) fn inline_advances(&self, paragraphs: &mut [Paragraph], tables: &[Table]) {
+    pub(super) fn inline_advances(&mut self, paragraphs: &mut [Paragraph], tables: &[Table]) {
         let Some(style) = self.book.as_ref().and_then(|b| b.composition.as_ref()) else {
             return;
         };
@@ -128,19 +230,90 @@ impl Scene {
         // at most once per design, without recursing down long formulae.
         let mut cache: [_; 7] = std::array::from_fn(|_| Vec::new());
         for p in paragraphs {
-            p.measure_inline_math(style, |obj, design| {
+            let precise = p.ptex_math();
+            let display = p.display_math;
+            p.measure_sized_math(style, |obj, design, pt| {
                 let list = &mut cache[design];
                 self.nodes.get(obj.id)?;
                 while list.len() <= obj.id {
                     let a = Advance::read(&self.nodes, list, tables, design);
                     list.push(a);
                 }
+                if precise && let Some((width, xs)) = positions(&self.nodes, list, obj, display) {
+                    self.exact_x.insert(obj.id, xs);
+                    return Some(width as f32);
+                }
                 let a = list[obj.id]?;
                 // An alternate alphabet, a stretched fence or a script
                 // can intentionally use another logical width.
-                (a.size == 1000 && u32::try_from(a.edge).ok()? == obj.width)
-                    .then_some(a.width as f32)
+                if a.size != 1000 || u32::try_from(a.edge).ok()? != obj.width {
+                    return None;
+                }
+                // At a breakable operator the operands can be single
+                // characters. TeX scales the width and italic correction
+                // separately before computing the line's glue ratio.
+                if precise
+                    && let Item::Leaf(Mark::Glyph(face, slot, _, Cluster::Single)) =
+                        self.nodes[obj.id].item
+                    && let Some(italic) = tables.get(face)?.inline_italic(slot, design)
+                {
+                    let em = (f64::from(pt) * 65536.).round();
+                    let scale = |units: f64| (units * em / 1000.).floor();
+                    return Some(((scale(a.width - italic) + scale(italic)) * 1000. / em) as f32);
+                }
+                Some(a.width as f32)
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Placement;
+    use super::*;
+
+    #[test]
+    fn fractional_advances_survive_horizontal_lists_and_centered_rows() {
+        let at = |id, x, y| Placement { id, x, y };
+        let node = |item, leaves| Node { item, leaves };
+        let glyph = |slot| node(Item::Leaf(Mark::Glyph(0, slot, 1000, Cluster::Single)), 1);
+        let mut nodes = [
+            glyph(0),
+            glyph(1),
+            node(Item::Pair(at(0, 0, 0), at(1, 778, 0)), 2),
+            node(Item::Shift(at(2, 0, 0)), 2),
+            node(Item::Shift(at(1, 389, 0)), 1),
+            node(Item::Pair(at(3, 0, 0), at(4, 0, 1500)), 3),
+            node(Item::Shift(at(5, 0, -760)), 3),
+        ];
+        let advance = |edge, width| {
+            Some(Advance {
+                edge,
+                width,
+                size: 1000,
+            })
+        };
+        let mut widths = vec![advance(500, 500.25), advance(375, 374.75)];
+        while widths.len() < nodes.len() {
+            widths.push(Advance::read(&nodes, &widths, &[], 5));
+        }
+        let obj = Object {
+            id: 2,
+            width: 1153,
+            up: 700,
+            down: 200,
+        };
+        let (width, xs) = positions(&nodes, &widths, obj, false).unwrap();
+        let next = 500.25 + 5000. / 18.;
+        assert!((width - next - 374.75).abs() < 1e-9);
+        assert!((xs[1] - next).abs() < 1e-9);
+        let stack = Object { id: 6, ..obj };
+        assert!(positions(&nodes, &widths, stack, false).is_none());
+        let (total, xs) = positions(&nodes, &widths, stack, true).unwrap();
+        assert_eq!(width, total);
+        assert!((xs[2] - next / 2.).abs() < 1e-9);
+        // A non-centering shift must be respected, even with the same text.
+        nodes[4].item = Item::Shift(at(1, 0, 0));
+        assert!(positions(&nodes, &widths, stack, true).is_none());
     }
 }

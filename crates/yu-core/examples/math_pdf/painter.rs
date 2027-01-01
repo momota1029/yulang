@@ -13,6 +13,7 @@ use krilla::{
     text::{Font, GlyphId, KrillaGlyph},
 };
 pub struct Painter<'a> {
+    pub optical: Option<&'a super::measure::optical::Designs>,
     #[cfg(not(target_family = "wasm"))]
     pub images: Option<&'a std::collections::BTreeMap<String, super::raster::Figure>>,
     pub texts: &'a Texts,
@@ -134,11 +135,16 @@ impl Painter<'_> {
             }
             Mark::Glyph(f, i, size, cluster) => {
                 let g = self.tables[f].glyphs[i];
+                let optical = self
+                    .optical
+                    .filter(|_| matches!(cluster, Cluster::Single))
+                    .and_then(|faces| faces.glyph(f, i, f32::from(size) * scale));
+                let id = optical.map_or(g.id, |(_, id)| id);
                 let mut bytes = [0u8; 4];
                 let text = cluster.symbol(g.symbol).encode_utf8(&mut bytes);
                 let glyph = |advance| {
                     KrillaGlyph::new(
-                        GlyphId::new(g.id.into()),
+                        GlyphId::new(id.into()),
                         advance,
                         0.,
                         0.,
@@ -196,9 +202,15 @@ impl Painter<'_> {
                 surface.draw_glyphs(
                     origin,
                     glyphs,
-                    self.tables[f]
-                        .script_at(i)
-                        .map_or(&self.fonts[f], |s| &s.font)
+                    optical
+                        .map_or_else(
+                            || {
+                                self.tables[f]
+                                    .script_at(i)
+                                    .map_or(&self.fonts[f], |s| &s.font)
+                            },
+                            |(face, _)| &self.bodies[face],
+                        )
                         .clone(),
                     text,
                     size as f32 * scale,

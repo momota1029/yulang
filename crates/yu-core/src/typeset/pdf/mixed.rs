@@ -2198,7 +2198,26 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 draw(id, x(a) + index as f32 * runs.alignment_extra, y, size)?;
                             }
                         } else if lines.is_empty() {
-                            draw(obj.id, x(a), y, size)?;
+                            // The shaping grid rounds both the measure and
+                            // the object. Center measured pTeX displays in
+                            // the original text frame, in PDF points.
+                            let left = if !guided
+                                && p.display_math
+                                && p.ptex_math()
+                                && row.area.is_none()
+                                && runs.frames.is_empty()
+                                && p.callouts.is_empty()
+                                && runs.wrapped.is_none()
+                                && let Some(width) =
+                                    p.inline_advances.as_ref().and_then(|m| m.get(&obj.id))
+                                && let space = geo.measure as f32 - width * (size / 1000.)
+                                && space >= 0.
+                            {
+                                origin + space / 2.
+                            } else {
+                                x(a)
+                            };
+                            draw(obj.id, left, y, size)?;
                         } else {
                             for (i, (part, left, baseline, size)) in derivation().enumerate() {
                                 if let Some(w) = &runs.wrapped {

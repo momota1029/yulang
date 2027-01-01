@@ -3,6 +3,17 @@ use super::super::{KrillaGlyph, Paragraph, latin};
 
 const SP: f64 = 72. / 72.27 / 65536.;
 
+// TeX's cur_mu is one eighteenth of the symbol font quad, truncated
+// to scaled points *before* multiplying by the glue's mu count.
+pub(super) fn math_unit(em: f64, pt: f64) -> f64 {
+    // fontdimen 6 from cmsy5 through cmsy10 in TFM fix_word units.
+    const QUADS: [u32; 6] = [1543757, 1339840, 1227506, 1114128, 1077696, 1048579];
+    let design = [5.5, 6.5, 7.5, 8.5, 9.5].partition_point(|&limit| em >= limit * pt);
+    let sp = pt / 65536.;
+    let quad = (em / sp).round() * f64::from(QUADS[design]) / 1_048_576.;
+    (quad / 18.).floor() * sp
+}
+
 // NFSS scales the selected design in scaled points using a 16-bit
 // factor. Truncating the product matters even in an ordinary 11pt line.
 pub(super) fn font_size(em: f32, zw: f32, ratio: f32) -> f32 {
@@ -92,6 +103,12 @@ pub(in super::super) fn position(
 mod tests {
     use super::*;
     use krilla::text::GlyphId;
+
+    #[test]
+    fn glue_uses_the_truncated_symbol_quad() {
+        assert_eq!(math_unit(10., 1.) * 65536., 36408.);
+        assert_eq!(math_unit(8., 1.) * 65536., 30948.);
+    }
 
     #[test]
     fn eleven_point_mincho_uses_nfss_scale() {

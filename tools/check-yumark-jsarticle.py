@@ -4,6 +4,7 @@
 Needs pLaTeX, upLaTeX, TikZ, dvipdfmx and mutool. The article size comparison
 also runs when XeLaTeX and xeCJK are installed. Set YULANG to the binary to
 test and YUMARK_FONTS to the directory containing the preview fonts.
+Set TEX_SYMBOLS to the companion built with --math to check its PDF glyphs too.
 """
 import os
 from pathlib import Path
@@ -2724,6 +2725,12 @@ def check_minipage_caption(root, tool):
     check_export_rows(root, original)
 
 
+def ptex_positions(root, pdf, ascii_only=False):
+    doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
+    return [float(c.get("x")) for c in doc.iter("char") if not c.get("c").isspace()
+            and (not ascii_only or unicodedata.normalize("NFKC", c.get("c")).isascii())]
+
+
 def check_ptex_article(root, tool):
     # In article.cls, 11pt changes the Mincho em but not the format's
     # kanjiskip or xkanjiskip. The first line only fits with that shrink.
@@ -2747,18 +2754,76 @@ BODY
         raise ValueError(exported)
     check_export_rows(root, original)
 
-    def positions(pdf):
-        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
-        return [float(c.get("x")) for c in doc.iter("char") if not c.get("c").isspace()]
-
     # A one-unit TJ correction moves a glyph by about 0.01 bp. A loose
     # line-break tolerance would miss both a wrong initial indent and
     # the accumulated difference between CM and LM character widths.
-    expected = positions("original.pdf")
+    expected = ptex_positions(root, "original.pdf")
     for pdf in ("native.pdf", "export.pdf"):
-        for i, (x, u) in enumerate(zip(expected, positions(pdf), strict=True)):
+        for i, (x, u) in enumerate(zip(expected, ptex_positions(root, pdf), strict=True)):
             if abs(x - u) > 0.001:
                 raise ValueError((pdf, i, x, u))
+
+
+def check_ptex_math(root, tool):
+    tex_base = r"""\documentclass[@pt,a4paper,dvipdfmx]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath}
+\pagestyle{empty}
+\begin{document}
+"""
+    yu_base = YU.split("jsarticle(")[0] + r"""article(stock="a4", size=@, margin=25, japanese="ptex", folio="none", manuscript::get())
+...
+"""
+    # Use both a single inline box and a centered stack. A width rounded
+    # to 1/1000 em per atom moves the last parenthesis and the shorter rows.
+    tex = tex_base.replace("@", "12") + r"""
+写像の値 $f(x)$ を比較する。
+\[
+\begin{gathered}
+a=b+c\\
+d=e+f\\
+g=h+i
+\end{gathered}
+\]
+次の段落。
+\end{document}
+"""
+    yu = yu_base.replace("@", "12") + r"""
+写像の値 $ f(x) $ を比較する。
+
+$$
+    gathered(a=b+c; d=e+f; g=h+i)
+$$
+
+次の段落。
+"""
+    typeset(root, tool, yu, tex)
+    expected = ptex_positions(root, "original.pdf", ascii_only=True)
+    actual = ptex_positions(root, "native.pdf", ascii_only=True)
+    if len(expected) != 19 or any(abs(a - b) > 0.001 for a, b in zip(expected, actual, strict=True)):
+        raise ValueError((expected, actual))
+    if os.environ.get("TEX_SYMBOLS"):
+        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf"))
+        math = [c.get("c") for face in doc.iter("font") if face.get("name") == "FuzukueSymbols-Regular"
+                for c in face.iter("char") if not c.get("c").isspace()]
+        if unicodedata.normalize("NFKC", "".join(math)) != "f(x)a=b+cd=e+fg=h+i":
+            raise ValueError(math)
+
+    # The first line has breakable binary glue. At 10.95 pt, scaling
+    # the italic correction with the width changes the next kanjiskip.
+    body = ("本文に数式$x+y$を置くときと、左辺を$A$にして右辺を$B$にするときの空きを比べる。"
+            "ここで写像$f:X\\to Y$を取り、任意の点$x\\in X$で値$f(x)$を調べる。")
+    tex = tex_base.replace("@", "11") + body + "\n\\end{document}\n"
+    yu = yu_base.replace("@", "11") + (
+        "本文に数式$ x+y $を置くときと、左辺を$ A $にして右辺を$ B $にするときの空きを比べる。"
+        "ここで写像$ f:X -> Y $を取り、任意の点$ x in X $で値$ f(x) $を調べる。\n")
+    sample = root / "inline"
+    sample.mkdir()
+    typeset(sample, tool, yu, tex)
+    expected = ptex_positions(sample, "original.pdf")
+    actual = ptex_positions(sample, "native.pdf")
+    if any(abs(a - b) > 0.001 for a, b in zip(expected, actual, strict=True)):
+        raise ValueError((expected, actual))
 
 
 def check_substack_pitch(root, tool):
@@ -4019,6 +4084,8 @@ def main():
         check_parskip_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ptex_article(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ptex_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_substack_pitch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

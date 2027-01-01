@@ -251,6 +251,7 @@ impl Edition {
             .map(|f| Font::new(f.clone(), 0).ok_or("invalid font"))
             .collect::<Result<Vec<_>, _>>()?;
         let painter = Painter {
+            optical: self.scene.optical.as_ref(),
             #[cfg(not(target_family = "wasm"))]
             images,
             texts: &self.texts,

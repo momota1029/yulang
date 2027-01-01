@@ -1,0 +1,107 @@
+//! Select the Computer Modern outline at the actual size of a TeX atom.
+//! The main MATH table continues to own layout, accents and stretch variants.
+use super::{Face, Table, tex_metrics};
+
+pub struct Designs {
+    face: usize,
+    ids: Vec<[u16; 7]>,
+}
+
+// The font builder keeps the original TeX encoding slots in three private
+// blocks per design. These addresses never enter source text or PDF ActualText.
+fn address(slot: u32, design: usize) -> char {
+    let design = if slot >= 256 { design.min(5) } else { design };
+    char::from_u32(0xf0000 + design as u32 * 512 + slot).unwrap()
+}
+
+impl Designs {
+    pub fn read(face: usize, bodies: &[impl AsRef<[u8]>], tables: &[Table]) -> Option<Self> {
+        let table = tables.first()?;
+        let tex = table.optical_directory?;
+        let font = Face::parse(bodies.get(face)?.as_ref(), 0).ok()?;
+        // Older bundles have the same symbol face without the math blocks.
+        font.glyph_index(address(65, 5))?;
+        // Only base and script glyphs with their own TFM metrics are eligible.
+        // A bigger delimiter can carry the same Unicode character as its base.
+        let count = table.extra[tex] as usize;
+        let mut ids = vec![[0; 7]; count];
+        for (i, designs) in ids.iter_mut().enumerate() {
+            if table.extra[tex + 1 + i] <= 0 {
+                continue;
+            }
+            if let Some(slot) = tex_metrics::optical_slot(table.glyphs[i].symbol) {
+                *designs = std::array::from_fn(|d| {
+                    font.glyph_index(address(slot, d)).map_or(0, |id| id.0)
+                });
+            }
+        }
+        Some(Self { face, ids })
+    }
+
+    pub fn glyph(&self, family: usize, slot: usize, size: f32) -> Option<(usize, u16)> {
+        if family != 0 {
+            return None;
+        }
+        let pt = size * (72.27 / 72.);
+        let design = [5.5, 6.5, 7.5, 8.5, 9.5, 11.5].partition_point(|&limit| pt >= limit);
+        let id = self.ids.get(slot)?[design];
+        (id != 0).then_some((self.face, id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optical_designs_follow_the_oml_and_oms_size_ranges() {
+        let slot = |c| tex_metrics::optical_slot(c).unwrap();
+        assert_eq!(slot('x'), 120);
+        assert_eq!(slot('𝑥'), 128 + 120);
+        assert_eq!(slot('→'), 256 + 33);
+        assert_ne!(address(slot('𝑥'), 6), address(slot('𝑥'), 5));
+        assert_eq!(address(slot('→'), 6), address(slot('→'), 5));
+        assert_eq!(tex_metrics::optical_slot('𝔸'), None);
+        let faces = Designs {
+            face: 3,
+            ids: vec![[1, 2, 3, 4, 5, 6, 7], [0; 7]],
+        };
+        let select = |pt: f32| faces.glyph(0, 0, pt * 72. / 72.27);
+        assert_eq!(select(8.), Some((3, 4)));
+        assert_eq!(select(10.95), Some((3, 6)));
+        assert_eq!(select(12.), Some((3, 7)));
+        assert_eq!(faces.glyph(0, 1, 12.), None);
+        assert_eq!(faces.glyph(1, 0, 12.), None);
+    }
+
+    #[test]
+    #[ignore = "requires LM_MATH and TEX_SYMBOLS built with --math"]
+    fn only_tex_glyphs_use_the_companion() {
+        let read = |name| std::fs::read(std::env::var_os(name).unwrap()).unwrap();
+        let table = super::super::table(&read("LM_MATH"), super::super::SYMBOLS, true).unwrap();
+        let tables = [table];
+        let original = tables[0].values().collect::<Vec<_>>();
+        let font = read("TEX_SYMBOLS");
+        let faces = Designs::read(0, &[&font], &tables).unwrap();
+        let slot = |c| tables[0].glyphs.iter().position(|g| g.symbol == c).unwrap();
+        for c in ['𝑥', 'A', '𝛽', '+', '=', '∈', '→', '('] {
+            for size in [5., 6., 7., 8., 9., 10., 12.] {
+                assert!(faces.glyph(0, slot(c), size).is_some(), "{c} {size}");
+            }
+        }
+        assert_ne!(
+            faces.glyph(0, slot('𝑥'), 12.),
+            faces.glyph(0, slot('𝑥'), 10.)
+        );
+        assert_eq!(faces.glyph(0, slot('𝔸'), 12.), None);
+        let variant = tables[0]
+            .glyphs
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.symbol == '(' && g.id != tables[0].glyphs[slot('(')].id)
+            .unwrap()
+            .0;
+        assert_eq!(faces.glyph(0, variant, 12.), None);
+        assert_eq!(original, tables[0].values().collect::<Vec<_>>());
+    }
+}

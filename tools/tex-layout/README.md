@@ -703,4 +703,6 @@ done
 
 `ams_symbols.py` は任意の補助書体を生成する。Python の fontTools、TeX Live の `msam10.pfb`、配布元のライセンス文が必要となる。生成した書体を配布するときは同時に出力される `FuzukueSymbols-OFL.txt` を添付する。
 
-配布版の `ams_symbols.py --subscripts` は、配布用フォルダの `LiberationSans-Regular.ttf` から下付き文字も取り込む。同じフォルダに `Liberation-LICENSE.txt` が必要となる。生成した補助書体と一緒に、両書体のライセンスを収録した `FuzukueSymbols-OFL.txt` を配布する。
+配布版の `ams_symbols.py --subscripts --math` は、配布用フォルダの `LiberationSans-Regular.ttf` から下付き文字を、TeX Live の `amsfonts/cm` からサイズ別の Computer Modern 数式字形を取り込む。下付き文字には同じフォルダの `Liberation-LICENSE.txt` も必要となる。補助書体 `FuzukueSymbols-Regular.otf` と、両書体のライセンスを収録した `FuzukueSymbols-OFL.txt` は一緒に配布する。
+
+`article(japanese="ptex")` で Computer Modern を使うとき、プレビューと直接出力の PDF は数式の大きさに応じて 5・6・7・8・9・10・12 pt の字形を選ぶ。12 pt の記号用書体は TeX と同じく cmsy10 を拡大する。補助書体の内部番号は原稿や PDF の選択テキストに書き込まない。旧版の補助書体や未収録の字形では、従来の数式書体を使う。
