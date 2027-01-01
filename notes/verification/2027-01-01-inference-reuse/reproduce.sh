@@ -22,19 +22,7 @@ for side in control final; do
     if [[ $side == final ]]; then rev=$final; fi
     tree="$P/src-$side"
     mkdir "$tree"
-    # The published branch can carry the identical changes on a later
-    # parser base. Apply those changes to the original measurement base.
-    if git cat-file -e "$rev^{commit}" 2>/dev/null; then
-        git archive --format=tar "$rev" | tar -xf - -C "$tree"
-    else
-        case "$rev" in
-            e4eb309ad3120c8bd52a3f074d3d928321626818) mapped=05f384ec3a74dbf4c47f2bdd96ba67161b8be6cc ;;
-            be66c1df9d71f82acf595d1fcf61eaec5d991666) mapped=df45da7dc7085f19de1ad6c75be4d287920eff35 ;;
-            *) echo "Unknown commit $rev" >&2; exit 1 ;;
-        esac
-        git archive --format=tar "$base" | tar -xf - -C "$tree"
-        git diff --binary 9b69aad6776b124046400623e700f17730c4ac3d "$mapped" | (cd "$tree" && git apply --no-index -)
-    fi
+    bash "$D/archive.sh" "$rev" | tar -xf - -C "$tree"
     (cd "$tree" && CARGO_TARGET_DIR="$P/build-$side" cargo build -j 7 --locked --release -p yu-core --lib --features syntax)
     for dir in bench alloc reports; do
         python3 -B "$P/$dir/compare.py" --link "$P/build-$side/release" "$P/$dir/$side"

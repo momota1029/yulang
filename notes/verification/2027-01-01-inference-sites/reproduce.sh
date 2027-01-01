@@ -34,7 +34,7 @@ for side in control trial final; do
         python3 -B "$D/five.py" "$P"
     fi
     mkdir "$P/src"
-    git archive --format=tar "$rev" | tar -xf - -C "$P/src"
+    bash "$R/archive.sh" "$rev" | tar -xf - -C "$P/src"
     (cd "$P/src" && CARGO_TARGET_DIR="$P/build" cargo build -j7 --locked --release -p yu-core --lib --features syntax)
     for dir in bench trace reports; do
         python3 -B "$P/$dir/compare.py" --link "$P/build/release" "$P/$dir/$side"
