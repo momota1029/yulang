@@ -26,11 +26,7 @@ pub(super) enum Parameter {
 }
 
 impl Parameter {
-    pub(super) fn read(
-        lib: &Prelude,
-        link: Option<&super::super::modules::Link>,
-        ty: &Node,
-    ) -> Option<Self> {
+    pub(super) fn read(scope: lists::SequenceScope<'_>, ty: &Node) -> Option<Self> {
         let inner = product::transparent_type_group(ty, false);
         let ty = inner.as_ref().unwrap_or(ty);
         let has_arrow = |tags: &Node| tags.descendants().any(|n| n.kind() == K::TypeArrowTail);
@@ -45,7 +41,7 @@ impl Parameter {
                 .any(|node| node.kind() == K::PolymorphicVariantType && has_arrow(&node))
                 .then_some(Parameter::Product(group));
         }
-        let arg = lists::list_argument(lib, link, ty, false)?;
+        let arg = scope.argument(ty, false)?;
         let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
         let tags = annotation(&item)?;
         has_arrow(&tags).then(|| Parameter::List {
@@ -136,7 +132,7 @@ impl Driver<'_> {
             }
             Some(ty)
                 if let Some(env) = caller
-                    && let Some(inner) = Parameter::read(self.lib, self.link, &ty) =>
+                    && let Some(inner) = Parameter::read(self.sequence_scope(), &ty) =>
             {
                 self.bind_tagged_parameter(inner, arg, site, env)?
             }

@@ -14,6 +14,7 @@ pub(super) use written::WrittenKinds;
 #[derive(Default)]
 pub(super) struct Registry {
     pub active: bool,
+    written: written::Facts,
     expansions: HashMap<usize, Term>,
     declarations: Option<Box<Declarations>>,
     pub higher: HashMap<Constructor, Vec<bool>>,
@@ -62,17 +63,7 @@ pub(super) fn arguments(ty: &Node) -> impl Iterator<Item = Node> {
 // Keep the ordinary signature preflight on the same unambiguous List
 // head as the written-kind witnesses, not a prefix of a nominal type.
 pub(super) fn standard_list_head(d: &Driver<'_>, ty: &Node) -> bool {
-    d.is_list_annotation(ty)
-        && !identifier(ty).is_ok_and(|name| {
-            matches!(name.as_str(), "list" | "array")
-                && (d.types_at(ty).declared_type(&name)
-                    || d.types_at(ty).aliases.contains_at(ty, &name)
-                    || d.declared_structure(ty).is_some()
-                    || d.link
-                        .is_some_and(|link| link.applied_structure_annotation(ty).is_some()))
-        })
-        && d.attached.aliases.applied_at(ty).is_none()
-        && Constructor::at(d, ty) == Some(Constructor::List)
+    d.is_list_annotation(ty) && Constructor::at(d, ty) == Some(Constructor::List)
 }
 
 // Only complete path applications, optionally serving as an arrow input.
@@ -122,23 +113,8 @@ fn structure_application<'a>(
     ty: &Node,
 ) -> Option<(&'a str, &'a attached::Layout)> {
     let count = written_arity(d, ty)?;
-    let id = match Constructor::at(d, ty)? {
-        Constructor::Structure(id) => id,
-        // The ordinary list reader is also a syntactic recognizer.
-        // A flat script can declare that spelling itself. In a
-        // linked script only its resolved declaration may witness
-        // a parameter, never a same-spelled layout in another module.
-        Constructor::List
-            if d.link.is_none_or(|link| link.flat)
-                && !ty.children().any(|n| n.kind() == K::TypePathTail) =>
-        {
-            let name = identifier(ty).ok()?;
-            if !d.shapes.contains_key(&name) {
-                return None;
-            }
-            d.attached.layouts.get(name.as_str())?.id
-        }
-        _ => return None,
+    let Constructor::Structure(id) = Constructor::at(d, ty)? else {
+        return None;
     };
     let (name, layout) = d.attached.layout_by_id(id)?;
     (layout.arity == count).then_some((name.as_ref(), layout.as_ref()))
@@ -398,6 +374,7 @@ pub(super) fn install<I: Iterator<Item = Node>>(
     let mut applications = Vec::new();
     let mut bodies = Vec::new();
     let mut ordinary = Vec::new();
+    let mut compound_enums = Vec::new();
     let mut headers = Vec::new();
     for item in items() {
         let before = applications.len();
@@ -409,6 +386,14 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         }
         match item.kind() {
             K::StructDeclaration | K::TypeDeclaration | K::EnumDeclaration => {
+                if item.kind() == K::EnumDeclaration
+                    && item
+                        .children()
+                        .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                    && let Some(owner) = d.types_at(&item).owner(&identifier(&item)?)
+                {
+                    compound_enums.push(Constructor::Enum(owner));
+                }
                 if applications.len() == before && !contains_application(&item.green()) {
                     if item.kind() != K::EnumDeclaration
                         && item
@@ -478,6 +463,18 @@ pub(super) fn install<I: Iterator<Item = Node>>(
     // The ordinary path records only definite written Type/Row witnesses.
     // It does not activate constructor elaboration or reject a head on
     // the basis of its arity; those checks retain their existing owners.
+    d.attached.kinds.written = written::infer(
+        d,
+        ordinary
+            .iter()
+            .copied()
+            .map(Constructor::Structure)
+            .chain(compound_enums)
+            .chain(bodies.iter().filter_map(|(owner, _, _)| match owner {
+                Constructor::Structure(_) => Some(*owner),
+                _ => None,
+            })),
+    );
     for id in ordinary {
         if let Some((name, _)) = d.attached.layout_by_id(id)
             && let Some(shape) = d.shapes.get(name.as_ref())

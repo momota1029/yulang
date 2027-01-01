@@ -20,6 +20,7 @@ pub(super) fn declare(
         site,
         Some(&mut attached::BindingPremises {
             lib: d.lib,
+            link: d.link,
             operators: &mut operators,
             displays: &mut displays,
         }),

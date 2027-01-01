@@ -61,6 +61,44 @@ GOOD = [
     "struct list 'e {f:()->['e] int}\nour f(x:list 'e,y:()->['e] int)=7",
 ]
 
+# Use a different spelling in each declaration so conflict locations
+# always refer to the written actual at the use site, not to a callee.
+ROW = "struct rowbox 'r {f:()->['r] int}\n"
+PACK = "struct pack 'p {v:list 'p}\n"
+BOX = "struct box 'b {v:'b}\n"
+ROW_WRAP = "struct outer 'q {v:rowbox 'q}\n"
+PACK_WRAP = "struct outer 'q {v:pack 'q}\n"
+
+ACTIVE = "struct outer 'h 'p {v:'h int,r:rowbox 'p}\n"
+NOMINAL_BAD = [
+    (ROW + "our hold()={my f(x:rowbox 'e,v:'e)=7;2}", "Row", "Type"),
+    (ROW + ACTIVE + "struct wrapped 'p {r:outer list 'p}\nour hold(x:wrapped 'e,v:'e)=7", "Row", "Type"),
+    (PACK + "our hold(x:pack 'e,f:()->['e] int)=7", "Type", "Row"),
+    (BOX + "our hold(x:box (box 'e),f:()->['e] int)=7", "Type", "Row"),
+    (ROW + "our hold(x:rowbox 'e,v:'e)=7", "Row", "Type"),
+    (ROW + "our hold(v:'e,x:rowbox (('e)))=7", "Type", "Row"),
+    (BOX + ROW + "our hold(x:box (rowbox 'e),v:'e)=7", "Row", "Type"),
+    *((decl + "our hold(x:outer 'e,v:'e)=7", "Row", "Type") for decl in
+      (ROW + ROW_WRAP, ROW_WRAP + ROW)),
+    *((decl + "our hold(x:outer 'e,f:()->['e] int)=7", "Type", "Row") for decl in
+      (PACK + PACK_WRAP, PACK_WRAP + PACK)),
+    (ROW + "struct bad 'e {x:rowbox 'e,v:'e}", "Row", "Type"),
+    (PACK + "struct bad 'e {x:pack 'e,f:()->['e] int}", "Type", "Row"),
+    ("struct first 'r {a:second 'r,f:()->['r] int}\nstruct second 'r {a:first 'r}\n"
+     "our hold(x:second 'e,v:'e)=7", "Row", "Type"),
+]
+NOMINAL_GOOD = [
+    ROW + ACTIVE + "our hold(x:outer list 'e,f:()->['e] int)=7",
+    ROW + PACK + "struct separate 'q {r:rowbox 'p,b:pack 'p,v:'q}",
+    ROW + ROW_WRAP + "our hold(x:outer 'e,f:()->['e] int)=7",
+    ROW + "our hold(x:rowbox 'e,v:'a)=7",
+    PACK + "our hold(x:pack 'a,f:()->['e] int)=7",
+    ROW + "struct fine 'p {x:rowbox 'r,v:'p}",
+    "struct first 'r {a:second 'r}\nstruct second 'r {a:first 'r}\n"
+    "our hold(x:first 'e,f:()->['e] int)=7",
+    "struct mask 'r {v:{a:int,a:'r}}\nour hold(x:mask 'e,f:()->['e] int)=7",
+]
+
 UNSUPPORTED = [
     "our f(x:'e,y:int ['e] -> int)=7",
     "our f(y:int ['e] -> int,x:'e)=7",
@@ -83,6 +121,7 @@ def main():
     parser.add_argument("candidate", type=lambda x: Path(x).resolve())
     parser.add_argument("--before", type=lambda x: Path(x).resolve())
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--nominal", action="store_true", help="only the used nominal parameter cases")
     args = parser.parse_args()
     records, failures = [], []
     for linked in (False, True):
@@ -90,6 +129,10 @@ def main():
         cases.extend((src, None) for src in GOOD)
         cases.append((UNKNOWN, "Unknown"))
         cases.extend((src, "Unsupported") for src in UNSUPPORTED)
+        if args.nominal:
+            cases.clear()
+        cases.extend((src, (earlier, later)) for src, earlier, later in NOMINAL_BAD)
+        cases.extend((src, None) for src in NOMINAL_GOOD)
         for declaration, expected in cases:
             with TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -105,7 +148,9 @@ def main():
                     records.append(record)
                     if isinstance(expected, tuple):
                         earlier, later = expected
-                        first, second = source.index("'e"), source.rindex("'e")
+                        second = source.rindex("'e")
+                        # In a conflicting structure the formal declaration is not itself a use.
+                        first = source.rindex("'e", 0, second)
                         diagnostic = (
                             f'{owner}:{second}..{second + 2}: InconsistentKinds '
                             f'{{ expected: "{later}", actual: "{earlier}", first: {first}..{first + 2} }}'

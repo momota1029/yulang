@@ -93,11 +93,11 @@ pub(super) fn member(
 // Inspect the written path without allocating owned identifiers or
 // creating a cursor for each part. Only the path itself is compared
 // here when a caller will process the type arguments separately.
-pub(super) fn standard_type_path(
+pub(super) fn standard_type_path<const N: usize>(
     lib: &Prelude,
     link: Option<&modules::Link>,
     ty: &Node,
-    path: [&str; 3],
+    path: [&str; N],
     applied: bool,
 ) -> bool {
     let green = ty.green();
@@ -158,7 +158,13 @@ impl<'link> Driver<'link> {
             path.push_str(&identifier_text(&tail).ok()?);
             length += 1;
         }
-        Some((self.types_at(ty).owner(&name)?, length))
+        if let Some(owner) = self.types_at(ty).owner(&name) {
+            Some((owner, length))
+        } else if length != 0 {
+            self.qualified_result_annotation(ty)
+        } else {
+            None
+        }
     }
 
     // The prelude re-exports std::io's net module. An explicit local
@@ -849,13 +855,53 @@ impl<'link> Driver<'link> {
             .filter(|name| self.attached.layouts[name].arity == 0)
     }
 
-    // The exact installed companion path names the Prelude enum, not a
-    // separately declared type. Lexical std and custom preludes stay local.
-    pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {
-        self.standard_type_path(ty, ["data", "opt", "opt"], true)
+    // Both public spellings denote the installed declaration. Return its key
+    // and the number of path tails before the type argument.
+    pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> Option<(usize, usize)> {
+        let length = if self.standard_type_path(ty, ["data", "opt", "opt"], true) {
+            3
+        } else if self.standard_type_path(ty, ["prelude", "opt"], true)
+            && !self
+                .link
+                .is_some_and(|link| link.shadows_bundled_std(None, ty))
+        {
+            2
+        } else {
+            return None;
+        };
+        Some((self.lib.exports.owner("opt")?, length))
     }
 
-    pub(super) fn standard_type_path(&self, ty: &Node, path: [&str; 3], applied: bool) -> bool {
+    // The declaration exported at either result path owns both payload slots.
+    // A local std module never borrows a missing descendant from the library.
+    pub(super) fn qualified_result_annotation(&self, ty: &Node) -> Option<(usize, usize)> {
+        let length = if self.standard_type_path(ty, ["data", "result", "result"], true) {
+            3
+        } else if self.standard_type_path(ty, ["prelude", "result"], true) {
+            2
+        } else {
+            return None;
+        };
+        if self
+            .link
+            .is_some_and(|link| link.shadows_bundled_std(None, ty))
+        {
+            return None;
+        }
+        Some((self.lib.exports.owner("result")?, length))
+    }
+
+    pub(super) fn qualified_standard_enum(&self, ty: &Node) -> Option<(usize, usize)> {
+        self.qualified_opt_annotation(ty)
+            .or_else(|| self.qualified_result_annotation(ty))
+    }
+
+    pub(super) fn standard_type_path<const N: usize>(
+        &self,
+        ty: &Node,
+        path: [&str; N],
+        applied: bool,
+    ) -> bool {
         standard_type_path(self.lib, self.link, ty, path, applied)
     }
 

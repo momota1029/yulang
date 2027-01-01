@@ -28,6 +28,24 @@ impl Function {
     }
 }
 
+// The caller resolves the annotation's owner before treating it as dense.
+pub(super) fn matrix_head(ty: &Node) -> Option<bool> {
+    match identifier_token(&ty.green(), ty.kind())? {
+        "vec" => Some(false),
+        "mat" => Some(true),
+        _ => None,
+    }
+}
+
+pub(super) fn checked_operand(arg: Data, matrix: bool, site: &Node) -> Check<Data> {
+    if matches!(&arg, Data::Dense(v) if v.rows.is_some() == matrix) || matches!(arg, Data::Never(_))
+    {
+        Ok(arg)
+    } else {
+        Err(mismatch(site))
+    }
+}
+
 fn columns(widths: usize, data: usize) -> lists::Columns {
     lists::Columns {
         shape: RowShape::List(Rc::new(RowShape::Leaf)),

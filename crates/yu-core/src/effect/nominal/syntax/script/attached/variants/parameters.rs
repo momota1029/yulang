@@ -132,8 +132,18 @@ impl Driver<'_> {
             }
             return Ok(ParameterField::Child);
         }
-        if name == "list" {
-            let item = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+        // Only the declared standard list can supply an invariant list field.
+        // Arrays have a distinct head; leave them to their own representation.
+        if matches!(name.as_str(), "list" | "std") && kinds::standard_list_head(self, ty) {
+            let application = if name == "list" {
+                one(ty, K::TypeApplyArgument)?
+            } else {
+                if ty.children().any(|p| p.kind() == K::BracketRow) {
+                    return Err(unsupported(ty));
+                }
+                self.annotation_list_argument(ty)?
+            };
+            let item = one(&application, K::TypeExpression)?;
             if let Ok(group) = one(&item, K::ParenthesizedTypeGroup)
                 && let Ok(pair) = children(&group, [K::TypeExpression; 2])
             {
@@ -160,7 +170,7 @@ impl Driver<'_> {
             };
         }
         if super::super::super::super::aliases::atomic(ty)
-            && let Some(base) = self.types_at(ty).aliases.primitive_at(ty, &name)
+            && let Some(base) = self.resolved_scalar_center(ty)
         {
             return Ok(ParameterField::Scalar(base));
         }

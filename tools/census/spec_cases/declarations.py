@@ -62,6 +62,13 @@ def cases(book):
     visibility.run('3\n', part=visible.rstrip(), files=files, after='say p.x')
     visibility.reject('Unknown("cache")', part=main.rstrip(), files=files,
                       at='::cache', occurrence=1)
+    companion = ch('// realm の shapes.yu')
+    shapes, main = companion.code.split('// 別の band の main.yu\n')
+    files = {'shapes.yu': shapes.rstrip() + '\n'}
+    public, _ = main.split('p.square 3', 1)
+    companion.roots('25', part=public.rstrip(), files=files)
+    companion.reject('InconsistentTypes', part=main.rstrip(), files=files,
+                     at='p.square 3', occurrence=1)
     ch('mod geometry').roots('(0, 0)')
     helper = ch('mod helper;')
     for declaration in helper.code.splitlines():

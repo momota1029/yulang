@@ -659,6 +659,30 @@ fn unused_struct_kind_witness_follows_the_resolved_declaration() {
 }
 
 #[test]
+fn field_kind_witnesses_follow_a_renamed_import_not_the_local_homonym() {
+    let child = "pub struct payload 'b {v:list 'b}";
+    let source = |name| {
+        format!(
+            "use mod s::{{payload as cell}}\nstruct payload 'b {{f:()->['b] int}}\nour hold(x:{name} 'e,f:()->['e] int)=7\nsay 3"
+        )
+    };
+    let bad = source("cell");
+    let issue = refused(&bad, Some(child));
+    let first = bad.find("'e").unwrap();
+    let second = bad.rfind("'e").unwrap();
+    assert_eq!(
+        issue.cause,
+        Cause::InconsistentKinds {
+            expected: "Row".into(),
+            actual: "Type".into(),
+            first: first..first + 2,
+        }
+    );
+    assert_eq!(issue.range, second..second + 2);
+    prints(&source("payload"), Some(child), "3\n");
+}
+
+#[test]
 fn direct_value_arguments_result_and_qualified_aliases() {
     let source = "struct box 'a {v:'a}\nour f(x:()->['e] int):box 'e=7";
     let sites: Vec<_> = source.match_indices("'e").map(|(i, _)| i..i + 2).collect();
@@ -737,6 +761,7 @@ fn a_named_type_is_accepted_in_every_written_place() {
         "owner::inner::item",
         "std::prelude::ref _ str",
         "std::control::var::ref _ str",
+        "std::prelude::opt int",
         "std::data::opt::opt int",
         "here",
         "list here",

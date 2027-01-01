@@ -3837,6 +3837,65 @@ for (const cached of [false, true]) {
     assert.equal(output.stdout, "42\n");
     assert.equal(output.error.message, "division by zero");
 }
+// A wrap's success branch has the same nominal error family as its failure branch.
+const wrappedFamily = read("../../../crates/yu-core/tests/fixtures/wrapped-error-family.yu").toString("utf8");
+const wrappedOutput = "ok 7\nok 8\nok 9\nok 10\nok 11\n19\nok 12\n";
+const wrappedGood = run(wrappedFamily);
+assert.equal(wrappedGood.error, null);
+assert.equal(wrappedGood.stdout, wrappedOutput);
+const wrappedType = wrappedFamily.indexOf("result int origin::bad") + "result int ".length;
+const wrongWrapped = edit(wrappedType, wrappedType + "origin::bad".length, "other::bad");
+assert.equal(wrongWrapped.error.message, "InconsistentTypes");
+assert.equal(wrongWrapped.stdout, "");
+const freshWrapped = new Playground();
+try {
+    assert.deepEqual(wrongWrapped.error, JSON.parse(freshWrapped.run(wrappedFamily.replace("result int origin::bad", "result int other::bad"))).error);
+} finally {
+    freshWrapped.free();
+}
+// A failed edit must leave the same accepted error identity available.
+const wrappedValue = wrappedFamily.indexOf("origin::bad::wrap: 7") + "origin::bad::wrap: ".length;
+assert.equal(edit(wrappedValue, wrappedValue + 1, "6").stdout, wrappedOutput.replace("ok 7", "ok 6"));
+assert.equal(edit(wrappedValue, wrappedValue + 1, "7").stdout, wrappedOutput);
+for (const errorType of ["(origin::bad int)", "absent"]) {
+    assert.ok(run(wrappedFamily.replace("result int origin::bad", "result int " + errorType)).error);
+}
+
+// Reference centers and generic nominal payloads distinguish resolved types from spellings.
+for (const c of ['reference-sequence-heads', 'lexical-type-centers', 'lexical-nominal-and-dense'].flatMap(name =>
+    JSON.parse(read(`../../../crates/yu-core/tests/fixtures/${name}.json`)))) {
+    const source = "// 型の照合 🦋\n" + c.source;
+    const result = run(source);
+    if (c.error) {
+        assert.equal(result.error?.message, c.error, c.name);
+        const start = Buffer.byteLength(source.slice(0, source.lastIndexOf(c.span)));
+        assert.deepEqual([result.error.start, result.error.end], [start, start + Buffer.byteLength(c.span)], c.name);
+        assert.equal(result.stdout, "", c.name);
+    } else {
+        assert.equal(result.error, null, c.name);
+        assert.deepEqual(result.types, c.types, c.name);
+        assert.equal(result.stdout, c.stdout, c.name);
+    }
+}
+
+// A wrapped result's bare arms resolve at the written scope, not by their spelling.
+const wrappedPatterns = read("../../../crates/yu-core/tests/fixtures/wrapped-result-patterns.yu").toString("utf8");
+const wrappedPatternOutput = "7\n5\nok 7\n13\n";
+const clearPattern = run(wrappedPatterns);
+assert.equal(clearPattern.error, null);
+assert.equal(clearPattern.stdout, wrappedPatternOutput);
+const beforePattern = wrappedPatterns.indexOf("error bad:");
+const conflictPattern = edit(beforePattern, beforePattern, "use other::*\n");
+assert.equal(conflictPattern.error.message, 'Ambiguous("ok")');
+assert.equal(conflictPattern.stdout, "");
+const coldPattern = new Playground();
+try {
+    assert.deepEqual(conflictPattern.error, JSON.parse(coldPattern.run(wrappedPatterns.replace("error bad:", "use other::*\nerror bad:"))).error);
+} finally {
+    coldPattern.free();
+}
+assert.equal(run(wrappedPatterns).stdout, wrappedPatternOutput);
+
 // A known missing record field affects selection, not guard/body checking.
 const missingCaseField = "our pick()=case {}: {x:_} -> {say 9; 7}, _ -> 0\npick()";
 const missedRecord = run(missingCaseField);
@@ -3861,6 +3920,23 @@ for (const source of [defaultFormal, defaultOverridden, defaultFormal.split("imp
     assert.equal(bad.error.message, "Unsupported(IdentifierPattern)");
     assert.equal(bad.stdout, "");
 }
+
+// Two projected arguments keep their original named slots under grouping.
+const groupedProjection = read("../../../crates/yu-core/tests/fixtures/grouped-projected-role-arguments.yu").toString("utf8");
+const groupedProjectionOutput = "left|right\nfirst|second\n";
+assert.equal(run(groupedProjection).stdout, groupedProjectionOutput);
+const projectedRight = groupedProjection.indexOf("((r))");
+const duplicateProjected = edit(projectedRight, projectedRight + "((r))".length, "((l))");
+assert.equal(duplicateProjected.error.message, 'Duplicate("l")');
+assert.equal(duplicateProjected.stdout, "");
+const freshProjection = new Playground();
+try {
+    assert.deepEqual(duplicateProjected.error, JSON.parse(freshProjection.run(groupedProjection.replace("((r))", "((l))"))).error);
+} finally {
+    freshProjection.free();
+}
+assert.equal(edit(projectedRight, projectedRight + "((r))".length, "r").stdout, groupedProjectionOutput);
+assert.equal(edit(projectedRight, projectedRight + 1, "((r))").stdout, groupedProjectionOutput);
 
 // Key formals are checked before the direct-field optimization.
 const keyedFormal = `use std::list::*

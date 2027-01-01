@@ -437,3 +437,39 @@ fn effect_visibility_is_checked_before_cps_lowering() {
     };
     assert_eq!(issue.cause, Cause::Unknown("hidden".into()));
 }
+
+#[test]
+fn wrap_retains_the_resolved_error_family_in_its_success_type() {
+    // Use the same written annotation in an indented or a file module.
+    for (header, annotation, handler) in [
+        ("", "o::bad", "o::bad"),
+        ("use o::bad\n", "bad", "bad"),
+        ("use o::bad as q\n", "q", "q"),
+        ("use o::bad as q\n", "o::bad", "q"),
+        ("use o::bad as q\n", "q", "o::bad"),
+    ] {
+        let src = format!("{header}my r:result int {annotation}={handler}::wrap: 7\nsay r\n");
+        both(BAD, &src, "ok 7\n");
+    }
+    let shadow = "error bad:\n    gone\nmod o:\n    our error bad:\n        gone\n    our inspect(x:result int bad):int=17\n";
+    prints(
+        &format!("{shadow}say: o::inspect (o::bad::wrap: 7)\n"),
+        &[],
+        "17\n",
+    );
+    assert_eq!(
+        refused(&format!("{shadow}say: o::inspect (bad::wrap: 7)\n"), &[]),
+        Cause::InconsistentTypes,
+    );
+    for annotation in ["p::bad", "q"] {
+        assert_eq!(
+            refused(
+                &format!(
+                    "mod o;\nmod p;\nuse p::bad as q\nmy r:result int {annotation}=o::bad::wrap: 7\nsay r\n"
+                ),
+                &[("o", BAD), ("p", BAD)],
+            ),
+            Cause::InconsistentTypes,
+        );
+    }
+}

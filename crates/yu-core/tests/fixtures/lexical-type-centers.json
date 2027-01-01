@@ -1,0 +1,1201 @@
+[
+  {
+    "name": "ref/int/shadow/tuple",
+    "source": "struct int {v:bool}\npub read(r:ref _ (int,bool))=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "span": "ref _ (int,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/int/shadow/list",
+    "source": "struct int {v:bool}\npub read(r:ref _ (list int))=r.get()\nmy $x=[7]\nsay: read &x",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/int/shadow/nested",
+    "source": "struct int {v:bool}\npub read(r:ref _ (list (int,bool)))=r.get()\nmy $x=[(7,true)]\nsay: read &x",
+    "span": "ref _ (list (int,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/int/import/tuple",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as int\npub read(r:ref _ (int,bool))=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "span": "ref _ (int,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/int/import/list",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as int\npub read(r:ref _ (list int))=r.get()\nmy $x=[7]\nsay: read &x",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/int/import/nested",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as int\npub read(r:ref _ (list (int,bool)))=r.get()\nmy $x=[(7,true)]\nsay: read &x",
+    "span": "ref _ (list (int,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/bool/shadow/tuple",
+    "source": "struct bool {v:bool}\npub read(r:ref _ (bool,bool))=r.get()\nmy $x=(true,true)\nsay: read &x",
+    "span": "ref _ (bool,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/bool/shadow/list",
+    "source": "struct bool {v:bool}\npub read(r:ref _ (list bool))=r.get()\nmy $x=[true]\nsay: read &x",
+    "span": "ref _ (list bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/bool/shadow/nested",
+    "source": "struct bool {v:bool}\npub read(r:ref _ (list (bool,bool)))=r.get()\nmy $x=[(true,true)]\nsay: read &x",
+    "span": "ref _ (list (bool,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/bool/import/tuple",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as bool\npub read(r:ref _ (bool,bool))=r.get()\nmy $x=(true,true)\nsay: read &x",
+    "span": "ref _ (bool,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/bool/import/list",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as bool\npub read(r:ref _ (list bool))=r.get()\nmy $x=[true]\nsay: read &x",
+    "span": "ref _ (list bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/bool/import/nested",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as bool\npub read(r:ref _ (list (bool,bool)))=r.get()\nmy $x=[(true,true)]\nsay: read &x",
+    "span": "ref _ (list (bool,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/float/shadow/tuple",
+    "source": "struct float {v:bool}\npub read(r:ref _ (float,bool))=r.get()\nmy $x=(1.5,true)\nsay: read &x",
+    "span": "ref _ (float,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/float/shadow/list",
+    "source": "struct float {v:bool}\npub read(r:ref _ (list float))=r.get()\nmy $x=[1.5]\nsay: read &x",
+    "span": "ref _ (list float)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/float/shadow/nested",
+    "source": "struct float {v:bool}\npub read(r:ref _ (list (float,bool)))=r.get()\nmy $x=[(1.5,true)]\nsay: read &x",
+    "span": "ref _ (list (float,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/float/import/tuple",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as float\npub read(r:ref _ (float,bool))=r.get()\nmy $x=(1.5,true)\nsay: read &x",
+    "span": "ref _ (float,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/float/import/list",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as float\npub read(r:ref _ (list float))=r.get()\nmy $x=[1.5]\nsay: read &x",
+    "span": "ref _ (list float)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/float/import/nested",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as float\npub read(r:ref _ (list (float,bool)))=r.get()\nmy $x=[(1.5,true)]\nsay: read &x",
+    "span": "ref _ (list (float,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/rat/shadow/tuple",
+    "source": "struct rat {v:bool}\npub read(r:ref _ (rat,bool))=r.get()\nmy $x=(1/2,true)\nsay: read &x",
+    "span": "ref _ (rat,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/rat/shadow/list",
+    "source": "struct rat {v:bool}\npub read(r:ref _ (list rat))=r.get()\nmy $x=[1/2]\nsay: read &x",
+    "span": "ref _ (list rat)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/rat/shadow/nested",
+    "source": "struct rat {v:bool}\npub read(r:ref _ (list (rat,bool)))=r.get()\nmy $x=[(1/2,true)]\nsay: read &x",
+    "span": "ref _ (list (rat,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/rat/import/tuple",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as rat\npub read(r:ref _ (rat,bool))=r.get()\nmy $x=(1/2,true)\nsay: read &x",
+    "span": "ref _ (rat,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/rat/import/list",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as rat\npub read(r:ref _ (list rat))=r.get()\nmy $x=[1/2]\nsay: read &x",
+    "span": "ref _ (list rat)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/rat/import/nested",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as rat\npub read(r:ref _ (list (rat,bool)))=r.get()\nmy $x=[(1/2,true)]\nsay: read &x",
+    "span": "ref _ (list (rat,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/str/shadow/tuple",
+    "source": "struct str {v:bool}\npub read(r:ref _ (str,bool))=r.get()\nmy $x=(\"text\",true)\nsay: read &x",
+    "span": "ref _ (str,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/str/shadow/list",
+    "source": "struct str {v:bool}\npub read(r:ref _ (list str))=r.get()\nmy $x=[\"text\"]\nsay: read &x",
+    "span": "ref _ (list str)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/str/shadow/nested",
+    "source": "struct str {v:bool}\npub read(r:ref _ (list (str,bool)))=r.get()\nmy $x=[(\"text\",true)]\nsay: read &x",
+    "span": "ref _ (list (str,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/str/import/tuple",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as str\npub read(r:ref _ (str,bool))=r.get()\nmy $x=(\"text\",true)\nsay: read &x",
+    "span": "ref _ (str,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/str/import/list",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as str\npub read(r:ref _ (list str))=r.get()\nmy $x=[\"text\"]\nsay: read &x",
+    "span": "ref _ (list str)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/str/import/nested",
+    "source": "mod elsewhere:\n    pub struct widget {v:bool}\nuse elsewhere::widget as str\npub read(r:ref _ (list (str,bool)))=r.get()\nmy $x=[(\"text\",true)]\nsay: read &x",
+    "span": "ref _ (list (str,bool))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/control/alias-shadow-module",
+    "source": "mod m:\n    pub type center=list int\nstruct int {v:bool}\npub read(r:ref _ m::center)=r.get()\nmy $x=[7]\nsay: read &x",
+    "span": "ref _ m::center",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/control/alias-shadow-module-tuple",
+    "source": "mod m:\n    pub type center=(int,bool)\nstruct int {v:bool}\npub read(r:ref _ m::center)=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "span": "ref _ m::center",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/result/int/shadow/tuple",
+    "source": "struct int {v:bool}\nmy $x=(7,true)\npub get():ref _ (int,bool) = &x\nsay: get().get()",
+    "span": "ref _ (int,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/local/int/shadow/tuple",
+    "source": "struct int {v:bool}\nmy $x=(7,true)\nmy r:ref _ (int,bool) = &x\nsay: r.get()",
+    "span": "ref _ (int,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/result/int/shadow/list",
+    "source": "struct int {v:bool}\nmy $x=[7]\npub get():ref _ (list int) = &x\nsay: get().get()",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/local/int/shadow/list",
+    "source": "struct int {v:bool}\nmy $x=[7]\nmy r:ref _ (list int) = &x\nsay: r.get()",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/result/str/shadow/tuple",
+    "source": "struct str {v:bool}\nmy $x=(\"text\",true)\npub get():ref _ (str,bool) = &x\nsay: get().get()",
+    "span": "ref _ (str,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/local/str/shadow/tuple",
+    "source": "struct str {v:bool}\nmy $x=(\"text\",true)\nmy r:ref _ (str,bool) = &x\nsay: r.get()",
+    "span": "ref _ (str,bool)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/result/str/shadow/list",
+    "source": "struct str {v:bool}\nmy $x=[\"text\"]\npub get():ref _ (list str) = &x\nsay: get().get()",
+    "span": "ref _ (list str)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/local/str/shadow/list",
+    "source": "struct str {v:bool}\nmy $x=[\"text\"]\nmy r:ref _ (list str) = &x\nsay: r.get()",
+    "span": "ref _ (list str)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "ref/int/builtin/leaf",
+    "source": "pub read(r:ref _ int)=r.get()\nmy $x=7\nsay: read &x",
+    "stdout": "7\n",
+    "types": [
+      [
+        "read",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/builtin/tuple",
+    "source": "pub read(r:ref _ (int,bool))=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "stdout": "(7, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (int, bool) -> ['e] (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/builtin/list",
+    "source": "pub read(r:ref _ (list int))=r.get()\nmy $x=[7]\nsay: read &x",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/builtin/nested",
+    "source": "pub read(r:ref _ (list (int,bool)))=r.get()\nmy $x=[(7,true)]\nsay: read &x",
+    "stdout": "[(7, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (int, bool)) -> ['e] list (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/alias/leaf",
+    "source": "type center=int\npub read(r:ref _ center)=r.get()\nmy $x=7\nsay: read &x",
+    "stdout": "7\n",
+    "types": [
+      [
+        "read",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/alias/tuple",
+    "source": "type center=int\npub read(r:ref _ (center,bool))=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "stdout": "(7, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (int, bool) -> ['e] (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/alias/list",
+    "source": "type center=int\npub read(r:ref _ (list center))=r.get()\nmy $x=[7]\nsay: read &x",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/alias/nested",
+    "source": "type center=int\npub read(r:ref _ (list (center,bool)))=r.get()\nmy $x=[(7,true)]\nsay: read &x",
+    "stdout": "[(7, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (int, bool)) -> ['e] list (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/irrelevant/leaf",
+    "source": "mod unrelated:\n    pub struct int {v:bool}\npub read(r:ref _ int)=r.get()\nmy $x=7\nsay: read &x",
+    "stdout": "7\n",
+    "types": [
+      [
+        "read",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/irrelevant/tuple",
+    "source": "mod unrelated:\n    pub struct int {v:bool}\npub read(r:ref _ (int,bool))=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "stdout": "(7, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (int, bool) -> ['e] (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/irrelevant/list",
+    "source": "mod unrelated:\n    pub struct int {v:bool}\npub read(r:ref _ (list int))=r.get()\nmy $x=[7]\nsay: read &x",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/int/irrelevant/nested",
+    "source": "mod unrelated:\n    pub struct int {v:bool}\npub read(r:ref _ (list (int,bool)))=r.get()\nmy $x=[(7,true)]\nsay: read &x",
+    "stdout": "[(7, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (int, bool)) -> ['e] list (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/builtin/leaf",
+    "source": "pub read(r:ref _ bool)=r.get()\nmy $x=true\nsay: read &x",
+    "stdout": "true\n",
+    "types": [
+      [
+        "read",
+        "ref 'e bool -> ['e] bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/builtin/tuple",
+    "source": "pub read(r:ref _ (bool,bool))=r.get()\nmy $x=(true,true)\nsay: read &x",
+    "stdout": "(true, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (bool, bool) -> ['e] (bool, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/builtin/list",
+    "source": "pub read(r:ref _ (list bool))=r.get()\nmy $x=[true]\nsay: read &x",
+    "stdout": "[true]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list bool) -> ['e] list bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/builtin/nested",
+    "source": "pub read(r:ref _ (list (bool,bool)))=r.get()\nmy $x=[(true,true)]\nsay: read &x",
+    "stdout": "[(true, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (bool, bool)) -> ['e] list (bool, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/alias/leaf",
+    "source": "type center=bool\npub read(r:ref _ center)=r.get()\nmy $x=true\nsay: read &x",
+    "stdout": "true\n",
+    "types": [
+      [
+        "read",
+        "ref 'e bool -> ['e] bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/alias/tuple",
+    "source": "type center=bool\npub read(r:ref _ (center,bool))=r.get()\nmy $x=(true,true)\nsay: read &x",
+    "stdout": "(true, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (bool, bool) -> ['e] (bool, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/alias/list",
+    "source": "type center=bool\npub read(r:ref _ (list center))=r.get()\nmy $x=[true]\nsay: read &x",
+    "stdout": "[true]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list bool) -> ['e] list bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/alias/nested",
+    "source": "type center=bool\npub read(r:ref _ (list (center,bool)))=r.get()\nmy $x=[(true,true)]\nsay: read &x",
+    "stdout": "[(true, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (bool, bool)) -> ['e] list (bool, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/irrelevant/leaf",
+    "source": "mod unrelated:\n    pub struct bool {v:bool}\npub read(r:ref _ bool)=r.get()\nmy $x=true\nsay: read &x",
+    "stdout": "true\n",
+    "types": [
+      [
+        "read",
+        "ref 'e bool -> ['e] bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/irrelevant/tuple",
+    "source": "mod unrelated:\n    pub struct bool {v:bool}\npub read(r:ref _ (bool,bool))=r.get()\nmy $x=(true,true)\nsay: read &x",
+    "stdout": "(true, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (bool, bool) -> ['e] (bool, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/irrelevant/list",
+    "source": "mod unrelated:\n    pub struct bool {v:bool}\npub read(r:ref _ (list bool))=r.get()\nmy $x=[true]\nsay: read &x",
+    "stdout": "[true]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list bool) -> ['e] list bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/bool/irrelevant/nested",
+    "source": "mod unrelated:\n    pub struct bool {v:bool}\npub read(r:ref _ (list (bool,bool)))=r.get()\nmy $x=[(true,true)]\nsay: read &x",
+    "stdout": "[(true, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (bool, bool)) -> ['e] list (bool, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/builtin/leaf",
+    "source": "pub read(r:ref _ float)=r.get()\nmy $x=1.5\nsay: read &x",
+    "stdout": "1.5\n",
+    "types": [
+      [
+        "read",
+        "ref 'e float -> ['e] float"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/builtin/tuple",
+    "source": "pub read(r:ref _ (float,bool))=r.get()\nmy $x=(1.5,true)\nsay: read &x",
+    "stdout": "(1.5, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (float, bool) -> ['e] (float, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/builtin/list",
+    "source": "pub read(r:ref _ (list float))=r.get()\nmy $x=[1.5]\nsay: read &x",
+    "stdout": "[1.5]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list float) -> ['e] list float"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/builtin/nested",
+    "source": "pub read(r:ref _ (list (float,bool)))=r.get()\nmy $x=[(1.5,true)]\nsay: read &x",
+    "stdout": "[(1.5, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (float, bool)) -> ['e] list (float, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/alias/leaf",
+    "source": "type center=float\npub read(r:ref _ center)=r.get()\nmy $x=1.5\nsay: read &x",
+    "stdout": "1.5\n",
+    "types": [
+      [
+        "read",
+        "ref 'e float -> ['e] float"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/alias/tuple",
+    "source": "type center=float\npub read(r:ref _ (center,bool))=r.get()\nmy $x=(1.5,true)\nsay: read &x",
+    "stdout": "(1.5, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (float, bool) -> ['e] (float, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/alias/list",
+    "source": "type center=float\npub read(r:ref _ (list center))=r.get()\nmy $x=[1.5]\nsay: read &x",
+    "stdout": "[1.5]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list float) -> ['e] list float"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/alias/nested",
+    "source": "type center=float\npub read(r:ref _ (list (center,bool)))=r.get()\nmy $x=[(1.5,true)]\nsay: read &x",
+    "stdout": "[(1.5, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (float, bool)) -> ['e] list (float, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/irrelevant/leaf",
+    "source": "mod unrelated:\n    pub struct float {v:bool}\npub read(r:ref _ float)=r.get()\nmy $x=1.5\nsay: read &x",
+    "stdout": "1.5\n",
+    "types": [
+      [
+        "read",
+        "ref 'e float -> ['e] float"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/irrelevant/tuple",
+    "source": "mod unrelated:\n    pub struct float {v:bool}\npub read(r:ref _ (float,bool))=r.get()\nmy $x=(1.5,true)\nsay: read &x",
+    "stdout": "(1.5, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (float, bool) -> ['e] (float, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/irrelevant/list",
+    "source": "mod unrelated:\n    pub struct float {v:bool}\npub read(r:ref _ (list float))=r.get()\nmy $x=[1.5]\nsay: read &x",
+    "stdout": "[1.5]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list float) -> ['e] list float"
+      ]
+    ]
+  },
+  {
+    "name": "ref/float/irrelevant/nested",
+    "source": "mod unrelated:\n    pub struct float {v:bool}\npub read(r:ref _ (list (float,bool)))=r.get()\nmy $x=[(1.5,true)]\nsay: read &x",
+    "stdout": "[(1.5, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (float, bool)) -> ['e] list (float, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/builtin/leaf",
+    "source": "pub read(r:ref _ rat)=r.get()\nmy $x=1/2\nsay: read &x",
+    "stdout": "1/2\n",
+    "types": [
+      [
+        "read",
+        "ref 'e rat -> ['e] rat"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/builtin/tuple",
+    "source": "pub read(r:ref _ (rat,bool))=r.get()\nmy $x=(1/2,true)\nsay: read &x",
+    "stdout": "(1/2, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (rat, bool) -> ['e] (rat, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/builtin/list",
+    "source": "pub read(r:ref _ (list rat))=r.get()\nmy $x=[1/2]\nsay: read &x",
+    "stdout": "[1/2]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list rat) -> ['e] list rat"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/builtin/nested",
+    "source": "pub read(r:ref _ (list (rat,bool)))=r.get()\nmy $x=[(1/2,true)]\nsay: read &x",
+    "stdout": "[(1/2, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (rat, bool)) -> ['e] list (rat, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/alias/leaf",
+    "source": "type center=rat\npub read(r:ref _ center)=r.get()\nmy $x=1/2\nsay: read &x",
+    "stdout": "1/2\n",
+    "types": [
+      [
+        "read",
+        "ref 'e rat -> ['e] rat"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/alias/tuple",
+    "source": "type center=rat\npub read(r:ref _ (center,bool))=r.get()\nmy $x=(1/2,true)\nsay: read &x",
+    "stdout": "(1/2, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (rat, bool) -> ['e] (rat, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/alias/list",
+    "source": "type center=rat\npub read(r:ref _ (list center))=r.get()\nmy $x=[1/2]\nsay: read &x",
+    "stdout": "[1/2]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list rat) -> ['e] list rat"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/alias/nested",
+    "source": "type center=rat\npub read(r:ref _ (list (center,bool)))=r.get()\nmy $x=[(1/2,true)]\nsay: read &x",
+    "stdout": "[(1/2, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (rat, bool)) -> ['e] list (rat, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/irrelevant/leaf",
+    "source": "mod unrelated:\n    pub struct rat {v:bool}\npub read(r:ref _ rat)=r.get()\nmy $x=1/2\nsay: read &x",
+    "stdout": "1/2\n",
+    "types": [
+      [
+        "read",
+        "ref 'e rat -> ['e] rat"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/irrelevant/tuple",
+    "source": "mod unrelated:\n    pub struct rat {v:bool}\npub read(r:ref _ (rat,bool))=r.get()\nmy $x=(1/2,true)\nsay: read &x",
+    "stdout": "(1/2, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (rat, bool) -> ['e] (rat, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/irrelevant/list",
+    "source": "mod unrelated:\n    pub struct rat {v:bool}\npub read(r:ref _ (list rat))=r.get()\nmy $x=[1/2]\nsay: read &x",
+    "stdout": "[1/2]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list rat) -> ['e] list rat"
+      ]
+    ]
+  },
+  {
+    "name": "ref/rat/irrelevant/nested",
+    "source": "mod unrelated:\n    pub struct rat {v:bool}\npub read(r:ref _ (list (rat,bool)))=r.get()\nmy $x=[(1/2,true)]\nsay: read &x",
+    "stdout": "[(1/2, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (rat, bool)) -> ['e] list (rat, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/builtin/tuple",
+    "source": "pub read(r:ref _ (str,bool))=r.get()\nmy $x=(\"text\",true)\nsay: read &x",
+    "stdout": "(text, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (str, bool) -> ['e] (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/builtin/list",
+    "source": "pub read(r:ref _ (list str))=r.get()\nmy $x=[\"text\"]\nsay: read &x",
+    "stdout": "[text]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list str) -> ['e] list str"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/builtin/nested",
+    "source": "pub read(r:ref _ (list (str,bool)))=r.get()\nmy $x=[(\"text\",true)]\nsay: read &x",
+    "stdout": "[(text, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (str, bool)) -> ['e] list (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/alias/tuple",
+    "source": "type center=str\npub read(r:ref _ (center,bool))=r.get()\nmy $x=(\"text\",true)\nsay: read &x",
+    "stdout": "(text, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (str, bool) -> ['e] (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/alias/list",
+    "source": "type center=str\npub read(r:ref _ (list center))=r.get()\nmy $x=[\"text\"]\nsay: read &x",
+    "stdout": "[text]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list str) -> ['e] list str"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/alias/nested",
+    "source": "type center=str\npub read(r:ref _ (list (center,bool)))=r.get()\nmy $x=[(\"text\",true)]\nsay: read &x",
+    "stdout": "[(text, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (str, bool)) -> ['e] list (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/irrelevant/tuple",
+    "source": "mod unrelated:\n    pub struct str {v:bool}\npub read(r:ref _ (str,bool))=r.get()\nmy $x=(\"text\",true)\nsay: read &x",
+    "stdout": "(text, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (str, bool) -> ['e] (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/irrelevant/list",
+    "source": "mod unrelated:\n    pub struct str {v:bool}\npub read(r:ref _ (list str))=r.get()\nmy $x=[\"text\"]\nsay: read &x",
+    "stdout": "[text]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list str) -> ['e] list str"
+      ]
+    ]
+  },
+  {
+    "name": "ref/str/irrelevant/nested",
+    "source": "mod unrelated:\n    pub struct str {v:bool}\npub read(r:ref _ (list (str,bool)))=r.get()\nmy $x=[(\"text\",true)]\nsay: read &x",
+    "stdout": "[(text, true)]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list (str, bool)) -> ['e] list (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/control/std-str-tuple",
+    "source": "struct str {v:bool}\npub read(r:ref _ (std::text::str::str,bool))=r.get()\nmy $x=(\"text\",true)\nsay: read &x",
+    "stdout": "(text, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (str, bool) -> ['e] (str, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/control/alias-tuple",
+    "source": "type center=(int,bool)\npub read(r:ref _ center)=r.get()\nmy $x=(7,true)\nsay: read &x",
+    "stdout": "(7, true)\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (int, bool) -> ['e] (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "ref/control/alias-list",
+    "source": "type center=list int\npub read(r:ref _ center)=r.get()\nmy $x=[7]\nsay: read &x",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "ref/control/alias-over-parent-struct",
+    "source": "struct int {v:bool}\nmod m:\n    pub type center=bool\npub read(r:ref _ m::center)=r.get()\nmy $x=true\nsay: read &x",
+    "stdout": "true\n",
+    "types": [
+      [
+        "read",
+        "ref 'e bool -> ['e] bool"
+      ]
+    ]
+  },
+  {
+    "name": "ref/control/alias-import",
+    "source": "mod m:\n    pub type num=int\nuse m::num as center\npub read(r:ref _ center)=r.get()\nmy $x=7\nsay: read &x",
+    "stdout": "7\n",
+    "types": [
+      [
+        "read",
+        "ref 'e int -> ['e] int"
+      ]
+    ]
+  },
+  {
+    "name": "param/tree/builtin",
+    "source": "enum tree 'a = leaf 'a | branch (list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "stdout": "6\n0\n",
+    "types": []
+  },
+  {
+    "name": "param/tree/qualified",
+    "source": "enum tree 'a = leaf 'a | branch (std::data::list::list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "stdout": "6\n0\n",
+    "types": []
+  },
+  {
+    "name": "param/tree/shadow-qualified",
+    "source": "struct list 'a {v:'a}\nenum tree 'a = leaf 'a | branch (std::data::list::list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "stdout": "6\n0\n",
+    "types": []
+  },
+  {
+    "name": "param/tree/unrelated",
+    "source": "mod unrelated:\n    pub struct list 'a {v:'a}\nenum tree 'a = leaf 'a | branch (list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "stdout": "6\n0\n",
+    "types": []
+  },
+  {
+    "name": "param/tree/shadow",
+    "source": "struct list 'a {v:'a}\nenum tree 'a = leaf 'a | branch (list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "list (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/tree/neutral",
+    "source": "struct widget 'a {v:'a}\nenum tree 'a = leaf 'a | branch (widget (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "widget (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/tree/array",
+    "source": "enum tree 'a = leaf 'a | branch (array (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "array (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/tree/array-path",
+    "source": "enum tree 'a = leaf 'a | branch (std::data::array::array (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "std::data::array::array (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/tree/bad-path",
+    "source": "enum tree 'a = leaf 'a | branch (list::absent (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "list::absent (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/tree/missing-std",
+    "source": "enum tree 'a = leaf 'a | branch (std::data::missing::list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "std::data::missing::list (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/tree/local-std",
+    "source": "mod std:\n    pub mod data:\n        pub mod list:\n            pub struct list 'a {v:'a}\nenum tree 'a = leaf 'a | branch (std::data::list::list (tree 'a))\nuse tree::*\nmy total t =\n    case t:\n        leaf n -> n\n        branch xs -> xs.fold 0: \\a x -> a + total x\nsay: total (branch [leaf 1,branch [leaf 2,leaf 3]])\nsay: total (branch [])",
+    "span": "std::data::list::list (tree 'a)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/scalar int",
+    "source": "enum p 'a = pair (int,'a)\nsay p::pair(7,true)",
+    "stdout": "pair 7 true\n",
+    "types": []
+  },
+  {
+    "name": "param/scalar alias",
+    "source": "type i=int\nenum p 'a = pair (i,'a)\nsay p::pair(7,true)",
+    "stdout": "pair 7 true\n",
+    "types": []
+  },
+  {
+    "name": "param/scalar import scalar",
+    "source": "mod m:\n    pub type i=int\nuse m::i as number\nenum p 'a = pair (number,'a)\nsay p::pair(7,true)",
+    "stdout": "pair 7 true\n",
+    "types": []
+  },
+  {
+    "name": "param/definition scalar alias",
+    "source": "mod m:\n    type i = int\n    pub enum p 'a = pair(i,'a)\ntype i=bool\nsay m::p::pair(7,true)",
+    "stdout": "pair 7 true\n",
+    "types": []
+  },
+  {
+    "name": "param/scalar enum shadow",
+    "source": "enum int=custom\nenum p 'a = pair (int,'a)\nsay p::pair(7,true)",
+    "span": "int",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/scalar struct shadow",
+    "source": "struct int {v:bool}\nenum p 'a = pair (int,'a)\nsay p::pair(7,true)",
+    "span": "int",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/scalar neutral",
+    "source": "struct widget {v:bool}\nenum p 'a = pair (widget,'a)\nsay p::pair(7,true)",
+    "span": "widget",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/definition nominal shadow",
+    "source": "mod m:\n    enum int=other\n    pub enum p 'a = pair(int,'a)\nsay m::p::pair(7,true)",
+    "span": "int",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "param/scalar import shadow",
+    "source": "mod m:\n    pub struct widget {v:bool}\nuse m::widget as int\nenum p 'a = pair (int,'a)\nsay p::pair(7,true)",
+    "span": "int",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "sibling/scalar caller only",
+    "source": "mod definitions:\n    pub enum p 'a = pair (int,'a)\nmod caller:\n    enum int=other\n    pub run()=definitions::p::pair(7,true)\nsay caller::run()",
+    "stdout": "pair 7 true\n",
+    "types": [
+      [
+        "caller::run",
+        "() -> p bool"
+      ]
+    ]
+  },
+  {
+    "name": "sibling/reference alias caller only",
+    "source": "mod definitions:\n    pub type center=list int\nmod caller:\n    struct int {v:bool}\n    pub read(r:ref _ definitions::center)=r.get()\n    pub run()={my $x=[7]; read &x}\nsay: caller::run()",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "caller::read",
+        "ref 'e (list int) -> ['e] list int"
+      ],
+      [
+        "caller::run",
+        "() -> list int"
+      ]
+    ]
+  },
+  {
+    "name": "sibling/reference alias tuple caller only",
+    "source": "mod definitions:\n    pub type center=(int,bool)\nmod caller:\n    struct int {v:bool}\n    pub read(r:ref _ definitions::center)=r.get()\n    pub run()={my $x=(7,true); read &x}\nsay: caller::run()",
+    "stdout": "(7, true)\n",
+    "types": [
+      [
+        "caller::read",
+        "ref 'e (int, bool) -> ['e] (int, bool)"
+      ],
+      [
+        "caller::run",
+        "() -> (int, bool)"
+      ]
+    ]
+  },
+  {
+    "name": "sibling/reference local caller shadow",
+    "source": "mod definitions:\n    pub read(r:ref _ (list int))=r.get()\nmod caller:\n    struct int {v:bool}\n    pub run()={my $x=[7]; definitions::read &x}\nsay: caller::run()",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "definitions::read",
+        "ref 'e (list int) -> ['e] list int"
+      ],
+      [
+        "caller::run",
+        "() -> list int"
+      ]
+    ]
+  },
+  {
+    "name": "sibling/scalar definition alias",
+    "source": "mod definitions:\n    type n=int\n    pub enum p 'a=pair(n,'a)\nmod caller:\n    type n=bool\n    pub run()=definitions::p::pair(7,true)\nsay caller::run()",
+    "stdout": "pair 7 true\n",
+    "types": [
+      [
+        "caller::run",
+        "() -> p bool"
+      ]
+    ]
+  },
+  {
+    "name": "sibling/scalar definition only",
+    "source": "mod definitions:\n    enum int=other\n    pub enum p 'a = pair (int,'a)\nmod caller:\n    pub run()=definitions::p::pair(7,true)\nsay caller::run()",
+    "span": "int",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "collection/list/ordinary",
+    "source": "struct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "stdout": "[7]\n",
+    "types": []
+  },
+  {
+    "name": "collection/list/local list",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "span": "say: read (bag {items:[7]})",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "collection/list/local array",
+    "source": "struct array 'a {v:'a}\nstruct bag 'a {items:list 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "stdout": "[7]\n",
+    "types": []
+  },
+  {
+    "name": "collection/array/ordinary",
+    "source": "struct bag 'a {items:array 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "stdout": "[7]\n",
+    "types": []
+  },
+  {
+    "name": "collection/array/local list",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:array 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "stdout": "[7]\n",
+    "types": []
+  },
+  {
+    "name": "collection/list (array/ordinary",
+    "source": "struct bag 'a {items:list (array 'a)}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "stdout": "[[7]]\n",
+    "types": []
+  },
+  {
+    "name": "collection/list (array/local list",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:list (array 'a)}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "collection/list (array/local array",
+    "source": "struct array 'a {v:'a}\nstruct bag 'a {items:list (array 'a)}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "collection/array (list/ordinary",
+    "source": "struct bag 'a {items:array (list 'a)}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "stdout": "[[7]]\n",
+    "types": []
+  },
+  {
+    "name": "collection/array (list/local list",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:array (list 'a)}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "collection/array (list/local array",
+    "source": "struct array 'a {v:'a}\nstruct bag 'a {items:array (list 'a)}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "collection/qualified std list",
+    "source": "struct list 'a {v:'a}\nstruct bag 'a {items:std::data::list::list 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "stdout": "[7]\n",
+    "types": []
+  },
+  {
+    "name": "collection/standard alias",
+    "source": "type seq 'a=list 'a\nstruct bag 'a {items:seq 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
+    "stdout": "[7]\n",
+    "types": []
+  },
+  {
+    "name": "collection/neutral valid",
+    "source": "struct widget 'a {v:'a}\nstruct bag 'a {items:widget 'a}\nmy read(b:bag int)=b.items.v\nsay: read (bag {items:widget {v:7}})",
+    "stdout": "7\n",
+    "types": []
+  }
+]

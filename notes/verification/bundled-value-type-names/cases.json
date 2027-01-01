@@ -1,0 +1,11 @@
+[
+  {"source":"our f(x:std::int::div)=7\nsay 3","bad":"div"},
+  {"source":"our f(x)=x as std::int::add\nsay 3","bad":"add"},
+  {"source":"struct box {item:std::data::result::map}\nsay 3","bad":"map"},
+  {"source":"our f(x:list (std::data::result::and_then))=7\nsay 3","bad":"and_then"},
+  {"source":"our f(x:std::data::result::unwrap_or)=7\nsay: f 3","bad":"unwrap_or"},
+  {"source":"our f(x:std::data::result::result int str)=7\nsay 3","out":"3\n"},
+  {"source":"say: std::int::div 8 2","out":"4\n"},
+  {"source":"say: std::data::result::map (ok 4) (\\x -> x+1)","out":"ok 5\n"},
+  {"source":"mod std:\n    pub mod int:\n        pub type div=int\nour f(x:std::int::div)=7\nsay: f 3","out":"7\n"}
+]

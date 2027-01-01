@@ -205,5 +205,122 @@
     "web": false,
     "linked": true,
     "skip": 0
+  },
+  {
+    "name": "called list payload",
+    "header": "enum packet 'p = payload (list 'p) | empty\nour useit(x:packet 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say useit(packet::payload [1],\\()->42)",
+    "web": true,
+    "linked": false,
+    "skip": 0
+  },
+  {
+    "name": "dormant list payload",
+    "header": "enum packet 'p = payload (list 'p) | empty\nour useit(x:packet 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "grouped element and reversed order",
+    "header": "enum packet 'p = payload (((list ('p)))) | empty\nour useit(f:()->['e] int,x:packet (('e)))=f()",
+    "expect": "Row/Type",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "positional pair payload",
+    "header": "enum packet 'p = payload ('p,int) | empty\nour useit(x:packet 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "named payload",
+    "header": "enum packet 'p = payload {value:'p} | empty\nour useit(x:packet 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "enum through struct",
+    "header": "enum packet 'p = payload (list 'p) | empty\nstruct nest 'v {field:packet 'v}\nour useit(x:nest 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "renamed owner",
+    "header": "mod m:\n    pub enum packet 'p = payload (list 'p) | empty\nuse m::packet as wrap\nour useit(x:wrap 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "recursive witness",
+    "header": "enum chain 'p = more (chain 'p) | vals (list 'p) | done\nour useit(x:chain 'e,f:()->['e] int)=f()",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "distinct element and row",
+    "header": "enum packet 'p = payload (list 'p) | empty\nour useit(x:packet 'p,f:()->['e] int)=f()",
+    "expect": "accept",
+    "entry": "say useit(packet::payload [1],\\()->3)",
+    "web": true,
+    "linked": false,
+    "skip": 0
+  },
+  {
+    "name": "recursive without witness",
+    "header": "enum chain 'p = more (chain 'p) | done\nour useit(x:chain 'e,f:()->['e] int)=f()",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "shadowed phantom element",
+    "header": "enum list 'v = skip\nenum packet 'p = payload (list 'p) | empty\nour useit(x:packet 'e,f:()->['e] int)=f()",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "shadowed row element",
+    "header": "mod m:\n    pub struct list 'v {run:()->['v] int}\n    pub enum packet 'p = payload (list 'p) | empty\n    pub useit(x:packet 'e,f:'e)=3",
+    "expect": "Row/Type",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "shadowed same row",
+    "header": "mod m:\n    pub struct list 'v {run:()->['v] int}\n    pub enum packet 'p = payload (list 'p) | empty\n    pub useit(x:packet 'e,f:()->['e] int)=f()",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
   }
 ]
