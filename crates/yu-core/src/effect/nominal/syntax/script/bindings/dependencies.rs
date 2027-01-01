@@ -333,6 +333,7 @@ impl Driver<'_> {
     // Both the row solver and the shared-code scheduler must use the
     // declaration's scope. A path head alone is not a reference to a
     // similarly named global. Missing targets are still just hints.
+    #[cfg(test)]
     pub(in super::super) fn dependency(
         &self,
         f: &Definition,
@@ -370,6 +371,9 @@ impl Driver<'_> {
 pub(super) struct Reads {
     #[cfg(test)]
     visited: usize,
+    // A positionless linked declaration needs each word's ancestry
+    // for resolution. Walk their shared prefixes once while available.
+    pub exact_words: bool,
     pub references: Vec<Reference>,
     pub qualified: bool,
     pub recursive: bool,
@@ -452,7 +456,7 @@ impl Scope<'_> {
         let scope = self;
         let link = scope.link;
         let green = body.green();
-        let immutable = matches!(green, std::borrow::Cow::Borrowed(_));
+        let defer = !scope.reads.exact_words && matches!(green, std::borrow::Cow::Borrowed(_));
         let mut walk = walk::Walk::new(body, &green);
         // A default is visited separately under a pattern. Preserve
         // ancestors outside the starting node, once per walk.
@@ -614,11 +618,12 @@ impl Scope<'_> {
                             || tail == Some(K::ColonApplicationTail) && !scope.records.is_empty())
                             && walk.node().next_sibling().is_some_and(|n| scope.label(&n)))
                     {
-                        let read = if immutable && !token.text().is_empty() {
+                        let read = if defer && !token.text().is_empty() {
                             Reference::Word {
                                 root: body.clone(),
                                 token: token.to_owned(),
                                 start,
+                                #[cfg(any(test, not(target_family = "wasm")))]
                                 head: walk.start(),
                             }
                         } else {

@@ -89,21 +89,21 @@ impl Driver<'_> {
         token: &bindings::Reference,
     ) -> Option<String> {
         let name = token.text();
-        if let Some(root) = token.lookup_anchor(position, true) {
-            return link
-                .value_key(position, name, root, || self.globals.get(name).is_some())
-                .ok()?
-                .map(str::to_owned);
-        }
-        let site = token.token().parent()?;
-        if let Some(head) = path_tail(&site) {
-            let at = self.module_path(position, name, &site)?;
-            let path: Vec<_> = std::iter::successors(Some(head), Node::next_sibling)
-                .take_while(|n| n.kind() == K::PathTail)
-                .collect();
-            return at.path(&site, &path).ok();
-        }
-        link.value_key(position, name, &site, || self.globals.get(name).is_some())
+        let head;
+        let site = if let Some(root) = token.lookup_anchor(position, true) {
+            root
+        } else {
+            head = token.token().parent()?;
+            if let Some(first) = path_tail(&head) {
+                let at = self.module_path(position, name, &head)?;
+                let path: Vec<_> = std::iter::successors(Some(first), Node::next_sibling)
+                    .take_while(|n| n.kind() == K::PathTail)
+                    .collect();
+                return at.path(&head, &path).ok();
+            }
+            &head
+        };
+        link.value_key(position, name, site, || self.globals.get(name).is_some())
             .ok()?
             .map(str::to_owned)
     }

@@ -171,10 +171,15 @@ impl Driver<'_> {
         position: Option<usize>,
         references: &[Reference],
     ) -> Check<()> {
-        for token in references.iter().filter(|token| token.text() == "std") {
-            let Some(head) = token.token().parent() else {
+        for read in references {
+            // A qualified head always retains its cursor.
+            let Reference::Exact(token) = read else {
                 continue;
             };
+            if token.text() != "std" {
+                continue;
+            }
+            let Some(head) = token.parent() else { continue };
             if head.kind() != K::IdentifierExpression
                 || self
                     .link
@@ -1253,6 +1258,7 @@ impl Driver<'_> {
             bound.insert(r.name.clone());
         }
         let mut reads = dependencies::Reads::default();
+        reads.exact_words = position.is_none() && self.link.is_some();
         let mut result = None;
         let mut written_kinds = kinds::WrittenKinds::default();
         for part in parts {
@@ -1369,7 +1375,9 @@ impl Driver<'_> {
                 .read(&mut reads, self.link, &body, &name, &|key| {
                     bound.contains(key)
                 });
-            self.check_closed_module_references(position, &reads.references)?;
+            if reads.qualified {
+                self.check_closed_module_references(position, &reads.references)?;
+            }
             if let Some(types) = reads.inline_types.take() {
                 for ty in types {
                     self.check_inline_annotation_name(position, &ty)?;

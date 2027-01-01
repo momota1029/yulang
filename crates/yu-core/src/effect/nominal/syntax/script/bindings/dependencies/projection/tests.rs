@@ -40,6 +40,7 @@ fn compare(source: &str) -> Bodies {
     let body = single(&body).unwrap();
     let bodies = Bodies::default();
     let mut expected = all();
+    expected.exact_words = true;
     expected.scan(None, &body, "outer", &|_| true);
     let mut actual = all();
     bodies.read(&mut actual, None, &body, "outer", &|_| true);
@@ -48,6 +49,7 @@ fn compare(source: &str) -> Bodies {
         for key in ["", "x", "y", "outer", "f"] {
             let bound = |word: &str| word == key;
             let mut direct = all();
+            direct.exact_words = true;
             direct.scan(None, node, "f", &bound);
             let mut projected = all();
             slice.replay(&mut projected, "f", &bound);

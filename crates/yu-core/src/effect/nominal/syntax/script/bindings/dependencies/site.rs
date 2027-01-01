@@ -10,6 +10,7 @@ pub(in super::super::super) enum Reference {
         root: Node,
         token: GreenToken,
         start: TextSize,
+        #[cfg(any(test, not(target_family = "wasm")))]
         head: TextSize,
     },
     Exact(SyntaxToken),
@@ -31,6 +32,7 @@ impl Reference {
     }
 
     // Expression keys include any leading trivia on the head node.
+    #[cfg(any(test, not(target_family = "wasm")))]
     pub fn head_position(&self) -> Option<u32> {
         match self {
             Self::Word { head, .. } => Some((*head).into()),

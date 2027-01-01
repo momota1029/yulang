@@ -201,6 +201,7 @@ impl<'a> Walk<'a> {
         None
     }
 
+    #[cfg(any(test, not(target_family = "wasm")))]
     pub(super) fn start(&self) -> TextSize {
         self.path.last().unwrap().start
     }
