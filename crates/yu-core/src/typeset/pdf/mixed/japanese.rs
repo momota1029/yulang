@@ -2137,7 +2137,16 @@ impl Layout {
                 } else {
                     entry.width *= unit;
                 }
-                p.block.align = Alignment::Left;
+                if js.xe > 0 && entry.primary && !entry.part && !entry.chapter {
+                    // article.cls \l@section cancels the number box's
+                    // left skip on the first line only.
+                    b.side = Some(entry.width);
+                    b.left_only = true;
+                    b.hanging = true;
+                    p.block.align = Alignment::Justify;
+                } else {
+                    p.block.align = Alignment::Left;
+                }
             }
             if b.role == Role::Box {
                 b.side = Some(7. * 72. / 72.27);

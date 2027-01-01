@@ -2950,6 +2950,42 @@ def check_ptex_contents(root, tool):
         raise ValueError(page_two)
 
 
+def check_wrapped_contents(root, tool):
+    # The section title hyphenates in the contents. Its continuation
+    # starts under the title, while the page number stays flush right.
+    title = ("A short survey of useful examples in functional analysis "
+             "and basic noncommutative geometry")
+    tex = PTEX_TEX.replace("@", "11") + r"""\tableofcontents
+\newpage
+\section{TITLE}
+Text.
+\end{document}
+""".replace("TITLE", title)
+    yu = PTEX_YU.replace("@", "11") + r"""
+\contents(depth=3)()
+
+\newpage()
+
+# TITLE
+
+Text.
+""".replace("TITLE", title)
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    expected, _, _ = typeset(root, tool, yu, tex)
+    lines = [s for page, _, s in expected if page == 0]
+    if len(lines) != 3 or not lines[-2].endswith("noncom-") or lines[-1] != "mutativegeometry2":
+        raise ValueError(lines)
+
+    def positions(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf, "1")
+        return [float(c.get("x")) for c in ET.fromstring(xml).iter("char") if c.get("c").isalnum()]
+
+    for x, u in zip(positions("original.pdf"), positions("native.pdf"), strict=True):
+        if abs(x - u) > .5:
+            raise ValueError((x, u))
+
+
 def check_ptex_mixed(root, tool):
     # In a formula, blanks are Roman while Japanese runs use the class
     # zw. Both inside and between runs the pTeX skip stays at 2.40555pt.
@@ -4554,6 +4590,8 @@ def main():
         check_ptex_article(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ptex_contents(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_wrapped_contents(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ptex_mixed(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

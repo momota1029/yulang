@@ -1732,8 +1732,22 @@ pub(in super::super) fn layout(
     } else {
         settings
     };
+    // article.cls reserves \@pnumwidth on every line of a section
+    // entry. The final page field already occupies space in the shaped
+    // text, so credit its advance once when testing the last line.
+    let (correction, final_extra) = if p.composition.contents.is_some()
+        && p.composition.hanging
+        && let Some(&last) = owners.last()
+        && matches!(p.runs[last].content, Content::Page(_))
+    {
+        let end = owners.len();
+        let reserved = u32::try_from(g.position(end) - g.position(end - 1)).ok()?;
+        (correction.map(|c| c - 1.55 * em(0)), reserved)
+    } else {
+        (correction, caption_margin)
+    };
     let ordinary = |tolerance| Pass {
-        final_extra: caption_margin,
+        final_extra,
         tolerance,
         extra: 0.,
         overhang: 0.,
@@ -1771,7 +1785,7 @@ pub(in super::super) fn layout(
             ..ordinary(f64::from(settings.tolerance))
         }),
         (justify && (!any || article_prose) && extra > 0.).then_some(Pass {
-            final_extra: caption_margin,
+            final_extra,
             tolerance: f64::from(settings.tolerance),
             add_hyphens: false,
             extra,
