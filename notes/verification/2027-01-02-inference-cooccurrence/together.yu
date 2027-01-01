@@ -1,0 +1,2 @@
+our together c x y = if c: (x,x) else: (y,y)
+say: together true 1 2

@@ -1,0 +1,2 @@
+our apart c x y = if c: (x,x) else: (y,x)
+say: apart true 1 2
