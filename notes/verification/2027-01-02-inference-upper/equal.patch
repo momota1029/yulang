@@ -1,0 +1,10 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+index c96b6fdf12..786c489ff9 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+@@ -95,0 +96,5 @@ impl Graph {
++                // MatchedFrontier.Run.normal. Equal canonical caps already
++                // agree. A repeated raw mask can still change on meet.
++                if old == sent {
++                    continue;
++                }

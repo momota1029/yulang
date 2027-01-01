@@ -73,6 +73,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn operator_selection_resends_only_for_a_tightening_or_a_new_supplier() {
+        let numeric = Bound::scalar(Base::Float);
+        for (op, prior, after, resend) in [
+            (Arithmetic::Add, numeric, numeric, false),
+            (
+                Arithmetic::Add,
+                Bound::scalar(Base::Int),
+                Bound::scalar(Base::Int),
+                false,
+            ),
+            (
+                Arithmetic::Add,
+                Bound::scalar(Base::Bool),
+                Bound::NEVER,
+                true,
+            ),
+            (Arithmetic::Div, numeric, numeric, true),
+        ] {
+            let mut g = Graph::default();
+            // An unrelated formal triggers the initial closure before selection.
+            let input = g.port();
+            let result = g.port();
+            let row = g.row();
+            let member = g.arrow(input, result, row);
+            g.members.push(member);
+            let carrier = g.literal(Bound::scalar(Base::Int));
+            let out = g.port();
+            let supplier = g.port();
+            g.before.push(out, supplier);
+            g.require(out, prior);
+            g.request(carrier, out, op);
+            let mut delta = UpperDelta::default();
+            assert_eq!(g.resolve_operators(&mut delta), Some(true));
+            assert_eq!(g.ports[supplier].upper, Some(prior));
+            assert_eq!(
+                delta.0.as_deref().unwrap(),
+                if resend {
+                    std::slice::from_ref(&out)
+                } else {
+                    &[]
+                }
+            );
+            delta.finish(&mut g);
+            assert_eq!(g.ports[supplier].upper, Some(after));
+            assert_eq!(
+                g.ports[carrier].upper,
+                (op == Arithmetic::Div).then_some(numeric)
+            );
+        }
+    }
+
+    #[test]
     fn a_shared_carrier_sends_once_after_many_new_edges() {
         let mut g = Graph::default();
         let shared = g.port();

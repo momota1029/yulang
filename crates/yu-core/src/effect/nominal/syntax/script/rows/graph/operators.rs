@@ -407,9 +407,13 @@ impl Graph {
             // bound propagates backwards through the same cycle.
             #[cfg(test)]
             weak::record(self, receiver, op, lower, Some(domain));
+            let prior = self.ports[out].upper;
             self.require(out, domain);
-            // Division adds an edge at out even if its cap was unchanged.
-            upper.changed(self, out);
+            // Upper.Delta.resume. Only division adds a supplier here.
+            // A previous tightening or a later dictionary link has its own seed.
+            if op == Arithmetic::Div || self.ports[out].upper != prior {
+                upper.changed(self, out);
+            }
         }
         if sharing::repeated(&self.operators) {
             inputs.group(self);
