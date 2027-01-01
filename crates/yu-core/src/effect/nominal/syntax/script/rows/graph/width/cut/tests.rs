@@ -105,7 +105,7 @@ fn opened_record_requires_an_independent_unwritten_demand() {
         let key = Field::Name("field".to_owned());
         g.product(s, [(key.clone(), a)].into(), true);
         g.product(b, [(key.clone(), child)].into(), false);
-        g.opened_products.insert(
+        g.opened_products.edit().insert(
             x,
             vec![defaults::OpenedProduct {
                 demand: b,
@@ -170,7 +170,7 @@ fn wider_producers_keep_hidden_fields_and_stored_slots_keep_their_own_children()
             true,
         );
         g.product(b, [(key("b"), child)].into(), false);
-        g.opened_products.insert(
+        g.opened_products.edit().insert(
             x,
             vec![defaults::OpenedProduct {
                 demand: b,

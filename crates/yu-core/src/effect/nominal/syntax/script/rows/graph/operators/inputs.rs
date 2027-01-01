@@ -39,21 +39,91 @@ impl Evidence {
 }
 
 #[derive(Clone, Copy)]
-struct Entry {
+pub(in super::super) struct Entry {
+    port: Id,
+    division: Id,
     // MAX is unvisited, [0,n) is a completed representative, and
     // [n,2n) is the offset of the vertex on the active stack plus n.
     mark: Id,
     evidence: Evidence,
 }
 
+const EMPTY: Entry = Entry {
+    port: Id::MAX,
+    mark: Id::MAX,
+    division: Id::MAX,
+    evidence: Evidence {
+        lower: Bound::NEVER,
+        live: false,
+        structured: false,
+    },
+};
+
+// OperatorFold.Scratch.reset / update. Positions outlive the answers.
+// An old position may already have been occupied by a different port.
+#[derive(Default)]
+pub(in super::super) struct Entries {
+    index: Vec<usize>,
+    rows: Vec<Entry>,
+}
+
+pub(in super::super) type Spare = Rc<std::cell::Cell<Entries>>;
+
+impl Entries {
+    #[inline]
+    fn position(&self, i: Id) -> Option<usize> {
+        let &slot = self.index.get(i)?;
+        (self.rows.get(slot)?.port == i).then_some(slot)
+    }
+}
+
+impl std::ops::Index<Id> for Entries {
+    type Output = Entry;
+
+    #[inline]
+    fn index(&self, i: Id) -> &Entry {
+        match self.position(i) {
+            Some(j) => &self.rows[j],
+            None => &EMPTY,
+        }
+    }
+}
+
+impl std::ops::IndexMut<Id> for Entries {
+    #[inline]
+    fn index_mut(&mut self, i: Id) -> &mut Entry {
+        if let Some(j) = self.position(i) {
+            return &mut self.rows[j];
+        }
+        if i >= self.index.len() {
+            self.index.resize(i + 1, 0);
+        }
+        self.index[i] = self.rows.len();
+        self.rows.push(Entry { port: i, ..EMPTY });
+        self.rows.last_mut().unwrap()
+    }
+}
+
 pub(super) struct Inputs {
-    entries: Vec<Entry>,
+    entries: Entries,
+    spare: Option<Spare>,
     // Drained components, suppliers first. Only needed when more
     // than one dictionary could survive selection.
     order: Vec<Id>,
     pub open: bool,
     #[cfg(test)]
     visits: usize,
+}
+
+// A simultaneous probe takes its own storage. No answer survives
+// this solve, even when a comparison or an operator fails early.
+impl Drop for Inputs {
+    fn drop(&mut self) {
+        if let Some(spare) = &self.spare {
+            self.entries.rows.clear();
+            spare.set(std::mem::take(&mut self.entries));
+        }
+    }
 }
 
 struct Frame {
@@ -70,13 +140,9 @@ impl Inputs {
         // its conditional transfer. Preserve earlier edges at a shared
         // output in their insertion order, just as appending all and
         // removing the last edge per output would do.
-        let mut division = Vec::new();
         for &(carrier, out, op) in &g.operators {
             if op == Arithmetic::Div {
-                if division.is_empty() {
-                    division.resize(g.ports.len(), Id::MAX);
-                }
-                let previous = std::mem::replace(&mut division[out], carrier);
+                let previous = std::mem::replace(&mut inputs.entries[out].division, carrier);
                 if previous != Id::MAX {
                     g.before.push(out, previous);
                 }
@@ -88,20 +154,18 @@ impl Inputs {
             .iter()
             .flat_map(|&(a, b, _)| [a, b])
             .chain(g.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
-        inputs.collect(g, roots, &division, g.operators.len() > 1);
+        inputs.collect(g, roots, g.operators.len() > 1);
         inputs
     }
 
     fn empty(g: &Graph) -> Self {
         const { assert!(size_of::<Port>() >= 2) }
         Self {
-            entries: vec![
-                Entry {
-                    mark: Id::MAX,
-                    evidence: Evidence::default()
-                };
-                g.ports.len()
-            ],
+            entries: g
+                .operator_spare
+                .as_ref()
+                .map_or_else(Entries::default, |s| s.take()),
+            spare: g.operator_spare.clone(),
             order: Vec::new(),
             open: false,
             #[cfg(test)]
@@ -138,21 +202,16 @@ impl Inputs {
         }
     }
 
-    fn collect(
-        &mut self,
-        g: &Graph,
-        roots: impl Iterator<Item = Id>,
-        division: &[Id],
-        keep_order: bool,
-    ) {
-        let n = self.entries.len();
+    fn collect(&mut self, g: &Graph, roots: impl Iterator<Item = Id>, keep_order: bool) {
+        let n = g.ports.len();
         let mut active = SmallVec::<[Id; 8]>::new();
         let mut stack = SmallVec::<[Frame; 4]>::new();
-        let enter = |entries: &mut [Entry], active: &mut SmallVec<[Id; 8]>, i: Id| {
+        let enter = |entries: &mut Entries, active: &mut SmallVec<[Id; 8]>, i: Id| {
             let slot = active.len();
-            entries[i].mark = n + slot;
+            let entry = &mut entries[i];
+            entry.mark = n + slot;
             active.push(i);
-            let mut total = entries[i].evidence;
+            let mut total = entry.evidence;
             total.lower = g.ports[i].lower;
             Frame {
                 slot,
@@ -173,8 +232,7 @@ impl Inputs {
                 let before = &g.before[i];
                 let child = before.get(frame.next).copied().or_else(|| {
                     (frame.next == before.len())
-                        .then(|| division.get(i).copied())
-                        .flatten()
+                        .then(|| self.entries[i].division)
                         .filter(|&x| x != Id::MAX)
                 });
                 let completed = if let Some(j) = child {

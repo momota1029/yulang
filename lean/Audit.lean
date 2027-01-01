@@ -1330,6 +1330,10 @@ run_cmd do
 #print axioms Yulang.ShapeQueue.batchReplayEmpty
 #print axioms Yulang.ValueCheckpoint.rollback
 #print axioms Yulang.ValueCheckpoint.resume
+#print axioms Yulang.ValueCheckpoint.Versions.step
+#print axioms Yulang.ValueCheckpoint.Versions.trace
+#print axioms Yulang.ValueCheckpoint.Versions.local_edits
+#print axioms Yulang.ValueCheckpoint.Versions.first_edit
 #print axioms Yulang.UnifiedInference.ReceiverCone.empty_iff
 #print axioms Yulang.UnifiedInference.ReceiverCone.folded
 #print axioms Yulang.UnifiedInference.ReceiverCone.fold_empty_iff
@@ -1365,6 +1369,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.OperatorFold.member
 #print axioms Yulang.UnifiedInference.OperatorFold.append
 #print axioms Yulang.UnifiedInference.OperatorFold.agree
+#print axioms Yulang.UnifiedInference.OperatorFold.Scratch.reset
+#print axioms Yulang.UnifiedInference.OperatorFold.Scratch.update
 #print axioms Yulang.UnifiedInference.OperatorSharing.Path.last
 #print axioms Yulang.UnifiedInference.OperatorSharing.Path.first
 #print axioms Yulang.UnifiedInference.OperatorSharing.Path.trans
