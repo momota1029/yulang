@@ -1786,7 +1786,7 @@ fn solve_in(
                 && method.visible_at(&call.node, &d.attached.bands)
             {
                 g.enter_module(&call.node);
-                if schedule.discover.is_some() && d.sleeping.contains_key(&Rc::as_ptr(method)) {
+                if schedule.sleeping(d, method) {
                     infix.push((method.clone(), call));
                     projected = true;
                     continue;
@@ -2000,7 +2000,7 @@ fn solve_in(
                 && (d.bundled.defining_scope(owner, &dot.node)
                     || schedule.candidate(method).is_some())
             {
-                if schedule.discover.is_some() && d.sleeping.contains_key(&Rc::as_ptr(method)) {
+                if schedule.sleeping(d, method) {
                     methods.push((method.clone(), dot, false));
                     projected = true;
                     continue;
@@ -2105,7 +2105,7 @@ fn solve_in(
                     continue;
                 }
                 if let Some(f) = d.open_method(name, &dot.node) {
-                    if schedule.discover.is_some() && d.sleeping.contains_key(&Rc::as_ptr(f)) {
+                    if schedule.sleeping(d, f) {
                         methods.push((f.clone(), dot, true));
                         projected = true;
                         continue;

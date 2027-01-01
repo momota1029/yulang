@@ -2292,12 +2292,15 @@ impl Driver<'_> {
     // declaration from the index. Keep every reached member in the group:
     // an unseen edge can close a cycle through a previous caller.
     fn solve_requested(&mut self, mut group: Vec<Rc<Definition>>) -> Check<()> {
+        // The lookup table is fixed throughout this expansion. Carry only
+        // the selected waits, never the previous partition or its order.
+        let mut waits = LinkedWaits::default();
         while !group.is_empty() {
             let mut schedule = Schedule {
                 discover: Some(Vec::new()),
                 ..Schedule::default()
             };
-            let result = self.solve_groups(&group, &mut schedule);
+            let result = self.solve_with(&group, &mut schedule, None, Some(&mut waits));
             if !schedule.collect_methods(&mut self.sleeping, &mut group) {
                 return result;
             }
@@ -2447,7 +2450,7 @@ impl Driver<'_> {
                 {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
-                    suspended.record(component, group, schedule, self.missed_slot.get());
+                    suspended.record(component, group, schedule, self);
                 }
                 #[cfg(not(target_family = "wasm"))]
                 if let Some(delayed) = schedule.delayed.as_mut() {

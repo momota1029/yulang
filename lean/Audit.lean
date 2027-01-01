@@ -16023,3 +16023,4 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.MethodDemand.Rounds.sound
 #print axioms Yulang.UnifiedInference.MethodDemand.Rounds.exact
 #print axioms Yulang.UnifiedInference.MethodDemand.Rounds.bound
+#print axioms Yulang.UnifiedInference.MethodDemand.Wait.bound

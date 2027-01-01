@@ -182,4 +182,114 @@ theorem Rounds.bound (run : Rounds base actual roots known n)
   exact distinct.length_le_of_subset fun {j} h =>
     cover j (reach_mono run.sound (mem j h).1) (mem j h).2
 
+/-! ## Body inspections across method discovery
+
+Each reader here has one fixed selected target. Queries can be interleaved
+arbitrarily. An outside target joins the next group, a pending target
+continues to block, and publication lets the reader finish. A change of
+component or of selection invalidates this model. Replaying an edge is a
+query but does not inspect the body. The bound does not count SCC passes. -/
+namespace Wait
+
+inductive Phase where
+  | outside
+  | pending
+  | published
+
+/-- A reader may first be seen at any phase. Discovery and completion
+    are not retried. Unpublished targets can be polled arbitrarily often. -/
+def Allows : Option Phase → Phase → Prop
+  | none, _ => True
+  | some .outside, .pending | some .outside, .published => True
+  | some .pending, .pending | some .pending, .published => True
+  | _, _ => False
+
+def charge : Option Phase → Phase → Nat
+  | some .pending, .pending => 0
+  | _, _ => 1
+
+private def remaining : Option Phase → Nat
+  | none => 3
+  | some .outside => 2
+  | some .pending => 1
+  | some .published => 0
+
+private theorem progress (old : Option Phase) (p : Phase) (ok : Allows old p) :
+    charge old p + remaining (some p) ≤ remaining old := by
+  cases old with
+  | none => cases p <;> decide
+  | some q =>
+    cases q <;> cases p <;> first | exact False.elim ok | decide
+
+variable [DecidableEq α]
+
+def record (seen : α → Option Phase) (i : α) (p : Phase) : α → Option Phase :=
+  fun j => if i = j then some p else seen j
+
+def Valid (pool : List α) : (α → Option Phase) → List (α × Phase) → Prop
+  | _, [] => True
+  | seen, (i, p) :: qs =>
+      i ∈ pool ∧ Allows (seen i) p ∧ Valid pool (record seen i p) qs
+
+def inspections : (α → Option Phase) → List (α × Phase) → Nat
+  | _, [] => 0
+  | seen, (i, p) :: qs => charge (seen i) p + inspections (record seen i p) qs
+
+private def credit (seen : α → Option Phase) : List α → Nat
+  | [] => 0
+  | i :: is => remaining (seen i) + credit seen is
+
+private theorem decrease (seen : α → Option Phase) (i : α) (p : Phase)
+    (ok : Allows (seen i) p) (pool : List α) :
+    credit (record seen i p) pool ≤ credit seen pool ∧
+      (i ∈ pool → charge (seen i) p + credit (record seen i p) pool ≤ credit seen pool) := by
+  have step := progress (seen i) p ok
+  induction pool with
+  | nil => simp [credit]
+  | cons j js ih =>
+    obtain ⟨drop, pay⟩ := ih
+    simp only [credit]
+    by_cases same : i = j
+    · subst j
+      have here : record seen i p i = some p := ite_eq_left rfl
+      rw [here]
+      constructor
+      · omega
+      · intro _
+        omega
+    · have away : record seen i p j = seen j := ite_eq_right same
+      rw [away]
+      constructor
+      · exact Nat.add_le_add_left drop _
+      · intro mem
+        have tail := pay ((List.mem_cons.mp mem).resolve_left same)
+        omega
+
+private theorem inspections_le (pool : List α) (seen : α → Option Phase)
+    (qs : List (α × Phase)) (ok : Valid pool seen qs) :
+    inspections seen qs ≤ credit seen pool := by
+  induction qs generalizing seen with
+  | nil => exact Nat.zero_le _
+  | cons query qs ih =>
+    obtain ⟨i, p⟩ := query
+    rw [Valid] at ok
+    rw [inspections]
+    exact Nat.le_trans (Nat.add_le_add_left (ih _ ok.2.2) _)
+      ((decrease seen i p ok.2.1 pool).2 ok.1)
+
+/-- Any finite list covering the readers suffices, even with duplicates. -/
+theorem bound (pool : List α) (qs : List (α × Phase))
+    (ok : Valid pool (fun _ => none) qs) :
+    inspections (fun _ => none) qs ≤ 3 * pool.length := by
+  have initial : credit (fun _ => none) pool = 3 * pool.length := by
+    clear ok
+    induction pool with
+    | nil => rfl
+    | cons i is ih =>
+      rw [credit, ih, List.length_cons, Nat.mul_succ]
+      exact Nat.add_comm 3 _
+  exact initial ▸ inspections_le pool (fun _ => none) qs ok
+
+end Wait
+
 end Yulang.UnifiedInference.MethodDemand
