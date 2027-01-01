@@ -7931,6 +7931,9 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Sound.of_projection
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.step
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.run_exact
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Bounded.promote_valid
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Bounded.step
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Bounded.run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.embedded_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.cold_run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Delayed.replay_exact

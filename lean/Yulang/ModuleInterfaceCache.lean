@@ -581,6 +581,99 @@ theorem run_exact (sound : Sound p library) (inputs : List Input)
     have later := ih _ first.2.1
     simp only [run, List.map_cons, first.1, later.1, later.2, and_self]
 
+namespace Bounded
+
+variable (capacity : Nat) (sameFamily : Key → Key → Bool)
+
+def Valid (library : Key → Programs) (cache : List (Entry Key Programs)) : Prop :=
+  cache.length ≤ capacity ∧ ∀ e ∈ cache, e.output = library e.input
+
+/-- Family identity only controls eviction. The full acceptance predicate
+    determines which entry, if any, can supply the current declarations. -/
+def promote (cache : List (Entry Key Programs)) (entry : Entry Key Programs) :=
+  (entry :: cache.filter (fun old => !sameFamily old.input entry.input)).take capacity
+
+theorem promote_valid (cache : List (Entry Key Programs)) (valid : Valid capacity library cache)
+    (entry : Entry Key Programs) (ok : entry.output = library entry.input) :
+    Valid capacity library (promote capacity sameFamily cache entry) := by
+  refine ⟨List.length_take_le _ _, ?_⟩
+  intro e he
+  rcases List.mem_cons.mp (List.mem_of_mem_take he) with rfl | kept
+  · exact ok
+  · exact valid.2 e (List.mem_filter.mp kept).1
+
+/-- A hit keeps its original key and plans. A miss may produce a new
+    projection. Neither is published until the current client succeeds. -/
+def inspect (cache : List (Entry Key Programs)) (i : Input) :
+    Except Failure Answer × List (Entry Key Programs) :=
+  let hit := cache.find? (fun e => p.accept e.input i)
+  let result := match hit with
+    | some old => p.resume old.output i
+    | none => p.check i
+  match result with
+  | .error e => (.error e, cache)
+  | .ok r =>
+    match p.finish i r with
+    | .error e => (.error e, cache)
+    | .ok a =>
+      let saved := hit.orElse fun _ => (p.project i r).map (Entry.mk (p.context i))
+      (.ok a, saved.elim cache (promote capacity sameFamily cache))
+
+theorem step (sound : Sound p library) (cache : List (Entry Key Programs))
+    (valid : Valid capacity library cache) (i : Input) :
+    let next := inspect p capacity sameFamily cache i
+    next.1 = (p.check i).bind (p.finish i) ∧ Valid capacity library next.2 ∧
+      ∀ e, next.1 = .error e → next.2 = cache := by
+  simp only [inspect]
+  cases found : cache.find? (fun e => p.accept e.input i) with
+  | some old =>
+    have accepted := List.find?_some found
+    have ok := valid.2 old (List.mem_of_find?_eq_some found)
+    simp only [ok, sound.context _ _ accepted, sound.resume _ _ accepted]
+    cases p.check i with
+    | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+    | ok r =>
+      simp only [Except.bind]
+      cases p.finish i r with
+      | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+      | ok => exact ⟨rfl, promote_valid capacity sameFamily cache valid old ok, by simp⟩
+  | none =>
+    cases h : p.check i with
+    | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+    | ok r =>
+      simp only [Except.bind]
+      cases p.finish i r with
+      | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+      | ok =>
+        dsimp only
+        cases saved : p.project i r with
+        | none => exact ⟨rfl, valid, fun _ _ => rfl⟩
+        | some s =>
+          exact ⟨rfl, promote_valid capacity sameFamily cache valid ⟨p.context i, s⟩
+            (sound.project _ _ _ h saved), by simp⟩
+
+def run : List Input → List (Entry Key Programs) →
+    List (Except Failure Answer) × List (Entry Key Programs)
+  | [], cache => ([], cache)
+  | i :: rest, cache =>
+    let next := inspect p capacity sameFamily cache i
+    let later := run rest next.2
+    (next.1 :: later.1, later.2)
+
+theorem run_exact (sound : Sound p library) (inputs : List Input)
+    (cache : List (Entry Key Programs)) (valid : Valid capacity library cache) :
+    (run p capacity sameFamily inputs cache).1 =
+      inputs.map (fun i => (p.check i).bind (p.finish i)) ∧
+    Valid capacity library (run p capacity sameFamily inputs cache).2 := by
+  induction inputs generalizing cache with
+  | nil => exact ⟨rfl, valid⟩
+  | cons i rest ih =>
+    have first := step p capacity sameFamily sound cache valid i
+    have later := ih _ first.2.1
+    simp only [run, List.map_cons, first.1, later.1, later.2, and_self]
+
+end Bounded
+
 /-!
 The first client has no in-memory entry. A build can supply an image
 of a checked projection. The current key must match before decoding,
