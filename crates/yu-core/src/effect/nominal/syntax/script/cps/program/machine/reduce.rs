@@ -95,7 +95,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && !TRACE
             && !self.debugging
             && up.is_empty()
-            && let Some(value) = self.integer_range(
+            && let Some(value) = self.range_fold(
                 id,
                 sequence,
                 dst,

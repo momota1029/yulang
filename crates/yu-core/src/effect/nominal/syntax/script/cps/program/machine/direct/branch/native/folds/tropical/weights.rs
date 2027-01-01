@@ -1,7 +1,7 @@
 //! The two hidden coordinates contain zero and the current range item.
 //! Missing edges stand for the additive identity in either direction.
 //! See Tropical.compose and Tropical.fold.
-use super::series;
+use super::series::{self, Action};
 
 pub(super) const DIM: usize = series::WIDTH + 2;
 
@@ -14,40 +14,58 @@ pub(super) enum Extreme {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Row([Option<i64>; DIM]);
 
+struct Transition {
+    direction: Extreme,
+    rows: [Row; DIM],
+    width: usize,
+}
+
+impl Action for Transition {
+    type State = [i128; DIM];
+
+    fn apply(&mut self, values: &mut Self::State) -> Option<()> {
+        let old = *values;
+        for (dst, row) in values[..self.width].iter_mut().zip(&self.rows) {
+            let mut best = None;
+            for (j, w) in row.edges(self.width) {
+                self.direction
+                    .include(&mut best, old[j].checked_add(i128::from(w))?);
+            }
+            *dst = best?;
+        }
+        Some(())
+    }
+
+    fn square(&mut self) -> Option<()> {
+        let mut square = [Row::EMPTY; DIM];
+        for (dst, row) in square[..self.width].iter_mut().zip(&self.rows) {
+            for (j, w) in row.edges(self.width) {
+                for (k, v) in self.rows[j].edges(self.width) {
+                    self.direction.include(&mut dst.0[k], w.checked_add(v)?);
+                }
+            }
+        }
+        self.rows = square;
+        Some(())
+    }
+}
+
 impl Extreme {
     /// A vector contains only finite values. A row without a reachable
     /// input, or a failed checked operation, declines the whole fold.
     pub(super) fn run(
         self,
-        mut rows: [Row; DIM],
+        rows: [Row; DIM],
         width: usize,
         mut values: [i128; DIM],
-        mut n: usize,
+        n: usize,
     ) -> Option<[i128; DIM]> {
-        while n != 0 {
-            if n & 1 == 1 {
-                let old = values;
-                for (dst, row) in values[..width].iter_mut().zip(&rows) {
-                    let mut best = None;
-                    for (j, w) in row.edges(width) {
-                        self.include(&mut best, old[j].checked_add(i128::from(w))?);
-                    }
-                    *dst = best?;
-                }
-            }
-            n >>= 1;
-            if n != 0 {
-                let mut square = [Row::EMPTY; DIM];
-                for (dst, row) in square[..width].iter_mut().zip(&rows) {
-                    for (j, w) in row.edges(width) {
-                        for (k, v) in rows[j].edges(width) {
-                            self.include(&mut dst.0[k], w.checked_add(v)?);
-                        }
-                    }
-                }
-                rows = square;
-            }
+        Transition {
+            direction: self,
+            rows,
+            width,
         }
+        .repeat(&mut values, n)?;
         Some(values)
     }
 

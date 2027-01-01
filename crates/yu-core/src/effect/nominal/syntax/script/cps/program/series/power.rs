@@ -93,45 +93,20 @@ impl Series {
 
     fn checked_power(&self, base: &Matrix, initial: &[i64], count: usize) -> Option<[i64; WIDTH]> {
         let width = initial.len();
-        let d = width + 1;
-        let mut m = *base;
         let mut x = [0; DIM];
         x[..width].copy_from_slice(initial);
         x[width] = 1;
-        let mut bounds = x.map(|a| (a, a));
-        let mut left = count;
-        loop {
-            if left & 1 != 0 {
-                let old = x;
-                for i in 0..width {
-                    x[i] = dot(&m[i][..d], |j| old[j])?;
-                }
-            }
-            // At power p the box already covers entries 0..p-1.
-            // The image by M^p covers p..2p-1. Compute every bound
-            // with the same old box, even for a permutation.
-            if left == 1 && count.is_power_of_two() {
-                break;
-            }
-            let old = bounds;
-            for i in 0..width {
-                let row = &m[i][..d];
-                let lo = dot(row, |j| if row[j] < 0 { old[j].1 } else { old[j].0 })?;
-                let hi = dot(row, |j| if row[j] < 0 { old[j].0 } else { old[j].1 })?;
-                bounds[i] = (old[i].0.min(lo), old[i].1.max(hi));
-            }
-            left >>= 1;
-            if left == 0 {
-                break;
-            }
-            let old = m;
-            for i in 0..width {
-                for j in 0..d {
-                    m[i][j] = dot(&old[i][..d], |k| old[k][j])?;
-                }
-            }
+        let mut action = Checked {
+            width,
+            matrix: *base,
+            bounds: x.map(|a| (a, a)),
+        };
+        action.repeat(&mut x, count)?;
+        // The final power covers a whole prefix only at a power of two.
+        if !count.is_power_of_two() && count != 0 {
+            action.extend_bounds()?;
         }
-        self.verify(&bounds[..width])?;
+        self.verify(&action.bounds[..width])?;
         Some(std::array::from_fn(|i| if i < width { x[i] } else { 0 }))
     }
 
@@ -194,7 +169,7 @@ impl Series {
 
     /// Exact integer coordinates of unobserved tails only. A continuation
     /// is never a coordinate. Not a certificate for range endpoints.
-    fn wide_power(base: &Matrix, initial: &[i64], mut count: usize) -> Option<Vec<BigInt>> {
+    fn wide_power(base: &Matrix, initial: &[i64], count: usize) -> Option<Vec<BigInt>> {
         if !Self::can_widen(initial, count) {
             return None;
         }
@@ -204,35 +179,112 @@ impl Series {
             return Some(result);
         }
         let d = initial.len() + 1;
-        let mut m: Vec<_> = base[..d]
+        let matrix = base[..d]
             .iter()
             .flat_map(|r| r[..d].iter().copied().map(BigInt::from))
             .collect();
         let mut x: Vec<_> = initial.iter().copied().map(BigInt::from).collect();
         x.push(BigInt::one());
-        let mut growing = false;
-        while count > 0 {
-            // A huge eigenvalue can be irrelevant to these arguments.
-            // Before the first expensive square, require evidence that
-            // the actual orbit also needs more than a machine word.
-            let check = !growing && m.iter().any(|c| c.bits() > 1024);
-            if check || count & 1 != 0 {
-                let next = product(&m, &x, d, 1)?;
-                if check && next.iter().all(|v| v.bits() <= 64) {
-                    return None;
-                }
-                growing |= check;
-                if count & 1 != 0 {
-                    x = next;
-                }
-            }
-            count >>= 1;
-            if count != 0 {
-                m = product(&m, &m, d, d)?;
-            }
+        Wide {
+            d,
+            matrix,
+            growing: false,
         }
+        .repeat(&mut x, count)?;
         x.pop();
         Some(x)
+    }
+}
+
+struct Checked {
+    width: usize,
+    matrix: Matrix,
+    bounds: [Bounds; DIM],
+}
+
+impl Checked {
+    // At power p the box covers entries 0..p-1. Its image covers
+    // p..2p-1. Even permutations must use the same old box.
+    fn extend_bounds(&mut self) -> Option<()> {
+        let old = self.bounds;
+        for i in 0..self.width {
+            let row = &self.matrix[i][..=self.width];
+            let lo = dot(row, |j| if row[j] < 0 { old[j].1 } else { old[j].0 })?;
+            let hi = dot(row, |j| if row[j] < 0 { old[j].0 } else { old[j].1 })?;
+            self.bounds[i] = (old[i].0.min(lo), old[i].1.max(hi));
+        }
+        Some(())
+    }
+}
+
+impl Action for Checked {
+    type State = Row;
+
+    fn apply(&mut self, x: &mut Row) -> Option<()> {
+        let old = *x;
+        for (dest, row) in x[..self.width].iter_mut().zip(&self.matrix) {
+            *dest = dot(&row[..=self.width], |j| old[j])?;
+        }
+        Some(())
+    }
+
+    fn square(&mut self) -> Option<()> {
+        self.extend_bounds()?;
+        let old = self.matrix;
+        for i in 0..self.width {
+            for j in 0..=self.width {
+                self.matrix[i][j] = dot(&old[i][..=self.width], |k| old[k][j])?;
+            }
+        }
+        Some(())
+    }
+}
+
+struct Wide {
+    d: usize,
+    matrix: Vec<BigInt>,
+    growing: bool,
+}
+
+impl Wide {
+    // A huge eigenvalue can be irrelevant to these arguments. Before
+    // the first expensive square, require evidence that the actual
+    // orbit also needs more than a machine word.
+    fn needs_check(&self) -> bool {
+        !self.growing && self.matrix.iter().any(|c| c.bits() > 1024)
+    }
+
+    fn check_growth(&mut self, next: &[BigInt]) -> Option<()> {
+        if next.iter().all(|v| v.bits() <= 64) {
+            return None;
+        }
+        self.growing = true;
+        Some(())
+    }
+}
+
+impl Action for Wide {
+    type State = Vec<BigInt>;
+
+    fn apply(&mut self, x: &mut Self::State) -> Option<()> {
+        let next = product(&self.matrix, x, self.d, 1)?;
+        if self.needs_check() {
+            self.check_growth(&next)?;
+        }
+        *x = next;
+        Some(())
+    }
+
+    fn skip(&mut self, x: &Self::State) -> Option<()> {
+        if self.needs_check() {
+            self.check_growth(&product(&self.matrix, x, self.d, 1)?)?;
+        }
+        Some(())
+    }
+
+    fn square(&mut self) -> Option<()> {
+        self.matrix = product(&self.matrix, &self.matrix, self.d, self.d)?;
+        Some(())
     }
 }
 
@@ -368,6 +420,36 @@ mod tests {
         assert!(code.orbit(&[top - 257, top - 257], 513).is_none());
         let ok = code.orbit(&[top - 257, top - 257], 512).unwrap();
         assert_eq!(ok[..2], [top - 1, top - 1]);
+    }
+
+    #[test]
+    fn the_final_partial_block_checks_even_dead_operations() {
+        let mut code = Series::default();
+        code.push(Add, Slot(0), Literal(2)).unwrap();
+        let next = code.push(Add, Slot(0), Literal(1)).unwrap();
+        let code = code.finish(&[next]);
+        let base = code.matrix(1).unwrap();
+        let seed = [i64::MAX - 257];
+        assert_eq!(
+            code.checked_power(&base, &seed, 256).unwrap()[0],
+            i64::MAX - 1
+        );
+        assert!(code.checked_power(&base, &seed, 257).is_none());
+    }
+
+    #[test]
+    fn a_skipped_bit_probes_growth_before_squaring() {
+        let mut m = Wide {
+            d: 1,
+            matrix: vec![BigInt::one() << 1025usize],
+            growing: false,
+        };
+        let mut x = vec![BigInt::zero()];
+        assert!(m.repeat(&mut x, 2).is_none());
+        assert_eq!(m.matrix[0].bits(), 1026);
+        x[0] = BigInt::one();
+        m.repeat(&mut x, 2).unwrap();
+        assert_eq!(x, [BigInt::one() << 2050usize]);
     }
 
     #[test]

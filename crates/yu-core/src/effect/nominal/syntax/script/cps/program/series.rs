@@ -4,6 +4,8 @@
 //! ones. A word-sized result alone cannot certify word-sized intermediates.
 use super::Arithmetic;
 use smallvec::SmallVec;
+mod action;
+pub(super) use action::Action;
 mod ordered;
 pub(super) use ordered::Update;
 mod power;

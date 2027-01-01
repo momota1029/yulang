@@ -1,9 +1,10 @@
-//! Integer reductions over ranges. Each fast path checks the exact
+//! Simultaneous updates and reductions over ranges. Each fast path checks the exact
 //! callback before replacing the original left-to-right traversal.
 use super::*;
 use batch::Source;
 
 mod affine;
+mod boolean;
 mod tropical;
 
 fn slot(s: Src) -> Option<u32> {
@@ -139,7 +140,7 @@ fn scalar(p: &Program, pc: usize, seed: &V, first: i64, last: i64, len: usize) -
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(in super::super::super::super) fn integer_range(
+    pub(in super::super::super::super) fn range_fold(
         &mut self,
         id: u32,
         seq: Src,
@@ -212,6 +213,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 return self.ordered_fold(plan, root, budget, dst, first, last, len);
             }
         } else if let V::Tuple(xs, false) = &self.regs[dst] {
+            if fresh && matches!(xs.first(), Some(V::Bit(_))) {
+                return boolean::run(p, f.pc, xs, len);
+            }
             if let Some(result) = shifts(p, f.pc, xs, len) {
                 return Some(result);
             }
