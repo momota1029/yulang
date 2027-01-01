@@ -666,8 +666,11 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         let Some(first) = self.shape.iter().position(Slot::starts_walk) else {
             return Some(());
         };
-        let mut marks = vec![Mark::New; self.shape.len()];
-        let mut path = Vec::new();
+        // The marks never escape this iterative walk. Avoid heap storage
+        // for short paths and small skeletons, including in nested probes.
+        let mut marks = smallvec::SmallVec::<[Mark; 128]>::from_elem(Mark::New, self.shape.len());
+        let marks = marks.as_mut_slice();
+        let mut path = smallvec::SmallVec::<[(Id, Resume); 4]>::new();
         let mut fields = Vec::new();
         for (start, head) in self.shape.iter().enumerate().skip(first) {
             if !head.starts_walk() || marks[start] == Mark::Done {
@@ -1103,6 +1106,21 @@ mod slot_tests {
             assert_eq!(Cell::known(i).slot(), Some(i));
         }
         assert_eq!(Cell::link(Cell::LINK - 1).parent(), Some(Cell::LINK - 1));
+    }
+
+    #[test]
+    fn ascending_chains_detect_back_edges_across_both_walk_buffers() {
+        for n in [4, 5, 127, 128, 129, 1024] {
+            let lists = (0..n).map(|i| (i, i + 1)).collect();
+            let mut graph = Classes::new(
+                std::iter::repeat_n(None, n + 1),
+                &PortMap::default(),
+                &lists,
+                &PortMap::default(),
+            );
+            assert!(graph.acyclic().is_some());
+            assert!(graph.close([(n, 0)].into(), &BTreeMap::new()).is_none());
+        }
     }
 
     #[test]
