@@ -129,11 +129,16 @@ say: ((-51)..<42).fold 7: \s i -> one i - s*3 + i"#;
 #[test]
 fn a_column_retries_after_overflow_only_from_a_full_block() {
     // The column evaluator handles constant operands first. Its existing
-    // threshold for retrying untouched blocks is 256, not the range's 64.
+    // threshold for retrying untouched blocks remains 256.
     for (n, folded) in [(255, 0), (256, 1)] {
         check(&format!(r"say: (0..<{n}).fold 7: \s i -> s*3"), folded, 0);
     }
-    for (n, folded) in [(63, 0), (64, 1)] {
+    for (n, folded) in [(7, 0), (8, 1), (63, 1), (64, 1)] {
         check(&format!(r"say: (0..<{n}).fold 7: \s i -> s*3+i"), folded, 0);
+        check(
+            &format!(r"{ONE}say: (0..<{n}).fold 7: \s i -> s*3+one i"),
+            folded,
+            n,
+        );
     }
 }

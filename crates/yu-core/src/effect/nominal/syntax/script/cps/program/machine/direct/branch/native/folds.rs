@@ -186,7 +186,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let (Source::Range(first), len) = Source::from(&value)? else {
             return None;
         };
-        if !(64..=lanes::MAX_CELLS).contains(&len) {
+        // Compound rows amortize the cost of replaying a callback sooner
+        // than the direct reductions. Keep their thresholds separate.
+        if !(8..=lanes::MAX_CELLS).contains(&len) || (!compound && len < 64) {
             return None;
         }
         let last = first.checked_add((len - 1) as i64)?;
