@@ -251,7 +251,7 @@ impl Graph {
 
     pub(super) fn bound_failure(&self, id: Id) -> Option<Box<BoundFailure>> {
         let lower = self.ports[id].lower;
-        let expression = self.dispatch.producer(id)?.clone();
+        let expression = self.dispatch.producer(id)?;
         // The meet can be stricter than any one source. Starting only
         // at demands which reject this lower bound, follow the very same
         // edges as propagation, stopping when we reach the failed port.

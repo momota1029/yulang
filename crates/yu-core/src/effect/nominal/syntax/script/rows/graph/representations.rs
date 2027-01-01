@@ -31,29 +31,61 @@ pub(super) struct Sites {
 
 // Every expression already has a dispatch site. Remember its eligibility
 // as a diagnostic witness at collection time, before lower bounds change.
-// A port index fits in half the usize range because ports live in a Vec.
+// Each port occupies at least eight bytes in a Vec. Use one bit for
+// the witness and two for single-child steps from an immutable chain
+// or ML argument. Each step spans the same byte range.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Occurrence(usize);
 
 impl Occurrence {
     fn new(port: Id, producer: bool) -> Self {
-        const { assert!(size_of::<Port>() >= 2) }
-        Self(port * 2 + usize::from(producer))
+        Self::below(port, producer, 0)
+    }
+
+    fn below(port: Id, producer: bool, depth: usize) -> Self {
+        const { assert!(size_of::<Port>() >= 8) }
+        debug_assert!(depth <= 2);
+        Self(port * 8 + depth * 2 + usize::from(producer))
     }
 
     fn port(self) -> Id {
-        self.0 / 2
+        self.0 / 8
+    }
+
+    fn depth(self) -> usize {
+        self.0 / 2 % 4
+    }
+
+    fn node(self, root: &Node) -> Node {
+        let mut n = root.clone();
+        for _ in 0..self.depth() {
+            n = n.first_child().expect("validated singleton operand");
+        }
+        n
+    }
+
+    fn site(self, root: &Node) -> Site {
+        use rowan::Language;
+        let mut site = Site::new(root, 0);
+        if self.depth() != 0 {
+            let green = root.green();
+            let mut n = &*green;
+            for _ in 0..self.depth() {
+                n = n.children().next().unwrap().into_node().unwrap();
+            }
+            site.2 = yu_syntax::YulangLanguage::kind_from_raw(n.kind());
+        }
+        site
     }
 }
 
 impl Sites {
     // Only the first conflict needs a witness. Look up the first eligible
     // occurrence before a successful solve consumes the dispatch sites.
-    pub(super) fn producer(&self, id: Id) -> Option<&Node> {
-        let key = Occurrence::new(id, true);
+    pub(super) fn producer(&self, id: Id) -> Option<Node> {
         self.occurrences
             .iter()
-            .find_map(|(k, n)| (*k == key).then_some(n))
+            .find_map(|(k, n)| (k.port() == id && k.0 & 1 != 0).then(|| k.node(n)))
     }
 }
 
@@ -181,6 +213,37 @@ impl Graph {
             .push((Occurrence::new(id, producer), node.clone()));
     }
 
+    // The argument head and its chain remain distinct ordered occurrences.
+    // Empty columns, unlike dispatch sites, require the exact nodes now.
+    pub(in super::super) fn singleton_head(&mut self, id: Id, root: &Node) {
+        let argument = root.kind() == K::MlArgument;
+        let head = Occurrence::below(
+            id,
+            self.ports[id].lower != Bound::NEVER,
+            1 + usize::from(argument),
+        );
+        if self.ports[id].result == lists::ResultKind::Empty {
+            self.empty_site(id, &head.node(root));
+            if argument {
+                self.empty_site(id, &root.first_child().unwrap());
+            }
+        }
+        let sites = &mut self.dispatch.edit().occurrences;
+        sites.push((head, root.clone()));
+        if argument {
+            sites.push((Occurrence::below(id, true, 1), root.clone()));
+        }
+    }
+
+    pub(in super::super) fn singleton_input(&mut self, callee: CallTarget, tail: &Node) {
+        if let Some(arrow) = callee.arrow(self) {
+            self.dispatch
+                .edit()
+                .occurrences
+                .push((Occurrence::below(arrow.input, false, 1), tail.clone()));
+        }
+    }
+
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
         let Sites {
             occurrences: sites,
@@ -293,7 +356,7 @@ impl Graph {
             self.inner_representations.extend(
                 sites
                     .iter()
-                    .filter_map(|(i, n)| Some((n.clone(), base.get(i.port())?))),
+                    .filter_map(|(i, n)| base.get(i.port()).map(|key| (i.node(n), key))),
             );
         }
         if active && !links.is_empty() {
@@ -326,7 +389,7 @@ impl Graph {
                 requests: groups::requests(self, &sites),
                 sites: sites
                     .into_iter()
-                    .map(|(i, n)| (Site::new(&n, 0), i.port()))
+                    .map(|(i, n)| (i.site(&n), i.port()))
                     .collect(),
             })
         })
@@ -688,13 +751,13 @@ fn a_probe_can_add_and_consume_sites_without_changing_the_source_graph() {
     assert!(std::ptr::eq(&*g.origins, &*probe.origins));
     assert!(std::ptr::eq(&*g.dispatch, &*probe.dispatch));
     probe.expression_site(b, &node);
-    assert_eq!(probe.dispatch.producer(b), Some(&node));
+    assert_eq!(probe.dispatch.producer(b).as_ref(), Some(&node));
     assert_eq!(g.dispatch.producer(b), None);
     assert_eq!(probe.dispatch.occurrences.len(), 2);
     probe.prepare_dispatch(false);
     assert!(probe.dispatch.occurrences.is_empty());
     assert_eq!(g.dispatch.occurrences.len(), 1);
-    assert_eq!(g.dispatch.producer(a), Some(&node));
+    assert_eq!(g.dispatch.producer(a).as_ref(), Some(&node));
 }
 
 #[cfg(test)]
@@ -719,8 +782,8 @@ fn diagnostic_sites_retain_the_first_eligible_expression_at_collection_time() {
     assert_eq!(g.dispatch.producer(a), None);
     g.expression_site(a, &literal);
     g.expression_site(a, &chain);
-    assert_eq!(g.dispatch.producer(a), Some(&literal));
-    assert_eq!(g.dispatch.producer(b), Some(&chain));
+    assert_eq!(g.dispatch.producer(a).as_ref(), Some(&literal));
+    assert_eq!(g.dispatch.producer(b).as_ref(), Some(&chain));
     assert_eq!(
         g.dispatch
             .occurrences
@@ -749,4 +812,55 @@ fn outgoing_port_slices_preserve_empty_parallel_and_self_edges() {
     assert_eq!(&after[2], &[0, 0, 1]);
     assert_eq!(&after[3], &[0, 4]);
     assert!(after[4].is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn singleton_sites_match_eager_occurrences_and_formal_overrides() {
+    let text: Arc<str> = "my f 名 = g 名 3".into();
+    let header = Arc::new(yu_syntax::scan_header(text.clone()));
+    let parsed = yu_syntax::parse_file(text, header, Arc::default());
+    let root = Node::new_root(parsed.green().clone());
+    let mut count = 0;
+    for tail in root.descendants().filter(|n| n.kind() == K::MlArgument) {
+        count += 1;
+        let chain = tail.first_child().unwrap();
+        let head = chain.first_child().unwrap();
+        assert_eq!(tail.text_range(), head.text_range());
+        for anchor in [&chain, &tail] {
+            let collect = |compact: bool| {
+                let mut g = Graph::default();
+                let input = g.port();
+                let output = g.port();
+                let row = g.row();
+                let f = g.arrow(input, output, row);
+                let id = g.literal(Bound::scalar(Base::Float));
+                if compact {
+                    g.singleton_head(id, anchor);
+                    if anchor == &chain {
+                        g.expression_site(id, &chain);
+                    }
+                    g.singleton_input(f.into(), &tail);
+                } else {
+                    g.expression_site(id, &head);
+                    g.expression_site(id, &chain);
+                    g.argument_site(f.into(), &chain);
+                }
+                let sites: Vec<_> = g
+                    .dispatch
+                    .occurrences
+                    .iter()
+                    .map(|(i, n)| (i.port(), i.node(n), i.site(n)))
+                    .collect();
+                assert_eq!(g.dispatch.producer(id).as_ref(), Some(&head));
+                assert!(g.dispatch.producer(input).is_none());
+                let dispatch = g.prepare_dispatch(true).unwrap();
+                assert_eq!(dispatch.sites[&Site::new(&head, 0)], id);
+                assert_eq!(dispatch.sites[&Site::new(&chain, 0)], input);
+                (sites, g.take_representations())
+            };
+            assert_eq!(collect(false), collect(true));
+        }
+    }
+    assert_eq!(count, 2);
 }

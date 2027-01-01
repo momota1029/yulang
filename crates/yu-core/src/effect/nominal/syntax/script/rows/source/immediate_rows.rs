@@ -2,7 +2,99 @@
 //! the ordinary expression sites but needs no private argument sink.
 use super::*;
 
+pub(super) enum Singleton<'a> {
+    Number(Base),
+    Local(&'a str, Id),
+}
+
 impl Source<'_, '_> {
+    // One exact green child per step, including trivia. The operand,
+    // chain and optional ML argument therefore have identical ranges.
+    // Check eligibility before recording a read or allocating a port.
+    pub(super) fn singleton_read<'n>(&self, root: &'n Node) -> Option<Singleton<'n>> {
+        #[cfg(test)]
+        if tests::EAGER.get() {
+            return None;
+        }
+        fn only(n: &rowan::GreenNodeData) -> Option<&rowan::GreenNodeData> {
+            let mut children = n.children();
+            if children.len() != 1 {
+                return None;
+            }
+            children.next()?.into_node()
+        }
+        let std::borrow::Cow::Borrowed(green) = root.green() else {
+            return None;
+        };
+        let chain = if root.kind() == K::MlArgument {
+            only(green)?
+        } else {
+            green
+        };
+        if chain.kind() != K::OperatorChain.into() {
+            return None;
+        }
+        let head = only(chain)?;
+        if head.text_len() == 0.into()
+            || self.marker.is_some()
+            || self.d.selections.is_some()
+            || self.g.source_closures_enabled()
+            || self.g.has_casts()
+        {
+            return None;
+        }
+        if head.kind() == K::IntegerLiteral.into() {
+            return Some(Singleton::Number(Base::Int));
+        }
+        if head.kind() == K::FloatLiteral.into() {
+            return Some(Singleton::Number(Base::Float));
+        }
+        if head.kind() != K::IdentifierExpression.into() || !self.g.immediate_locals() {
+            return None;
+        }
+        let name = bindings::single_name(head)?;
+        if matches!(name, "true" | "false") {
+            return None;
+        }
+        Some(Singleton::Local(name, *self.params.get(name)?))
+    }
+
+    pub(super) fn load_singleton(
+        &mut self,
+        root: &Node,
+        read: Singleton<'_>,
+        now: Id,
+    ) -> Option<Id> {
+        #[cfg(test)]
+        let before = self.argument_state(now);
+        let value = match read {
+            Singleton::Number(base) => self.g.number(base),
+            Singleton::Local(name, port) => {
+                // No cast trace, stored function, or computation. Keep
+                // captured names, field uses and fresh empty-list reads.
+                self.g.mention(name, port);
+                self.read_port(port, now)?
+            }
+        };
+        self.g.singleton_head(value, root);
+        #[cfg(test)]
+        {
+            let first = root.first_child().unwrap();
+            let head = if root.kind() == K::MlArgument {
+                first.first_child().unwrap()
+            } else {
+                first
+            };
+            events::literal(self.g, &head);
+            assert_eq!(self.argument_state(now), before);
+            if root.kind() == K::MlArgument {
+                self.g.immediate_argument();
+                tests::OMITTED.update(|n| n + 1);
+            }
+        }
+        Some(value)
+    }
+
     pub(super) fn actual_computation(&mut self, node: &Node, now: Id) -> Option<(Id, Option<Id>)> {
         #[cfg(test)]
         if tests::EAGER.get() {

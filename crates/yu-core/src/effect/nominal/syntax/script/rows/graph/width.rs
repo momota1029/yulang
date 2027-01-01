@@ -1341,10 +1341,7 @@ impl Graph {
                 conflict = Some(match (conflict, detail) {
                     (None, Some(pair)) => {
                         let witness = if p.needs_arrow() && origin == i {
-                            self.dispatch
-                                .producer(origin)
-                                .cloned()
-                                .map(ShapeWitness::Callee)
+                            self.dispatch.producer(origin).map(ShapeWitness::Callee)
                         } else if actual == Shape::Enum(Nominal::Symbols) {
                             // A tag formerly reached Data::incompatible
                             // at the argument itself. Preserve that source

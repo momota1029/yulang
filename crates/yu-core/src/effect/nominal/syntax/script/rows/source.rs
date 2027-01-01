@@ -2836,6 +2836,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // Resolve names, arguments and effects on every pass. Avoid a
         // lookup and a permanently retained copy on the ordinary path.
         let retain = self.d.retain_operands();
+        if !retain && let Some(read) = self.singleton_read(n) {
+            return self.load_singleton(n, read, now);
+        }
         if retain
             && let Some(chain) = self.d.chains.get(n)
             && let expression::Chain::Application { nodes, .. } = &*chain
@@ -3207,6 +3210,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<CallTarget> {
+        if tail.kind() == K::MlArgument
+            && !self.d.retain_operands()
+            && let Some(read) = self.singleton_read(tail)
+        {
+            let value = self.load_singleton(tail, read, now)?;
+            let result = self.g.call_stage_from_source(f, value, None, now, tail);
+            self.g.singleton_input(f, tail);
+            self.g.call_site(f, value, tail);
+            return Some(result);
+        }
         let node = single(tail).ok()?;
         let (value, row) = self.actual_computation(&node, now)?;
         let input = self.g.constructor_argument(f, value, &node);
