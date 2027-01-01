@@ -2727,6 +2727,7 @@ def check_minipage_caption(root, tool):
 def check_substack_pitch(root, tool):
     # amsmath's subarray uses script-size symbol and extension fonts.
     # A deep first row meets the second via \lineskip, not \baselineskip.
+    # Four low rows must keep the same num3 + denom2 pitch throughout.
     tex = TEX.replace("@", "0").replace(
         r"\begin{document}", r"\usepackage{amsmath,amssymb}\begin{document}\pagestyle{empty}")
     tex = tex.replace("BODY", r"""本文。
@@ -2737,12 +2738,18 @@ def check_substack_pitch(root, tool):
 \[
 \min_{\substack{a\\b}} F
 \]
+続き。
+\[
+\min_{\substack{a\\c\\e\\u}} F
+\]
 以上。""")
     yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
     yu = yu.replace("BODY", r"""本文。
 $$ limits("inf")_(substack(x in X(y); S subset X times Y))limits("max") f $$
 続き。
 $$ limits("min")_(substack(a;b)) F $$
+続き。
+$$ limits("min")_(substack(a;c;e;u)) F $$
 以上。""")
     original, _, _ = typeset(root, tool, yu, tex)
     check_export_rows(root, original)

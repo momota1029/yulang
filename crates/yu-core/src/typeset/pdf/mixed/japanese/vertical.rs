@@ -182,6 +182,21 @@ impl PageStyle {
         }
     }
 
+    // In an article an opening paragraph has no text but still has
+    // an indent. TeX includes this box and two quads in \predisplaysize.
+    // Use the same decision above and below the opening equation.
+    fn short_opening(&self, row: &Row, p: &Paragraph) -> bool {
+        let b = &p.composition;
+        if b.mathpar {
+            return true;
+        }
+        if b.ams_first || b.ams_row {
+            return false;
+        }
+        let indent = if b.noindent { 0. } else { self.indent };
+        self.xe == 0 || (indent + 2. * self.article_quad()) * 1000. / self.zw < row.inset
+    }
+
     fn short_display(
         &self,
         row: &Row,
@@ -190,21 +205,23 @@ impl PageStyle {
         shaped: &[Shaped],
     ) -> bool {
         let p = &ps[row.paragraph];
+        let Some(prev) = prior else {
+            return self.short_opening(row, p);
+        };
+        let before = &ps[prev.paragraph].composition;
+        if self.empty_display_line(p, before.role) {
+            return self.short_opening(row, p);
+        }
         // mathpar puts a full-width vbox inside $$ ... $$. A
         // preceding text line always calls for the normal skips,
         // but a consecutive display has no pre-display line at all.
         if p.composition.mathpar {
-            return prior.is_none_or(|prev| {
-                let before = ps[prev.paragraph].composition.role;
-                before == Display || self.empty_display_line(p, before)
-            });
+            return before.role == Display;
         }
         if p.composition.ams_first || p.composition.ams_row {
             return false;
         }
-        let Some(prev) = prior else { return true };
-        let before = &ps[prev.paragraph].composition;
-        if before.role == Display || self.empty_display_line(p, before.role) {
+        if before.role == Display {
             return true;
         }
         // TeX adds two text quads to the previous line's width.
@@ -520,8 +537,7 @@ impl PageStyle {
             // paragraph. Topskip belongs to that line. A continued
             // alignment on another page does not start a new one.
             Display if r.paragraph == 0 || p.composition.new_par && !p.composition.ams_row => {
-                let (above, _) =
-                    self.display_skips(p, !p.composition.ams_first || p.composition.mathpar);
+                let (above, _) = self.display_skips(p, self.short_opening(r, p));
                 let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
                 let line = self.line_skip();
                 return mp(self.top_skip + above) + pitch.max(r.up + mp(line));
@@ -628,12 +644,8 @@ impl PageStyle {
                 return Err(typeset::Error::NoPagination.into());
             }
             let Some(prev) = rest.last() else {
-                if role == Display && self.xe == 0 {
-                    after_display = if shaped[r.paragraph].tag_offset > 0. {
-                        0.
-                    } else {
-                        self.display_skips(p, !p.composition.ams_first).1
-                    };
+                if role == Display && shaped[r.paragraph].tag_offset <= 0. {
+                    after_display = self.display_skips(p, self.short_opening(r, p)).1;
                 }
                 continue;
             };

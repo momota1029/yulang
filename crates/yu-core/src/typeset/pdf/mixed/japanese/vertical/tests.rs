@@ -59,6 +59,37 @@ fn ends(columns: usize, lines: &[usize], markers: &[(usize, &str)]) -> Vec<usize
 }
 
 #[test]
+fn opening_display_keeps_its_own_below_skip() {
+    let mut style = article(1).style.unwrap();
+    style.xe = 10;
+    style.indent = 15.;
+    style.zw = 10.;
+    style.below_short = 6.;
+    style.below = 10.;
+    let mut ps = [(); 2].map(|_| Paragraph {
+        line_pitch: NonZeroU32::new(16_000),
+        ..Paragraph::default()
+    });
+    ps[0].composition.role = super::Display;
+    let mut shaped = [(); 2].map(|_| Shaped::default());
+    // At 10pt, the empty line occupies 15pt plus two 10pt quads.
+    for (inset, aligned, tag, skip) in [
+        (3501., false, 0., 6000),
+        (3500., false, 0., 10000),
+        (10000., true, 0., 10000),
+        (10000., false, 4., 0),
+    ] {
+        ps[0].composition.ams_first = aligned;
+        shaped[0].tag_offset = tag;
+        let mut rows = [row(8000, 2000), row(8000, 2000)];
+        rows[0].inset = inset;
+        rows[1].paragraph = 1;
+        style.chain(&mut rows, &ps, &shaped, 90_000, true).unwrap();
+        assert_eq!(rows[1].baseline, 16_000 + super::mp(tag) + skip);
+    }
+}
+
+#[test]
 fn a_proof_box_after_a_deep_display_can_start_the_next_page() {
     let mut layout = article(1);
     let mut ps = [(); 3].map(|_| Paragraph {
