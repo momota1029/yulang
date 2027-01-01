@@ -5377,7 +5377,14 @@ my write_heading(part: span, ams: bool) = {
             print_job::line: "ref-text " + text
             print_job::line: "anchor " + key (cite owner part.target.name)
             print_job::line: "end-tag " + number
-    print_job::line: "heading " + field part.content + n
+    // amsthm's \@upn sets the number upright even in an italic remark.
+    // The preceding space, note separator and punctuation use the head face.
+    if part.kind == "heading" and part.target.family.starts_with "tex" and
+        part.font.fonts.regular == 2 and not (n == ""):
+        print_job::line: "heading " + field part.content
+        print_job::line: "style " + xy 0 part.font.size
+        write_text n
+    else: print_job::line: "heading " + field part.content + n
     if ams and not (n == "") and part.content.ends_with " ":
         print_job::line: "article-part theorem-number " + n
 }

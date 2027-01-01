@@ -489,6 +489,10 @@ TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
 終止符は証明環境が補う。
 証明の本文と、次の証明の見出しは元の書体を保つ。
 
+本文では、`std::mark::print` の `\textup[(UI)]` で囲んだ部分だけを立体にする。
+太さと書体を引き継ぎ、TeX には `\textup{(UI)}` と出力する。
+太さと書体も標準に戻すときは `\textnormal[(UI)]` を使う。
+
 `std::mark::ams::theorem` で参照や数式を含む証明の見出しには、証明の冒頭で
 `\proof_heading[Proof for $x = 0$.]` を使う。`\qed_here()` は直前の別行式に証明の終端記号を置く。
 `std::mark::bibliography` の `\bib_at("key", "p. 15")` はその引用だけにページを添える。

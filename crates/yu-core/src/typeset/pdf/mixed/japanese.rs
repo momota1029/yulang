@@ -2633,7 +2633,17 @@ impl PageStyle {
                 // Japanese and Western letters may alternate within a single
                 // emphasis. A change of script does not end the italic group.
                 // A label set in a box ends without an italic correction.
-                p.composition.italic_ends.push(end);
+                // When switching to an upright text command, LaTeX's
+                // \sw@slant removes the last skip, applies \/ and puts
+                // the skip back. The correction belongs to the letter.
+                let boundary = if next.is_some_and(|n| n.content == Content::Text)
+                    && p.text[r.start..end].ends_with(' ')
+                {
+                    end - 1
+                } else {
+                    end
+                };
+                p.composition.italic_ends.push(boundary);
             }
             let mut last = None;
             for (offset, c) in p.text[r.start..end].char_indices() {

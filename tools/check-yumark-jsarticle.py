@@ -1611,7 +1611,7 @@ def check_remark_gap(root, tool):
 \theoremstyle{remark}
 \newtheorem{remark}[lemma]{注意}
 \begin{document}""").replace("BODY", r"""導入。
-\begin{remark}最初の注意。\end{remark}
+\begin{remark}[例]最初の注意。\end{remark}
 本文。
 \begin{lemma}補題の本文。\end{lemma}
 \begin{remark}次の注意。\end{remark}
@@ -1621,7 +1621,7 @@ def check_remark_gap(root, tool):
 my remark = newtheorem(style="remark", "注意", "lemma", "document")
 jsarticle(""").replace("BODY", r"""導入。
 
-\remark:
+\remark(title="例"):
     最初の注意。
 
 本文。
@@ -1639,6 +1639,14 @@ jsarticle(""").replace("BODY", r"""導入。
     if r"\theoremstyle{remark}" not in exported:
         raise ValueError(exported)
     check_export_rows(root, original)
+    # \@upn resets only the shape. Check both the number and the start
+    # of the note, where an italic correction would shift the line.
+    for name in ("original.pdf", "native.pdf", "export.pdf"):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        fonts = ET.fromstring(xml).iter("font")
+        number = next(f.get("name") for f in fonts if any(c.get("c") == "1" for c in f.iter("char")))
+        if "Italic" in number or "CMTI" in number:
+            raise ValueError((name, number))
 
 
 def check_statement_hyphens(root, tool):
@@ -3652,6 +3660,23 @@ jsarticle(margin=25, manuscript::get())
                 raise ValueError((name, line, body))
 
 
+def check_upright_text(root, tool):
+    # The width of each pair distinguishes italic, upright, bold and
+    # sans. Include textnormal as a control and check the closing scope.
+    yu, tex = inline_article(155)
+    body = (r"\textit{AB \textup{CD} EF} \textbf{\textup{GH} \textnormal{IJ}} "
+            r"\textsf{\textup{KL}} \textbf{\textit{\textup{MN}}} \textsf{\textit{\textup{OP}}} "
+            r"\textbf{\emph{\textup{QR}}} Z")
+    markup = body.replace("textbf", "strong").replace("textsf", "sans_serif")
+    manuscript = yu + markup.replace("{", "[").replace("}", "]")
+    compare_math_anchors(root, tool, manuscript, tex + body + r"\end{document}",
+                         list("ABCDEFGHIJKLMNOPQRZ"), .06)
+    run(root, tool, "article.yu", "-o", "export.tex")
+    exported = (root / "export.tex").read_text(encoding="utf8")
+    if body not in " ".join(exported.split()):
+        raise ValueError(exported)
+
+
 def check_japanese_emphasis(root, tool):
     # pLaTeX's \em selects a family for Japanese independently of
     # Latin italics. \textit changes just the Latin shape. The inner
@@ -4323,6 +4348,8 @@ def main():
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_upright_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_emphasis_break(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))

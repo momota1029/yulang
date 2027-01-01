@@ -489,6 +489,10 @@ With `std::mark::ams::theorem` or a proof declared with `newproof` in `std::mark
 LaTeX export preserves `\begin{proof}[\textup{[First case]}]`. The proof
 environment supplies the final period. The body and later headings keep their styles.
 
+In prose, `\textup[(UI)]` from `std::mark::print` sets only the enclosed text
+upright, keeping its weight and font family. It exports as `\textup{(UI)}`.
+Use `\textnormal[(UI)]` to reset the weight and family as well.
+
 With `std::mark::ams::theorem`, start a proof with `\proof_heading[Proof for $x = 0$.]`
 to use math or references in its heading. Write `\qed_here()` immediately after a
 display to place the end-of-proof symbol on the display.

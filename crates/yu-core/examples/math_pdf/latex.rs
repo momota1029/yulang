@@ -642,6 +642,7 @@ fn text_rule(name: &str) -> Option<&'static str> {
         "emph" => r"\emph{",
         "strong" => r"\textbf{",
         "italic" => r"\textit{",
+        "upright" => r"\textup{",
         "sans" => r"\textsf{",
         "normal" => r"\textnormal{",
         "under" => r"\uline{",
@@ -3392,6 +3393,17 @@ mod tests {
         );
         let broken = spans.replacen("end\n|", "italic\n|", 1);
         assert!(export(&broken).is_err());
+    }
+
+    #[test]
+    fn upright_text_retains_the_enclosing_family() {
+        let spans = concat!(
+            "paragraph 1 \n\n|\ninline-rule 0 rule\nsans\n|\n",
+            "inline-rule 0 rule\nupright\n|\ntext 1 \n\n|(UI)\n",
+            "inline-rule 0 rule\nend\n|\ninline-rule 0 rule\nend\n|\n",
+        );
+        let out = export(spans).unwrap();
+        assert!(out.contains(r"\textsf{\textup{(UI)}}"), "{out}");
     }
 
     #[test]
