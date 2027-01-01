@@ -129,6 +129,8 @@ impl Scheme {
 
 #[derive(Default)]
 pub(in super::super::super) struct LibrarySchemes {
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) programs: Arc<checkpoint::ProgramImages>,
     pub(in super::super) console: LibraryCache,
     pub(in super::super) junction: LibraryCache,
     pub(in super::super) nondet: LibraryCache,

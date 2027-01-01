@@ -44,7 +44,7 @@ pub(super) fn record(lib: &Prelude, source: Arc<str>, run: bool) -> Result<Vec<u
         .next()
         .ok_or("no closed standard headers")?;
     let saved = Rc::try_unwrap(saved).map_err(|_| "shared standard headers during generation")?;
-    let first = Stored::save(&context, saved.first).ok_or("unsupported standard plans")?;
+    let first = Stored::save(&context, &saved.first).ok_or("unsupported standard plans")?;
     let external: Vec<_> = values.iter().map(|(_, s)| s).collect();
     // One owner graph preserves shared call targets across initializer cuts.
     let encode = |steps: &[delayed::Stage]| {

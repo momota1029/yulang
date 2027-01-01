@@ -140,7 +140,7 @@ impl Delayed {
                             .map(|(node, _)| Site::save(key, node))
                             .collect::<Option<_>>()?;
                         let added = r.changes.plans.reference_keys.borrow().len();
-                        let changes = Stored::save(key, r.changes)?;
+                        let changes = Stored::save(key, &r.changes)?;
                         *verified = r.references + added;
                         Some(Record {
                             prior,

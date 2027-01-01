@@ -1,5 +1,5 @@
-//! CheckedPrefix.Bundled.embedded_exact. The executable owns these
-//! bytes. They never come from the input file or the user's cache.
+//! CheckedPrefix.Bundled.embedded_exact. Only the compiler produces
+//! these bytes, at build time or from its own checked standard programs.
 use super::*;
 use graph::representations::image as dispatch;
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,9 @@ pub(super) use delayed::Delayed;
 pub(in super::super::super) use delayed::Pass;
 mod generate;
 mod sites;
+mod workers;
+pub(in super::super::super) use workers::ProgramImages;
+pub(super) use workers::Workers;
 
 use crate::effect::nominal::syntax::script::STANDARD_HEADERS as IMAGE;
 
@@ -52,10 +55,10 @@ struct Head {
 }
 
 impl Stored {
-    fn save(key: &Context, saved: Published) -> Option<Self> {
+    fn save(key: &Context, saved: &Published) -> Option<Self> {
         let headers = saved
             .headers
-            .into_iter()
+            .iter()
             .map(|h| {
                 Some(Head {
                     body: Site::save(key, &h.body)?,
@@ -63,7 +66,7 @@ impl Stored {
                     entry: h.entry,
                     initial: h.initial,
                     recursive: h.recursive,
-                    scheme: h.scheme,
+                    scheme: h.scheme.clone(),
                 })
             })
             .collect::<Option<_>>()?;
@@ -71,7 +74,7 @@ impl Stored {
             headers,
             plans: Plans::save(key, &saved.plans)?,
             live_calls: saved.live_calls,
-            waits: saved.waits,
+            waits: saved.waits.clone(),
         })
     }
 
@@ -104,6 +107,7 @@ pub(super) fn read(
     d: &Driver<'_>,
     owners: Owners,
     later: &mut Delayed,
+    workers: Option<&Workers>,
 ) -> Option<Saved> {
     if generate::recording() {
         generate::INPUT.replace(Some(owners));
@@ -111,10 +115,12 @@ pub(super) fn read(
         return None;
     }
     #[cfg(test)]
-    if let Some(bytes) = generate::test_image() {
-        return find(&bytes, key, d, &owners);
-    }
-    find(IMAGE, key, d, &owners)
+    let override_image = generate::test_image();
+    #[cfg(test)]
+    let bytes = override_image.as_deref().unwrap_or(IMAGE);
+    #[cfg(not(test))]
+    let bytes = IMAGE;
+    find(bytes, key, d, &owners).or_else(|| workers?.read(key, d, &owners))
 }
 
 fn find(bytes: &[u8], key: &Context, d: &Driver<'_>, owners: &Owners) -> Option<Saved> {
@@ -128,23 +134,28 @@ fn find(bytes: &[u8], key: &Context, d: &Driver<'_>, owners: &Owners) -> Option<
         let ((candidate, payload), next) =
             postcard::take_from_bytes::<(&[u8], &[u8])>(rest).ok()?;
         if candidate == wanted {
-            let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
-            let (mut first, steps): (Stored, Vec<delayed::Stage>) =
-                dispatch::decode(&external, payload, |b| postcard::from_bytes(b).ok())?;
-            let waits = std::mem::take(&mut first.waits);
-            return Some(Saved {
-                first: first.read(d, key, waits)?,
-                later: (!steps.is_empty()).then(|| {
-                    Rc::new(Replay {
-                        external: external.into_iter().map(Arc::downgrade).collect(),
-                        steps,
-                    })
-                }),
-            });
+            return decode(payload, key, d, owners);
         }
         rest = next;
     }
     None
+}
+
+fn decode(payload: &[u8], key: &Context, d: &Driver<'_>, owners: &Owners) -> Option<Saved> {
+    let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
+    let (mut first, steps): (Stored, Vec<delayed::Stage>) =
+        dispatch::decode(&external, payload, |b| postcard::from_bytes(b).ok())?;
+    let waits = std::mem::take(&mut first.waits);
+    Some(Saved {
+        local: std::cell::Cell::new(false),
+        first: first.read(d, key, waits)?,
+        later: (!steps.is_empty()).then(|| {
+            Rc::new(Replay {
+                external: external.into_iter().map(Arc::downgrade).collect(),
+                steps,
+            })
+        }),
+    })
 }
 
 #[cfg(test)]

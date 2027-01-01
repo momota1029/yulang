@@ -7,7 +7,7 @@ use std::cell::RefCell;
 #[cfg(not(target_family = "wasm"))]
 mod image;
 #[cfg(not(target_family = "wasm"))]
-pub(in super::super) use image::Pass;
+pub(in super::super) use image::{Pass, ProgramImages};
 
 // Native clients can alternate between two sets of standard imports.
 // Keep one successful context per set, most recent first. Conserve the
@@ -23,6 +23,9 @@ struct Saved {
     first: Published,
     #[cfg(not(target_family = "wasm"))]
     later: Option<Rc<image::Replay>>,
+    // Only a locally solved prefix needs exporting, at most once.
+    #[cfg(not(target_family = "wasm"))]
+    local: std::cell::Cell<bool>,
 }
 
 type Owners = Vec<(String, Arc<Scheme>)>;
@@ -68,6 +71,8 @@ pub(in super::super::super) struct ProgramPass {
     checked: Option<Rc<Saved>>,
     #[cfg(not(target_family = "wasm"))]
     delayed: image::Delayed,
+    #[cfg(not(target_family = "wasm"))]
+    workers: Option<image::Workers>,
 }
 
 impl ProgramPass {
@@ -76,6 +81,7 @@ impl ProgramPass {
         link: &Link,
         surface: &Surface,
         check_sites: bool,
+        #[cfg_attr(target_family = "wasm", allow(unused_variables))] check_only: bool,
     ) -> Option<Self> {
         #[cfg(test)]
         if tests::DISABLED.get() {
@@ -167,6 +173,8 @@ impl ProgramPass {
             checked: None,
             #[cfg(not(target_family = "wasm"))]
             delayed: image::Delayed::default(),
+            #[cfg(not(target_family = "wasm"))]
+            workers: check_only.then(|| image::Workers::new(d.lib)),
         })
     }
 
@@ -211,17 +219,28 @@ impl ProgramPass {
             tests::restored(&saved.first.headers);
             Some(saved.clone())
         });
-        if installed.is_some() {
-            self.checked = installed;
+        if let Some(saved) = installed {
+            #[cfg(not(target_family = "wasm"))]
+            if saved.local.get()
+                && let Some(workers) = &mut self.workers
+            {
+                workers.promote = Some(current);
+            }
+            self.checked = Some(saved);
             return d.infer_linked_rows(&entry, waits);
         }
 
         #[cfg(not(target_family = "wasm"))]
-        if let Some(saved) = image::read(&self.key, d, current, &mut self.delayed)
-            && saved
-                .first
-                .restore(d, &programs, waits.as_deref_mut())
-                .is_some()
+        if let Some(saved) = image::read(
+            &self.key,
+            d,
+            current,
+            &mut self.delayed,
+            self.workers.as_ref(),
+        ) && saved
+            .first
+            .restore(d, &programs, waits.as_deref_mut())
+            .is_some()
         {
             #[cfg(test)]
             image::restored(&saved.first.headers);
@@ -245,6 +264,8 @@ impl ProgramPass {
                             first,
                             #[cfg(not(target_family = "wasm"))]
                             later: None,
+                            #[cfg(not(target_family = "wasm"))]
+                            local: std::cell::Cell::new(true),
                         })
                     },
                 );
@@ -274,9 +295,15 @@ impl ProgramPass {
         if let Some(Self {
             key,
             checked: Some(saved),
+            #[cfg(not(target_family = "wasm"))]
+            workers,
             ..
         }) = pass
         {
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(workers) = workers {
+                workers.publish(&key, &saved);
+            }
             // Promote only after the entire client succeeded. Program IDs
             // control eviction only. Restore always compares the full key.
             RECENT.with_borrow_mut(|slots| {

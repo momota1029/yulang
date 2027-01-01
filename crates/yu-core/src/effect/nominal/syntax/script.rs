@@ -1528,7 +1528,7 @@ impl Prelude {
         // fixed for all the bodies checked by this driver.
         d.branches = control::Branches::start();
         let mut programs = (standard_check && !test && tests.is_none() && revision.is_none())
-            .then(|| rows::ProgramPass::begin(&d, scope, &surface, check_sites))
+            .then(|| rows::ProgramPass::begin(&d, scope, &surface, check_sites, check_only))
             .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,

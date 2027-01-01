@@ -81,6 +81,7 @@ pub(in super::super) struct LinkedWaits {
     not(target_family = "wasm"),
     derive(serde::Serialize, serde::Deserialize)
 )]
+#[derive(Clone)]
 struct Held<T> {
     recursive: bool,
     missing: Option<T>,
@@ -90,7 +91,7 @@ struct Held<T> {
 // Header positions are meaningful only after Checked::matches has
 // verified the complete group. Never retain an old Definition or
 // interpret a missing target outside the group as no dependency.
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(
     not(target_family = "wasm"),
     derive(serde::Serialize, serde::Deserialize)

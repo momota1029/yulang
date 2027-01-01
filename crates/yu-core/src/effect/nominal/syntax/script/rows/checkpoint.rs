@@ -7,7 +7,7 @@ use editor::Members;
 
 mod bundled;
 #[cfg(not(target_family = "wasm"))]
-pub(super) use bundled::Pass;
+pub(super) use bundled::{Pass, ProgramImages};
 pub(in super::super) use bundled::ProgramPass;
 mod programs;
 mod providers;
