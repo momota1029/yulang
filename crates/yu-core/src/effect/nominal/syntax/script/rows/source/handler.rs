@@ -1611,17 +1611,17 @@ fn solve_in(
             }
             break;
         }
+        let cut = graph::ReceiverCut::default();
         if reads.is_empty()
             && positions.is_empty()
             && g.pending_infix.is_empty()
-            && let Some(fields) = fields::wave(d, g, &dots, schedule)
+            && let Some(fields) = fields::wave(d, g, &dots, schedule, &cut)
         {
             for (dot, field) in dots.iter().zip(fields) {
-                field.connect(d, g, dot, false)?;
+                field.connect(d, g, dot)?;
             }
             break;
         }
-        let cut = graph::ReceiverCut::default();
         if positions.is_empty() && g.pending_infix.is_empty() {
             // Resolve only a whole wave. An earlier projection in a
             // mixed wave can change what a later one sees.
