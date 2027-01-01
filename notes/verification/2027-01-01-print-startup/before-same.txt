@@ -1,0 +1,8 @@
+    67.48%  before     [.] miniz_oxide::inflate::core::init_tree
+    14.46%  kpsewhich  [.] hash_insert_normalized
+     1.97%  before     [.] miniz_oxide::inflate::core::decompress_fast
+     0.81%  before     [.] <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::Instruction> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+     0.75%  before     [.] miniz_oxide::inflate::core::decompress_with_limit
+     0.61%  kpsewhich  [.] read_line
+     0.54%  before     [.] <yu_core::recursive::branch::Program>::group_selections::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+     0.48%  before     [.] <yu_core::recursive::branch::Program>::from_print_image

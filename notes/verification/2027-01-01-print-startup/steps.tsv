@@ -1,0 +1,31 @@
+line	calls	steps_including_children	steps_here	definition
+6488	1	313246	1672	our grid_output
+3378	1	279839	275	my math_parts
+495	56	139545	5350	my token
+2812	1	114586	222	my open_child
+2566	1	114308	1216	my open_element
+1853	5	112652	270	my finish
+2297	1	87929	151	my reduce_frame
+1898	5	78606	530	my finish_annotation
+980	10	64083	170	my wide_arrow
+956	10	55427	510	my tex_arrow
+2288	1	45227	37	my reduce_rule
+2316	1	42490	186	my reduce_cell
+2250	1	34114	218	my add_child
+2112	1	33056	247	my open_tag
+1306	2	31636	162	my tex_relation
+1938	5	30115	495	my finish_atom
+1448	10	27816	916	my fence_box
+848	55	25970	4675	my assemble
+914	35	25047	280	my stretch
+2163	1	23571	269	my add_script_or_atom
+403	56	22348	1662	my roman_kern
+2514	1	21666	51	my numeric_reference
+353	56	19208	17864	my roman_steps
+490	57	18587	404	my stock_kern
+5871	1	17953	158	my article
+282	156	17718	156	my glyph
+225	132	16764	7260	my measured_text
+434	58	16695	15071	my sans_steps
+2459	1	16565	23	my reference_box
+173	900	15560	15488	my signed size n

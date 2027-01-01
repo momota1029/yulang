@@ -1,0 +1,33 @@
+stage_ns options 118721
+stage_ns prelude 1337566
+stage_ns restore 7581
+stage_ns parse 327099
+stage_ns link 15809397
+stage_ns literals 8588
+stage_ns load 1892241
+stage_ns headers 158381
+stage_ns roles 6090037
+stage_ns declarations 70049658
+stage_ns statements 1161926350
+stage_ns group 117042713
+stage_ns methods 1070591
+stage_ns layouts 2425819
+stage_ns assembly 744
+stage_ns code 49444016
+scope_ns rows 207394276 27
+scope_ns component 196941196 877
+scope_ns align 52939803 1245
+scope_ns joins 20630478 597
+scope_ns width 6999121 1245
+scope_ns values 18262138 1131
+scope_ns dictionaries 1094484 1312
+scope_ns route 10460851 1286
+scope_ns demands 4456096 92
+scope_ns bodies 1126746646 23077
+count steps 315084 events 222919
+stage_ns body 1562725982
+stage_ns compiled 1578970160
+stage_ns fonts 137564311
+stage_ns execute 27184844
+stage_ns pdf 7570702
+stage_ns cleanup 6899888

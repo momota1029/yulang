@@ -1,0 +1,8 @@
+    44.44%  kpsewhich  [.] hash_insert_normalized
+     4.82%  after      [.] miniz_oxide::inflate::core::decompress_fast
+     3.56%  after      [.] <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::Instruction> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+     2.94%  kpsewhich  [.] read_line
+     2.52%  after      [.] <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::vm::Step> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+     2.10%  after      [.] <yu_core::recursive::branch::Program>::group_selections::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+     1.89%  after      [.] core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+     1.47%  after      [.] <yu_core::recursive::branch::image::Image>::link

@@ -1,0 +1,100 @@
+--- a/lib/std/yumark/typeset.yu
++++ b/lib/std/yumark/typeset.yu
+@@ -495 +495 @@
+-my token(f: metrics, level, tag: str, s: str) =
++my draw_token(f: metrics, level, tag: str, s: str) =
+@@ -583,0 +584,13 @@
++// Every token in a formula uses the same metrics. Keep one copy of
++// the glyph and kerning code, drawing each occurrence in request order.
++my act token_job:
++    our shape: (int,str,str) -> (int,int,int,int,int)
++my token(level: int, tag: str, s: str) =
++    my (id,w,u,d,slot) = token_job::shape (level,tag,s)
++    box {id:id,width:w,up:u,down:d,slot:slot}
++my compose_tokens(a: [token_job] _, f: metrics) = catch a:
++    token_job::shape (level,tag,s), k ->
++        my b = draw_token f level tag s
++        compose_tokens(k (b.id,b.width,b.up,b.down,b.slot), f)
++    v -> v
++
+@@ -963,2 +976,2 @@
+-    my bar = token f 0 "mo" "−"
+-    my head = token f 0 "mo" mark
++    my bar = token 0 "mo" "−"
++    my head = token 0 "mo" mark
+@@ -1263 +1276 @@
+-    my b = token f level "mo" s
++    my b = token level "mo" s
+@@ -1277 +1290 @@
+-    my b = token f level "mo" s
++    my b = token level "mo" s
+@@ -1301,2 +1314,2 @@
+-    my colon = recenter(metric f size 0, token f level "mo" ":")
+-    my equal = token f level "mo" "="
++    my colon = recenter(metric f size 0, token level "mo" ":")
++    my equal = token level "mo" "="
+@@ -1319 +1332 @@
+-    else: token f level tag s
++    else: token level tag s
+@@ -2045 +2058 @@
+-    else if f.tex and tex_word text: token f level "mn" text
++    else if f.tex and tex_word text: token level "mn" text
+@@ -2059 +2072 @@
+-    if f.tex and tex_word text: token f level "mn" text
++    if f.tex and tex_word text: token level "mn" text
+@@ -2064 +2077 @@
+-            my part = token f level "mn" word
++            my part = token level "mn" word
+@@ -2099 +2112 @@
+-        my dot = token f level "mo" "."
++        my dot = token level "mo" "."
+@@ -2102 +2115 @@
+-    else if f.alphabet == "stock-sans": token f level tag text
++    else if f.alphabet == "stock-sans": token level tag text
+@@ -2111 +2124 @@
+-        if entry == "": token f level tag text else: variable_box (em_at f level) entry lua
++        if entry == "": token level tag text else: variable_box (em_at f level) entry lua
+@@ -2143 +2156 @@
+-        else: token f level tag text
++        else: token level tag text
+@@ -2395 +2408 @@
+-    if entry == "": token f level "mi" text
++    if entry == "": token level "mi" text
+@@ -2480 +2493 @@
+-                my sub = token f smaller "mn" $digits
++                my sub = token smaller "mn" $digits
+@@ -2493 +2506 @@
+-                if not upright or text == "": token f level "mo": if c == "*": "∗" else: "−"
++                if not upright or text == "": token level "mo": if c == "*": "∗" else: "−"
+@@ -2496,2 +2509,2 @@
+-            else if c == "∗": token f level "mo" "∗"
+-            else if latin: token f level (if upright: "mn" else: "mi") c
++            else if c == "∗": token level "mo" "∗"
++            else if latin: token level (if upright: "mn" else: "mi") c
+@@ -2524,2 +2537,2 @@
+-        my left = token f level "mn" "("
+-        my right = token f level "mn" ")"
++        my left = token level "mn" "("
++        my right = token level "mn" ")"
+@@ -2560 +2573 @@
+-        my sample = token f 2 "mn" ("p." + $digits)
++        my sample = token 2 "mn" ("p." + $digits)
+@@ -2685 +2698 @@
+-            my arrow = if f.tex: tex_relation f level "mo" text else: token f level "mo" text
++            my arrow = if f.tex: tex_relation f level "mo" text else: token level "mo" text
+@@ -2695 +2708 @@
+-            my glyph = token f level "mo" ":"
++            my glyph = token level "mo" ":"
+@@ -2703 +2716 @@
+-            my b = token f level "mo" text
++            my b = token level "mo" text
+@@ -2714 +2727 @@
+-            my b = token f level "upright" text
++            my b = token level "upright" text
+@@ -3378 +3391 @@
+-my math_parts(f: metrics, level, m: math, wrap, height) =
++my scan_math(f: metrics, level, m: math, wrap, height) =
+@@ -3712,0 +3726,3 @@
++my math_parts(f: metrics, level, m: math, wrap, height) =
++    compose_tokens(scan_math f level m wrap height, f)
++

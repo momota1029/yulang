@@ -1,0 +1,8 @@
+    10.19%  kpsewhich  [.] hash_insert_normalized
+     7.39%  after      [.] miniz_oxide::deflate::core::compress_inner
+     2.27%  after      [.] <yu_core::effect::nominal::syntax::script::expression::Chains>::get
+     1.94%  after      [.] __memmove_avx_unaligned_erms
+     1.89%  after      [.] <yu_core::effect::nominal::syntax::script::Driver>::apply
+     1.73%  after      [.] _mi_page_malloc_zero
+     1.51%  after      [.] <yu_core::effect::nominal::syntax::script::Driver>::emit_expression
+     1.08%  after      [.] mi_free

@@ -1,0 +1,8 @@
+    19.45%  before     [.] <miniz_oxide::deflate::core::HuffmanOxide>::optimize_table
+     7.99%  before     [.] miniz_oxide::deflate::core::compress_inner
+     7.95%  kpsewhich  [.] hash_insert_normalized
+     5.68%  before     [.] __memset_avx2_unaligned_erms
+     2.48%  before     [.] __memmove_avx_unaligned_erms
+     1.31%  before     [.] <yu_core::effect::nominal::syntax::script::Driver>::apply
+     1.24%  before     [.] miniz_oxide::deflate::core::flush_block
+     1.14%  before     [.] <yu_core::effect::nominal::syntax::script::expression::Chains>::get
