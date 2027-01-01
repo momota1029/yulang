@@ -44,16 +44,17 @@ impl Series {
         if count < MIN_STEPS {
             return None;
         }
-        let base = self.matrix(initial.len());
-        if let Some(out) = base
-            .as_ref()
-            .and_then(|m| self.checked_power(m, initial, count))
-            .or_else(|| self.orbit(initial, count))
-        {
+        // Probe up to nine steps for a short translated period. If the
+        // endpoint checks pass, no matrix needs to be formed or squared.
+        if let Some(out) = self.orbit(initial, count) {
+            return Some(Batch::Checked(out));
+        }
+        let base = self.matrix(initial.len())?;
+        if let Some(out) = self.checked_power(&base, initial, count) {
             return Some(Batch::Checked(out));
         }
         if allow_wide {
-            return Self::wide_power(&base?, initial, count).map(Batch::Wide);
+            return Self::wide_power(&base, initial, count).map(Batch::Wide);
         }
         None
     }
