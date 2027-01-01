@@ -23,6 +23,7 @@ pub const LEGEND: &[&str] = &[
     "enumMember",
     "event",
     "escape",
+    "sigil",
 ];
 
 pub fn query(
@@ -196,7 +197,7 @@ pub fn semantic_tokens(file: &File, lines: &Lines<'_>) -> Value {
     // current token, even for long strings with many escapes on one line.
     let mut byte = 0;
     let mut at = Position::default();
-    for token in &file.tokens {
+    for token in file.tokens.iter().flat_map(|t| t.paint()) {
         let Some(kind) = LEGEND.iter().position(|&k| k == token.kind) else {
             continue;
         };
@@ -257,5 +258,38 @@ fn semantic_colors_keep_utf16_columns_and_declaration_bits() {
         file.tokens
             .iter()
             .any(|t| t.kind == "typeParameter" && t.declaration)
+    );
+}
+
+#[test]
+fn sigils_and_names_have_separate_utf16_positions() {
+    let source = "my $合計 = 1\nsay (\"🦋\", &合計, $合計)";
+    let lib = yu_core::effect::nominal::syntax::Prelude::standard().unwrap();
+    let index = lib.analyze("main.yu".as_ref(), source.into(), Some(&Default::default()));
+    let result = semantic_tokens(&index.files[0], &Lines::new(source));
+    let mut pos = Position::default();
+    let mut pieces = Vec::new();
+    for item in result["data"].as_array().unwrap().chunks_exact(5) {
+        let word = |i: usize| item[i].as_u64().unwrap() as u32;
+        if word(0) != 0 {
+            pos.character = 0;
+        }
+        pos.line += word(0);
+        pos.character += word(1);
+        let kind = LEGEND[word(3) as usize];
+        if matches!(kind, "sigil" | "variable") {
+            pieces.push((pos.line, pos.character, word(2), kind, word(4)));
+        }
+    }
+    assert_eq!(
+        pieces,
+        [
+            (0, 3, 1, "sigil", 0),
+            (0, 4, 2, "variable", 1),
+            (1, 11, 1, "sigil", 0),
+            (1, 12, 2, "variable", 0),
+            (1, 16, 1, "sigil", 0),
+            (1, 17, 2, "variable", 0),
+        ]
     );
 }

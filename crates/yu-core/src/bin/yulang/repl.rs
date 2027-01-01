@@ -157,8 +157,9 @@ impl Highlighter for InputColors {
         };
         let mut painted = String::new();
         let mut cursor = 0;
-        for t in lib.editor_fragment(line) {
+        for t in lib.editor_fragment(line).flat_map(|t| t.paint()) {
             let color = match t.kind {
+                "sigil" => "96",
                 "keyword" | "operator" => "95",
                 "function" | "method" => "32",
                 "type" | "enum" | "enumMember" | "regexp" => "36",

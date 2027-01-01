@@ -111,3 +111,50 @@ say (f 42)"#,
     assert!(colors(&a, "other").is_empty());
     assert!(a.files[0].tokens.iter().all(|t| t.symbol.is_none()));
 }
+
+#[test]
+fn reference_prefixes_split_only_when_painted() {
+    let a = analyze(
+        r#"struct box 'a {value: 'a}
+my $合計 = 0
+&合計 = $合計 + 1
+say "$literal &literal" // $comment
+"#,
+    );
+    let file = &a.files[0];
+    let names: Vec<_> = file.tokens.iter().filter(|t| t.sigil).collect();
+    assert_eq!(names.len(), 3);
+    for (name, prefix) in names.iter().zip(["$", "&", "$"]) {
+        let pieces: Vec<_> = name.paint().collect();
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[0].kind, "sigil");
+        assert_eq!(&file.text[pieces[0].range.clone()], prefix);
+        assert!(!pieces[0].declaration);
+        assert_eq!(&file.text[pieces[1].range.clone()], "合計");
+        assert_eq!(pieces[1].kind, name.kind);
+        assert_eq!(pieces[1].declaration, name.declaration);
+        for offset in [name.range.start, name.range.start + 1] {
+            assert_eq!(file.token_at(offset).unwrap().range, name.range);
+        }
+    }
+    assert!(names[0].declaration);
+    assert_eq!(colors(&a, "'a"), ["typeParameter"; 2]);
+}
+
+#[test]
+fn operators_and_documented_examples_are_not_reference_prefixes() {
+    let a = analyze("infix (&) 5.0.0 5.0.1 = f\na &b");
+    assert_eq!(colors(&a, "&"), ["operator"; 2]);
+    assert!(!a.files[0].tokens.iter().any(|t| t.sigil));
+    for text in ["-- \\say($total)", "---\n\\say(&value)\n---"] {
+        let a = analyze(text);
+        assert!(!a.files[0].tokens.is_empty());
+        assert!(
+            a.files[0]
+                .tokens
+                .iter()
+                .flat_map(|t| t.paint())
+                .all(|t| t.kind == "comment")
+        );
+    }
+}

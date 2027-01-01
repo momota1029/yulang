@@ -127,7 +127,8 @@ impl Preview {
         let mut unit = 0;
         let spans = lib
             .editor_tokens(text.into())
-            .into_iter()
+            .iter()
+            .flat_map(|t| t.paint())
             .map(|t| {
                 let start = unit + text[byte..t.range.start].encode_utf16().count();
                 unit = start + text[t.range.clone()].encode_utf16().count();

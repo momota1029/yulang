@@ -15,6 +15,7 @@ const assets = {
     "./paper-draft.js": "text/javascript", "yumark-editor-LICENSE.txt": "text/plain",
     "./yumark_editor_wasm.js": "text/javascript", "yumark_editor_wasm_bg.wasm": "application/wasm",
     "./paper-edit.js": "text/javascript", "./paper.js": "text/javascript", "preview.js": "text/javascript",
+    "./colors.js": "text/javascript",
     "./display.js": "text/javascript", "./archive.js": "text/javascript", "./inspect.js": "text/javascript",
     "./yumark_preview.js": "text/javascript", "./worker.js": "text/javascript",
     "HaranoAjiMincho-Regular.otf": "font/otf", "HaranoAjiGothic-Medium.otf": "font/otf",

@@ -126,6 +126,7 @@ impl Analysis {
                         kind,
                         declaration: symbol.is_some(),
                         symbol,
+                        sigil: false,
                     });
                 }
             }

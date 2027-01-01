@@ -99,6 +99,25 @@ try {
     assert.equal((await src.boundingBox()).width, width);
     // Inspect a partial member inside a real command in the parent document.
     const before = await src.inputValue();
+    // Inspect the first mirror update in the same task as the input.
+    // A fenced example is local code. Math in prose has no reference sigils.
+    const sample = before + "\n\n$x$\n\n```yuami\nmy $合計 = 1\n&合計 = $合計 + 1\n```\n";
+    const instant = await src.evaluate(async (input, text) => {
+        const mirror = input.ownerDocument.getElementById("mirror");
+        const painted = new Promise(resolve => {
+            const watch = new MutationObserver(() => {
+                watch.disconnect();
+                resolve([mirror.textContent, ...Array.from(mirror.querySelectorAll(".sigil"), s => s.textContent)]);
+            });
+            watch.observe(mirror, {childList:true});
+        });
+        input.value = text;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        return painted;
+    }, sample);
+    assert.deepEqual(instant, [sample+"\n", "$", "&", "$"]);
+    await preview.locator("#mirror .regexp").filter({hasText:"x"}).first().waitFor();
+    assert.deepEqual(await preview.locator("#mirror .sigil").allTextContents(), ["$", "&", "$"]);
     const partial = before + '\n\n和🦋\\bib("check".tr';
     await src.fill(partial + ")");
     await src.evaluate((e,at) => e.setSelectionRange(at,at), partial.length);

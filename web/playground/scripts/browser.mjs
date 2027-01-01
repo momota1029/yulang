@@ -356,6 +356,26 @@ go(3, \() -> 7)`);
     assert.deepEqual(await editor.locator(".tok-property").allTextContents(), ["name","name"]);
     const ink = node => node.first().evaluate(e => getComputedStyle(e).color);
     assert.notEqual(await ink(editor.locator(".tok-method")), await ink(editor.locator(".tok-property")));
+    // Observe the very next frame, before the debounced worker request.
+    const refs = '// 和文 🦋\nmy $合計 = 1\n&合計 = $合計 + 1\nsay "$literal"';
+    const first = await source.evaluate(async (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const layer = document.querySelector("#editor-highlight-content");
+        return [layer.hasAttribute("data-analyzed"), layer.textContent,
+            ...Array.from(layer.querySelectorAll(".tok-sigil"), n => n.textContent)];
+    }, refs);
+    assert.deepEqual(first, [false, refs, "$", "&", "$"]);
+    await editor.waitFor();
+    assert.equal(await editor.textContent(), refs);
+    assert.deepEqual(await editor.locator(".tok-sigil").allTextContents(), ["$", "&", "$"]);
+    const accent = await ink(editor.locator(".tok-sigil"));
+    assert.notEqual(accent, await ink(editor.locator(".tok-variable")));
+    assert.notEqual(accent, await ink(editor.locator(".tok-operator")));
+    await source.evaluate((e,at) => e.setSelectionRange(at,at), refs.lastIndexOf("$合計")+1);
+    await source.press("F12");
+    assert.equal(await source.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)), "$合計");
     const snippet = "// 和文 🦋\nmy increment(n: int) = n + 1\nsay (increment 2)";
     await source.fill(snippet);
     await editor.waitFor();

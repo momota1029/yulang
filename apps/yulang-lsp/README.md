@@ -65,6 +65,8 @@ cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/synta
   例えば `\conte(` の名前の末尾から `contents` を選ぶと `\contents(` に変わる。
   閉じ括弧が欠けている診断は `)` を入力するまで残る。
   `semanticTokens/full` は宣言、引数、関数、型、名前空間、ラベルなどを区別する。
+  `$count` や `&count` では先頭の一文字に `sigil`、後続の名前に元の種類と宣言の情報を返す。
+  ホバーと定義への移動では記号を含む名前全体を扱う。色はクライアントのテーマによる。
 
 現在の単体解析は file URI ごとに一つの原稿を入口とし、依存先はディスクから読む。
 入力途中には構文木から得られた情報だけを表示できる場合がある。

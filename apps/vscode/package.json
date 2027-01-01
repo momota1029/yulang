@@ -15,11 +15,13 @@
   "contributes": {
     "languages": [{ "id": "yulang-yumark", "aliases": ["Yuami and Yumark", "Yuami", "Yumark", "Yulang"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
     "semanticTokenTypes": [
+      { "id": "sigil", "superType": "decorator", "description": "Reference prefix $ or &" },
       { "id": "escape", "superType": "string", "description": "String escape or interpolation format" }
     ],
     "semanticTokenScopes": [{
       "language": "yulang-yumark",
       "scopes": {
+        "sigil": ["punctuation.definition.variable", "entity.name.tag"],
         "escape": ["constant.character.escape"],
         "event": ["support.function", "entity.name.function"],
         "method": ["entity.name.function.member", "entity.name.function"],

@@ -1,41 +1,51 @@
-// Immediate fallback while the worker analyzes the current revision.
-// Indices here are UTF-16 offsets.
-const keywords = new Set(
-    ("my our pub act struct enum type case if else for in use catch sub do " +
-        "role impl with mod return guard last next rule error and or not true false")
-        .split(" "),
-);
-const types = new Set("str bool float rat frac int any never list opt".split(" "));
-const token = /\/\/[^\n]*|"(?:[^"\\]|\\[\s\S])*"?|'?[\p{L}_][\p{L}\p{M}\p{N}_]*|\d+(?:\.\d+)?|->|::|[+*/=<>!&|$:\\-]/gu;
+type Span = {start:number; end:number};
+export type Color = [number,number,string];
 
-function color(text: string, prev: string, next: string) {
-    if (text.startsWith("//")) return "comment";
-    if (text.startsWith('"')) return "string";
-    if (text.startsWith("'")) return "typeParameter";
-    const call = next === "(" || next === ":";
-    if (prev === "." && /^[\p{L}_]/u.test(text)) return call ? "method" : "property";
-    if (keywords.has(text)) return "keyword";
-    if (types.has(text)) return "type";
-    if (/^\d/.test(text)) return "number";
-    if (text === ":") return "colon";
-    if (/^[\p{L}_]/u.test(text)) return call ? "function" : undefined;
-    return "operator";
+// Keep the worker's full identifier range for selection and definition jumps.
+export function colors(tokens:{range:Span; kind:string; sigil?:boolean}[]) {
+    const spans:Color[] = [];
+    for (const {range:{start,end}, kind, sigil} of tokens) {
+        if (sigil) spans.push([start,start+1,"sigil"]);
+        spans.push([sigil ? start+1 : start,end,kind]);
+    }
+    return spans;
 }
 
-export function highlight(target: HTMLElement, source: string): void {
+// Both lists follow source order. Paint the intervening uncolored text
+// too, since a stray delimiter can be the only error on a line.
+export function highlight(source:string, spans:Color[], problems:{range:Span}[] = []) {
     const fragment = document.createDocumentFragment();
-    let cursor = 0;
-    for (const match of source.matchAll(token)) {
-        const start = match.index!;
-        const kind = color(match[0], source[start - 1], source[start + match[0].length]);
-        if (!kind) continue;
-        fragment.append(source.slice(cursor, start));
-        const span = document.createElement("span");
-        span.className = "tok tok-" + kind;
-        span.textContent = match[0];
-        fragment.append(span);
-        cursor = start + match[0].length;
+    let cursor = 0, next = 0, issueEnd = 0;
+    function span(end:number, classes:string) {
+        const item = document.createElement("span");
+        item.className = classes;
+        item.dataset.start = String(cursor);
+        item.textContent = source.slice(cursor,end);
+        fragment.append(item);
     }
-    fragment.append(source.slice(cursor), source.endsWith("\n") ? " " : "");
-    target.replaceChildren(fragment);
+    function append(end:number, kind?:string) {
+        while (cursor < end) {
+            while (next < problems.length && problems[next].range.start <= cursor) {
+                const r = problems[next++].range;
+                if (r.end === cursor) span(cursor,"missing");
+                issueEnd = Math.max(issueEnd,r.end);
+            }
+            const issue = cursor < issueEnd;
+            const stop = Math.min(end, problems[next]?.range.start ?? end, issue ? issueEnd : end);
+            if (kind || issue) {
+                span(stop,"tok" + (kind ? " tok-"+kind : "") + (issue ? " issue" : ""));
+            } else {
+                fragment.append(source.slice(cursor,stop));
+            }
+            cursor = stop;
+        }
+    }
+    for (const [start, end, kind] of spans) {
+        append(start);
+        append(end,kind);
+    }
+    append(source.length);
+    if (next < problems.length) span(cursor,"missing");
+    if (source.endsWith("\n")) fragment.append(" ");
+    return fragment;
 }

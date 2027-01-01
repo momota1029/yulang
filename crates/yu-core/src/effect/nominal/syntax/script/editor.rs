@@ -78,6 +78,29 @@ pub struct Token {
     pub kind: &'static str,
     pub declaration: bool,
     pub symbol: Option<usize>,
+    /// A reference prefix occupies one ASCII byte and one UTF-16 unit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sigil: bool,
+}
+
+impl Token {
+    /// Split only for display. Navigation, scope lookup and diagnostics
+    /// continue to address the entire identifier, including its prefix.
+    pub fn paint(&self) -> impl Iterator<Item = Self> + use<> {
+        let mut name = self.clone();
+        let prefix = self.sigil.then(|| {
+            name.sigil = false;
+            name.range.start += 1;
+            Self {
+                range: self.range.start..name.range.start,
+                kind: "sigil",
+                declaration: false,
+                symbol: None,
+                sigil: false,
+            }
+        });
+        prefix.into_iter().chain(std::iter::once(name))
+    }
 }
 
 #[derive(Clone, Serialize)]

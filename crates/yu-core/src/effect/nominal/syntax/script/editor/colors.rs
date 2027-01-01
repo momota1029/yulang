@@ -120,6 +120,10 @@ pub(super) fn tokens(
             kind,
             declaration: declaration.is_some(),
             symbol: symbol.map(|i| first + i),
+            sigil: kind != "comment"
+                && t.kind() == K::SigilIdentifier
+                && t.text().starts_with(['$', '&'])
+                && t.text().len() > 1,
         });
     }
     (out, headings)

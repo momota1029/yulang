@@ -1,5 +1,4 @@
 import { commandHighlight } from "./assist";
-import { highlight } from "./highlight";
 import type { Reply } from "./repl-worker";
 
 const labels = {
@@ -154,8 +153,7 @@ export function setupOutput(source: HTMLTextAreaElement) {
         if (code) {
             const command = document.createElement("pre");
             command.className = "repl-command";
-            if (tokens) command.append(commandHighlight(code.trimEnd(), tokens));
-            else highlight(command, code.trimEnd());
+            command.append(commandHighlight(code.trimEnd(), tokens));
             entry.append(command);
         }
         if (text) {

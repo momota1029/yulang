@@ -40,6 +40,7 @@
   --tok-colon: #993053;
   --tok-property: #23599c;
   --tok-event: #a4420e;
+  --tok-sigil: #a13784;
   --tok-pattern: #5d4b8f;
 
   color: var(--text);
@@ -90,6 +91,7 @@
   --tok-colon: #d18b9e;
   --tok-property: #91baff;
   --tok-event: #ffa26d;
+  --tok-sigil: #f4a4db;
   --tok-pattern: #d8a878;
   --tok-delimiter: #92969f;
 
@@ -212,6 +214,10 @@
 
 .tok-operator {
   color: var(--tok-operator);
+}
+
+.tok-sigil {
+  color: var(--tok-sigil);
 }
 
 .tok-delimiter {

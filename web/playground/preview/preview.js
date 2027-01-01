@@ -28,9 +28,10 @@ async function loadEditor() {
 }
 
 let initial = prepare();
-const [{ draw, remember, region }, { archive, filenames }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { paperSurface }, editor] = await Promise.all([
+const [{ draw, remember, region }, { archive, filenames }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { paperSurface }, { draft }, editor] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
-    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")), loadEditor(),
+    import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")),
+    import(asset("./colors.js")), loadEditor(),
 ]).catch(error => {
     initial.owner?.terminate();
     throw error;
@@ -76,7 +77,7 @@ function position() {
 
 // Display the new text immediately. Color just the active manuscript
 // after a pause, once the worker has handled the pending layout.
-let colorTimer;
+let colorTimer, lastColors;
 function requestColors() {
     clearTimeout(colorTimer);
     colorTimer = setTimeout(() => {
@@ -87,8 +88,13 @@ function requestColors() {
 }
 
 function highlight(spans) {
-    if (!spans) requestColors();
     const value = source.value;
+    if (!spans) {
+        requestColors();
+        if (file.endsWith(".yu")) spans = draft(value, lastColors);
+    } else if (file.endsWith(".yu")) {
+        lastColors = {source: value, spans};
+    }
     const result = document.createDocumentFragment();
     let end = 0;
     for (const [start, stop, kind] of spans ?? []) {
@@ -111,6 +117,7 @@ function select(name) {
     names.hide();
     if (file) positions.set(file, [source.selectionStart, source.selectionEnd, source.scrollTop]);
     file = name;
+    lastColors = undefined;
     for (const [key, tab] of tabs) tab.setAttribute("aria-pressed", String(key === file));
     $("filename").textContent = $("filename").title = name;
     revealFile();

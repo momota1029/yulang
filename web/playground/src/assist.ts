@@ -1,7 +1,10 @@
+import { colors, highlight, type Color } from "./highlight";
+import { draft } from "../preview/colors.js";
+
 // Offsets in the shared analysis are UTF-8 bytes. Convert each revision
 // once before touching DOM selections or slicing JavaScript strings.
 type Span = {start:number; end:number};
-type Token = {kind:string; range:Span; symbol:number|null; declaration:boolean; selected?:string};
+type Token = {kind:string; range:Span; symbol:number|null; declaration:boolean; sigil?:boolean; selected?:string};
 export type Member = {name:string; ty:string};
 type Binding = {name:string; ty:string|null; kind:string; scope:Span; range:Span};
 type Problem = {range:Span; message:string};
@@ -30,49 +33,11 @@ function coordinates(text:string, result:Analysis) {
     for (const s of result.symbols) { convert(s.range); convert(s.scope); }
 }
 
-// Both lists follow source order. Paint the intervening uncolored text
-// too, since a stray delimiter can be the only error on a line.
-function highlight(source:string, file:Analysis["files"][number]) {
-    const fragment = document.createDocumentFragment();
-    let cursor = 0, next = 0, issueEnd = 0;
-    function span(end:number, classes:string) {
-        const item = document.createElement("span");
-        item.className = classes;
-        item.dataset.start = String(cursor);
-        item.textContent = source.slice(cursor,end);
-        fragment.append(item);
-    }
-    function append(end:number, kind?:string) {
-        while (cursor < end) {
-            while (next < file.problems.length && file.problems[next].range.start <= cursor) {
-                const r = file.problems[next++].range;
-                if (r.end === cursor) span(cursor,"missing");
-                issueEnd = Math.max(issueEnd,r.end);
-            }
-            const issue = cursor < issueEnd;
-            const stop = Math.min(end, file.problems[next]?.range.start ?? end, issue ? issueEnd : end);
-            if (kind || issue) {
-                span(stop,"tok" + (kind ? " tok-"+kind : "") + (issue ? " issue" : ""));
-            } else {
-                fragment.append(source.slice(cursor,stop));
-            }
-            cursor = stop;
-        }
-    }
-    for (const token of file.tokens) {
-        append(token.range.start);
-        append(token.range.end,token.kind);
-    }
-    append(source.length);
-    if (next < file.problems.length) span(cursor,"missing");
-    if (source.endsWith("\n")) fragment.append(" ");
-    return fragment;
-}
-
-export function commandHighlight(source:string, tokens:Token[]) {
+export function commandHighlight(source:string, tokens?:Token[]) {
+    if (!tokens) return highlight(source, draft(source));
     const convert = offsets(source);
     for (const t of tokens) convert(t.range);
-    return highlight(source, {tokens, problems:[]});
+    return highlight(source, colors(tokens));
 }
 
 export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:()=>void,
@@ -80,6 +45,7 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
     const status = document.querySelector<HTMLButtonElement>("#inspection")!;
     const list = document.querySelector<HTMLElement>("#suggestions")!;
     let revision = 0, timer = 0, current:Analysis|undefined;
+    let last:{source:string; spans:Color[]}|undefined;
     let pending: string|undefined;
     let memberRequest:{start:number;offset:number;end:number}|undefined;
     let selected = 0, problem = -1;
@@ -197,7 +163,8 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
     });
     return {
         select,
-        change() {
+        change(newFile = false) {
+            if (newFile) last = undefined;
             current = undefined;
             problem = -1;
             hide();
@@ -208,10 +175,13 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
             timer = window.setTimeout(()=>request(id),150);
         },
         render() {
-            if (!current) return false;
-            target.replaceChildren(highlight(input.value,current.files[0]));
-            target.dataset.analyzed = String(revision);
-            return true;
+            const source = input.value;
+            if (current && last) {
+                target.replaceChildren(highlight(source,last.spans,current.files[0].problems));
+                target.dataset.analyzed = String(revision);
+            } else {
+                target.replaceChildren(highlight(source,draft(source,last)));
+            }
         },
         members(id:number, byteStart:number, names:(string|Member)[]) {
             if (id !== revision || !memberRequest) return;
@@ -227,6 +197,7 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
             if (revision !== id) return;
             coordinates(input.value,result);
             current = result;
+            last = {source:input.value, spans:colors(result.files[0].tokens)};
             this.render();
             sync();
             update();

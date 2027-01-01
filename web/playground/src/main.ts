@@ -1,6 +1,5 @@
 import { examples, type Category, type CategoryFilter } from "./examples";
 import { assistance, type Analysis, type Member } from "./assist";
-import { highlight } from "./highlight";
 import { setupOutput } from "./repl";
 import { renderDiagnosticSourceFrame, renderRelatedDiagnostics } from "./diagnostic";
 import type { Response } from "./response";
@@ -548,7 +547,7 @@ function loadExample(index: number): void {
     const draft = drafts.get(index);
     sourceInput.value = draft ?? examples[index].source;
     outputTabs.sourceChanged();
-    assist.change();
+    assist.change(true);
     editorSurface.scrollTop = 0;
     editorSurface.scrollLeft = 0;
     keepSourceScrollAtOrigin();
@@ -629,7 +628,7 @@ function scheduleRenderColor(): void {
 }
 
 function renderColor(): void {
-    if (!assist.render()) highlight(editorHighlightContent, sourceInput.value);
+    assist.render();
     syncEditorLayout();
 }
 
