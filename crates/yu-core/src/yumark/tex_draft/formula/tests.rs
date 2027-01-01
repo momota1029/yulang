@@ -685,6 +685,30 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
         (r"\begin{rcases}a\\ b\end{rcases}", "rcases(a; b)"),
         (r"\begin{pmatrix}a;\end{pmatrix}", "mat(a semicolon)"),
         (
+            r"\begin{smallmatrix}a&b\\c&d\end{smallmatrix}",
+            "smallmatrix(a,b; c,d)",
+        ),
+        (
+            r"\begin{psmallmatrix}a&\frac12\\x,y&d\end{psmallmatrix}",
+            "lr((smallmatrix(a,frac(1,2); x comma y,d)))",
+        ),
+        (
+            r"\begin{matrix}\begin{bsmallmatrix}a\\b\end{bsmallmatrix}&c\end{matrix}",
+            "matrix(lr([smallmatrix(a; b)]),c)",
+        ),
+        (
+            r"\begin{Bsmallmatrix}x\end{Bsmallmatrix}",
+            "lr(brace.l smallmatrix(x) brace.r)",
+        ),
+        (
+            r"\begin{vsmallmatrix}x\end{vsmallmatrix}",
+            "lr(| smallmatrix(x) |)",
+        ),
+        (
+            r"\begin{Vsmallmatrix}x\end{Vsmallmatrix}",
+            "lr(|| smallmatrix(x) ||)",
+        ),
+        (
             r"\begin{bmatrix}x,y&-1\\z&\frac12\\\end{bmatrix}",
             "bmat(x comma y,-1; z,frac(1,2))",
         ),
@@ -702,6 +726,8 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
     }
     for tex in [
         r"\begin{matrix}x&y\\z\end{matrix}",
+        r"\begin{smallmatrix}x&y\\z\end{smallmatrix}",
+        r"\begin{smallmatrix}x\end{matrix}",
         r"\begin{matrix}x\\[2pt]y\end{matrix}",
         r"\begin{matrix}x\end{bmatrix}",
         r"\begin{cases}a&b&c\end{cases}",

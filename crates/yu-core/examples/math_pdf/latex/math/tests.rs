@@ -697,6 +697,32 @@ fn matrix_alignment_is_local_to_each_table() {
 }
 
 #[test]
+fn smallmatrix_keeps_its_own_environment_and_outer_delimiters() {
+    let table = concat!(
+        "<mtable data-smallmatrix='true'>",
+        "<mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr>",
+        "<mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable>"
+    );
+    let small = r"\begin{smallmatrix}{a} & {b} \\ {c} & {d}\end{smallmatrix}";
+    assert_eq!(formula(table).unwrap(), small);
+    for (l, r) in [("(", ")"), ("[", "]")] {
+        assert_eq!(
+            formula(&format!("<mo>{l}</mo>{table}<mo>{r}</mo>")).unwrap(),
+            format!(r"\left{l} {small} \right{r}")
+        );
+        let fixed = format!("<mo stretchy='false'>{l}</mo>{table}<mo stretchy='false'>{r}</mo>");
+        assert_eq!(formula(&fixed).unwrap(), format!("{l}{small}{r}"));
+    }
+    let nested = format!("<mtable><mtr><mtd>{table}</mtd></mtr></mtable>");
+    assert_eq!(
+        formula(&format!("<mi>x</mi><mo>+</mo>{nested}")).unwrap(),
+        format!(r"x + \begin{{matrix}}{{{small}}}\end{{matrix}}")
+    );
+    assert!(formula(&table.replace("true", "false")).is_err());
+    assert!(formula(&table.replace("true", "true' scriptlevel='1")).is_err());
+}
+
+#[test]
 fn xml_and_tex_control_characters_never_become_user_commands() {
     let tex = formula("<mtext>20%&amp;{a}</mtext><mo>&lt;</mo><mo>&amp;</mo>").unwrap();
     assert_eq!(tex, r"\text{20\%\&\{a\}} < \&");

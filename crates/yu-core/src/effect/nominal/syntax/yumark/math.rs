@@ -223,7 +223,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
                 return Err(error(g, Cause::Arity));
             }
             if gather {
-                out.table(g, &inner, ",", "&", key.map(|k| (k, branches)))?;
+                out.alignment(g, &inner, ",", key.map(|k| (k, branches)))?;
                 return Ok(out.parts);
             }
             if branches {
@@ -243,7 +243,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
             }
             out.push("</mtable>");
         } else {
-            out.table(&body, &xs, "\\", "&", key.map(|k| (k, branches)))?;
+            out.alignment(&body, &xs, "\\", key.map(|k| (k, branches)))?;
         }
     } else if n.kind() == K::BlockMathExpression {
         out.display_cell(&body, &xs)?;
@@ -254,30 +254,45 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
 }
 
 impl Output {
-    fn table(
+    fn alignment(
+        &mut self,
+        n: &Node,
+        xs: &[Item],
+        row: &str,
+        split: Option<(&str, bool)>,
+    ) -> Check<()> {
+        self.push("<mtable");
+        if let Some((key, branches)) = split {
+            // The parser restricts this attribute to an identifier or empty text.
+            self.push(if branches {
+                " data-branches='"
+            } else {
+                " data-split='"
+            });
+            self.push(key);
+            self.push("'");
+        }
+        self.push(" columnspacing='0em' columnalign='right left'>");
+        self.table_rows(n, xs, row, "&", matches!(split, Some((_, false))))
+    }
+
+    fn matrix(&mut self, n: &Node, xs: &[Item], small: bool) -> Check<()> {
+        self.push(if small {
+            "<mtable data-smallmatrix='true'>"
+        } else {
+            "<mtable>"
+        });
+        self.table_rows(n, xs, ";", ",", false)
+    }
+
+    fn table_rows(
         &mut self,
         n: &Node,
         xs: &[Item],
         row: &str,
         col: &str,
-        split: Option<(&str, bool)>,
+        split: bool,
     ) -> Check<()> {
-        if col == "&" {
-            self.push("<mtable");
-            if let Some((key, branches)) = split {
-                // The parser restricts this attribute to an identifier or empty text.
-                self.push(if branches {
-                    " data-branches='"
-                } else {
-                    " data-split='"
-                });
-                self.push(key);
-                self.push("'");
-            }
-            self.push(" columnspacing='0em' columnalign='right left'>");
-        } else {
-            self.push("<mtable>");
-        }
         let multiline = row == "\\" && xs.iter().any(|x| symbol(x) == row);
         for line in xs.split(|x| symbol(x) == row) {
             let auto = multiline && !line.iter().any(|x| symbol(x) == col);
@@ -291,10 +306,7 @@ impl Output {
                     ("&", _) => RIGHT_CELL,
                     _ => "<mtd>",
                 });
-                if n.kind() == K::MathBody
-                    && cell.len() == xs.len()
-                    && matches!(split, Some((_, false)))
-                {
+                if n.kind() == K::MathBody && cell.len() == xs.len() && split {
                     self.display_cell(n, cell)?;
                 } else {
                     self.row_with_alignment(n, cell, auto)?;
@@ -996,7 +1008,7 @@ impl Output {
                     }
                     "cases" | "rcases" | "aligned" | "stack" | "gathered" | "substack"
                     | "subarray" => self.grouped_rows(g, &inner, op)?,
-                    "matrix" => self.table(g, &inner, ";", ",", None)?,
+                    "matrix" | "smallmatrix" => self.matrix(g, &inner, op == "smallmatrix")?,
                     "premises" => self.premises(g, &inner)?,
                     "infer" => self.inference(g, &inner)?,
                     "array" => self.array(g, &inner)?,
@@ -1084,7 +1096,7 @@ impl Output {
                         self.push("<mrow>");
                         self.token("mo", l);
                         if matches!(op, "mat" | "bmat" | "vmat" | "Vmat" | "Bmat") {
-                            self.table(g, &inner, ";", ",", None)?;
+                            self.matrix(g, &inner, false)?;
                         } else if !op.is_empty() || !inner.is_empty() {
                             self.row(g, &inner)?;
                         }
@@ -1224,10 +1236,10 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
             | "cancel" | "boxed" | "bin" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big"
             | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array"
-            | "cases" | "infer" | "premises" | "rcases" | "aligned" | "stack" | "substack"
-            | "subarray" | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono"
-            | "sans" | "italic" | "normal" | "upright" | "widehat" | "widetilde" | "bar"
-            | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+            | "smallmatrix" | "cases" | "infer" | "premises" | "rcases" | "aligned" | "stack"
+            | "substack" | "subarray" | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal"
+            | "mono" | "sans" | "italic" | "normal" | "upright" | "widehat" | "widetilde"
+            | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

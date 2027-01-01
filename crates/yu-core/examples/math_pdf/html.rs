@@ -65,6 +65,8 @@ mtext{font-family:var(--body,serif);white-space:pre}
 math mtext a{position:relative;z-index:1}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
 mrow.infer mtd{math-style:normal}
+mtable[data-smallmatrix]{math-depth:1;font-size:math;math-style:compact}
+mtable[data-smallmatrix]>mtr>mtd{padding:.1em .2em;math-style:compact}
 mtable.premises>mtr>mtd{padding-inline:1em}
 mtable.premises>mtr>mtd:first-child{padding-inline-start:0}
 mtable.premises>mtr>mtd:last-child{padding-inline-end:0}
@@ -1099,6 +1101,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtext data-ref='link-page'"
                 | "mtext data-ref='eqref'"
                 | "mtable"
+                | "mtable data-smallmatrix='true'"
                 | "mtable columnalign='left'"
                 | "mtable columnalign='right left'"
                 | "mtable columnalign='right left' data-ams-split='true'"
@@ -1342,6 +1345,14 @@ fn left_aligned_stack_stays_in_one_display_cell() {
         page,
         format!("<math display='block' style=''>{stack}</math>")
     );
+}
+
+#[test]
+fn smallmatrix_accepts_only_the_generated_marker() {
+    let table = "<mtable data-smallmatrix='true'><mtr><mtd><mi>a</mi></mtd></mtr></mtable>";
+    assert!(validate(table).is_ok());
+    assert!(validate(&table.replace("true", "false")).is_err());
+    assert!(validate(&table.replace("true", "true' scriptlevel='1")).is_err());
 }
 
 #[test]

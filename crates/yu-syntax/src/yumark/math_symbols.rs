@@ -49,6 +49,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "vmat"
             | "Vmat"
             | "matrix"
+            | "smallmatrix"
             | "infer"
             | "premises"
             | "array"

@@ -2723,6 +2723,8 @@ def check_array_styles(root, yulang):
     # cases and matrix start cells in text style, aligned in display
     # style. Keep the explicit display in the last matrix cell and an
     # empty left column in each continuation of the inner alignment.
+    # In smallmatrix, short and tall rows exercise both baseline and
+    # minimum clearance. Only the outer spaces shrink in a subscript.
     tex = r"""\documentclass[11pt]{amsart}
 \usepackage{mathtools}
 \pdfpagewidth=\paperwidth
@@ -2742,6 +2744,12 @@ A matrix uses the same strut.
 The style can also be chosen explicitly.
 \[
  \begin{pmatrix} \displaystyle\sum_{i=1}^n i & x \\ 0 & 1 \end{pmatrix}
+\]
+Take $\begin{smallmatrix}u&v\\x&y\end{smallmatrix}$ and
+$\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}$ as blocks.
+\[
+ A_{\begin{smallmatrix}1&2\\3&4\end{smallmatrix}}
+ = \begin{smallmatrix}r&\frac{u}{v}\\w&z\end{smallmatrix}.
 \]
 The remaining text follows the displays.
 
@@ -2789,6 +2797,10 @@ The style can also be chosen explicitly.
 
 $$ mat(display(sum_(i=1)^n i),x; 0,1) $$
 
+Take $ smallmatrix(u,v; x,y) $ and $ lr((smallmatrix(a,b; c,d))) $ as blocks.
+
+$$ A_(smallmatrix(1,2; 3,4)) = smallmatrix(r,frac(u,v); w,z). $$
+
 The remaining text follows the displays.
 
 For each index we have
@@ -2816,8 +2828,8 @@ The next text begins here.
     for size in (10, 11, 12):
         source = tex.replace("11pt", f"{size}pt")
         draft = yu.replace("size=11", f"size={size}")
-        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 240)
-        for env in ("cases", "bmatrix", "pmatrix", "aligned"):
+        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 270)
+        for env in ("cases", "bmatrix", "pmatrix", "smallmatrix", "aligned"):
             if r"\begin{" + env + "}" not in returned:
                 raise ValueError(("expected environment", env))
     print("AMS array cell styles, extensible fences and aligned rows at 10/11/12pt OK")

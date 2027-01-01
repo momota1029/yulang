@@ -1116,7 +1116,7 @@ my array_table(mark: str) = mark.len > 1 and (std::text::str::index_range_raw ma
 my has_note(p: frame) = p.mark == "note" or p.mark == "brace-note" or is_arrow p or stacked p
 my next_level(p: frame) = {
     my scripted = p.a.id > (-1) and (p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup")
-    if p.tag == "mtable" and (p.mark == "substack" or p.mark == "subarray"): 2
+    if p.tag == "mtable" and (p.mark == "substack" or p.mark == "subarray" or p.mark == "smallmatrix"): 2
     else if p.tag == "mtable" and array_table p.mark: 1
     else if scripted or is_arrow p or (has_note p and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
     else if p.tag == "mfrac" and p.mark == "infer": 0
@@ -1723,6 +1723,7 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: st
     if cols < 1 or rows < 1: builtin::abort "empty matrix"
     my size = em_at f level
     my compact = kind == "substack" or kind == "subarray"
+    my small = kind == "smallmatrix"
     my flush_left = kind == "cases" or kind == "subarray"
     my aligned = kind == "aligned" or kind == "split"
     if aligned and not (cols == 2): builtin::abort "aligned needs a pair of columns"
@@ -1735,14 +1736,34 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: st
     else if array_table kind: array_box f cells base cols rows kind
     else:
         my gaps = if spacing == "": [] else: builtin::str_decimals: spacing.split " "
-        matrix_rows f size cells base cols rows compact flush_left aligned (kind == "gathered") gaps
+        my b = matrix_rows f size cells base cols rows compact small flush_left aligned (kind == "gathered") gaps
+        // The thin spaces around the vcenter use the enclosing math style.
+        if small:
+            my pad = std::int::div(math_quad f level + 3,6)
+            my id = drawing::store: "shift " + at b.id pad 0
+            box {id:id,width:b.width+2*pad,up:b.up,down:b.down,slot:(-1)}
+        else: b
+}
+// amsgen's \compute@ex@ scales a point by .97 for each half point
+// away from 10pt, allowing 1000sp of rounding error in the doubled
+// difference. Keep scaled points until converting both skips.
+my smallmatrix_skips(f: metrics) = {
+    my pt = if f.tex: f.pt else: f.pt*1000
+    my unit = if pt > 20000: 98304 else:
+        my delta = if pt < 10000: 10000-pt else: pt-10000
+        my steps = std::int::div(2*delta+984,1000)
+        my $v = 65536
+        for i in 0..<steps:
+            &v = std::int::div($v*63570,65536)
+        if pt < 10000: $v else: 131072-$v
+    (physical f (std::int::div(unit*6000+32768,65536)),physical f (std::int::div(unit*1500+32768,65536)))
 }
 // article.cls sets lineskiplimit to zero. After \openup\jot, TeX
 // switches from the baseline skip to lineskip only for a tall pair.
 my article_row_gap(f: metrics, pitch: int, occupied: int) =
     if occupied > pitch: physical f 4000
     else: pitch - occupied + physical f 3000
-my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flush_left, aligned, gathered, gaps: list int) = {
+my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, small, flush_left, aligned, gathered, gaps: list int) = {
     my $widths = []
     for j in 0..<cols:
         my $width = 0
@@ -1760,8 +1781,11 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
     my pitch = array_pitch f
     // Matrix columns meet at two \arraycolsep spaces. Cases substitutes
     // \quad and aligned has no gap at its alignment tab.
-    my column_gap = if aligned: 0 else if not f.tex: scaled size 800
+    // smallmatrix places \thickspace in text mode between columns.
+    my column_gap = if small: std::int::div((text_quad f)*2777+5000,10000)
+        else if aligned: 0 else if not f.tex: scaled size 800
         else if flush_left: size else: physical f 10000
+    my (small_pitch,small_skip) = if small: smallmatrix_skips f else: (0,0)
     my strut = if flush_left: scaled pitch 1200 else: pitch
     my h = scaled strut 700 - (if js_align: 150 else if ams_align: physical f 1500 else: 0)
     my d = scaled strut 300 + (if js_align: 50 else if ams_align: physical f 500 else: 0)
@@ -1801,14 +1825,15 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         // fraction can absorb it. amsmath alignments add a separate skip.
         my extend = f.tex and flush_left and skip > 0
         my depth = scaled size d + (if extend: skip else: 0)
-        my row = if f.tex and not compact:
+        my row = if f.tex and not compact and not small:
             box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down depth,slot:(-1)}
         else: raw
         my above = $out
         // Only the preceding row contributes to TeX's prevdepth.
         // above.down also includes earlier rows and explicit row gaps.
         my occupied = $prev_depth + row.up
-        my gap = if compact:
+        my gap = if small: maximum small_skip (small_pitch - occupied)
+        else if compact:
             // subarray uses script style and no array strut.
             my script = em_at f 2
             my top = stack_info f + 3
@@ -2659,6 +2684,7 @@ my attributed_tag(raw: str) = case raw:
     "mo class='varnothing'" -> "mo"
     "mo class='dots'" -> "mo"
     "mtable class='premises'" -> "mtable"
+    "mtable data-smallmatrix='true'" -> "mtable"
     "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
     "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
     "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
@@ -2832,6 +2858,8 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"infer",cols:0,rows:0}
         else if raw == "mtable class='premises'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"premises",cols:0,rows:0}
+        else if raw == "mtable data-smallmatrix='true'":
+            frame {tag:tag,level:q.level,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"smallmatrix",cols:0,rows:0}
         else if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
         else if tag == "mtr" and not (raw == "mtr"):

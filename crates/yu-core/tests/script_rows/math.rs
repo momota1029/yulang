@@ -500,6 +500,27 @@ say ('$cases(\ping("A") & "a  <&>", bmat(1,2;3,4) & \ping("B"), 0,)$).mathml"#,
 }
 
 #[test]
+fn smallmatrix_keeps_local_rows_and_is_distinct_from_script_matrix() {
+    let out = output("say ('$smallmatrix(a,b; c,d)$).mathml");
+    assert!(out.contains("<mtable data-smallmatrix='true'>"), "{out}");
+    assert_eq!(out.matches("<mtr>").count(), 2);
+    assert_eq!(out.matches("<mtd>").count(), 4);
+    assert!(!out.contains("<mo>"));
+
+    let nested = output(
+        "use std::mark::ams::math::*\nsay ('$x + bmat(smallmatrix(a,b; c,d),script(matrix(x,y)))$).mathml",
+    );
+    assert!(nested.contains("<mrow displaystyle='false' scriptlevel='1'>"));
+    assert_eq!(
+        nested.matches("<mtable data-smallmatrix='true'>").count(),
+        1,
+        "{nested}"
+    );
+    assert_eq!(nested.matches("<mtable>").count(), 2);
+    assert_eq!(nested.matches("<mtd>").count(), 8);
+}
+
+#[test]
 fn multline_is_one_explicit_group_and_does_not_align_relations() {
     let out = output("say ('$$:step\nmultline(a=b,=mat(1,2;3,4),=x)\n$$).mathml");
     assert!(out.starts_with("<mtable data-multline='step'"), "{out}");

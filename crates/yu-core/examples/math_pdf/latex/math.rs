@@ -116,6 +116,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
             ("mtable", "data-array", _) if n.attributes().len() == 1 => (),
+            ("mtable", "data-smallmatrix", "true") if n.attributes().len() == 1 => (),
             ("mtr", "data-rowgap", value)
                 if n.attributes().len() == 1
                     && super::super::scene::array::row_gap(value).is_some() =>

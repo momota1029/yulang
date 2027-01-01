@@ -173,6 +173,24 @@ impl Formula<'_, '_> {
             // bracketed expression in the first cell.
             return Err("unsupported aligned row option".into());
         }
+        // mathtools puts scalable delimiters around the same small
+        // alignment. Keep the wrapper outside the row parser so that
+        // separator handling and the source spans of cells are shared.
+        if let Some(fence) = env.strip_suffix("smallmatrix") {
+            let (left, right) = match fence {
+                "" => ("", ""),
+                "p" => ("lr((", "))"),
+                "b" => ("lr([", "])"),
+                "B" => ("lr(brace.l ", " brace.r)"),
+                "v" => ("lr(| ", " |)"),
+                "V" => ("lr(|| ", " ||)"),
+                _ => return Err(format!("unsupported environment: {env}")),
+            };
+            self.emit(left);
+            self.grid_rows(env, "smallmatrix", depth)?;
+            self.emit(right);
+            return Ok(());
+        }
         let target = match env {
             "matrix" => "matrix",
             "pmatrix" => "mat",

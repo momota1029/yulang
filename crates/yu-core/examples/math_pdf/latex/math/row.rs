@@ -540,6 +540,7 @@ fn fenced(items: &[Element<'_>]) -> Tex {
         && table.has_tag_name("mtable")
         && !table.has_attribute("columnalign")
         && !table.has_attribute("data-array")
+        && !table.has_attribute("data-smallmatrix")
     {
         return matrix(*table, env, Some((l, r)));
     }
@@ -728,6 +729,9 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
             "\\begin{{array}}{{{}}}{body}\\end{{array}}",
             "l".repeat(width)
         ));
+    }
+    if n.has_attribute("data-smallmatrix") {
+        return Ok(format!(r"\begin{{smallmatrix}}{body}\end{{smallmatrix}}"));
     }
     // The amsmath matrix environments default to ten columns. Use
     // explicit array columns beyond that without changing document state.
