@@ -8,6 +8,11 @@ pub(super) enum Missing {
     #[default]
     None,
     Blocked(usize),
+    // A selection outside the current group. Only a committed request
+    // remains valid across repartitioning, never across group growth.
+    Outside {
+        queued: bool,
+    },
     Retry,
 }
 
@@ -33,10 +38,13 @@ impl Driver<'_> {
 impl Schedule {
     // A sleeping declaration is queued for the end of the wave. Once
     // admitted, that same lookup can suspend the wave immediately. Even
-    // if a later lookup blocks first, this observation forbids replay.
+    // if another lookup blocks first, a new group must repeat the read.
     pub(super) fn sleeping(&mut self, d: &Driver<'_>, f: &Rc<Definition>) -> bool {
         if self.discover.is_some() && d.sleeping.contains_key(&Rc::as_ptr(f)) {
-            self.blocker = Missing::Retry;
+            self.blocker = match self.blocker {
+                Missing::None | Missing::Outside { .. } => Missing::Outside { queued: false },
+                _ => Missing::Retry,
+            };
             return true;
         }
         false
@@ -170,6 +178,11 @@ impl<'a> Suspensions<'a> {
                 group[*target].inferred.get().is_none()
             }
             Some((Missing::None, was)) if *was == recursive => true,
+            Some((Missing::Outside { queued: true }, was)) if *was == recursive => {
+                #[cfg(test)]
+                tests::QUEUED.update(|n| n + 1);
+                true
+            }
             _ => {
                 let Some(held) = self
                     .linked
@@ -215,13 +228,27 @@ impl<'a> Suspensions<'a> {
         let [i] = component else { return };
         let f = &group[*i];
         let recursive = f.recursive.get();
+        // Requests stay queued until solve_with returns. Their first
+        // occurrences already fix the order of admission.
+        let blocker = match schedule.blocker {
+            Missing::Outside { queued }
+                if !queued
+                    || d.missed_slot.get()
+                    || schedule.invalid.is_some()
+                    || schedule.missing.is_some()
+                    || !stable_reader(d, f) =>
+            {
+                Missing::Retry
+            }
+            other => other,
+        };
         if self.targets.is_empty() {
-            if matches!(schedule.blocker, Missing::Retry) {
+            if matches!(blocker, Missing::Retry) {
                 return;
             }
             self.targets.resize(group.len(), (Missing::Retry, false));
         }
-        self.targets[*i] = (schedule.blocker, recursive);
+        self.targets[*i] = (blocker, recursive);
         if !d.missed_slot.get()
             && let Some(set) = &mut self.linked
         {
@@ -242,7 +269,7 @@ impl<'a> Suspensions<'a> {
             let missing = match schedule.blocker {
                 Missing::None => None,
                 Missing::Blocked(target) => Some(group[target].clone()),
-                Missing::Retry => return,
+                Missing::Outside { .. } | Missing::Retry => return,
             };
             set.definitions.insert(
                 Rc::as_ptr(f),
@@ -293,6 +320,7 @@ mod tests {
 
     thread_local! {
         pub(super) static SKIPPED: Cell<usize> = const { Cell::new(0) };
+        pub(super) static QUEUED: Cell<usize> = const { Cell::new(0) };
         pub(super) static REPLAYED: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -305,11 +333,13 @@ mod tests {
         }
         source.push_str("    our x.m12 = x.v\nsay: (box {v:41}).m0");
         REPLAYED.take();
+        QUEUED.take();
         let mut out = Vec::new();
         lib.run_at(source.into(), None, &mut out, 4096, Host::Native, &[])
             .unwrap();
         assert_eq!(out, b"41\n");
         assert!(REPLAYED.take() > 12);
+        assert!(QUEUED.take() > 0);
     }
 
     #[test]
@@ -475,6 +505,12 @@ say (v.left 2,v.right 2)"#;
 
     #[test]
     fn more_than_one_missing_interface_invalidates_the_shortcut() {
+        // Even a queued discovery cannot mask an in-group dependency.
+        for queued in [false, true] {
+            let mut mixed = Missing::Outside { queued };
+            mixed.wait(3);
+            assert!(matches!(mixed, Missing::Retry));
+        }
         let mut probe = Missing::None;
         probe.wait(3);
         probe.wait(3);

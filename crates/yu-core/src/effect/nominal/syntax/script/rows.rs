@@ -2595,7 +2595,10 @@ impl Schedule {
                 requests.push(target);
             }
             self.waiting = true;
-            self.blocker = retry::Missing::Retry;
+            self.blocker = match self.blocker {
+                retry::Missing::Outside { .. } => retry::Missing::Outside { queued: true },
+                _ => retry::Missing::Retry,
+            };
             return;
         };
         self.requested = true;
