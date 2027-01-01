@@ -17,6 +17,10 @@ enum Method<'a> {
 }
 
 impl Attempt {
+    pub(super) fn new(tried: bool) -> Self {
+        Self { tried }
+    }
+
     pub(super) fn finish(
         &mut self,
         d: &Driver<'_>,
@@ -24,6 +28,7 @@ impl Attempt {
         dots: &[Dot],
         schedule: &Schedule,
         cut: &graph::ReceiverCut,
+        trial: &mut recollect::Trial,
     ) -> Option<()> {
         #[cfg(test)]
         if tests::DISABLED.get() {
@@ -70,48 +75,28 @@ impl Attempt {
             return None;
         }
         self.tried = true;
-        let mut proposed = g.snapshot();
-        // No conversions. Still enter the original module at each site.
-        for (dot, &(_, method)) in dots.iter().zip(&methods) {
-            proposed.enter_module(&dot.node);
-            match method {
-                Method::Companion(scheme) => {
-                    let method = scheme.receiver_target(&mut proposed);
-                    dot.apply_method(&mut proposed, method);
-                }
-                Method::Default(scheme) => {
-                    let f = scheme.receiver_target(&mut proposed);
-                    let out = proposed.apply_argument(f, dot.value, None, dot.now, None);
-                    proposed.flow(out, dot.result);
-                    proposed.include(dot.action, dot.now);
-                }
-                Method::Fold => dot.apply_fold(&mut proposed),
-            }
-        }
-        if !proposed.pending_reads.is_empty()
-            || !proposed.pending_calls.is_empty()
-            || !proposed.positions.is_empty()
-            || !proposed.pending_infix.is_empty()
-            || !finish_graph(&mut proposed, &[])?
-        {
-            return None;
-        }
-        let mut final_facts = proposed.receiver_facts();
-        for (dot, &(head, _)) in dots.iter().zip(&methods) {
-            if head == Collection::Open {
-                if !final_facts.empty_receiver(dot.value) {
-                    return None;
-                }
-            } else if proposed.collection(dot.value)? != head {
+        #[cfg(test)]
+        let mut original = g.clone();
+        if trial.can_consume(d, schedule) {
+            #[cfg(test)]
+            tests::CONSUMED.update(|n| n + 1);
+            if apply(g, dots, &methods).is_none() {
+                *trial = recollect::Trial::Failed;
+                #[cfg(test)]
+                tests::RESTARTED.update(|n| n + 1);
                 return None;
             }
+        } else {
+            let mut proposed = g.snapshot();
+            apply(&mut proposed, dots, &methods)?;
+            *g = proposed;
         }
         #[cfg(test)]
         {
             // A successful full solution must have a successful earlier
             // probe. Solvers for open or unsupported graphs need not have
             // this property in general. Compare on every accepted plan.
-            let mut probe = g.decision_probe();
+            let mut probe = original.decision_probe();
             assert_eq!(probe.solve(), Some(true), "{:?}", dots[0].node);
             for (dot, &(head, _)) in dots.iter().zip(&methods) {
                 if head == Collection::Open {
@@ -119,7 +104,7 @@ impl Attempt {
                     tests::OPEN.update(|n| n + 1);
                 } else {
                     assert_eq!(probe.collection(dot.value), Some(head));
-                    if g.collection(dot.value).is_none() {
+                    if original.collection(dot.value).is_none() {
                         tests::ALIGNED.update(|n| n + 1);
                     }
                 }
@@ -127,7 +112,6 @@ impl Attempt {
             }
             tests::ACCEPTED.update(|n| n + dots.len());
         }
-        *g = proposed;
         Some(())
     }
 
@@ -195,6 +179,45 @@ impl Attempt {
         *g = proposed;
         Some(())
     }
+}
+
+fn apply(proposed: &mut Graph, dots: &[Dot], methods: &[(Collection, Method<'_>)]) -> Option<()> {
+    // No conversions. Still enter the original module at each site.
+    for (dot, &(_, method)) in dots.iter().zip(methods) {
+        proposed.enter_module(&dot.node);
+        match method {
+            Method::Companion(scheme) => {
+                let method = scheme.receiver_target(proposed);
+                dot.apply_method(proposed, method);
+            }
+            Method::Default(scheme) => {
+                let f = scheme.receiver_target(proposed);
+                let out = proposed.apply_argument(f, dot.value, None, dot.now, None);
+                proposed.flow(out, dot.result);
+                proposed.include(dot.action, dot.now);
+            }
+            Method::Fold => dot.apply_fold(proposed),
+        }
+    }
+    if !proposed.pending_reads.is_empty()
+        || !proposed.pending_calls.is_empty()
+        || !proposed.positions.is_empty()
+        || !proposed.pending_infix.is_empty()
+        || !finish_graph(proposed, &[])?
+    {
+        return None;
+    }
+    let mut final_facts = proposed.receiver_facts();
+    for (dot, &(head, _)) in dots.iter().zip(methods) {
+        if head == Collection::Open {
+            if !final_facts.empty_receiver(dot.value) {
+                return None;
+            }
+        } else if proposed.collection(dot.value)? != head {
+            return None;
+        }
+    }
+    Some(())
 }
 
 // The lookup must not load a module or register a blocker on speculation.

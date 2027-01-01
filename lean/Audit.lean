@@ -1358,6 +1358,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReceiverSites.resume
 #print axioms Yulang.UnifiedInference.ReceiverSites.insert
 #print axioms Yulang.UnifiedInference.ReceiverSites.lower
+#print axioms Yulang.UnifiedInference.CollectionReplay.equivalent
+#print axioms Yulang.UnifiedInference.CollectionReplay.costs
 #print axioms Yulang.UnifiedInference.ReceiverLayers.layers
 #print axioms Yulang.UnifiedInference.ReceiverLayers.exact_run
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.same

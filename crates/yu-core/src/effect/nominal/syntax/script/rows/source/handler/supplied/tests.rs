@@ -2,6 +2,8 @@ use super::*;
 use std::cell::Cell;
 
 thread_local! {
+    pub(super) static CONSUMED: Cell<usize> = const { Cell::new(0) };
+    pub(super) static RESTARTED: Cell<usize> = const { Cell::new(0) };
     pub(super) static DISABLED: Cell<bool> = const { Cell::new(false) };
     pub(super) static ACCEPTED: Cell<usize> = const { Cell::new(0) };
     pub(super) static OPEN: Cell<usize> = const { Cell::new(0) };
@@ -81,4 +83,44 @@ fn open_or_overridden_receivers_and_rejections_match_the_probe() {
     ] {
         compare(src);
     }
+}
+
+#[test]
+fn a_consumed_declaration_can_publish_without_recollection() {
+    CONSUMED.take();
+    RESTARTED.take();
+    assert!(compare(
+        r#"pub total n = (0..<n).fold 0 (\s x -> s+x)
+say: total 6"#
+    ));
+    assert!(CONSUMED.take() > 0);
+    assert_eq!(RESTARTED.take(), 0);
+}
+
+#[test]
+fn a_failed_trial_recollects_the_declaration_and_keeps_the_diagnostic() {
+    let lib = Prelude::standard().unwrap();
+    let src = r#"my id x = x
+pub bad n = (0..<n).fold 0 (\s x -> if id x:s else:1)"#;
+    let check = |disabled| {
+        DISABLED.set(disabled);
+        CONSUMED.take();
+        RESTARTED.take();
+        lib.check_at(src.into(), None, true).unwrap_err()
+    };
+    let expected = check(true);
+    assert_eq!(check(false), expected);
+    assert_eq!(RESTARTED.take(), 1);
+    assert_eq!(CONSUMED.take(), 1);
+}
+
+#[test]
+fn a_missing_sibling_field_prevents_consumption() {
+    CONSUMED.take();
+    RESTARTED.take();
+    assert!(!compare(
+        r#"pub bad n = (true.no_such_member, (0..<n).fold 0 (\s x -> if x:s else:1))"#
+    ));
+    assert_eq!(CONSUMED.take(), 0);
+    assert_eq!(RESTARTED.take(), 0);
 }

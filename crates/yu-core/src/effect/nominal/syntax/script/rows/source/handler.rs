@@ -1497,7 +1497,25 @@ pub(super) fn solve_body(
     dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
-    solve_in(Body::Shared(d), locals, g, dots, schedule)
+    collected_body(
+        d,
+        locals,
+        g,
+        dots,
+        schedule,
+        &mut recollect::Trial::Preserve,
+    )
+}
+
+pub(super) fn collected_body(
+    d: &Driver<'_>,
+    locals: &HashMap<*const Definition, Id>,
+    g: &mut Graph,
+    dots: Vec<Dot>,
+    schedule: &mut Schedule,
+    trial: &mut recollect::Trial,
+) -> Option<bool> {
+    solve_in(Body::Shared(d), locals, g, dots, schedule, trial)
 }
 
 // Only a run expression owns the driver. An open function component
@@ -1523,7 +1541,14 @@ pub(super) fn resolve_entry(
     dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
-    let valid = solve_in(Body::Entry(d), locals, g, dots, schedule)?;
+    let valid = solve_in(
+        Body::Entry(d),
+        locals,
+        g,
+        dots,
+        schedule,
+        &mut recollect::Trial::Preserve,
+    )?;
     if valid {
         check_defaults(d, g, schedule)?;
     }
@@ -1536,12 +1561,13 @@ fn solve_in(
     g: &mut Graph,
     mut dots: Vec<Dot>,
     schedule: &mut Schedule,
+    trial: &mut recollect::Trial,
 ) -> Option<bool> {
     g.plan_constructions(body.driver(), None);
     let mut positions = Vec::new();
     let mut reads = Vec::new();
     let mut chain = companion_chain::Attempt::default();
-    let mut supplied = supplied::Attempt::default();
+    let mut supplied = supplied::Attempt::new(matches!(trial, recollect::Trial::Replaying));
     // Each shortcut commits a graph that has already passed the final solve.
     let mut finished = false;
     // No selection of the previous wave could add a member any more.
@@ -1627,9 +1653,13 @@ fn solve_in(
             // mixed wave can change what a later one sees.
             let plan = match (dots.is_empty(), reads.is_empty()) {
                 (true, false) => supplied.reads(d, g, &reads, &cut),
-                (false, true) => supplied
-                    .finish(d, g, &dots, schedule, &cut)
-                    .or_else(|| fields::through_inputs(d, g, &dots, schedule)),
+                (false, true) => {
+                    let plan = supplied.finish(d, g, &dots, schedule, &cut, trial);
+                    if matches!(trial, recollect::Trial::Failed) {
+                        return None;
+                    }
+                    plan.or_else(|| fields::through_inputs(d, g, &dots, schedule))
+                }
                 _ => None,
             };
             if plan.is_some() {
@@ -1648,6 +1678,8 @@ fn solve_in(
                 continue;
             }
         }
+        // From here on a retry would have to reproduce earlier choices.
+        *trial = recollect::Trial::Preserve;
         #[cfg(test)]
         roles::tests::probe(&dots);
         let mut solved = g.decision_probe();

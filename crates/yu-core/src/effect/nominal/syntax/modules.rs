@@ -1044,6 +1044,10 @@ impl Link {
         }));
     }
 
+    pub(super) fn tracing_tests(&self) -> bool {
+        self.test_reads.is_some()
+    }
+
     // A private shape query can look up additional names. Only the
     // actual check contributes dependencies to the test runner.
     pub fn without_test_reads<T>(&self, f: impl FnOnce() -> T) -> T {

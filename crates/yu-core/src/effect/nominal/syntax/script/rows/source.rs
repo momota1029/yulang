@@ -29,6 +29,7 @@ mod returned_views;
 mod symbolic;
 mod symbols;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
+mod recollect;
 mod recursive_columns;
 mod rules;
 pub(super) use members::Selection;
@@ -509,7 +510,7 @@ pub(super) fn component(
     buffers: &mut graph::Buffers,
 ) -> Option<Check<Vec<Scheme>>> {
     buffers.use_for(Graph::with_casts(d, &fs[0].body), |graph| {
-        match solve_component(d, fs, schedule, graph, None)? {
+        match recollect::collect(d, fs, schedule, graph)? {
             Err(e) => Some(Err(e)),
             Ok(Component::Exported(schemes)) => {
                 if schedule.preview.is_none() {
@@ -578,6 +579,7 @@ fn solve_component(
     schedule: &mut Schedule,
     g: &mut Graph,
     lexical: Option<&local::Scope>,
+    trial: &mut recollect::Trial,
 ) -> Option<Check<Component>> {
     if lexical.is_none()
         && let [f] = fs
@@ -844,7 +846,7 @@ fn solve_component(
         g.body_result(checked, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
-    let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
+    let valid = handler::collected_body(d, &locals, g, dots, schedule, trial)?;
     if valid {
         // The last expression can itself be a call whose argument plan
         // was just settled. Export its origin with the result arrow.
