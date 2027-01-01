@@ -219,20 +219,24 @@ impl Formula<'_, '_> {
             self.emit(bar);
             return Ok(());
         }
+        // \| is an ordinary atom. When a script owns the closing bar
+        // the two bars cannot stretch around a large operator. Keeping
+        // them literal preserves the thin space in \|\sum_i |x_i|\|_p.
+        // Single bars in the body cannot close a double bar. Nested
+        // double bars and argument separators still need their scope.
+        let ordinary_norm = prefix.is_none() && matches!(open, r"\|" | r"\Vert");
+        let scripted = ordinary_norm && self.rest().trim_start().starts_with(['_', '^']);
+        let operators = if scripted {
+            self.tall_operators
+        } else {
+            operators_before
+        };
         let bars = left == "abs(" || left == "lr(|| ";
-        let fixed = prefix.is_none() && self.needs_fixed(value, operators_before, bars);
-        // \| is an ordinary atom. Keep both bars for TeX operator glue
-        // (\sum_i\|x_i\|^2) and for a placeholder dot passed to a named
-        // norm. A script on the closing bar fixes it at text height
-        // even if the body is a parameter. Keep nested bars and argument
-        // separators scoped, and leave explicit \lVert or \left intact.
-        let scripted_parameter =
-            value == r"\arg;" && self.rest().trim_start().starts_with(['_', '^']);
-        if matches!(open, r"\|" | r"\Vert")
-            && prefix.is_none()
-            && (!fixed || scripted_parameter)
+        let fixed = prefix.is_none() && self.needs_fixed(value, operators, bars);
+        if ordinary_norm
+            && (!fixed || scripted && value == r"\arg;")
             && !parts.comma
-            && !value.contains('|')
+            && !value.contains(if scripted { "||" } else { "|" })
         {
             let bar = if self.out.text[..start].ends_with('|') {
                 " || "

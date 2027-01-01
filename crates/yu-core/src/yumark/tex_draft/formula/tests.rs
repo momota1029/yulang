@@ -422,6 +422,27 @@ fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
 }
 
 #[test]
+fn scripted_ordinary_norms_keep_the_space_before_a_large_operator() {
+    for (tex, yu) in [
+        (r"\|\sum_i |x_i|^2\|_p", "|| sum_i|x_i|^2 ||_p"),
+        (r"\Vert\prod_j |y_j|\Vert ^2", "|| product_j|y_j| ||^2"),
+        (r"\|\sum_i x_i\|_p", "|| sum_i x_i ||_p"),
+        (r"\|\sum_i x_i\|", "fixed(|| sum_i x_i ||)"),
+        (r"\|\sum_i x_i,y\|_p", "fixed(|| sum_i x_i,y ||)_p"),
+        (
+            r"\lVert\sum_i |x_i|^2\rVert_p",
+            "fixed(|| sum_i|x_i|^2 ||)_p",
+        ),
+        (
+            r"\left\|\sum_i |x_i|^2\right\|_p",
+            "lr(|| sum_i|x_i|^2 ||)_p",
+        ),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+}
+
+#[test]
 fn ordinary_norm_scripts_preserve_operator_glue_and_nested_macro_positions() {
     let source = r"\A+\sum_i\|\A_i\|^2+\A";
     let out = translate(source, false, &mut |name| {
