@@ -120,6 +120,7 @@ say: one 3"#,
         1,
     );
     assert_eq!(t.batched_tails, 48);
+    assert_eq!(t.finished_suffixes, 1);
     assert_eq!((t.captures, t.resumes), (0, 1));
 }
 
@@ -253,4 +254,64 @@ say: one 5"#,
         2,
     );
     assert_eq!((t.batched_tails, t.captures, t.resumes), (16, 1, 4));
+}
+
+#[test]
+fn a_short_suffix_can_finish_without_a_join() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my one i = catch (ask::get i * 2 + i):
+    ask::get x, k -> k (x+1) + x
+    v -> v*100
+say: one 3"#,
+        b"14\n",
+        1,
+    );
+    assert_eq!(t.finished_suffixes, 1);
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my step i = ask::get i + i
+my one i = catch (step i):
+    ask::get x, k -> k 4
+    v -> v*100
+say: one 3"#,
+        b"7\n",
+        1,
+    );
+    assert_eq!(t.finished_suffixes, 1);
+}
+
+#[test]
+fn a_late_overflow_restarts_at_the_original_reply() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my send k x = k x
+my one i = catch ((ask::get i + 2) * 2):
+    ask::get x, k -> send k x
+    v -> v*100
+say: one 3
+say: one 9223372036854775804"#,
+        b"10\n18446744073709551612\n",
+        2,
+    );
+    assert_eq!((t.finished_suffixes, t.captures), (1, 0));
+}
+
+#[test]
+fn a_helper_with_pending_work_keeps_its_return_address() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my send k x = k x + x
+my one i = catch (ask::get i * 2 + i):
+    ask::get x, k -> send k x + x
+    v -> v*100
+say: one 3"#,
+        b"15\n",
+        1,
+    );
+    assert_eq!((t.finished_suffixes, t.captures), (0, 0));
 }

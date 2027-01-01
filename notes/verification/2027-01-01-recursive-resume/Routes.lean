@@ -68,3 +68,17 @@ theorem compact (first n : Nat) :
 #print axioms included
 #print axioms batch
 end Routes
+
+namespace Routes
+/-- A successful partial evaluator may discharge a suspended suffix
+    before entering the remainder of the arm. -/
+theorem finish {R V A : Type} (suspend : R → V) (run : R → Option V)
+    (agrees : ∀ r v, run r = some v → suspend r = v)
+    (next : V → A) (r : R) :
+    next ((run r).getD (suspend r)) = next (suspend r) := by
+  cases h : run r with
+  | none => rfl
+  | some v => simp [agrees r v h]
+
+#print axioms finish
+end Routes

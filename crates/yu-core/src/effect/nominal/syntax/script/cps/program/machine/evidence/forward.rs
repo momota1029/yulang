@@ -46,22 +46,24 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             }
         }
         let Some(after) = after else {
-            // A scalar result leaves no callback or crossing to unwind.
-            // Discard the suspended suffix exactly as for an unused shot.
-            while self.marks.len() > i {
-                self.pop().ok_or(Invalid)?;
-            }
-            self.restore(at, width);
-            self.activation += guards.count;
-            if pass.tail {
-                self.returned(answer)?;
-            } else {
-                self.regs.extend([payload.clone(), V::Unit, answer]);
-                self.pc = pass.after;
-            }
-            return Ok(true);
+            return self.finish_arm(i, at, pass, payload, guards.count, answer);
         };
         let answer = answer.widen(self.p.ports[arm.operation].reply.as_ref())?;
+        if TRACE {
+            self.report.resumes += 1;
+            self.report.shallow_resumes += 1;
+        }
+        // A helper that immediately returns the result has no further
+        // work. A scalar is unchanged by every pending guard crossing.
+        if matches!(self.p.code.get(after),Some(Instr::Return(Src::Local(j))) if *j as usize==window.len())
+            && let Some(result) = self.finish_suffix(i, at, skip, &answer)
+        {
+            #[cfg(test)]
+            {
+                self.report.finished_suffixes += 1;
+            }
+            return self.finish_arm(i, at, pass, payload, guards.count, result);
+        }
 
         // The incoming call replaces its caller in tail position.
         // Otherwise keep the arm's payload and its now dead shot.
@@ -120,9 +122,28 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         });
         self.marks
             .extend(younger.drain(..).map(|m| m.rebase(at, to)));
-        if TRACE {
-            self.report.resumes += 1;
-            self.report.shallow_resumes += 1;
+        Ok(true)
+    }
+
+    fn finish_arm(
+        &mut self,
+        i: usize,
+        at: Origin,
+        pass: &linear::Forward,
+        payload: &V,
+        guards: usize,
+        result: V,
+    ) -> Run<bool> {
+        while self.marks.len() > i {
+            self.pop().ok_or(Invalid)?;
+        }
+        self.restore(at, pass.width);
+        self.activation += guards;
+        if pass.tail {
+            self.returned(result)?;
+        } else {
+            self.regs.extend([payload.clone(), V::Unit, result]);
+            self.pc = pass.after;
         }
         Ok(true)
     }

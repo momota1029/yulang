@@ -230,6 +230,8 @@ pub struct Report {
     rebuilt: usize,
     #[cfg(test)]
     batched_tails: usize,
+    #[cfg(test)]
+    finished_suffixes: usize,
     pub calls: usize,
     /// Calls entered with the copyable register representation.
     pub direct: usize,
