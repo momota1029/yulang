@@ -1050,30 +1050,32 @@ pub(super) fn reflow<'a>(
         // Glyph placement and clipping require integer units. Preserve the
         // fractional measure for TeX's line costs, including the separately
         // rounded first-line indent and the margins of a hanging paragraph.
-        let correction =
-            if p.composition.enabled && area.is_none() && !p.composition.natural_column() {
-                let units = base / f64::from(geo.settings.size);
-                let measure = p
-                    .composition
-                    .column_width()
-                    .map_or(geo.measure, |w| geo.measure.min(f64::from(w)));
-                let error = |length: f32| {
-                    let u = f64::from(length) * units;
-                    u.round() - u
-                };
-                let side = error(p.composition.side.unwrap_or(p.side_inset as f32));
-                let room = measure * units - f64::from(full)
-                    + if p.composition.left_only {
-                        side
-                    } else {
-                        2. * side
-                    };
-                let first = room + p.composition.indent.map_or(0., error)
-                    - if p.composition.hanging { side } else { 0. };
-                [first, room]
-            } else {
-                [p.slide_width_correction(text_width - caption_margin, geo.scale); 2]
+        // The AMS abstract also sets fractional margins (3pc per side).
+        let use_precise_measure = p.composition.enabled || p.article_summary;
+        let correction = if use_precise_measure && area.is_none() && !p.composition.natural_column()
+        {
+            let units = base / f64::from(geo.settings.size);
+            let measure = p
+                .composition
+                .column_width()
+                .map_or(geo.measure, |w| geo.measure.min(f64::from(w)));
+            let error = |length: f32| {
+                let u = f64::from(length) * units;
+                u.round() - u
             };
+            let side = error(p.composition.side.unwrap_or(p.side_inset as f32));
+            let room = measure * units - f64::from(full)
+                + if p.composition.left_only {
+                    side
+                } else {
+                    2. * side
+                };
+            let first = room + p.composition.indent.map_or(0., error)
+                - if p.composition.hanging { side } else { 0. };
+            [first, room]
+        } else {
+            [p.slide_width_correction(text_width - caption_margin, geo.scale); 2]
+        };
         let inline_margin = geo.inline_margin.filter(|_| {
             !p.display_math
                 && area.is_none()

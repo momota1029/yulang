@@ -3415,6 +3415,21 @@ def check_compound_slashes(root, yulang):
     roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 176)
 
 
+def check_abstract_measure(root, yulang):
+    # TeX measures a 30pc page less two 3pc margins. Rounding those
+    # separately changes the second line from badness 12 to 13 and
+    # charges \adjdemerits for the transition from loose to tight.
+    summary = ("Here we study a group of simple lines on a disk and show that "
+               "the length of three arrows inside our bounded circle can generally be measured "
+               "using only the positions of their endpoints.")
+    tex = TEX.replace("We describe a map between two intervals.", summary)
+    yu = YUMARK.replace("We describe a map between two intervals.", summary)
+    yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
+        "write_article manuscript::get()", "amsart(size=10, manuscript::get())")
+    text = "We start with a short observation about the chosen lines."
+    roundtrip_positions(root, yulang, tex + text + "\\end{document}\n", yu + text, 165)
+
+
 def check_theorem_number(root, yulang):
     # T1 lmbx10 has a correction after "a" even in upright type.
     # A number written inside a starred heading is ordinary text.
@@ -4565,6 +4580,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
+                     check_abstract_measure,
                      check_compound_slashes, check_theorem_number, check_reference_expansion,
                      check_operator_expansion, check_proof_labels, check_citation_expansion,
                      check_database_expansion, check_manual_amsplain,
