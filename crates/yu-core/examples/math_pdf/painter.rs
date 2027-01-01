@@ -156,8 +156,30 @@ impl Painter<'_> {
                 // A common text range makes the three glyphs a single
                 // ActualText span, so searching and copying keep … or ⋯.
                 let mut stem = None;
+                let mut paint = fill(ink);
                 let glyphs: &[KrillaGlyph] = match cluster {
                     Cluster::Single => &[glyph(g.advance)],
+                    Cluster::Brace(b) => {
+                        if g.symbol != b.symbol()
+                            || g.advance <= 0.
+                            || !paint_path(surface, x, y, scale, &b.path(size, ink))
+                        {
+                            return false;
+                        }
+                        // Only the outline is visible. Keep the Unicode
+                        // character over its full span for text selection.
+                        paint.opacity = krilla::num::NormalizedF32::ZERO;
+                        let em = f32::from(size);
+                        stem = Some(krilla::geom::Transform::from_row(
+                            b.width as f32 / (em * g.advance),
+                            0.,
+                            0.,
+                            1.,
+                            x,
+                            y + g.ink_center() * em * scale,
+                        ));
+                        &[glyph(g.advance)]
+                    }
                     Cluster::Ellipsis(..) => {
                         let step = cluster.step() / f32::from(size);
                         &[glyph(step), glyph(step), glyph(g.advance)]
@@ -192,7 +214,7 @@ impl Painter<'_> {
                     }
                 };
                 surface.set_stroke(None);
-                surface.set_fill(Some(fill(ink)));
+                surface.set_fill(Some(paint));
                 let origin = if let Some(matrix) = &stem {
                     surface.push_transform(matrix);
                     Point::from_xy(0., 0.)

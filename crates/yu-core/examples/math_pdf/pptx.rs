@@ -206,6 +206,10 @@ impl Page for Slide<'_> {
                         ink,
                     )
                 }
+                Mark::Glyph(_, _, size, Cluster::Brace(b)) => {
+                    object.path(at, &b.path(size, ink), scale);
+                    Ok(())
+                }
                 Mark::Glyph(_, _, _, cluster @ Cluster::Bars { height, weight, .. }) => {
                     for x in cluster.positions(x, scale) {
                         let start = Point::from_xy(x, y - height as f32 * scale / 2.);

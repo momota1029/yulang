@@ -223,6 +223,9 @@ fn paint(
                 Mark::Path(_) | Mark::Label(_) | Mark::Image(_) | Mark::Rectangle(..) => {
                     unreachable!("formula boxes have no drawings")
                 }
+                Mark::Glyph(_, _, size, Cluster::Brace(b)) => {
+                    write!(image.marks, "<path fill='currentColor' transform='translate({x} {y})' d='{}'/>", b.path(size, [0; 3])).unwrap();
+                }
                 Mark::Glyph(_, _, _, cluster @ Cluster::Bars {height, weight, ..}) => {
                     let top = y-height as f32/2.;
                     for x in cluster.positions(x, 1.) {

@@ -3,6 +3,7 @@ mod advances;
 pub(super) mod array;
 mod article;
 pub(super) mod bookmarks;
+mod brace;
 mod destinations;
 mod footnote;
 pub(super) mod graphic;
@@ -75,12 +76,14 @@ impl FontSizes {
     }
 }
 
-/// A mathematical ellipsis or extensible norm has one source character.
+/// A mathematical ellipsis, extensible norm or brace has one source character.
 /// The step is measured in the same units as positions in the formula box.
 #[derive(Clone, Copy)]
 pub enum Cluster {
     Single,
     Ellipsis(char, u16),
+    /// Left edge of the box and vertical centre of its horizontal rules.
+    Brace(brace::Brace),
     /// The position is the centre of the first stem on the math axis.
     Bars {
         height: i32,
@@ -92,7 +95,7 @@ pub enum Cluster {
 impl Cluster {
     fn count(self) -> usize {
         match self {
-            Self::Single => 1,
+            Self::Single | Self::Brace(_) => 1,
             Self::Ellipsis(..) => 3,
             Self::Bars { step, .. } => 1 + usize::from(step != 0),
         }
@@ -100,6 +103,7 @@ impl Cluster {
     pub fn symbol(self, original: char) -> char {
         match self {
             Self::Single => original,
+            Self::Brace(b) => b.symbol(),
             Self::Ellipsis(c, _) => c,
             Self::Bars { step: 0, .. } => '|',
             Self::Bars { .. } => '‖',
@@ -107,7 +111,7 @@ impl Cluster {
     }
     pub fn step(self) -> f32 {
         match self {
-            Self::Single => 0.,
+            Self::Single | Self::Brace(_) => 0.,
             Self::Ellipsis(_, step) | Self::Bars { step, .. } => f32::from(step),
         }
     }
@@ -2042,7 +2046,7 @@ impl Scene {
                             .saturating_add(self.nodes[b.id].leaves),
                     }
                 }
-                "glyph" | "sized" | "ldots" | "cdots" | "bars" => {
+                "glyph" | "sized" | "ldots" | "cdots" | "bars" | "brace" => {
                     let face = index(number()?)?;
                     let slot = index(number()?)?;
                     let size = if op != "glyph" {
@@ -2062,6 +2066,8 @@ impl Scene {
                             .filter(|n| *n > 0)
                             .ok_or("invalid ellipsis step")?;
                         Cluster::Ellipsis(if op == "ldots" { '…' } else { '⋯' }, step)
+                    } else if op == "brace" {
+                        Cluster::Brace(brace::Brace::new(size, number()?, number()?, number()?)?)
                     } else if op == "bars" {
                         let height = number()?;
                         let weight = u16::try_from(number()?).map_err(|_| "invalid bar width")?;
@@ -2573,6 +2579,53 @@ mod tests {
         }
         fn glyph_count(&self, _: usize) -> Option<usize> {
             None
+        }
+    }
+
+    #[test]
+    fn horizontal_braces_keep_one_character_and_reject_unknown_designs() {
+        for args in ["1799 3 0", "1800 0 1", "2000 -1 0", "2000 4 0", "2000 3 2"] {
+            assert!(
+                Scene::default()
+                    .push(&format!("brace 0 1 1000 {args}"), &TestGlyph, 1)
+                    .is_err()
+            );
+        }
+        for (side, symbol) in [(0, '⏟'), (1, '⏞')] {
+            let mut scene = Scene::default();
+            scene
+                .push(&format!("brace 0 1 1000 6400 3 {side}"), &TestGlyph, 1)
+                .unwrap();
+            scene.push("put 0 0 0", &TestGlyph, 1).unwrap();
+            assert_eq!(scene.leaves, 1);
+            scene.visit(|_, _, mark, _| {
+                let Mark::Glyph(0, 1, em, Cluster::Brace(b)) = mark else {
+                    panic!()
+                };
+                assert_eq!(b.symbol(), symbol);
+                let path = b.path(em, [10, 20, 30]);
+                assert_eq!(path.fill, Some([10, 20, 30]));
+                // 0.45 em tips on each end of each half. The two rules
+                // are 0.12 em high regardless of the full span.
+                let mut edges = path
+                    .segments
+                    .iter()
+                    .filter_map(|segment| {
+                        if let super::super::panels::drawing::Segment::Line(point) = segment {
+                            (point[0] != f64::from(b.width) / 2.).then_some(*point)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                edges.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                assert_eq!(edges.len(), 4);
+                assert_eq!(edges[0][1], if side == 1 { 60. } else { -60. });
+                for (edge, x) in edges.iter().zip([450., 2750., 3650., 5950.]) {
+                    assert_eq!(edge[0], x);
+                    assert_eq!(edge[1].abs(), 60.);
+                }
+            });
         }
     }
 

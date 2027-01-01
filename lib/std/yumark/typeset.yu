@@ -1915,14 +1915,22 @@ my tex_brace(f: metrics, size, a: box, mark: str) =
     my design = extension_index f size
     my em = extension_em f size
     my width = maximum a.width (scaled em (if design == 0: 1927 else: 1800))
-    my b = wide f em mark width
     my gap = if f.mathtools: 301 else: physical f 3000
     my outer = if f.mathtools: 216 else: gap
     my rule = scaled em [146,135,127,120][design]
     my height = rule + gap + outer
     my above = mark == "⏞"
-    my y = if above: 0-a.up-gap-half(rule+b.up-b.down) else: a.down+gap+half(rule+b.up-b.down)
-    my id = pair(a.id, half(width-a.width), 0, b.id, half(width-b.width), y)
+    my id = if cm_symbols f.alphabet or f.alphabet == "":
+        // In CMEX the tips protrude beyond the rule. Keep the ink
+        // independent of the vertical space reserved for limits.
+        my command = "brace " + at f.slot (find_slot mark) em + " " + at width design (if above: 1 else: 0)
+        my brace = drawing::store command
+        my y = if above: 0-a.up-gap-half(rule) else: a.down+gap+half(rule)
+        pair(a.id, half(width-a.width), 0, brace, 0, y)
+    else:
+        my b = wide f em mark width
+        my y = if above: 0-a.up-gap-half(rule+b.up-b.down) else: a.down+gap+half(rule+b.up-b.down)
+        pair(a.id, half(width-a.width), 0, b.id, half(width-b.width), y)
     box {id:id,width:width,up:if above: a.up+height else: a.up,down:if above: a.down else: a.down+height,slot:(-1)}
 my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
     if is_arrow p:

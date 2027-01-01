@@ -351,6 +351,21 @@ impl Page for Sheets<'_> {
                         ink,
                     );
                 }
+                Mark::Glyph(_, _, size, Cluster::Brace(b)) => {
+                    let path = b.path(size, [0; 3]);
+                    self.items.push(Item::Path(Box::new(Vector(
+                        -3,
+                        x,
+                        y,
+                        s,
+                        path.to_string(),
+                        0.,
+                        0.,
+                        0.,
+                        Some(ink),
+                        ink,
+                    ))));
+                }
                 Mark::Glyph(_, _, _, cluster @ Cluster::Bars { height, weight, .. }) => {
                     let h = height as f32 * s;
                     for x in cluster.positions(x, s) {

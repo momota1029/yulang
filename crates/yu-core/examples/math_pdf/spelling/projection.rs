@@ -76,7 +76,9 @@ fn write_site<'a>(
                 return Some(());
             }
             "ink" | "style" | "block" | "shift" | "pair" | "glyph" | "sized" | "mtext"
-            | "ldots" | "cdots" | "bars" | "stroke" | "paint" | "blank" => out.push_str(line),
+            | "ldots" | "cdots" | "bars" | "brace" | "stroke" | "paint" | "blank" => {
+                out.push_str(line)
+            }
             "text" | "inline" | "ref" | "auto-ref" | "prefix-ref" | "display" => {
                 let block = op == "display";
                 if let Some(previous) = display {

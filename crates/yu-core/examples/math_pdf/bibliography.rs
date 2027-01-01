@@ -148,6 +148,7 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, Entry>), Err
                     | "sized"
                     | "ldots"
                     | "cdots"
+                    | "brace"
                     | "mtext"
                     | "stroke"
             )

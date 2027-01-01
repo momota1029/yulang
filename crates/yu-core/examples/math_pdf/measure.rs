@@ -52,6 +52,12 @@ pub struct Glyph {
     ink: [i32; 2],
 }
 
+impl Glyph {
+    pub(super) fn ink_center(self) -> f32 {
+        (self.ink[0] + self.ink[1]) as f32 / 2000.
+    }
+}
+
 #[path = "measure/newtx.rs"]
 mod newtx;
 #[path = "measure/optical.rs"]

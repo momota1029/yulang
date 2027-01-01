@@ -3693,6 +3693,80 @@ Test $J\underbrace{x+y}_{n}\xrightarrow{\ \mathcal M\ }\underbrace{y+x}_{m}.K$
     compare_math_anchors(root, tool, yu, tex, list("ABCDEFGHIJK"), .08)
 
 
+def check_brace_ink(root, tool):
+    # Include both the minimum four-tip span and extended horizontal rules.
+    yu, tex = inline_article(145)
+    yu += r"""
+$$ underbrace(x,text=n) + overbrace(y,text=m) $$
+
+$$ underbrace(a+b+c+d,text=p) + overbrace(a+b+c+d,text=q) $$
+"""
+    tex += r"""
+\[\underbrace{x}_{n}+\overbrace{y}^{m}\]
+\[\underbrace{a+b+c+d}_{p}+\overbrace{a+b+c+d}^{q}\]
+\end{document}
+"""
+    compare_math_anchors(root, tool, yu, tex, list("nmpq"), .08)
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf")
+    marks = [c for c in ET.fromstring(xml).iter("char") if c.get("c") in ("⏟", "⏞")]
+    if [m.get("c") for m in marks] != list("⏟⏞⏟⏞"):
+        raise ValueError("expected one selectable character per brace")
+
+    # Use the positions of the four CMEX10 glyphs, independent of the
+    # native output. The rule occupies the first .12 em above the origin.
+    xml = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", "original.pdf")
+    tips = []
+    for text in ET.fromstring(xml).iter("fill_text"):
+        a, b, c, d, e, f = map(float, text.get("transform").split())
+        for span in text.iter("span"):
+            em = float(span.get("trm").split()[0])
+            for g in span.findall("g"):
+                if g.get("glyph", "").startswith("bracehtip"):
+                    x, y = float(g.get("x")), float(g.get("y")) + .06*em
+                    tips.append((a*x+c*y+e, b*x+d*y+f, em))
+    if len(tips) != 16:
+        raise ValueError(("expected four CMEX braces", tips))
+    for i, mark in enumerate(marks):
+        left, y, em = tips[4*i]
+        right = tips[4*i+3][0] + .45*em
+        x0, y0, x1, _, _, y1, _, _ = map(float, mark.get("quad").split())
+        if max(abs(x0-left), abs(x1-right)) > .1 or not y0 <= y <= y1:
+            raise ValueError(("brace selection", mark.attrib, left, right, y))
+
+    # At 12 pixels/bp the short tips are large enough to compare without
+    # glyph hinting moving the baseline by a significant part of a stroke.
+    scale = 12
+
+    def crops(name):
+        gray = run(root, "mutool", "draw", "-q", "-r", str(72*scale), "-F", "pgm", "-o", "-", name, "1")
+        magic, dims, maximum, data = gray.split(b"\n", 3)
+        width, height = map(int, dims.split())
+        if magic != b"P5" or maximum != b"255" or len(data) != width*height:
+            raise ValueError("expected a grayscale PGM")
+        for i in range(0, len(tips), 4):
+            x, y, em = tips[i]
+            right = tips[i+3][0] + .45*em
+            if name == "native.pdf":
+                # The mirrored paths must meet without a hole at the cusp.
+                side = 1 if marks[i//4].get("c") == "⏟" else -1
+                mid = int((y+side*.22*em)*scale)*width + int((x+right)*scale/2)
+                if data[mid] > 128:
+                    raise ValueError(("hollow brace", i, data[mid]))
+            # Check the curves separately so that a long matching rule
+            # cannot hide missing or stretched tips.
+            for start, end in [(x-.04*em, x+.45*em), (x+.45*em, right-.45*em),
+                               (right-.45*em, right+.04*em)]:
+                lo, hi = round(start*scale), round(end*scale)
+                yield b"".join(data[j*width+lo:j*width+hi]
+                               for j in range(round((y-.29*em)*scale), round((y+.29*em)*scale)))
+
+    for i, (ref, actual) in enumerate(zip(crops("original.pdf"), crops("native.pdf"))):
+        ink = sum(255-v for v in ref)
+        error = sum(abs(x-y) for x, y in zip(ref, actual))
+        if not ink or error > .15*ink:
+            raise ValueError(("brace ink", i, error, ink))
+
+
 def check_norm_spacing(root, tool):
     # The three TeX spellings have different atom classes. Check the
     # original class as well as the positions after both print paths.
@@ -4566,6 +4640,7 @@ def main():
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
         check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))
         check_brace_spacing(Path(folder), str(Path(tool).resolve()))
+        check_brace_ink(Path(folder), str(Path(tool).resolve()))
         check_inner_product_glue(Path(folder), str(Path(tool).resolve()))
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
