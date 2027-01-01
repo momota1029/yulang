@@ -147,15 +147,15 @@ impl Fold {
     }
 }
 
-pub(super) fn run<const TRACE: bool>(path: &mut Path) -> Option<usize> {
+pub(super) fn run<const TRACE: bool>(path: &mut Path) -> Option<Batch<usize>> {
     let Some(fold) = Fold::read(path) else {
-        return difference::run(path);
+        return difference::run::<TRACE>(path);
     };
     let (mut i, mut sum) = (path.values[0], path.values[1]);
     if let Some((end, result, count)) = fold.series(i, sum) {
         path.values[0] = end;
         path.values[1] = result;
-        return Some(if TRACE { count } else { 0 });
+        return Some(Batch::Checked(if TRACE { count } else { 0 }));
     }
     let mut count = 0;
     while let Some((next, value)) = fold.step(i, sum) {
@@ -166,5 +166,5 @@ pub(super) fn run<const TRACE: bool>(path: &mut Path) -> Option<usize> {
     }
     path.values[0] = i;
     path.values[1] = sum;
-    Some(count)
+    Some(Batch::Checked(count))
 }

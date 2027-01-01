@@ -1,15 +1,20 @@
-//! Map the checked integer path to simultaneous forward differences.
+//! Map the checked integer path to simultaneous affine updates.
 //! Path gives each immediate and operation its own immutable slot.
 use super::*;
 use crate::effect::nominal::syntax::script::cps::program::series::{Input, Series};
 
-pub(super) fn run(path: &mut Path) -> Option<usize> {
+pub(super) fn run<const TRACE: bool>(path: &mut Path) -> Option<Batch<usize>> {
     let width = path.args.len();
     let (guard, body) = path.ops.split_first()?;
     let (code, count) = prepare(path, guard, body, *path.values.get(guard.x as usize)?)?;
-    let values = code.run(&path.values[..width], count)?;
-    path.values[..width].copy_from_slice(&values[..width]);
-    Some(count)
+    // Observation records the exact call where a word no longer fits.
+    match code.batch(&path.values[..width], count, !TRACE)? {
+        Batch::Checked(values) => {
+            path.values[..width].copy_from_slice(&values[..width]);
+            Some(Batch::Checked(count))
+        }
+        Batch::Wide(values) => Some(Batch::Wide(values)),
+    }
 }
 
 pub(in super::super) fn prepare(

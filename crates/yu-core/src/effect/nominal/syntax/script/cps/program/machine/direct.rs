@@ -364,7 +364,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                                         &regs[next + 1..],
                                     );
                                 }
-                                integer::repeat::<TRACE>(
+                                if let Some(wide) = integer::repeat::<TRACE>(
                                     self.p,
                                     callee.pc,
                                     pc,
@@ -373,7 +373,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                                     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
                                     &mut self.lanes,
                                     self.report,
-                                );
+                                ) {
+                                    // The stable zero-cost edge preserves this frame.
+                                    // Resume at entry: the exit branch may do arbitrary
+                                    // work and callers below this window are still live.
+                                    debug_assert!(!TRACE);
+                                    frame.local = (0, 0);
+                                    self.pc = callee.pc;
+                                    self.regs.truncate(self.base);
+                                    self.regs
+                                        .extend(regs[..=next].iter().copied().map(Word::expand));
+                                    self.regs
+                                        .extend(wide.into_iter().map(|n| V::pack(Value::Num(n))));
+                                    self.base += next;
+                                    return Ok(());
+                                }
                             }
                         }
                         frame.cost += cost;

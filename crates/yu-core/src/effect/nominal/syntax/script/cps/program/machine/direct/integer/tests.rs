@@ -1,6 +1,13 @@
 use super::*;
 use crate::effect::nominal::syntax::script::RunError;
 
+fn checked_batch(path: &mut Path) -> Option<usize> {
+    match sum::run::<true>(path)? {
+        Batch::Checked(count) => Some(count),
+        Batch::Wide(_) => panic!("observation must retain the first wide operation"),
+    }
+}
+
 #[test]
 fn checked_steps_keep_the_last_complete_permutation() {
     let src = r#"my shift (n:int) (x:int) (y:int) =
@@ -24,15 +31,18 @@ say: shift 25 1 3"#;
             .unwrap();
     let mut regs = [Word::Function(0), Word::Int(25), Word::Int(1), Word::Int(3)];
     let mut report = Report::default();
-    repeat::<true>(
-        p,
-        f.pc,
-        end,
-        &mut regs,
-        0,
-        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        &mut None,
-        &mut report,
+    assert!(
+        repeat::<true>(
+            p,
+            f.pc,
+            end,
+            &mut regs,
+            0,
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            &mut None,
+            &mut report,
+        )
+        .is_none()
     );
     let (mut x, mut y) = (1, 3);
     for n in (1..=25).rev() {
@@ -162,7 +172,7 @@ fn counted_folds_commit_only_whole_steps_in_source_order() {
             let mut folded = decode();
             let steps = reference.portable::<true>();
             assert_eq!(
-                sum::run::<true>(&mut folded),
+                checked_batch(&mut folded),
                 Some(steps),
                 "{body} at {n}, {s}"
             );
@@ -186,7 +196,7 @@ say: step 19 2"#;
         .compile_cps_program_at(source.into(), None)
         .unwrap();
     let mut path = two_argument_path(&program.0, 19, 2);
-    assert_eq!(sum::run::<true>(&mut path), None);
+    assert_eq!(checked_batch(&mut path), None);
     assert_eq!(path.values[..2], [19, 2]);
 }
 
@@ -204,7 +214,7 @@ say: walk (-90000) 42"#;
     let expected = (-90000i64..90000)
         .step_by(3)
         .fold(42, |s, n| s + 5 * n / -7 - n % 13);
-    assert_eq!(sum::run::<true>(&mut path), Some(60000));
+    assert_eq!(checked_batch(&mut path), Some(60000));
     assert_eq!(&path.values[..2], &[90000, expected]);
     let bytes = format!("{expected}\n").into_bytes();
     assert_eq!(program.run(1).unwrap(), bytes);
@@ -232,6 +242,10 @@ fn simultaneous_differences_match_checked_calls_before_any_commit() {
         ("n > 0", "(a*2) (b-a) (n-1)", [1, 0, 42], None),
         ("n > 0", "(a+b) (a-b) (n-1)", [1, 3, 42], None),
         ("n > 0", "b a (n-1)", [1, 2, 40], None),
+        ("n > 0", "b (b-a) (n-1)", [1, 7, 1025], Some(1025)),
+        ("n > 0", "b (0-a) (n-1)", [1, i64::MIN, 512], None),
+        ("n > 0", "b (a+1-1) (n-1)", [1, i64::MAX, 1024], None),
+        ("n < 1024", "(b+5) (a-3) (n+2)", [3, 5, 0], Some(512)),
         ("n > 0", "b a (n-1)", [1, 1, 40], Some(40)),
     ] {
         let src = format!(
@@ -252,7 +266,7 @@ fn simultaneous_differences_match_checked_calls_before_any_commit() {
                 .unwrap();
         let decode = || Path::read(p, start, end, &seed.map(Word::Int)).unwrap();
         let mut path = decode();
-        assert_eq!(sum::run::<true>(&mut path), expected, "{args}");
+        assert_eq!(checked_batch(&mut path), expected, "{args}");
         if let Some(count) = expected {
             let mut checked = decode();
             assert_eq!(checked.portable::<true>(), count);
@@ -330,4 +344,47 @@ fn small_affine_maps_match_every_checked_intermediate() {
         }
     }
     assert!(accepted > 300);
+}
+
+#[test]
+fn powers_resume_at_entry_with_the_entire_caller_window() {
+    let src = r#"my go n a b = if n == 0: a else: go (n-1) b (a+b)
+my outer i j = i + go 1025 0 1 - j
+say: outer 37 19"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (mut a, mut b) = (BigInt::from(0), BigInt::from(1));
+    for _ in 0..1025 {
+        (a, b) = (b.clone(), a + b);
+    }
+    let expected = format!("{}\n", a + 18).into_bytes();
+    assert_eq!(p.run(2).unwrap(), expected);
+    for depth in 0..=4 {
+        assert_eq!(p.run(depth), p.observe(depth).map(|r| r.0));
+    }
+    let t = p.observe(2).unwrap().1;
+    assert_eq!(t.tails, 1025);
+    assert!(t.expansions > 0 && t.direct < 1025);
+}
+
+#[test]
+fn a_wide_answer_still_executes_the_effect_in_the_exit_arm() {
+    let src = r#"act ask:
+    our get: int -> int
+my go a n = if n < 900: go (1-2*a) (n+3) else: ask::get (a+n)
+say: catch (go 1 0 + 7):
+    ask::get x, k -> k x + k (x+1)
+    v -> 0"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let a = (0..300).fold(BigInt::from(1), |a, _| 1 - 2 * a);
+    let answer = format!("{}\n", (a + 907) * 2 + 1);
+    assert_eq!(p.run(64).unwrap(), answer.as_bytes());
+    let (out, report) = p.observe(64).unwrap();
+    assert_eq!(out, answer.as_bytes());
+    assert_eq!(report.resumes, 2);
 }

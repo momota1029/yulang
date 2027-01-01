@@ -402,3 +402,18 @@ say: one 9223372036854775807"#,
     );
     assert_eq!((t.batched_tails, t.captures), (0, 1));
 }
+
+#[test]
+fn a_periodic_rotation_carries_the_shot_without_inspecting_it() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my go n a k b = if n == 0: k a else: go (n-1) b k (0-a)
+my one i = catch (ask::get i * 2 + 1):
+    ask::get x, k -> go 1027 x k 5
+say: one 3"#,
+        b"-9\n",
+        1,
+    );
+    assert_eq!((t.batched_tails, t.captures, t.resumes), (1027, 0, 1));
+}

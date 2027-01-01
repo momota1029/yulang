@@ -341,3 +341,19 @@ my one i = walk 48 i
 say: ((-64)..64).fold 9223372036854775807: \s i -> s - one i"#;
     check(source, "9223372036854775807\n", 0);
 }
+
+#[test]
+fn a_powered_permutation_checks_the_last_item_too() {
+    check(
+        r#"my walk n x y = if n == 0: y else: walk (n-1) y (x+1-1)
+say: (0..<256).fold 0: \s i -> s + walk 4097 i 5"#,
+        "32640\n",
+        256,
+    );
+    check(
+        r#"my walk n x y = if n == 0: y else: walk (n-1) y (x+1-1)
+say: (9223372036854775679..9223372036854775807).fold 0: \s i -> s + walk 1024 i 5"#,
+        "645\n",
+        0,
+    );
+}
