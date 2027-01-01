@@ -430,7 +430,7 @@ pub struct BlockStyle {
     pub(super) ams_first: bool,
     mathpar: bool,
     ams_branches: bool,
-    ams_row: bool,
+    pub(super) ams_row: bool,
     // Some(true) starts a listing, Some(false) continues one.
     listing_line: Option<bool>,
     listing_title: Option<bool>,

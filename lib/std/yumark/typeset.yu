@@ -5054,9 +5054,12 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     // The page layout can distribute the remaining space once the
     // actual line width and the equation numbers are both available.
     my outer = flow and spacing.ams and not grouped
-    my separation = if outer: physical f 10000 else: 2000
+    // In jsclasses only a top-level multi-pair align shares the
+    // available display width. Leave aligned, split and slides boxed.
+    my js = flow and f.tex and f.alphabet == "" and f.article_pitch == 0 and not grouped and spacing.lead == 0 and builtin::length sites > 0
+    my separation = if outer or js: physical f 10000 else: 2000
     my (columns,width) = equation_columns items separation
-    my spread = outer and builtin::length columns > 2
+    my spread = (outer or js) and builtin::length columns > 2
     if flow and not grouped and spacing.lead > 0:
         print_job::line: "slide-align " + spacing.slide_jot.show
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
@@ -5105,7 +5108,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                     else: print_job::line "layout ams-first branches"
                 row_number lines[i] parent i
                 put_display line
-                if outer and builtin::length row > 0: write_fields raw row columns separation present
+                if (outer or spread) and builtin::length row > 0: write_fields raw row columns separation present
                 if not (site == ""): print_job::line "leave"
                 ()
     if grouped:

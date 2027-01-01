@@ -3543,6 +3543,36 @@ def check_parenthesized_distance(root, tool):
     check_export_rows(root, rows_tex)
 
 
+def check_js_alignment_columns(root, tool):
+    # Each row uses the same axes, including a row without a right pair.
+    # Changing the measure should move both pairs, not just the tags.
+    for width in (83, 120):
+        tex = TEX.replace("@", "0").replace("right=102mm", f"right={185-width}mm")
+        tex = tex.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+        tex = tex.replace("BODY", r"""\pagestyle{empty}
+次式を得る。
+\begin{align}
+A &= B \label{x}\\
+C &= D, & E &= F \label{y}
+\end{align}
+従う。""")
+        yu = "use std::mark::ams::math::*\n" + YU.replace("@", "0").replace(
+            "width=83,", f'width={width}, equations="document", folio="none",')
+        yu = yu.replace("BODY", r"""次式を得る。
+
+\align:
+    $$:x
+        A & =B
+    $$
+
+    $$:y
+        C & =D, & E & =F
+    $$
+
+従う。""")
+        compare_math_anchors(root, tool, yu, tex, list("ABCDEF"), .25)
+
+
 def check_js_script_text(root, tool):
     # The Japanese gaps around a text fragment in a subscript keep the
     # surrounding text size. A preceding control space is independent.
@@ -4471,6 +4501,7 @@ def main():
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
         check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))
         check_inner_product_glue(Path(folder), str(Path(tool).resolve()))
+        check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

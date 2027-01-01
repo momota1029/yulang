@@ -455,13 +455,15 @@ impl Scene {
                 );
                 continue;
             } else if let Some(spec) = line.strip_prefix("ams-fields ") {
-                let p = paragraphs
-                    .last_mut()
-                    .filter(|p| article.is_some() && p.display_math)
-                    .ok_or_else(|| fail("alignment fields outside an AMS display"))?;
                 let (fields, pairs) = spec
                     .split_once(" pairs ")
                     .map_or((spec, None), |(f, p)| (f, Some(p)));
+                let alignment = article.is_some()
+                    || layout.active() && display_group.is_some() && pairs.is_some();
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|p| alignment && p.display_math)
+                    .ok_or_else(|| fail("alignment fields outside an AMS display"))?;
                 p.article_fields(fields).map_err(fail)?;
                 if let Some(data) = pairs {
                     p.article_pairs(data, |id| match &scene.nodes.get(id)?.item {

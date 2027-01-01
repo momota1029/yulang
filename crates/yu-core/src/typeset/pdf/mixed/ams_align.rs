@@ -49,8 +49,7 @@ impl Paragraph {
         let Some(Content::Object(obj)) = self.runs.first().map(|r| r.content) else {
             return Err("alignment fields without an equation");
         };
-        if !self.article_ink
-            || !self.display_math
+        if !self.display_math
             || self.article_fields.is_some()
             || self.runs.len() != 1
             || self.equation.is_some()
@@ -136,17 +135,22 @@ impl Paragraph {
     }
 
     pub(super) fn ams_fields(&self) -> Option<&Fields> {
-        if self.article_ink
+        let fields = self.article_fields.as_deref()?;
+        let article = self.article_ink
+            && matches!(
+                self.article_skip,
+                ArticleSkip::Alignment | ArticleSkip::AlignmentRow
+            );
+        let japanese = self.composition.enabled
+            && (self.composition.ams_first || self.composition.ams_row)
+            && fields.pairs.is_some();
+        if (article || japanese)
             && self.display_math
             && self.side_inset == 0
             && self.composition.side.is_none()
             && self.composition.column_width().is_none()
-            && matches!(
-                self.article_skip,
-                ArticleSkip::Alignment | ArticleSkip::AlignmentRow
-            )
         {
-            self.article_fields.as_deref()
+            Some(fields)
         } else {
             None
         }
@@ -244,7 +248,7 @@ pub(super) fn place(
         };
         let mut end = start + 1;
         while end < ps.len()
-            && ps[end].article_skip == ArticleSkip::AlignmentRow
+            && (ps[end].article_skip == ArticleSkip::AlignmentRow || ps[end].composition.ams_row)
             && ps[end]
                 .ams_fields()
                 .is_some_and(|f| f.layout() == first.layout())
