@@ -2167,7 +2167,7 @@ where
                 && object.width as f32 * pt / 1000. / units > width - 0.001
             {
                 let limit = if let Some(eq) = p.equation.as_ref() {
-                    eq.max_em(body - indent, width, p.elastic_display()) * units
+                    eq.max_em(body - indent, width, p.elastic_display(g.display_margin)) * units
                 } else {
                     (width - 0.02) * units * 1000. / object.width as f32
                 };

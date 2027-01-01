@@ -691,7 +691,8 @@ pub(super) fn reflow<'a>(
         };
         let advance = (f64::from(whole.width) * dims[0].0 / 1000.).ceil() as u64;
         if advance > u64::from(first_room).saturating_sub(reserve) {
-            let compact = if p.elastic_display() || geo.display_margin > 0 && p.slide.is_none() {
+            let elastic = p.elastic_display(geo.display_margin);
+            let compact = if elastic {
                 eq.fit_binary_glue(first_room, reserve, dims[0].0)
             } else {
                 None
@@ -703,9 +704,9 @@ pub(super) fn reflow<'a>(
                 None if single && advance <= u64::from(first_room) => None,
                 None if single => Some(match eq.fit_binary_glue(first_room, 0, dims[0].0) {
                     Some(row) => row,
-                    None => eq.layout(first_room, 0, dims[0].0, index)?,
+                    None => eq.layout(first_room, 0, dims[0].0, index, elastic)?,
                 }),
-                None => Some(eq.layout(first_room, reserve, dims[0].0, index)?),
+                None => Some(eq.layout(first_room, reserve, dims[0].0, index, elastic)?),
             };
             if let Some(layout) = layout {
                 let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));

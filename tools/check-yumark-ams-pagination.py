@@ -3856,7 +3856,29 @@ The final comparison is unchanged.
                 return next(row["y"] for row in pages[0]["lines"] if row["key"].startswith("theendpoints"))
             if endpoint(rows) - endpoint(ref) < 10:
                 raise ValueError(("missing display wrap", options))
-    print("AMS display policy, scripted factors and punctuation next to wide spaces OK")
+    # At 10pt the first sum needs three rows at natural spacing.
+    # It fits on two by reducing medmuskip on both. The second sum
+    # still needs three even with no medium spaces left.
+    sums = [" + ".join(["x"] * n) for n in (42, 56)]
+    draft = yu.split("\n...\n", 1)[0].replace("size=11,", 'size=10, display_breaks="yumark",')
+    draft += "\n...\n\n" + "\n\n".join("$$ " + s + " $$" for s in sums) + "\n"
+    (root / "sums.yu").write_text(draft)
+    run(root, yulang, "sums.yu", "-o", "sums.pdf")
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "sums.pdf")
+    lines = {}
+    for font in ET.fromstring(xml).iter("font"):
+        for ch in font.iter("char"):
+            c = ch.get("c")
+            if c not in ("+", "x", "𝑥"):
+                continue
+            if abs(float(font.get("size")) - 10 * 72 / 72.27) > .02:
+                raise ValueError("an automatic break changed the math font size")
+            lines.setdefault(round(float(ch.get("y")), 1), []).append("+" if c == "+" else "x")
+    rows = ["".join(chars) for _, chars in sorted(lines.items())]
+    if (len(rows) != 5 or any(row.endswith("+") for row in rows)
+            or ["".join(rows[:2]), "".join(rows[2:])] != [s.replace(" ", "") for s in sums]):
+        raise ValueError(("wrong rows or lost terms after wrapping", rows))
+    print("AMS display policy, multi-row spacing and punctuation next to wide spaces OK")
 
 
 def check_dashes(root, yulang, *, forbid=False):
