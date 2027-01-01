@@ -11,6 +11,7 @@ struct Case {
     source: String,
     arrow: String,
     stdout: Option<String>,
+    emitted: Option<String>,
     types: Option<Vec<(String, String)>>,
     error: Option<String>,
 }
@@ -116,7 +117,15 @@ fn grouped_callback_formals_match_at_the_cli_boundary() {
                 );
                 assert!(!run.status.success(), "{context}");
                 assert_eq!(check.stderr, run.stderr, "{context}");
-                assert!(run.stdout.is_empty(), "{context}");
+                // §2.1. An unused named function can fail after the entry
+                // has printed. Initializers and demanded calls still run
+                // through their earlier check. Neither path hides the error.
+                assert!(check.stdout.is_empty(), "{context}");
+                assert_eq!(
+                    run.stdout,
+                    case.emitted.as_deref().unwrap_or_default().as_bytes(),
+                    "{context}"
+                );
             }
         }
     }

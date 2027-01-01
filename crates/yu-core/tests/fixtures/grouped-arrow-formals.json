@@ -123,18 +123,21 @@
     "name": "dormant bool",
     "source": "pub f(x:FORMAL)=x true\nsay 3",
     "arrow": "int -> int",
+    "emitted": "3\n",
     "error": "InconsistentTypes"
   },
   {
     "name": "dormant unit",
     "source": "pub f(x:FORMAL)=x()\nsay 3",
     "arrow": "int -> int",
+    "emitted": "3\n",
     "error": "InconsistentTypes"
   },
   {
     "name": "dormant float",
     "source": "pub f(x:FORMAL)=x 1.5\nsay 3",
     "arrow": "int -> int",
+    "emitted": "3\n",
     "error": "InconsistentTypes"
   },
   {
@@ -147,6 +150,7 @@
     "name": "dormant local",
     "source": "pub f()={my g(x:FORMAL)=x true;1}\nsay 3",
     "arrow": "int -> int",
+    "emitted": "3\n",
     "error": "InconsistentTypes"
   },
   {
