@@ -122,7 +122,7 @@ fn released(code: &[Instr], shot: u32) -> bool {
     false
 }
 
-const LIMIT: usize = 8;
+pub(super) const LIMIT: usize = 8;
 
 #[derive(Debug)]
 pub(in super::super) struct Helper {
@@ -133,17 +133,45 @@ pub(in super::super) struct Helper {
     pub after: usize,
 }
 
+#[derive(Debug)]
+pub(in super::super) enum Dispatch {
+    Straight(Helper),
+    Branch(Box<[std::sync::OnceLock<Option<routes::Routes>>]>),
+}
+
+impl Dispatch {
+    // Keep the common permutation case independent of the graph. The
+    // graph cache is local to this callee and indexed by the shot slot.
+    pub(in super::super) fn get(p: &Program, id: u32) -> Option<&Self> {
+        let f = p.functions.get(id as usize)?;
+        f.helper
+            .get_or_init(|| {
+                if let Some(h) = Helper::analyze(p, id) {
+                    return Some(Box::new(Self::Straight(h)));
+                }
+                if !(1..=LIMIT).contains(&f.arity) {
+                    return None;
+                }
+                for op in p.code.get(f.pc..)?.iter().take(17) {
+                    match op {
+                        Instr::Unless(..) => {
+                            return Some(Box::new(Self::Branch(
+                                (0..f.arity).map(|_| Default::default()).collect(),
+                            )));
+                        }
+                        Instr::Copy(..) | Instr::Not(..) | Instr::Binary(..) => (),
+                        _ => break,
+                    }
+                }
+                None
+            })
+            .as_deref()
+    }
+}
+
 impl Helper {
     // Compute the unique callback position backwards through tail
     // permutations. Never recurse into a cache entry being initialized.
-    pub(in super::super) fn get(p: &Program, id: u32) -> Option<&Self> {
-        p.functions
-            .get(id as usize)?
-            .helper
-            .get_or_init(|| Self::analyze(p, id).map(Box::new))
-            .as_deref()
-    }
-
     fn analyze(p: &Program, mut id: u32) -> Option<Self> {
         let n = p.functions.get(id as usize)?.arity;
         if !(1..=LIMIT).contains(&n) {

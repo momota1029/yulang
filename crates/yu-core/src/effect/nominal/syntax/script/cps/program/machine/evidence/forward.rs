@@ -2,6 +2,7 @@
 //! helper's real return address, depth and parameter boundaries below
 //! the resumed suffix, without materializing the shot as a value.
 use super::*;
+mod routes;
 
 impl<'a, const TRACE: bool> Machine<'a, TRACE> {
     pub(super) fn forward_reply(
@@ -25,14 +26,40 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             return Ok(false);
         }
         let Some(Prepared {
-            helper,
+            after,
+            trace,
             window,
             answer,
             frame,
             guards,
+            extra,
         }) = self.prepare_forward(at, arm.pc, pass, payload)
         else {
             return Ok(false);
+        };
+        if TRACE {
+            self.report.calls += trace.calls + usize::from(trace.thunk);
+            self.report.tails += trace.calls - usize::from(!pass.tail);
+            #[cfg(test)]
+            {
+                self.report.batched_tails += trace.batched;
+            }
+        }
+        let Some(after) = after else {
+            // A scalar result leaves no callback or crossing to unwind.
+            // Discard the suspended suffix exactly as for an unused shot.
+            while self.marks.len() > i {
+                self.pop().ok_or(Invalid)?;
+            }
+            self.restore(at, width);
+            self.activation += guards.count;
+            if pass.tail {
+                self.returned(answer)?;
+            } else {
+                self.regs.extend([payload.clone(), V::Unit, answer]);
+                self.pc = pass.after;
+            }
+            return Ok(true);
         };
         let answer = answer.widen(self.p.ports[arm.operation].reply.as_ref())?;
 
@@ -64,10 +91,11 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         self.regs[start..].rotate_right(shift);
         self.base += shift;
         self.regs.push(answer);
+        self.used += extra;
         let join = Origin {
             base: if pass.tail { at.base } else { start + 2 },
             calls: at.calls + usize::from(!pass.tail),
-            used: at.used,
+            used: at.used + extra,
         };
         let to = Origin {
             base: at.base + shift,
@@ -76,25 +104,23 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         let mut younger = SmallVec::<[Mark; 4]>::from_slice(&self.marks[i + 1..]);
         self.remove_last_handler(i, table);
         self.marks.truncate(i);
-        let count = guards.len();
+        let count = guards.count;
         if count > 0 {
             self.push(Mark::Activate(self.activation + 1, count));
             self.activation += count;
-            for guard in guards.into_iter().rev() {
-                self.push(Mark::Cross(guard, 1, 1));
+            for (guard, n) in guards.runs.into_iter().rev() {
+                self.push(Mark::Cross(guard, n, 1));
             }
         }
         self.push(Mark::Join {
             at: join,
             width: size as u32,
-            pc: helper.after,
+            pc: after,
             boundaries: count,
         });
         self.marks
             .extend(younger.drain(..).map(|m| m.rebase(at, to)));
         if TRACE {
-            self.report.calls += helper.hops.len() + usize::from(helper.thunk.is_some());
-            self.report.tails += helper.hops.len() - usize::from(!pass.tail);
             self.report.resumes += 1;
             self.report.shallow_resumes += 1;
         }
@@ -107,18 +133,22 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         pc: usize,
         pass: &linear::Forward,
         payload: &V,
-    ) -> Option<Prepared<'a>> {
-        let read = self.arm_inputs(at.base, pc, pass.end, pass.width, payload)?;
+    ) -> Option<Prepared> {
+        let prefix = if pc == pass.end {
+            None
+        } else {
+            Some(self.arm_inputs(at.base, pc, pass.end, pass.width, payload)?)
+        };
+        let read = |x| match &prefix {
+            Some(f) => f(x),
+            None => self.arm_value(at.base, pass.width, payload, x),
+        };
         let callee = read(pass.target)?;
         let id = match &callee {
             V::Function(id) => *id,
             V::Closure(id, c) if c.guard.is_none() && c.owners.is_empty() => *id,
             _ => return None,
         };
-        let helper = linear::Helper::get(self.p, id)?;
-        if helper.order.len() != pass.args.len() || helper.hops[0].1 != pass.shot {
-            return None;
-        }
         let owner = at.calls.checked_sub(1).map(|j| self.calls[j]);
         // A partial can inherit lexical activations in addition to
         // the callee's own. Only erase it when there are none.
@@ -128,46 +158,38 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         {
             return None;
         }
-        let mut root = owner.map(|r| r.root);
-        let mut guards = SmallVec::new();
-        let mut local = (0, 0);
-        for (index, &(id, slot)) in helper.hops.iter().enumerate() {
-            let f = &self.p.functions[id as usize];
-            let mode = CallMode {
-                tail: pass.tail || index != 0,
-                edge: Edge::Ordinary,
-            };
-            // Charged calls still use the ordinary depth checks.
-            let (0, next) = f.enter(self.p, id, root, mode) else {
-                return None;
-            };
-            root = Some(next);
-            let grant = f.grants + slot;
-            let protected = !matches!(self.p.permissions[grant], Permission::Glob);
-            let activation = self.activation + guards.len() + 1;
-            local = (activation, usize::from(protected));
-            if protected {
-                guards.push(Transport {
-                    edge: Crossing::Guard(activation),
-                    grant,
-                });
-            }
-        }
-        let mut frame = if pass.tail {
-            owner?
-        } else {
-            Return {
-                pc: pass.after,
-                width: pass.width + 2,
-                root: 0,
-                cost: 0,
-                boundaries: 0,
-                local,
+        let helper = match linear::Dispatch::get(self.p, id)? {
+            linear::Dispatch::Straight(h) => h,
+            linear::Dispatch::Branch(slots) => {
+                if slots.len() != pass.args.len() {
+                    return None;
+                }
+                let routes = slots
+                    .get(pass.shot)?
+                    .get_or_init(|| linear::routes::Routes::build(self.p, id, pass.shot))
+                    .as_ref()?;
+                return self.follow(pass, owner, callee, id, routes, read);
             }
         };
-        frame.root = root?;
-        frame.local = local;
-        frame.boundaries += guards.len();
+        if helper.order.len() != pass.args.len() || helper.hops[0].1 != pass.shot {
+            return None;
+        }
+        let mut path = Path::new(pass, owner)?;
+        for (index, &(id, slot)) in helper.hops.iter().enumerate() {
+            self.hop(
+                &mut path,
+                id,
+                slot,
+                CallMode {
+                    tail: pass.tail || index != 0,
+                    edge: Edge::Ordinary,
+                },
+                1,
+            )?;
+        }
+        if path.extra != 0 {
+            return None;
+        }
         let mut window = SmallVec::<[V; 5]>::new();
         window.push(if helper.hops.len() == 1 {
             callee
@@ -197,32 +219,129 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             _ => self.read_at(at.base, src).ok(),
         };
         let answer = if let Some((args, begin, end)) = helper.thunk {
-            let read = shallow::inputs(&self.p.code[begin..end], 1, |x| match x {
+            shallow::input(&self.p.code[begin..end], 1, helper.input, |x| match x {
                 Src::Up(i) => input(*args.slice(self.p).get(i as usize)?),
                 Src::Local(_) | Src::Take(_) => None,
                 _ => input(x),
-            })?;
-            read(helper.input)?
+            })?
         } else {
             input(helper.input)?
         };
         if answer.mobile() {
             return None;
         }
-        Some(Prepared {
-            helper,
-            window,
-            answer,
-            frame,
-            guards,
-        })
+        path.trace.thunk = helper.thunk.is_some();
+        Some(path.finish(Some(helper.after), window, answer))
+    }
+
+    fn hop(&self, path: &mut Path, id: u32, slot: usize, mode: CallMode, n: usize) -> Option<()> {
+        let f = &self.p.functions[id as usize];
+        let (cost, root) = f.enter(self.p, id, path.root, mode);
+        if root == SCALAR || (n > 1 && (cost != 0 || Some(root) != path.root)) {
+            return None;
+        }
+        path.root = Some(root);
+        path.frame.root = root;
+        path.extra += cost;
+        path.frame.cost += cost;
+        path.trace.calls += n;
+        let grant = f.grants + slot;
+        let protected = !matches!(self.p.permissions[grant], Permission::Glob);
+        let first = self
+            .activation
+            .checked_add(path.guards.count)?
+            .checked_add(1)?;
+        path.frame.local = (first, 0);
+        if protected {
+            let last = first.checked_add(n - 1)?;
+            path.frame.local = (last, 1);
+            path.frame.boundaries += n;
+            path.guards.count += n;
+            if let Some((t, len)) = path.guards.runs.last_mut()
+                && t.grant == grant
+            {
+                *len += n;
+            } else {
+                if path.guards.runs.len() >= 32 {
+                    return None;
+                }
+                path.guards.runs.push((
+                    Transport {
+                        edge: Crossing::Guard(first),
+                        grant,
+                    },
+                    n,
+                ));
+            }
+        }
+        Some(())
     }
 }
 
-struct Prepared<'a> {
-    helper: &'a linear::Helper,
+#[derive(Default)]
+struct Guards {
+    count: usize,
+    runs: SmallVec<[(Transport, usize); 4]>,
+}
+
+#[derive(Default)]
+struct Counts {
+    calls: usize,
+    thunk: bool,
+    #[cfg(test)]
+    batched: usize,
+}
+
+struct Path {
+    root: Option<u32>,
+    frame: Return,
+    extra: usize,
+    guards: Guards,
+    trace: Counts,
+}
+
+impl Path {
+    fn new(pass: &linear::Forward, owner: Option<Return>) -> Option<Self> {
+        let frame = if pass.tail {
+            owner?
+        } else {
+            Return {
+                pc: pass.after,
+                width: pass.width + 2,
+                root: 0,
+                cost: 0,
+                boundaries: 0,
+                local: (0, 0),
+            }
+        };
+        Some(Self {
+            root: owner.map(|o| o.root),
+            frame,
+            extra: 0,
+            guards: Guards::default(),
+            trace: Counts::default(),
+        })
+    }
+
+    fn finish(self, after: Option<usize>, window: SmallVec<[V; 5]>, answer: V) -> Prepared {
+        Prepared {
+            after,
+            window,
+            answer,
+            frame: self.frame,
+            guards: self.guards,
+            extra: self.extra,
+            trace: self.trace,
+        }
+    }
+}
+
+struct Prepared {
+    after: Option<usize>,
     window: SmallVec<[V; 5]>,
     answer: V,
     frame: Return,
-    guards: SmallVec<[Transport; 4]>,
+    guards: Guards,
+    extra: usize,
+    trace: Counts,
 }

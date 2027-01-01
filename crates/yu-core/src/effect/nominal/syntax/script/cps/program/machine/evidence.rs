@@ -430,8 +430,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     {
                         return Ok(());
                     }
+                    linear::Shallow::Split(split) => {
+                        if let Some(j) =
+                            self.arm_test(at.base, arm.pc, split.at, width, split.test, &payload)
+                            && let (pc, Some(reply)) = &split.arms[j]
+                            && self.shallow_reply(i, skip, arm, (*pc, reply), &payload)?
+                        {
+                            return Ok(());
+                        }
+                    }
                     linear::Shallow::Once(reply)
-                        if self.shallow_reply(i, skip, arm, reply, &payload)? =>
+                        if self.shallow_reply(i, skip, arm, (arm.pc, reply), &payload)? =>
                     {
                         return Ok(());
                     }

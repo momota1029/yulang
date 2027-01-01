@@ -8,7 +8,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         i: usize,
         skip: usize,
         arm: &Arm,
-        plan: &linear::Reply,
+        (pc, plan): (usize, &linear::Reply),
         payload: &V,
     ) -> Run<bool> {
         let Mark::Handler {
@@ -25,7 +25,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return Ok(false);
         }
-        let Some(answer) = self.shallow_argument(at.base, arm.pc, plan, payload) else {
+        let Some(answer) = self.shallow_argument(at.base, pc, plan, payload) else {
             return Ok(false);
         };
         let reply = answer.widen(self.p.ports[arm.operation].reply.as_ref())?;
@@ -97,8 +97,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if pc == plan.call {
             return self.arm_value(base, plan.width, payload, plan.input);
         }
-        let read = self.arm_inputs(base, pc, plan.call, plan.width, payload)?;
-        read(plan.input)
+        input(
+            &self.p.code[pc..plan.call],
+            plan.width + 2,
+            plan.input,
+            |x| self.arm_value(base, plan.width, payload, x),
+        )
+    }
+
+    pub(super) fn arm_test(
+        &self,
+        base: usize,
+        pc: usize,
+        end: usize,
+        width: u32,
+        test: Src,
+        payload: &V,
+    ) -> Option<usize> {
+        let v = input(&self.p.code[pc..end], width + 2, test, |x| {
+            self.arm_value(base, width, payload, x)
+        })?;
+        Some(usize::from(v.bit().ok()?))
     }
 
     pub(super) fn arm_inputs<'a>(
@@ -114,13 +133,35 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         })
     }
 
-    fn arm_value(&self, base: usize, w: u32, payload: &V, x: Src) -> Option<V> {
+    pub(super) fn arm_value(&self, base: usize, w: u32, payload: &V, x: Src) -> Option<V> {
         match x {
             Src::Local(i) | Src::Take(i) | Src::Shot(i) if i == w => Some(payload.clone()),
             Src::Local(i) | Src::Take(i) | Src::Shot(i) if i > w => None,
             _ => self.read_at(base, x).ok(),
         }
     }
+}
+
+// Most computed arguments contain just one operation. Do not build
+// and clone a temporary window for its only reader.
+pub(super) fn input(
+    code: &[Instr],
+    start: u32,
+    src: Src,
+    outer: impl Fn(Src) -> Option<V>,
+) -> Option<V> {
+    if let [Instr::Binary(d, op, x, y)] = code
+        && *d == start
+        && matches!(src,Src::Local(i)|Src::Take(i) if i==start)
+    {
+        let a = outer(*x)?;
+        let b = outer(*y)?;
+        if !a.is_scalar() || !b.is_scalar() {
+            return None;
+        }
+        return value::binary(*op, a, b).ok();
+    }
+    inputs(code, start, outer)?(src)
 }
 
 pub(super) fn inputs<'a>(
