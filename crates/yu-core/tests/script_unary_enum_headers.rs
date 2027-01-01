@@ -6,9 +6,14 @@ use yu_core::effect::nominal::syntax::{Prelude, script::cps::Error};
 #[test]
 fn unary_enum_parameters_and_results_share_the_header_binder() {
     let lib = Prelude::standard().unwrap();
-    for name in ["box", "list", "array"] {
+    for (name, param) in [
+        ("box", "'a"),
+        ("list", "'a"),
+        ("array", "'a"),
+        ("box", "(('a))"),
+    ] {
         let src = format!(
-            "enum {name} 'a=one 'a\nour extract(x:{name} 'a):'a=case x: {name}::one v -> v\nour make(x:'a):{name} 'a={name}::one x\nsay:extract(make(7))\nsay:extract(make(true))"
+            "enum {name} 'a=one 'a\nour extract(x:{name} {param}):'a=case x: {name}::one v -> v\nour make(x:'a):{name} {param}={name}::one x\nsay:extract(make(7))\nsay:extract(make(true))"
         );
         let (script, machine) = lib
             .compile_cps_at(src.clone().into(), None)
@@ -34,6 +39,9 @@ fn an_open_unary_enum_does_not_weaken_its_rigid_or_nominal_constraints() {
     let lib = Prelude::standard().unwrap();
     let header = "enum box 'a=one 'a\nenum other 'a=one 'a\n";
     for body in [
+        "our bad(x:box (('a))):box ('a)=box::one true",
+        "our bad(x:box ('a)):box ('a)=other::one x",
+        "our bad(x:box ('a,)):'a=case x: box::one v -> v\nsay:bad(box::one true)",
         "our bad(x:box 'a):'a=7\nsay:bad(box::one true)",
         "our bad(x:'a):box 'a=box::one 7\nsay:bad(true)",
         "our bad(x:box 'a,y:'a):'a=7\nsay:bad(box::one true,false)",

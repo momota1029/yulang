@@ -200,5 +200,26 @@
         "int | bool"
       ]
     ]
+  },
+  {
+    "name": "grouped input and result binders",
+    "source": "enum box 'a=one 'a\nour extract(x:box (('a))):'a=case x: box::one v -> v\nour make(x:'a):box ('a)=box::one x\nsay:extract(make(7))\nsay:extract(make(true))",
+    "stdout": "7\ntrue\n",
+    "types": [
+      [
+        "extract",
+        "box 'a -> 'a"
+      ],
+      [
+        "make",
+        "'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "grouped binder rejects a fixed result without a call",
+    "source": "enum box 'a=one 'a\nour bad(x:box (('a))):box ('a)=box::one true",
+    "span": "box::one true",
+    "error": "InconsistentTypes"
   }
 ]

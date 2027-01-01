@@ -68,14 +68,15 @@
   {
     "name": "enum/list/plain list",
     "source": "enum list 'a=one 'a\nmy take(x:list 'a)=7\nsay:take([7])",
-    "span": "([7])",
+    "span": "say:take([7])",
     "error": "InconsistentTypes"
   },
   {
     "name": "enum/array/plain list",
     "source": "enum array 'a=one 'a\nmy take(x:array 'a)=7\nsay:take([7])",
-    "span": "([7])",
-    "error": "InconsistentTypes"
+    "span": "say:take([7])",
+    "error": "InconsistentTypes",
+    "shape_detail": "type shape `list` is not compatible with required shape `array`"
   },
   {
     "name": "import/list/valid",

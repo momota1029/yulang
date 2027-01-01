@@ -191,6 +191,9 @@ impl<'link> Driver<'link> {
             return None;
         }
         let item = one(&arg, K::TypeExpression).ok()?;
+        // Parentheses around the binder are transparent; a tuple or a
+        // computation row is not a named value parameter.
+        let item = product::transparent_type_group(&item, false).unwrap_or(item);
         Some((owner, product::parameter_variable(&item)?))
     }
 

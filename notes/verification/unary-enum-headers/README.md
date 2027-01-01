@@ -6,7 +6,7 @@ value. Complete signatures keep the rigid variable, and partial headers
 use the connected inferred center. A covariant payload can have a common
 union upper bound; a concrete incompatible result still fails.
 
-The runtime only opens a bare named argument of an ordinary non-product
+The runtime only opens a named argument (optionally parenthesized) of an ordinary non-product
 user enum at an inferred named function's direct identifier formal or
 result. Computation formals, continuations, lambdas and the designated
 standard error/option families retain their own checking and permission
