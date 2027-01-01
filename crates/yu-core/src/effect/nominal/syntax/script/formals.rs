@@ -466,6 +466,24 @@ impl Driver<'_> {
         let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
             return Ok(());
         };
+        // This visit checks record defaults and scalar alternatives.
+        // A direct annotated identifier can have neither. Keep nested
+        // patterns on the ordinary path to inspect the outer formal.
+        if let std::borrow::Cow::Borrowed(pattern) = local.green()
+            && let Some((name, Some(_))) = bindings::identifier_binding(pattern)
+            && !matches!(name, "true" | "false")
+            && local.parent().is_some_and(|parent| {
+                matches!(
+                    parent.kind(),
+                    K::BindingHeader
+                        | K::LambdaExpression
+                        | K::PatternCallTail
+                        | K::PatternMlApplicationTail
+                )
+            })
+        {
+            return Ok(());
+        }
         let Some((formal, whole)) = containing_formal(local.clone()) else {
             if let Some(pat) = containing_value_binding(local.clone())
                 && bindings::BindingShape::read_parameter(&pat).is_err()

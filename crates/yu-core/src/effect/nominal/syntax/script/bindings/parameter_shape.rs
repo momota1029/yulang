@@ -54,8 +54,33 @@ impl ParameterShape {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Param, Prelude};
+    use super::super::{Cause, Param, Prelude, bare_parameter};
     use super::*;
+
+    #[test]
+    fn bare_parameters_keep_stage_names_and_duplicate_sites() {
+        let lib = Prelude::standard().unwrap();
+        let root = lib
+            .parse("my f(x,_,true,false,y:int,(z as name)) = x".into())
+            .unwrap();
+        let group = root
+            .descendants()
+            .find(|n| n.kind() == K::PatternCallTail)
+            .unwrap();
+        let params: Vec<_> = group.children().collect();
+        let names: Vec<_> = params.iter().filter_map(bare_parameter).collect();
+        assert_eq!(names, ["x", "_"]);
+        for param in params {
+            assert!(bare_parameter(&param.clone_for_update()).is_none());
+        }
+
+        for source in ["our f(x:int,x)=x\n0", "our f(x,x:int)=x\n0"] {
+            let issue = lib.check_at(source.into(), None, true).unwrap_err();
+            let second = source.match_indices('x').nth(1).unwrap().0;
+            assert_eq!(issue.cause, Cause::Duplicate("x".into()));
+            assert_eq!(issue.range, second..second + 1);
+        }
+    }
 
     #[test]
     fn reopening_keeps_the_original_parameter_sites_and_aliases() {

@@ -52,7 +52,9 @@ fn value_annotation(pattern: &Node, include_discarded: bool) -> Option<Node> {
 
 // Only a single identifier, optionally followed by one type annotation.
 // Alias and application tails must go through the full pattern reader.
-fn identifier_binding(pattern: &GreenNodeData) -> Option<(&str, Option<&GreenNodeData>)> {
+pub(super) fn identifier_binding(
+    pattern: &GreenNodeData,
+) -> Option<(&str, Option<&GreenNodeData>)> {
     let mut parts = pattern.children().filter_map(|c| c.into_node());
     let head = parts.next()?;
     if head.kind() != K::IdentifierPattern.into() {
@@ -429,6 +431,23 @@ pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
     Some(node)
 }
 
+// A single identifier has no defaults or aliases. Retain its original
+// pattern for later resolution, without opening a cursor for the head.
+fn bare_parameter(node: &Node) -> Option<&str> {
+    let std::borrow::Cow::Borrowed(pattern) = node.green() else {
+        return None;
+    };
+    let head = single_child(pattern)?;
+    if pattern.kind() != K::Pattern.into()
+        || head.kind() != K::IdentifierPattern.into()
+        || head.children().any(|part| part.into_node().is_some())
+    {
+        return None;
+    }
+    let name = single_name(head)?;
+    (!matches!(name, "true" | "false")).then_some(name)
+}
+
 fn primitive_scalar_annotation(ty: &Node) -> bool {
     primitive_scalar_type(&ty.green())
 }
@@ -491,7 +510,20 @@ impl Param {
     }
 
     pub(super) fn read(node: Node) -> Self {
+        if bare_parameter(&node).is_some() {
+            return Self::bare(node);
+        }
         Self::from_open(OpenParameter::read(node))
+    }
+
+    fn bare(node: Node) -> Self {
+        Self::Pattern {
+            node,
+            effective: ParameterShape::Direct,
+            optional_record: false,
+            computation: false,
+            binds_only: Default::default(),
+        }
     }
 
     fn from_open(open: Option<OpenParameter>) -> Self {
@@ -1232,6 +1264,14 @@ impl Driver<'_> {
                     // A written argument group has a single binder path.
                     // Separate stages retain lexical shadowing.
                     for pat in patterns {
+                        // On a duplicate, keep the set unchanged and let
+                        // the full reader diagnose the original identifier.
+                        if let Some(word) = bare_parameter(&pat)
+                            && (word == "_" || stage.insert(word.to_owned()))
+                        {
+                            params.push(Param::bare(pat));
+                            continue;
+                        }
                         let open = OpenParameter::read(pat.clone());
                         let shape = open.as_ref().and_then(|p| p.shape.as_ref());
                         // Single-pattern groups and annotations contribute
