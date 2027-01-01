@@ -487,15 +487,28 @@ pub(super) struct Local {
 
 impl Local {
     pub fn instantiate(&self, graph: &mut Graph) -> Id {
-        self.instantiate_at(graph, None)
+        self.instantiate_target(graph, None, 0).expect_value()
     }
 
-    pub fn instantiate_at(&self, graph: &mut Graph, site: Option<&Node>) -> Id {
-        let mut f = self.scheme.instantiate_at(graph, site);
+    pub fn instantiate_target(
+        &self,
+        graph: &mut Graph,
+        site: Option<&Node>,
+        following: usize,
+    ) -> CallTarget {
+        // SpineProjection.emit_iff. Captures precede the written prefix
+        // and are not counted by 'applied'. Only an immediate call site
+        // can extend this prefix beyond the saved arguments.
+        let direct = if graph.has_casts() {
+            0
+        } else {
+            self.arguments.len() + following
+        };
+        let mut f = self.scheme.instantiate_target(graph, site, direct);
         if !self.arguments.is_empty() {
             let pure = graph.row();
             for (value, row, site) in &self.arguments {
-                f = graph.apply_argument(f.into(), *value, *row, pure, site.as_ref());
+                f = graph.apply_stage(f, *value, *row, pure, site.as_ref());
             }
         }
         f

@@ -193,7 +193,7 @@ fn aligned_owners_change_once_even_when_their_items_are_lists() {
 }
 
 #[test]
-fn builtin_arguments_consume_only_the_outer_declaration() {
+fn builtin_applications_consume_the_known_prefix() {
     let lib = Prelude::standard().unwrap();
     for expr in [
         "builtin::str_trim x",
@@ -205,7 +205,12 @@ fn builtin_arguments_consume_only_the_outer_declaration() {
         ELIDED.set(0);
         let source = format!("our f x = {expr}");
         lib.check_at(source.into(), None, true).unwrap();
-        assert!(ELIDED.get() > 0, "{expr}");
+        let stages = if expr == "builtin::int_mod x 17" {
+            2
+        } else {
+            1
+        };
+        assert!(ELIDED.get() >= stages, "{expr}");
     }
 }
 
@@ -229,4 +234,51 @@ fn projected_demands_and_column_gaps_share_physical_offsets() {
     assert!(!earlier.has_projected_demands());
     assert_eq!(earlier.logical_id(d), 3);
     assert_eq!(earlier.structural_budget(), TREE_LIMIT + 4 * 4);
+}
+
+#[test]
+fn saved_and_immediate_arguments_leave_only_the_escaping_arrows() {
+    use crate::inference::ValuePrefix;
+    for saved in 0..=3 {
+        let mut ty = Ty::Output(vec![0, 2], Bound::NEVER);
+        for i in (0..3).rev() {
+            ty = Ty::Arrow(
+                Arc::new(Ty::Input(i, None)),
+                Arc::new(ArrowRows::pure_application()),
+                Arc::new(ty),
+            );
+        }
+        let mut g = Graph::default();
+        let values: Vec<_> = (0..saved).map(|_| g.port()).collect();
+        let local = stored::Local {
+            scheme: Arc::new(Scheme::scalar_function(ty, None, Box::default())),
+            arguments: values.iter().map(|&i| (i, None, None)).collect(),
+            prefix: ValuePrefix::new([true; 3].into_iter()),
+            // The first argument, if present, is a capture.
+            applied: values.len().saturating_sub(1),
+            lambda_value: true,
+        };
+        for written in 0..=3 - saved {
+            let start = g.next_port();
+            let skipped = g.direct.stages.len();
+            let mut result = local.instantiate_target(&mut g, None, written);
+            assert_eq!(g.direct.stages.len() - skipped, saved + written);
+            // Three fresh formals, one result and every unapplied arrow.
+            assert_eq!(g.next_port() - start, 4 + 3 - (saved + written));
+            for (n, &value) in values.iter().enumerate() {
+                assert!(g.pending.contains(&(value, start + n)));
+            }
+            let now = g.row();
+            for _ in 0..written {
+                assert!(result.value().is_none());
+                let arg = g.port();
+                result = g.apply_stage(result, arg, None, now, None);
+            }
+            let mut out = result.expect_value();
+            for _ in saved + written..3 {
+                out = g.arrow_at(out).unwrap().output;
+            }
+            assert_eq!(out, start + 3);
+        }
+    }
 }

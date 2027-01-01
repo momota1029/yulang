@@ -1891,7 +1891,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.expr_with(n, |source| source.expression(n, now))
     }
 
-    fn expr_with(&mut self, n: &Node, collect: impl FnOnce(&mut Self) -> Option<Id>) -> Option<Id> {
+    fn expr_with<T: Copy + Into<CallTarget>>(
+        &mut self,
+        n: &Node,
+        collect: impl FnOnce(&mut Self) -> Option<T>,
+    ) -> Option<T> {
         self.g.erase_source_closure(n);
         let id = collect(self)?;
         if self.g.source_closures_enabled() {
@@ -1911,7 +1915,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         #[cfg(test)]
         events::literal(self.g, n);
-        self.g.expression_site(id, n);
+        // An immediate, private arrow has neither a scalar
+        // representation nor an empty-list occurrence.
+        if let CallTarget::Value(port) = id.into() {
+            self.g.expression_site(port, n);
+        }
         Some(id)
     }
 
@@ -2494,11 +2502,22 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn local_name(&mut self, name: &str, p: Id, site: &Node, now: Id) -> Option<Id> {
+        self.local_target(name, p, site, now, |_| 0)?.value()
+    }
+
+    fn local_target(
+        &mut self,
+        name: &str,
+        p: Id,
+        site: &Node,
+        now: Id,
+        prefix: impl FnOnce(&Graph) -> usize,
+    ) -> Option<CallTarget> {
         self.g.mention(name, p);
         self.g.read_local(site);
         if let Some(local) = self.g.locals.get(&p).cloned() {
             let before = self.g.operators.len();
-            let opened = local.instantiate_at(self.g, Some(site));
+            let opened = local.instantiate_target(self.g, Some(site), prefix(self.g));
             // The slot numbering belongs to the complete closure. A
             // stored partial already carries a supplied value prefix.
             if local.lambda_value && local.applied == 0 {
@@ -2508,6 +2527,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return Some(opened);
         }
+        self.read_port(p, now).map(Into::into)
+    }
+
+    fn read_port(&mut self, p: Id, now: Id) -> Option<Id> {
         if self.g.field_uses.contains_key(&p) {
             let use_site = self.g.port();
             self.g.field_uses.get_mut(&p)?.reads.push(use_site);
@@ -3344,8 +3367,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // The head is already decoded. Keep the expression sites and
                 // instantiate each read, but reuse the lexical lookup.
                 if let Some(&p) = self.params.get(name) {
-                    let f = self.expr_with(head, |source| source.local_name(name, p, head, now))?;
-                    return self.arguments(f, parts, now);
+                    let f = self.expr_with(head, |source| {
+                        source.local_target(name, p, head, now, |g| g.consumed_prefix(&mut parts))
+                    })?;
+                    return self.target_arguments(f, parts, now);
                 }
                 if let Some(link) = self.d.link
                     && link.imports_reference(self.position, name, head).ok()?
@@ -3507,7 +3532,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if owner == "builtin"
                 && let Some(op) = self.d.resolve_primitive(&name, head)
             {
-                let direct = self.g.direct_call(parts.peek());
+                let direct = self.g.consumed_prefix(&mut parts);
                 let callee = self.g.primitive(op, direct);
                 return self.target_arguments(callee, parts, now);
             }

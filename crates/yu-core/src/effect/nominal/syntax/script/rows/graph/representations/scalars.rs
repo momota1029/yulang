@@ -14,12 +14,11 @@ impl Bindings {
     ) -> Box<Self> {
         // The wrapper allocates its formals, result and arrows first.
         // Graph::primitive then allocates the result and the inputs
-        // in reverse argument order. These wrappers consume the outer
-        // arrow directly, so only the inner arrows need a value port.
-        // The omitted port came last. Operand indices stay unchanged.
+        // in reverse argument order. Each wrapper supplies all operands
+        // positionally, so no primitive arrow takes a physical slot.
         let n = operands.len();
         let primitive = n + 1 + n;
-        let ports = primitive + 1 + n + n.saturating_sub(1);
+        let ports = primitive + 1 + n;
         let mut before = vec![None; ports];
         before[n] = Some(primitive);
         let mut sites = rustc_hash::FxHashMap::default();
@@ -27,7 +26,7 @@ impl Bindings {
         sites.insert(Site(start.into(), len, K::OperatorChain), primitive);
         let mut inputs = Vec::with_capacity(n);
         for (i, &(name, (pos, len))) in operands.iter().enumerate() {
-            let input = primitive + 1 + 2 * (n - 1 - i);
+            let input = primitive + 1 + (n - 1 - i);
             before[input] = Some(i);
             inputs.push((name.to_owned(), i));
             sites.insert(Site(pos.into(), len, K::IdentifierExpression), i);

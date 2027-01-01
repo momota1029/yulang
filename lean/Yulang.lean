@@ -2440,3 +2440,5 @@ import Yulang.SymbolicCost
 import Yulang.DirectSignature
 import Yulang.SharedRequirements
 import Yulang.PrivateStructuralCut
+import Yulang.LocalPrefix
+import Yulang.SharedCaptures
