@@ -3,6 +3,7 @@ mod advances;
 pub(super) mod array;
 mod article;
 pub(super) mod bookmarks;
+mod destinations;
 mod footnote;
 pub(super) mod graphic;
 pub(super) mod language;
@@ -373,6 +374,15 @@ impl Scene {
         let mut wide = None;
         let mut slides = slides::Slides::default();
         let beamer = commands.lines().next() == Some("beamer-169");
+        let reading = !beamer
+            && mapping.is_some()
+            && std::env::var_os("YUMARK_READER_LABELS").as_deref() == Some("1".as_ref());
+        let source = mapping.as_ref().map(|(s, _)| *s).unwrap_or_default();
+        let captions = if reading {
+            destinations::captions(commands, &labels)
+        } else {
+            Default::default()
+        };
         let mut spacing = Spacing::default();
         let mut body_ink = [0; 3];
         let links = labels.colors;
@@ -1499,7 +1509,10 @@ impl Scene {
                 .or_else(|| (line == "section-sign").then_some("§"))
                 .or_else(|| (line == "ja-dash").then_some("–"))
             {
-                let text = if line.starts_with("heading ") {
+                let original = text;
+                let text = if let Some(caption) = captions.get(&i) {
+                    caption.as_str()
+                } else if line.starts_with("heading ") {
                     layout.heading(paragraphs.len().saturating_sub(1), text)
                 } else {
                     text
@@ -1526,7 +1539,11 @@ impl Scene {
                 } else if emphasis {
                     p.emphasis_from(start);
                 }
-                literal = Some(text);
+                literal = Some(if captions.contains_key(&i) {
+                    original
+                } else {
+                    text
+                });
             } else if line == "newline" {
                 literal = Some("\n");
                 paragraphs
@@ -1771,6 +1788,9 @@ impl Scene {
                 origins
                     .record(paragraph, a..p.byte_len(), literal, source)
                     .map_err(|e| fail(&e))?;
+                if captions.contains_key(&i) {
+                    origins.generated_caption(paragraph, a..p.byte_len());
+                }
             }
         }
         if pending_note.is_some() {
@@ -1876,6 +1896,50 @@ impl Scene {
             .and_then(|book| book.composition.as_ref())
         {
             js.style_notes(&mut notes, fonts);
+        }
+        if reading {
+            let hidden: std::collections::BTreeSet<_> = source
+                .lines()
+                .take_while(|line| line.trim() != "...")
+                .filter_map(|line| line.trim().strip_prefix("// nav-fold:"))
+                .flat_map(str::split_whitespace)
+                .collect();
+            let mut math = std::collections::BTreeSet::new();
+            let mut folded = std::collections::BTreeSet::new();
+            for (name, label) in labels.navigation_labels() {
+                if hidden.contains(name) {
+                    folded.insert(label.paragraph);
+                }
+                if matches!(
+                    label.family,
+                    "definition"
+                        | "proposition"
+                        | "theorem"
+                        | "lemma"
+                        | "corollary"
+                        | "remark"
+                        | "example"
+                ) {
+                    math.insert(label.paragraph);
+                }
+            }
+            let em = scene.book.as_ref().map_or(10., |b| b.settings.size);
+            let auto = scene
+                .book
+                .as_ref()
+                .is_none_or(|b| b.article_guide.is_none() && b.composition.is_none())
+                && !source
+                    .lines()
+                    .take_while(|line| line.trim() != "...")
+                    .any(|s| s.trim() == "// nav-local: off");
+            Paragraph::reader_lists(
+                &mut paragraphs,
+                &math,
+                &folded,
+                links.map_or([21, 87, 176], |c| c.link),
+                em,
+                auto,
+            );
         }
         paragraphs.extend(notes);
         if scene.book.as_ref().is_some_and(|b| b.lmodern) {

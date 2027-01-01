@@ -40,6 +40,9 @@ pub(super) struct Geometry {
 
 impl Geometry {
     pub fn place(&mut self, p: &Placement, text: &Paragraph) {
+        if p.bytes.start >= text.reader_body().len() && text.reader_body().len() < text.byte_len() {
+            return;
+        }
         if self.rows.len() <= p.paragraph {
             self.rows.resize_with(p.paragraph + 1, Vec::new);
         }
@@ -88,6 +91,8 @@ struct Place {
 
 #[derive(Serialize)]
 struct Usage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
     source: usize,
     site: Site,
     group: Option<usize>,
@@ -99,6 +104,12 @@ struct Usage {
 
 #[derive(Serialize)]
 struct Passage {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    equations: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cited_claims: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display: Option<String>,
     bounds: Vec<Site>,
     #[serde(skip_serializing_if = "Option::is_none")]
     display_name: Option<String>,
@@ -127,6 +138,7 @@ struct Node {
 
 #[derive(Default)]
 pub(super) struct Navigation {
+    outline: Vec<(usize, String)>,
     nodes: BTreeMap<usize, Node>,
     passages: BTreeMap<usize, Vec<Passage>>,
     targets: BTreeMap<usize, Vec<usize>>,
@@ -198,8 +210,83 @@ fn repeated_uses_keep_distinct_unicode_clauses() {
     }
 }
 
+// These comments have no effect on evaluation, line breaking or numbering.
+// Keep line numbers for malformed annotations. Let readers validate their own
+// supported fields. One copy per composition, not one copy per displayed page.
+fn annotations(source: &str) -> Vec<(usize, String)> {
+    source
+        .lines()
+        .take_while(|l| l.trim() != "...")
+        .enumerate()
+        .filter_map(|(n, l)| {
+            Some((
+                n + 1,
+                l.trim().strip_prefix("// nav-outline:")?.trim().to_owned(),
+            ))
+        })
+        .collect()
+}
+
+// A short text fallback for literal, labelled displays. Generated math and
+// ambiguous labels have only their actual typeset bounds.
+fn displays(source: &str) -> BTreeMap<String, Option<String>> {
+    let mut result = BTreeMap::new();
+    let mut lines = source.lines().skip_while(|l| l.trim() != "...").skip(1);
+    while let Some(line) = lines.next() {
+        let Some(start) = line.trim().strip_prefix("$$") else {
+            continue;
+        };
+        let mut buf = start.to_owned();
+        if !start.ends_with("$$") {
+            for l in lines.by_ref() {
+                if buf.len() <= 2048 {
+                    buf.push(' ');
+                    buf.push_str(l.trim())
+                }
+                if l.trim().ends_with("$$") {
+                    break;
+                }
+            }
+        }
+        let Some(eq) = buf.strip_suffix("$$").filter(|s| s.len() <= 2048) else {
+            continue;
+        };
+        let pair = if let Some(rest) = eq.strip_prefix(':') {
+            rest.split_once(char::is_whitespace)
+        } else {
+            eq.trim()
+                .strip_suffix("\")")
+                .and_then(|v| v.rsplit_once(r#"\label(""#))
+                .map(|(eq, key)| (key, eq))
+        };
+        if let Some((key, body)) = pair
+            && !body.trim().is_empty()
+            && !body.contains("//")
+            && !body.contains("/*")
+            && !body.contains("$$")
+            && !key.is_empty()
+        {
+            result
+                .entry(key.to_owned())
+                .and_modify(|x| *x = None)
+                .or_insert_with(|| Some(body.trim().to_owned()));
+        }
+    }
+    result
+}
+
+#[test]
+fn outline_metadata_is_inert_and_scoped() {
+    let s = "// nav-outline: {\"label\":\"item\"}\n...\n// nav-outline: body\n$$a=b \\label(\"law\")$$\n$$:sum\nx+y\n$$";
+    assert_eq!(annotations(s), [(1, "{\"label\":\"item\"}".into())]);
+    assert_eq!(displays(s)["law"].as_deref(), Some("a=b"));
+    assert_eq!(displays(s)["sum"].as_deref(), Some("x+y"));
+    assert!(displays(&format!("{s}\n$$:sum x$$"))["sum"].is_none());
+}
+
 impl Navigation {
     pub fn build(
+        source: &str,
         ps: &[Paragraph],
         geometry: Geometry,
         labels: &scene::references::Index<'_>,
@@ -207,7 +294,9 @@ impl Navigation {
         width: f32,
         height: f32,
     ) -> Self {
+        let displays = displays(source);
         let mut out = Self {
+            outline: annotations(source),
             style: labels.navigation_style,
             ..Self::default()
         };
@@ -233,6 +322,19 @@ impl Navigation {
         for link in &links {
             citations.insert((link.source, link.target));
         }
+        let mut equations: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut cited_claims: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &(from, to) in &citations {
+            match counters.get(&to).map(|c| c.0) {
+                Some("proposition" | "lemma" | "theorem" | "corollary") => {
+                    cited_claims.entry(from).or_default().push(to)
+                }
+                _ if ps.get(to).is_some_and(|p| p.display_math) => {
+                    equations.entry(from).or_default().push(to)
+                }
+                _ => (),
+            }
+        }
         let mut previous = None;
         for (id, p) in ps.iter().enumerate() {
             let level = p.navigation_level();
@@ -246,7 +348,7 @@ impl Navigation {
                 && let Some(&(_, site)) = geometry.rows.get(id).and_then(|r| r.first())
                 && site.valid(width, height)
             {
-                let text = p.plain_text().trim();
+                let text = p.reader_body().trim();
                 if !text.is_empty() {
                     // Only associate an adjacent statement explicitly cited
                     // in the proof. Never infer a logical dependency.
@@ -260,18 +362,38 @@ impl Navigation {
                         .then_some(id);
                     // Report a separately delimited short name, without
                     // splitting a source span or changing the typeset text.
-                    let display_name = (family == "definition")
-                        .then(|| {
-                            let (name, body) =
-                                text.strip_prefix(number)?.trim_start().split_once('　')?;
-                            (!name.is_empty()
-                                && !body.trim().is_empty()
-                                && name.chars().count() <= 36
-                                && !name.contains(['。', '、', '？', '！', '\n']))
-                            .then(|| name.to_owned())
-                        })
-                        .flatten();
+                    let display_name = matches!(
+                        family,
+                        "definition"
+                            | "theorem"
+                            | "proposition"
+                            | "lemma"
+                            | "corollary"
+                            | "example"
+                            | "remark"
+                            | "exercise"
+                    )
+                    .then(|| {
+                        let (name, body) =
+                            text.strip_prefix(number)?.trim_start().split_once('　')?;
+                        (!name.is_empty()
+                            && !body.trim().is_empty()
+                            && name.chars().count() <= 36
+                            && !name.contains(['。', '、', '？', '！', '\n']))
+                        .then(|| name.to_owned())
+                    })
+                    .flatten();
                     out.passages.entry(site.page).or_default().push(Passage {
+                        equations: equations.remove(&id).unwrap_or_default(),
+                        cited_claims: cited_claims.remove(&id).unwrap_or_default(),
+                        display: if p.display_math {
+                            keys.get(&id)
+                                .into_iter()
+                                .flatten()
+                                .find_map(|k| displays.get(k).cloned().flatten())
+                        } else {
+                            None
+                        },
                         bounds: geometry
                             .bounds
                             .get(&id)
@@ -316,7 +438,7 @@ impl Navigation {
             }
             let Some(&site) = sites.first() else { continue };
             let labels = keys.remove(&id).unwrap_or_default();
-            let mut title = brief(p.end_label.as_deref().unwrap_or_else(|| p.plain_text()));
+            let mut title = brief(p.end_label.as_deref().unwrap_or_else(|| p.reader_body()));
             if title.is_empty() {
                 title = labels.first().cloned().unwrap_or_default();
             }
@@ -387,12 +509,32 @@ impl Navigation {
             if !site.valid(width, height) {
                 continue;
             }
-            if p.contents_target == Some(l.target) {
+            if l.glyph
+                .is_some_and(|(_, byte)| byte >= p.reader_body().len() && byte < p.byte_len())
+            {
+                // A heading owns at most one generated row for each direct child.
+                let id = ps.len() + l.target;
+                out.rows
+                    .entry(site.page)
+                    .or_default()
+                    .push((id, l.target, site));
+                if indexed.insert((id, l.target)) {
+                    node.contents.push(Place {
+                        id,
+                        site,
+                        title: node.title.clone(),
+                    });
+                }
+            } else if p.contents_target == Some(l.target) {
                 if !indexed.insert((l.source, l.target)) {
                     continue;
                 }
                 let mut first = None;
-                for &(_, row) in geometry.rows.get(l.source).into_iter().flatten() {
+                for &(_, mut row) in geometry.rows.get(l.source).into_iter().flatten() {
+                    if site.left <= row.left && site.right >= row.right {
+                        row.left = site.left;
+                        row.right = site.right;
+                    }
                     if row.valid(width, height) {
                         first.get_or_insert(row);
                         out.rows
@@ -421,16 +563,22 @@ impl Navigation {
                 }
                 let group = groups[p.bottom_at.map_or(l.source, |(at, _)| at)];
                 let local = l.glyph.and_then(|(_, at)| {
-                    clause(p.plain_text(), at, offsets.get(&(l.source, l.target))?)
+                    clause(p.reader_body(), at, offsets.get(&(l.source, l.target))?)
                 });
                 node.uses.push(Usage {
+                    caption: l
+                        .glyph
+                        .and_then(|(_, at)| p.reference_caption(at, l.target))
+                        .map(brief),
                     source: l.source,
                     site,
                     group,
-                    section: group.map(|i| brief(ps[i].plain_text())).unwrap_or_default(),
+                    section: group
+                        .map(|i| brief(ps[i].reader_body()))
+                        .unwrap_or_default(),
                     context: local.map(|(text, _)| text.trim().to_owned()),
                     excerpt: local.map_or_else(
-                        || excerpt(p.plain_text(), l.glyph),
+                        || excerpt(p.reader_body(), l.glyph),
                         |(text, at)| excerpt(text, Some((0, at))),
                     ),
                 });
@@ -460,7 +608,7 @@ impl Navigation {
             .range(first..end)
             .flat_map(|(_, p)| p)
             .collect();
-        json!({"version":1,"passages":passages,"targets":targets,"rows":rows,"peers":peers,
+        json!({"version":1,"outline": if first==0 {self.outline.as_slice()} else {&[]}, "passages":passages,"targets":targets,"rows":rows,"peers":peers,
                "hover":self.style.0,"underline":self.style.1})
     }
 }

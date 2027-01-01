@@ -976,6 +976,7 @@ impl Layout<'_> {
             captured: None,
             entry: entry.to_owned(),
             navigation: navigation::Navigation::build(
+                source,
                 &paragraphs,
                 geometry,
                 &labels,
