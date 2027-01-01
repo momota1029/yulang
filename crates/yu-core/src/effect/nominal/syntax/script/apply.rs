@@ -717,6 +717,7 @@ impl Driver<'_> {
         value: Data,
         site: &Node,
     ) -> Check<Data> {
+        self.require_method(&f)?;
         let mut part = Partial::new(f);
         let receiver = part
             .def

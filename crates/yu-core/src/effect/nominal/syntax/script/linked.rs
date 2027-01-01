@@ -977,6 +977,27 @@ impl<'link> Driver<'link> {
             && self.deferred.is_some()
         {
             rev.infer_added(self, &open)?;
+        } else if let Some(run) = self.entry.and_then(|e| e.run)
+            && run.remaining.get()
+            && run.resume(self, &open)
+        {
+            // The same header table includes all pending bodies. Only
+            // install checked schemes, then finish the entire group.
+            self.infer_linked_rows(&open, linked_waits)?;
+        } else if let Some(run) = self.entry.and_then(|e| e.run)
+            && !run.remaining.get()
+            && link.flat
+            && !self.stored.active()
+            && self.casts.is_empty()
+            // These implementations have their own checker, which can
+            // read a method without going through the header schedule.
+            && self.attached.bodies.is_empty()
+            && self.attached.fold_bodies.is_empty()
+            && self.attached.equalities.is_empty()
+            && self.attached.results.instances().next().is_none()
+            && open.iter().any(|f| f.receiver.is_some())
+        {
+            run.start(self, &open)?;
         } else if let Some((rev, root)) = revision
             && rev.prepare(self, root, items.all(), &open)
         {

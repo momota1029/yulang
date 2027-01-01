@@ -10,6 +10,7 @@ struct Case {
     name: String,
     source: String,
     stdout: Option<String>,
+    emitted: Option<String>,
     types: Option<Vec<(String, String)>>,
     error: Option<String>,
     span: Option<String>,
@@ -112,7 +113,14 @@ fn exact_reference_member_selection_at_cli_boundary() {
             );
             assert!(!run.status.success(), "{source}");
             assert_eq!(check.stderr, run.stderr, "{source}");
-            assert!(run.stdout.is_empty(), "{source}");
+            // An unused function can fail after a preceding output.
+            // The full check still reports precisely the same error.
+            assert!(check.stdout.is_empty(), "{source}");
+            assert_eq!(
+                run.stdout,
+                case.emitted.unwrap_or_default().as_bytes(),
+                "{source}"
+            );
         }
     }
 }

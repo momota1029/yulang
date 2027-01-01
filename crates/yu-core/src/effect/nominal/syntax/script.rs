@@ -1737,6 +1737,12 @@ impl Prelude {
             .map(|(label, key)| (label, d.export_scheme(&key).cloned()))
             .collect();
         d.finish_stored(&root, &public)?;
+        // A script that used every method needs no second pass.
+        if !d.sleeping.is_empty()
+            && let Some(run) = entry.run
+        {
+            run.remaining.set(true);
+        }
         entry
             .warnings
             .replace(d.entry_warnings(&root, sites.case_blocks)?);
@@ -2144,6 +2150,7 @@ struct Driver<'a> {
     shapes: Shapes,
     attached: attached::Catalog,
     methods: bindings::Methods,
+    sleeping: rustc_hash::FxHashMap<*const bindings::Definition, Rc<bindings::Definition>>,
     bundled: text::Modules,
     casts: Rc<Casts>,
     /// The module whose conversions apply, when it is not that of the site.

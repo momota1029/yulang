@@ -14,6 +14,7 @@ pub(super) struct Entry<'a> {
     text: Option<&'a Arc<str>>,
     revision: OnceCell<SourceFile>,
     pub(super) warnings: RefCell<Vec<Warning>>,
+    pub(super) run: Option<&'a rows::RunHeaders>,
 }
 
 impl<'a> Entry<'a> {
@@ -23,6 +24,7 @@ impl<'a> Entry<'a> {
             text,
             revision: OnceCell::new(),
             warnings: RefCell::default(),
+            run: None,
         }
     }
 

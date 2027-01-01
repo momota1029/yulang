@@ -291,6 +291,7 @@ impl<'a> RunInput<'a> {
         #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
         let capture = (print_cache && split.is_none() && literals.is_some())
             .then(cache::print::Capture::default);
+        let methods = rows::RunHeaders::default();
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let reuse = items.map(Reuse::Items);
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
@@ -316,7 +317,20 @@ impl<'a> RunInput<'a> {
             }
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
             let reuse = reuse.or_else(|| capture.as_ref().map(|c| Reuse::Print(c, None)));
-            let entry = Entry::new(file, Some(text));
+            let mut entry = Entry::new(file, Some(text));
+            // The CLI also asks about rendering for regular files. Use
+            // the actual document and link, not the caller's capability.
+            if (!matches!(inspection, Some(Inspection::Check(_))) || methods.remaining.get())
+                && !locking
+                && !surface.sites.infixes.active()
+                && link.is_none()
+                && !surface
+                    .root
+                    .last_child()
+                    .is_some_and(|n| n.kind() == K::Manuscript)
+            {
+                entry.run = Some(&methods);
+            }
             let compiled = lib.compile_body(
                 surface.clone(),
                 &link,
@@ -373,39 +387,40 @@ impl<'a> RunInput<'a> {
         // No fallback past the execution boundary, including on abort.
         // Check the remaining declarations without generating a second
         // executable. Only a successful check can authorize a future hit.
-        let check = split.and_then(|p| {
-            let later = p.later();
-            let warnings = match compile(Some(&later), Some(Inspection::Check(None))) {
-                Ok((_, warnings)) => warnings,
-                Err(e) => return Some(e),
-            };
-            if let Some(warn) = warn {
-                // Some advice inspects the whole syntax tree, and a
-                // provider may be checked in both views.
-                let mut previous = reported.iter().peekable();
-                for warning in &warnings {
-                    while previous
-                        .next_if(|w| w.range.start < warning.range.start)
-                        .is_some()
-                    {}
-                    if !previous
-                        .clone()
-                        .take_while(|w| w.range.start == warning.range.start)
-                        .any(|w| w == warning)
-                    {
-                        warn(warning);
+        let check = (split.is_some() || methods.remaining.get())
+            .then(|| split.and_then(Partition::later))
+            .and_then(|later| {
+                let warnings = match compile(later.as_deref(), Some(Inspection::Check(None))) {
+                    Ok((_, warnings)) => warnings,
+                    Err(e) => return Some(e),
+                };
+                if let Some(warn) = warn {
+                    // Some advice inspects the whole syntax tree, and a
+                    // provider may be checked in both views.
+                    let mut previous = reported.iter().peekable();
+                    for warning in &warnings {
+                        while previous
+                            .next_if(|w| w.range.start < warning.range.start)
+                            .is_some()
+                        {}
+                        if !previous
+                            .clone()
+                            .take_while(|w| w.range.start == warning.range.start)
+                            .any(|w| w == warning)
+                        {
+                            warn(warning);
+                        }
                     }
                 }
-            }
-            #[cfg(not(target_family = "wasm"))]
-            if reported.is_empty()
-                && warnings.is_empty()
-                && let (Some(request), Some(image)) = (request, &program)
-            {
-                let _ = request.publish_flat(image);
-            }
-            None
-        });
+                #[cfg(not(target_family = "wasm"))]
+                if reported.is_empty()
+                    && warnings.is_empty()
+                    && let (Some(request), Some(image)) = (request, &program)
+                {
+                    let _ = request.publish_flat(image);
+                }
+                None
+            });
         match (result, check) {
             (Ok(values), None) => Ok(values),
             (Ok(_), Some(e)) => Err(ScriptError::AfterRun(e)),
@@ -422,6 +437,7 @@ struct Partition {
     items: Vec<Node>,
     edges: Vec<Vec<usize>>,
     deferred: Vec<bool>,
+    structures: bool,
 }
 
 impl Partition {
@@ -430,6 +446,7 @@ impl Partition {
         let mut values = HashSet::new();
         let mut items = Vec::new();
         let mut strict = Vec::new();
+        let mut structures = false;
         for item in root.children() {
             let i = items.len();
             match item.kind() {
@@ -457,6 +474,13 @@ impl Partition {
                         values.extend(binders::names(&pattern).ok()?);
                         strict.push(i);
                     }
+                }
+                // Keep all type headers and any ordinary function named
+                // by their methods. The receiver solver will only open
+                // the methods selected by these roots.
+                K::StructDeclaration => {
+                    structures = true;
+                    strict.push(i);
                 }
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression => strict.push(i),
                 _ => return None,
@@ -503,16 +527,24 @@ impl Partition {
             items,
             edges,
             deferred,
+            structures,
         })
     }
 
-    fn later(mut self) -> Vec<Node> {
+    fn later(mut self) -> Option<Vec<Node>> {
+        // A deferred function can use any method, including one with
+        // captures. Reopen the original scope for their joint check.
+        if self.structures {
+            return None;
+        }
         close(&self.edges, &mut self.deferred);
-        self.items
-            .into_iter()
-            .zip(self.deferred)
-            .filter_map(|(item, needed)| needed.then_some(item))
-            .collect()
+        Some(
+            self.items
+                .into_iter()
+                .zip(self.deferred)
+                .filter_map(|(item, needed)| needed.then_some(item))
+                .collect(),
+        )
     }
 }
 

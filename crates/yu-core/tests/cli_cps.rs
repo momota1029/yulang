@@ -449,7 +449,7 @@ builtin::abort "done""#
 }
 
 #[test]
-fn missing_written_projection_member_prevents_output_in_both_execution_modes() {
+fn a_missing_projection_in_a_used_function_prevents_output_in_both_execution_modes() {
     let prefix = "struct point {x:int}\n";
     for flags in [
         &[][..],
@@ -470,12 +470,18 @@ fn missing_written_projection_member_prevents_output_in_both_execution_modes() {
             assert_eq!(valid.stdout, expected.as_bytes());
         }
         for body in ["b.(x,missing)", "b.{first:x,second:missing}"] {
-            let source = format!("{prefix}pub pick(b:point)={body}\nsay 42");
-            let invalid = cli(&[&["run"][..], flags, &["-e", &source]].concat());
-            assert!(!invalid.status.success(), "{invalid:?}");
-            assert!(invalid.stdout.is_empty(), "{invalid:?}");
-            let stderr = String::from_utf8_lossy(&invalid.stderr);
-            assert!(stderr.contains("record {missing}"), "{stderr}");
+            for (suffix, deferred) in [("", flags.is_empty()), ("\nsay: pick(point {x:2,})", false)]
+            {
+                let source = format!("{prefix}pub pick(b:point)={body}\nsay 42{suffix}");
+                let invalid = cli(&[&["run"][..], flags, &["-e", &source]].concat());
+                assert!(!invalid.status.success(), "{invalid:?}");
+                // The experimental command compiles the whole source.
+                // Only an unused declaration in a normal run can wait.
+                let output = if deferred { b"42\n".as_slice() } else { b"" };
+                assert_eq!(invalid.stdout, output, "{invalid:?}");
+                let stderr = String::from_utf8_lossy(&invalid.stderr);
+                assert!(stderr.contains("record {missing}"), "{stderr}");
+            }
         }
     }
 }

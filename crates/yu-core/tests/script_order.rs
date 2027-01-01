@@ -805,3 +805,146 @@ say id.show"#;
         .join()
         .unwrap();
 }
+
+#[test]
+fn run_demands_a_method_by_owner_and_name_and_checks_its_peers_afterward() {
+    use yu_core::effect::nominal::syntax::script::{Host, ScriptError};
+    let lib = Prelude::standard().unwrap();
+    let defs = "struct left { v: int } with:
+    our x.pick = x.v+1
+    our x.next = x.pick+1
+struct right { v: int } with:
+    our x.pick = 1 2";
+    for (expr, late) in [
+        ("say: (left {v:40}).pick", true),
+        ("say: (left {v:39}).next", true),
+        ("say: (left {v:19}).pick + (left {v:19}).next", true),
+        ("say: (left {v:19}).pick + (left {v:20}).pick", true),
+        ("my f (x:left) = x.next\nsay: f (left {v:39})", true),
+        ("say 41\nsay: (right {v:0}).pick", false),
+        (
+            "say 41\nmy f (x:right) = x.pick\nsay: f (right {v:0})",
+            false,
+        ),
+    ] {
+        let text = format!("{defs}\n{expr}");
+        let err = lib
+            .check_at(text.clone().into(), None, false)
+            .err()
+            .unwrap();
+        assert_eq!(&text[err.range.clone()], "1 2");
+        let mut out = Vec::new();
+        let result = lib.run_at(text.clone().into(), None, &mut out, 100, Host::Native, &[]);
+        let actual = match result {
+            Err(ScriptError::AfterRun(e)) if late => e,
+            Err(ScriptError::Compile(e)) if !late => e,
+            other => panic!("{text}: {other:?}"),
+        };
+        assert_eq!(out, if late { b"41\n".as_slice() } else { b"" }, "{text}");
+        assert_eq!(actual.range, err.range, "{text}");
+        assert_eq!(actual.cause, err.cause, "{text}");
+        let result = run_cli(&text);
+        assert_eq!(result.stdout, out, "{text}");
+        assert!(!result.status.success());
+    }
+}
+
+#[test]
+fn run_demands_a_method_from_a_universal_impl() {
+    let defs = "pub role Test 's:
+    pub s.good = s+1
+    pub s.broken = 1 2
+impl Test 's";
+    for (expr, expected) in [
+        ("say: (40).good", "41\n"),
+        ("my f (x:int) = x.good\nsay: f 40", "41\n"),
+        ("say 41\nsay: (40).broken", ""),
+        ("say 41\nmy f (x:int) = x.broken\nsay: f 40", ""),
+    ] {
+        let text = format!("{defs}\n{expr}");
+        let out = run_cli(&text);
+        assert!(!out.status.success(), "{expr}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{expr}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn a_separate_impl_can_read_a_universal_method_before_execution() {
+    let source = "pub role Test 's:
+    pub s.good = s+1
+impl Test 's
+role R 'r:
+    our r.go: int
+impl R int:
+    our r.go = r.good
+say 41";
+    let out = run_cli(source);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"41\nrun roots [()]\n");
+}
+
+#[test]
+fn a_wave_can_select_a_universal_method_and_its_dependency_in_either_order() {
+    for (expr, expected) in [
+        ("say: ((40).good,(40).next)", "(41, 42)\nrun roots [()]\n"),
+        ("say: ((40).next,(40).good)", "(42, 41)\nrun roots [()]\n"),
+    ] {
+        let text = format!(
+            "pub role Test 's:
+    pub s.next = s.good+1
+    pub s.good = s+1
+impl Test 's
+{expr}"
+        );
+        let out = run_cli(&text);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn a_struct_method_keeps_its_provider_but_unused_functions_can_wait() {
+    for (expr, expected) in [
+        ("my unused x = 1 2\nsay: (left {v:40}).pick", "41\n"),
+        (
+            "say: (left {v:40}).pick\nmy unused (x:left) = x.broken",
+            "41\n",
+        ),
+        (
+            "say 41\nmy unused (x:left) = x.broken\nsay: unused (left {v:0})",
+            "",
+        ),
+    ] {
+        let text = format!(
+            "struct left {{v:int}} with:
+    our x.pick = add x.v
+    our x.broken = 1 2
+my add n = n+1
+{expr}"
+        );
+        let out = run_cli(&text);
+        assert!(!out.status.success(), "{expr}");
+        assert_eq!(
+            out.stdout,
+            expected.as_bytes(),
+            "{expr}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"),
+            "{expr}"
+        );
+    }
+}

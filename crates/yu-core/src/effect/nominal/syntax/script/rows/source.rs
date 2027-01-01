@@ -168,7 +168,29 @@ impl Driver<'_> {
         position: Option<usize>,
         root: Node,
         cast: Option<(&casts::Rule, &Node, &Node)>,
-        prefix: Option<stored::Prefix>,
+        mut prefix: Option<stored::Prefix>,
+    ) -> Check<()> {
+        // A root can select a method before specialization reaches
+        // Driver::receiver. Never publish the provisional graph or
+        // treat a pending body as a failed lookup.
+        loop {
+            let mut requests = Vec::new();
+            self.check_expression_once(item, position, &root, cast, &mut prefix, &mut requests)?;
+            if requests.is_empty() {
+                return Ok(());
+            }
+            self.solve_requested(requests)?;
+        }
+    }
+
+    fn check_expression_once(
+        &mut self,
+        item: &Node,
+        position: Option<usize>,
+        root: &Node,
+        cast: Option<(&casts::Rule, &Node, &Node)>,
+        prefix: &mut Option<stored::Prefix>,
+        requests: &mut Vec<Rc<Definition>>,
     ) -> Check<()> {
         let mut g = Graph::with_casts(self, item);
         let now = g.row();
@@ -186,7 +208,10 @@ impl Driver<'_> {
             params.insert(&rule.param, arg);
             demand = Some(result);
         }
-        let mut schedule = Schedule::default();
+        let mut schedule = Schedule {
+            discover: (!self.sleeping.is_empty()).then(Vec::new),
+            ..Schedule::default()
+        };
         let locals = HashMap::new();
         let mut dots = Vec::new();
         let mut source = Source {
@@ -204,7 +229,7 @@ impl Driver<'_> {
         let mut bindings = LexicalPorts::new();
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
-            source.initializer(pattern.as_ref(), &root, now).map(|id| {
+            source.initializer(pattern.as_ref(), root, now).map(|id| {
                 let id = source.g.alias(id);
                 if let Some(pattern) = pattern {
                     source.declaration_ports(&pattern, id, now, &mut bindings);
@@ -221,10 +246,13 @@ impl Driver<'_> {
                 id
             })
         } else {
-            source.expr(&root, now)
+            source.expr(root, now)
         };
+        if schedule.waiting && schedule.collect_methods(&mut self.sleeping, requests) {
+            return Ok(());
+        }
         if output.is_none() && schedule.waiting && self.selections.is_some() && cast.is_none() {
-            self.probe_members(&root, position);
+            self.probe_members(root, position);
         }
         let result = match output {
             Some(id) => id,
@@ -232,7 +260,7 @@ impl Driver<'_> {
                 return Err(schedule
                     .invalid
                     .or(schedule.missing)
-                    .unwrap_or_else(|| unsupported(&root)));
+                    .unwrap_or_else(|| unsupported(root)));
             }
             None if schedule.waiting && !g.shared.is_empty() => g.port(),
             None => {
@@ -259,7 +287,14 @@ impl Driver<'_> {
                 }),
             );
         }
-        let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
+        let valid = if self.sleeping.is_empty() {
+            handler::resolve(self, &locals, &mut g, dots, &mut schedule)
+        } else {
+            handler::resolve_entry(self, &locals, &mut g, dots, &mut schedule)
+        };
+        if schedule.collect_methods(&mut self.sleeping, requests) {
+            return Ok(());
+        }
         if let Some(err) = schedule.invalid {
             return Err(err);
         }
@@ -274,14 +309,14 @@ impl Driver<'_> {
             .selection_error
             .take_if(|e| explicit || matches!(e, SelectionError::Unary(..)))
         {
-            return Err(self.locate(&root, issue.diagnostic(&root)));
+            return Err(self.locate(root, issue.diagnostic(root)));
         }
         if cast.is_some() {
             if valid.is_none() {
-                return Err(unsupported(&root));
+                return Err(unsupported(root));
             }
             if !g.visible(now).is_empty() || g.selection_error.is_some() || !g.covered(now, &[]) {
-                return Err(mismatch(&root));
+                return Err(mismatch(root));
             }
         }
         // A closed call reports the tuple arity at the use site.
@@ -289,22 +324,22 @@ impl Driver<'_> {
         if valid == Some(false)
             && let Some(conflict) = g.product_error.take()
         {
-            return Err(self.locate(&root, g.explain(self, conflict.diagnostic(self, &root))));
+            return Err(self.locate(root, g.explain(self, conflict.diagnostic(self, root))));
         }
         if valid == Some(false)
             && (!g.shared.is_empty() || g.has_script_family(self.lib.exports.acts.len()))
         {
-            return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
+            return Err(self.locate(root, g.explain(self, stored::inconsistent(root))));
         }
         if valid == Some(false) {
-            let issue = g.explain(self, mismatch(&root));
-            return Err(self.locate(&root, g.narrow_reference_operator(&root, issue)));
+            let issue = g.explain(self, mismatch(root));
+            return Err(self.locate(root, g.narrow_reference_operator(root, issue)));
         }
         if valid == Some(true) {
             g.close_uses();
             g.check_binding_arrow_rows(self)?;
-            g.finish_result_initializer(self, position, &root, &bindings)?;
-            g.share_cell(&root, &mut self.stored, &mut self.weak);
+            g.finish_result_initializer(self, position, root, &bindings)?;
+            g.share_cell(root, &mut self.stored, &mut self.weak);
             g.mark_weak_projections();
             // §6.3. A closed expression has no caller to supply an
             // unresolved Eq premise. Weak captures are reopened with
@@ -314,7 +349,7 @@ impl Driver<'_> {
                 && g.members.is_empty()
                 && g.operators.iter().any(|&(_, _, op)| op == Arithmetic::Eq)
             {
-                return Err(self.locate(&root, error(&root, Cause::Ambiguous("Eq".into()))));
+                return Err(self.locate(root, error(root, Cause::Ambiguous("Eq".into()))));
             }
             let mut retained = false;
             let mut arrow_names = Vec::new();
@@ -326,7 +361,7 @@ impl Driver<'_> {
                 let weak = (item.kind() == K::BindingStatement
                     && !bindings.is_empty()
                     && g.product_has_callable_field(result)
-                    && !self.initializer_is_value(&Env::at(position), &root))
+                    && !self.initializer_is_value(&Env::at(position), root))
                 .then(|| self.weak.shared_center());
                 let mut split = weak
                     .is_none()
@@ -341,7 +376,7 @@ impl Driver<'_> {
                     let view = split.as_mut().and_then(|parts| parts.remove(&port));
                     if let Some(mut s) =
                         self.stored
-                            .project(&mut g, port, item, &root, Some(name), view)
+                            .project(&mut g, port, item, root, Some(name), view)
                     {
                         s.stored = weak;
                         let s = Arc::new(s);
@@ -354,10 +389,10 @@ impl Driver<'_> {
             if (!retained || !arrow_names.is_empty())
                 && (!g.shared.is_empty()
                     || (item.kind() == K::BindingStatement && g.is_arrow(result)))
-                && let Some(scheme) = self.stored.project(&mut g, result, item, &root, None, None)
+                && let Some(scheme) = self.stored.project(&mut g, result, item, root, None, None)
             {
                 self.stored.initializer(item, arrow_names, scheme);
-                if let Some(key) = prefix {
+                if let Some(key) = prefix.take() {
                     // A curried argument is only a candidate until solving.
                     // Only actual site-specific plans prevent prefix reuse.
                     g.resolve_column_plans(self);

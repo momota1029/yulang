@@ -15998,3 +15998,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.RunPartition.late_failure
 #print axioms Yulang.UnifiedInference.RunPartition.run_iff
 #print axioms Yulang.UnifiedInference.RunPartition.run_cached_iff
+#print axioms Yulang.UnifiedInference.MethodDemand.lookup_iff
+#print axioms Yulang.UnifiedInference.MethodDemand.selection_fixed
+#print axioms Yulang.UnifiedInference.MethodDemand.selected_unique
+#print axioms Yulang.UnifiedInference.MethodDemand.blocked_edge
+#print axioms Yulang.UnifiedInference.MethodDemand.reach_mono
+#print axioms Yulang.UnifiedInference.MethodDemand.stopped_iff
+#print axioms Yulang.UnifiedInference.MethodDemand.discovered_exact
+#print axioms Yulang.UnifiedInference.MethodDemand.check_iff
+#print axioms Yulang.UnifiedInference.MethodDemand.Rounds.discover
+#print axioms Yulang.UnifiedInference.MethodDemand.Rounds.sound
+#print axioms Yulang.UnifiedInference.MethodDemand.Rounds.exact
+#print axioms Yulang.UnifiedInference.MethodDemand.Rounds.bound

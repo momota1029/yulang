@@ -45,6 +45,7 @@ impl Prelude {
             shapes: Shapes::default(),
             attached: attached::Catalog::default(),
             methods: bindings::Methods::default(),
+            sleeping: Default::default(),
             bundled: Default::default(),
             casts: Default::default(),
             writer: None,

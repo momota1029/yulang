@@ -505,3 +505,30 @@ fn a_split_image_requires_both_checks_and_matches_even_the_unused_text() {
         assert_eq!(modified(&image), time);
     }
 }
+
+#[test]
+fn an_unused_method_cannot_authorize_a_cached_run_before_its_body_passes() {
+    let source = |body: &str| {
+        format!(
+            "struct cell {{v:int}} with:
+    our c.read = c.v
+    our c.unused = {body}
+say: (cell {{v:41}}).read\n"
+        )
+    };
+    let p = Project::new(&source("c.v+1"));
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"41\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"41\n");
+    assert_eq!(modified(&image), time);
+    p.write("main.yu", &source("1 2"));
+    for _ in 0..2 {
+        let out = run();
+        assert_eq!(out.stdout, b"41\n");
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"));
+        assert_eq!(modified(&image), time);
+    }
+}

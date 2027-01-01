@@ -151,6 +151,54 @@ pub(in super::super) enum HeaderPass<'a> {
 #[derive(Default)]
 pub(in super::super) struct LayoutHeaders(std::cell::Cell<Option<Box<Published>>>);
 
+/// A single execution may have a following check on the very same tree.
+/// Only this pair sees the provisional headers. Never install them into
+/// a different entry, an editor, a layout query or a saved program.
+#[derive(Default)]
+pub(in super::super) struct RunHeaders {
+    pub remaining: std::cell::Cell<bool>,
+    early: std::cell::Cell<Option<Box<Published>>>,
+}
+
+impl RunHeaders {
+    pub fn start(&self, d: &mut Driver<'_>, group: &[Rc<Definition>]) -> Check<()> {
+        let inputs = Published::eligible(d, group).then(|| initial_flags(group));
+        d.start_methods(group)?;
+        if d.sleeping.is_empty() {
+            return Ok(());
+        }
+        if let Some(inputs) = inputs
+            && d.arrays.is_empty()
+            && !d.stored.active()
+            && d.cps.as_ref().is_none_or(|c| c.empty_header_evidence())
+            && let Some(saved) = Published::capture(d, group, inputs, None, true)
+        {
+            self.early.set(Some(Box::new(saved)));
+        }
+        Ok(())
+    }
+
+    pub fn resume(&self, d: &mut Driver<'_>, group: &[Rc<Definition>]) -> bool {
+        if let Some(saved) = self.early.take()
+            && Published::eligible(d, group)
+            && saved.matches(group)
+            && graph::representations::closed_calls(
+                saved
+                    .headers
+                    .iter()
+                    .filter_map(|h| h.scheme.as_ref())
+                    .chain(local_schemes(&saved.plans)),
+                &saved.plans,
+            )
+        {
+            saved.install(group, None);
+            d.decisions = saved.plans;
+            return true;
+        }
+        false
+    }
+}
+
 impl HeaderPass<'_> {
     pub fn check(
         self,

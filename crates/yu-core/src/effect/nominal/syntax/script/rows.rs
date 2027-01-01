@@ -16,7 +16,7 @@ pub(super) use stored::Stamp;
 #[cfg(not(target_family = "wasm"))]
 mod bundled_scheme;
 mod checkpoint;
-pub(super) use checkpoint::{CheckedHeaders, HeaderPass, LayoutHeaders, ProgramPass};
+pub(super) use checkpoint::{CheckedHeaders, HeaderPass, LayoutHeaders, ProgramPass, RunHeaders};
 mod computation;
 #[cfg(test)]
 mod context;
@@ -2263,11 +2263,57 @@ impl Driver<'_> {
         group: &[Rc<Definition>],
         linked_waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
+        if !self.sleeping.is_empty() && !group.is_empty() {
+            // An initializer can settle a receiver after header checking.
+            return self.solve_requested(group.to_vec());
+        }
         // Linked values and their projected schemes use the same
         // immutable slot keys. Restricted bindings also have evidence
         // indexed by a separate weak key, outside that table.
         let linked_waits = linked_waits.filter(|_| !self.stored.active());
         self.solve_with(group, &mut Schedule::default(), None, linked_waits)
+    }
+
+    // MethodDemand.selection_fixed. Keep the complete table for name
+    // resolution, and register nominal bodies without solving them.
+    pub(super) fn start_methods(&mut self, group: &[Rc<Definition>]) -> Check<()> {
+        let mut roots = Vec::new();
+        for f in group {
+            if f.receiver.is_some() && !self.bundled.in_console(&f.body) {
+                self.sleeping.insert(Rc::as_ptr(f), f.clone());
+            } else {
+                roots.push(f.clone());
+            }
+        }
+        self.solve_requested(roots)
+    }
+
+    // MethodDemand.Rounds.bound. Each new round removes at least one
+    // declaration from the index. Keep every reached member in the group:
+    // an unseen edge can close a cycle through a previous caller.
+    fn solve_requested(&mut self, mut group: Vec<Rc<Definition>>) -> Check<()> {
+        while !group.is_empty() {
+            let mut schedule = Schedule {
+                discover: Some(Vec::new()),
+                ..Schedule::default()
+            };
+            let result = self.solve_groups(&group, &mut schedule);
+            if !schedule.collect_methods(&mut self.sleeping, &mut group) {
+                return result;
+            }
+        }
+        // A computed capture may still be waiting for its initializer.
+        // The ordinary publication and use sites enforce completeness.
+        Ok(())
+    }
+
+    // An executable expression has no enclosing inference component.
+    // Its resolved method is the sole additional root.
+    pub(super) fn require_method(&mut self, f: &Rc<Definition>) -> Check<()> {
+        if let Some(method) = self.sleeping.remove(&Rc::as_ptr(f)) {
+            self.solve_requested(vec![method])?;
+        }
+        Ok(())
     }
 
     pub(super) fn infer_revision(
@@ -2465,6 +2511,8 @@ struct Schedule {
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.
     shape_only: bool,
+    // Record only required, resolved reads outside the current group.
+    discover: Option<Vec<*const Definition>>,
     members_only: bool,
     reentry: Option<source::Reentry>,
     invalid: Option<Diagnostic>,
@@ -2481,6 +2529,20 @@ struct Schedule {
 }
 
 impl Schedule {
+    fn collect_methods(
+        &mut self,
+        pending: &mut rustc_hash::FxHashMap<*const Definition, Rc<Definition>>,
+        group: &mut Vec<Rc<Definition>>,
+    ) -> bool {
+        let old = group.len();
+        for key in self.discover.iter_mut().flat_map(|reads| reads.drain(..)) {
+            if let Some(f) = pending.remove(&key) {
+                group.push(f);
+            }
+        }
+        group.len() != old
+    }
+
     // A direct call and a selected method have the same SCC dependency.
     fn reference(
         &mut self,
@@ -2525,6 +2587,9 @@ impl Schedule {
 
     fn defer(&mut self, owner: usize, target: *const Definition) {
         let Some(&to) = self.ids.get(&target) else {
+            if let Some(requests) = &mut self.discover {
+                requests.push(target);
+            }
             self.waiting = true;
             self.blocker = retry::Missing::Retry;
             return;
