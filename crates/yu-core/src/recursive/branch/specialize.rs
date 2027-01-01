@@ -224,10 +224,11 @@ impl Check {
     }
 
     fn need(&mut self, ty: Base) -> Option<()> {
-        self.pop()?
-            .scalar()?
-            .is_subtype_of(Union::atom(ty))
-            .then_some(())
+        Self::require(self.pop()?, ty)
+    }
+
+    fn require(mask: Mask, ty: Base) -> Option<()> {
+        mask.scalar()?.is_subtype_of(Union::atom(ty)).then_some(())
     }
 
     fn merge(&mut self, pc: usize) -> Option<()> {
@@ -253,15 +254,30 @@ impl Check {
         input: Base,
         call: impl FnMut(usize, Union) -> Option<Mask>,
     ) -> Option<Mask> {
-        // A single producer followed immediately by Return cannot
-        // branch, call or stop. The operand stack starts with just
-        // the input. The caller still validates the declared result
-        // and the exact number of calls, including on a short body.
-        match code {
-            [I::Push(v), I::Return] => return Some(Mask::Scalar(Union::atom(v.kind()))),
-            [I::Capture(i), I::Return] => return self.globals.get(*i).cloned(),
-            [I::Load(0), I::Return] => return Some(Mask::Scalar(Union::atom(input))),
-            _ => {}
+        // These bodies have neither calls nor Stop. The stack holds
+        // exactly the input below their operands. For a selection, merge
+        // the true arm into the false arm just like merge at the Return.
+        use super::short::Short;
+        let leaf = |op: &I, _| match op {
+            I::Push(v) => Some(Mask::Scalar(Union::atom(v.kind()))),
+            I::Capture(i) => self.globals.get(*i).cloned(),
+            I::Load(0) => Some(Mask::Scalar(Union::atom(input))),
+            _ => None,
+        };
+        match Short::read(code, leaf) {
+            Some(Short::Atom(x)) => return Some(x),
+            Some(Short::Binary(a, op, b)) => {
+                let (arg, result) = op.types();
+                Self::require(b, arg)?;
+                Self::require(a, arg)?;
+                return Some(Mask::Scalar(Union::atom(result)));
+            }
+            Some(Short::Select(test, yes, mut no)) => {
+                Self::require(test, Base::Bool)?;
+                no.join(&yes)?;
+                return Some(no);
+            }
+            None => {}
         }
         self.scan_with::<COMPACT>(layouts, code, input, call, |check, i| {
             check.globals.get(i).cloned()
@@ -420,6 +436,91 @@ mod short_scans {
                     stack.map(|m| m.entry(vec![]))
                 );
             }
+        }
+    }
+
+    #[test]
+    fn binary_and_select_match_the_stack_including_dead_and_named_arms() {
+        use super::super::Op;
+        let mut check = Check::default();
+        check
+            .globals
+            .extend((0..=Union::ALL.mask_index()).map(|n| Mask::Scalar(Union::from_mask_index(n))));
+        for owner in [1, 2] {
+            check.globals.push(Mask::Named(Nominal {
+                owner,
+                columns: vec![Union::ALL],
+            }));
+        }
+        let layouts = Layouts::new();
+        let compare = |check: &mut Check, code: &[I]| {
+            let short = check.scan::<true>(&layouts, code, Base::Bool, |_, _| unreachable!());
+            let stack = check.scan_with::<true>(
+                &layouts,
+                code,
+                Base::Bool,
+                |_, _| unreachable!(),
+                |c, i| c.globals.get(i).cloned(),
+            );
+            assert_eq!(
+                short.map(|m| m.entry(vec![])),
+                stack.map(|m| m.entry(vec![])),
+                "{code:?}"
+            );
+        };
+        // Include the first unavailable slot and a literal on each side.
+        let end = check.globals.len();
+        for x in 0..=end {
+            for y in 0..=end {
+                for op in [
+                    Op::Add,
+                    Op::Div,
+                    Op::TextEq,
+                    Op::Append,
+                    Op::Real(super::super::Arithmetic::Less),
+                ] {
+                    compare(
+                        &mut check,
+                        &[I::Capture(x), I::Capture(y), I::Op(op), I::Return],
+                    );
+                }
+                compare(
+                    &mut check,
+                    &[
+                        I::Load(0),
+                        I::JumpUnless(4),
+                        I::Capture(x),
+                        I::Jump(5),
+                        I::Capture(y),
+                        I::Return,
+                    ],
+                );
+                compare(
+                    &mut check,
+                    &[
+                        I::Capture(x),
+                        I::JumpUnless(4),
+                        I::Capture(y),
+                        I::Jump(5),
+                        I::Push(Value::Bit(false)),
+                        I::Return,
+                    ],
+                );
+            }
+        }
+        // Noncanonical targets must still reach the full validator.
+        for (otherwise, end) in [(3, 5), (4, 4), (4, 6)] {
+            compare(
+                &mut check,
+                &[
+                    I::Load(0),
+                    I::JumpUnless(otherwise),
+                    I::Push(Value::Bit(true)),
+                    I::Jump(end),
+                    I::Load(0),
+                    I::Return,
+                ],
+            );
         }
     }
 }

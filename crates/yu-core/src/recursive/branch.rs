@@ -25,6 +25,7 @@ pub(crate) mod recognizer;
 #[cfg(feature = "syntax")]
 mod relocation;
 mod shape;
+mod short;
 #[cfg(feature = "syntax")]
 pub(crate) use relocation::Span;
 mod specialize;

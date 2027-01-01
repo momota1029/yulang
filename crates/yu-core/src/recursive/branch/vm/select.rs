@@ -121,24 +121,18 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
                 I::Push(_) => Some(Source::Literal(offset)),
                 _ => None,
             };
-            let (test, sources) = match body.code.as_slice() {
-                [x, I::Return] => (None, [source(x, 0)?; 2]),
+            use super::super::short::Short;
+            let (test, sources) = match Short::read(&body.code, source)? {
+                Short::Atom(x) => (None, [x; 2]),
                 // Append uses the scratch buffer in Machine::direct.
-                [a, b, I::Op(op), I::Return] if *op != Op::Append => {
+                Short::Binary(a, op, b) if op != Op::Append => {
                     return Some(Decoded::Binary(Binary {
                         to,
-                        inputs: [source(a, 0)?, source(b, 1)?],
-                        op: *op,
+                        inputs: [a, b],
+                        op,
                     }));
                 }
-                [
-                    I::Capture(test),
-                    I::JumpUnless(4),
-                    yes,
-                    I::Jump(5),
-                    no,
-                    I::Return,
-                ] if *test < to as usize => (Some(*test as u32), [source(no, 4)?, source(yes, 2)?]),
+                Short::Select(Source::Cell(test), yes, no) => (Some(test), [no, yes]),
                 _ => return None,
             };
             Some(Decoded::Lane(Assignment { to, test, sources }, false))
