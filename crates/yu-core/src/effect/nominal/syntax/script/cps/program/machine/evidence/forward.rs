@@ -2,7 +2,10 @@
 //! helper's real return address, depth and parameter boundaries below
 //! the resumed suffix, without materializing the shot as a value.
 use super::*;
+mod cycle;
 mod routes;
+
+const RUN_LIMIT: usize = 32;
 
 impl<'a, const TRACE: bool> Machine<'a, TRACE> {
     pub(super) fn forward_reply(
@@ -37,33 +40,42 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         else {
             return Ok(false);
         };
+        // A long cycle with alternating grants can retain only their
+        // count. Require an actual scalar exit before committing that
+        // path, including its call and resumption statistics.
+        let mut join = after;
+        let answer = if let Some(pc) = after {
+            let reply = answer.widen(self.p.ports[arm.operation].reply.as_ref())?;
+            if matches!(self.p.code.get(pc),Some(Instr::Return(Src::Local(j))) if *j as usize==window.len())
+                && let Some(result) = self.finish_suffix(i, at, skip, &reply)
+            {
+                join = None;
+                #[cfg(test)]
+                {
+                    self.report.finished_suffixes += 1;
+                }
+                result
+            } else if matches!(guards.history, History::CountOnly) {
+                return Ok(false);
+            } else {
+                reply
+            }
+        } else {
+            answer
+        };
         if TRACE {
             self.report.calls += trace.calls + usize::from(trace.thunk);
             self.report.tails += trace.calls - usize::from(!pass.tail);
+            self.report.resumes += usize::from(after.is_some());
+            self.report.shallow_resumes += usize::from(after.is_some());
             #[cfg(test)]
             {
                 self.report.batched_tails += trace.batched;
             }
         }
-        let Some(after) = after else {
+        let Some(after) = join else {
             return self.finish_arm(i, at, pass, payload, guards.count, answer);
         };
-        let answer = answer.widen(self.p.ports[arm.operation].reply.as_ref())?;
-        if TRACE {
-            self.report.resumes += 1;
-            self.report.shallow_resumes += 1;
-        }
-        // A helper that immediately returns the result has no further
-        // work. A scalar is unchanged by every pending guard crossing.
-        if matches!(self.p.code.get(after),Some(Instr::Return(Src::Local(j))) if *j as usize==window.len())
-            && let Some(result) = self.finish_suffix(i, at, skip, &answer)
-        {
-            #[cfg(test)]
-            {
-                self.report.finished_suffixes += 1;
-            }
-            return self.finish_arm(i, at, pass, payload, guards.count, result);
-        }
 
         // The incoming call replaces its caller in tail position.
         // Otherwise keep the arm's payload and its now dead shot.
@@ -278,12 +290,19 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             path.frame.local = (last, 1);
             path.frame.boundaries += n;
             path.guards.count += n;
+            if matches!(path.guards.history, History::CountOnly) {
+                return Some(());
+            }
             if let Some((t, len)) = path.guards.runs.last_mut()
                 && t.grant == grant
             {
                 *len += n;
             } else {
-                if path.guards.runs.len() >= 32 {
+                if path.guards.runs.len() >= RUN_LIMIT {
+                    if matches!(path.guards.history, History::Cycle) {
+                        path.guards.history = History::CountOnly;
+                        return Some(());
+                    }
                     return None;
                 }
                 path.guards.runs.push((
@@ -300,8 +319,18 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
 }
 
 #[derive(Default)]
+enum History {
+    #[default]
+    Exact,
+    // A partial last period can itself exhaust the run budget.
+    Cycle,
+    CountOnly,
+}
+
+#[derive(Default)]
 struct Guards {
     count: usize,
+    history: History,
     runs: SmallVec<[(Transport, usize); 4]>,
 }
 

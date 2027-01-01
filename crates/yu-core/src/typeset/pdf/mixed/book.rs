@@ -532,6 +532,11 @@ impl Book {
 
     pub(crate) fn width(&self) -> f64 {
         if let Some(js) = &self.composition {
+            if js.ptex_computer_modern()
+                && let Some(w) = js.scanned_width
+            {
+                return w;
+            }
             return f64::from(js.width);
         }
         self.frame.map_or_else(

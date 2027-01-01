@@ -36,33 +36,43 @@ impl Fold {
     }
 
     fn extent(&self, start: i64) -> Option<(i64, usize)> {
-        use Arithmetic::*;
-        // First integer on the exit side of a strict comparison.
-        let edge = match (self.test, self.expected) {
-            (Less, true) if self.delta > 0 => self.stop,
-            (Greater, true) if self.delta < 0 => self.stop,
-            (Less, false) if self.delta < 0 => self.stop.checked_sub(1)?,
-            (Greater, false) if self.delta > 0 => self.stop.checked_add(1)?,
-            (Eq, false) => self.stop,
-            _ => return None,
-        };
-        if self.delta == 0 || (edge > start) != (self.delta > 0) {
-            return None;
-        }
-        let distance = edge.abs_diff(start);
-        let stride = self.delta.unsigned_abs();
-        if matches!(self.test, Eq) && !distance.is_multiple_of(stride) {
-            return None;
-        }
-        let count = distance.div_ceil(stride);
-        // Leave short runs alone and bound the i128 moments and
-        // logical instruction counts (at most 32 operations per step).
-        if !(32..=u32::MAX as u64).contains(&count) || count > (usize::MAX / 64) as u64 {
-            return None;
-        }
-        let end = i128::from(start) + i128::from(count) * i128::from(self.delta);
-        Some((i64::try_from(end).ok()?, count as usize))
+        extent(self.test, self.expected, self.stop, self.delta, start)
     }
+}
+
+pub(super) fn extent(
+    test: Arithmetic,
+    expected: bool,
+    stop: i64,
+    delta: i64,
+    start: i64,
+) -> Option<(i64, usize)> {
+    use Arithmetic::*;
+    // First integer on the exit side of a strict comparison.
+    let edge = match (test, expected) {
+        (Less, true) if delta > 0 => stop,
+        (Greater, true) if delta < 0 => stop,
+        (Less, false) if delta < 0 => stop.checked_sub(1)?,
+        (Greater, false) if delta > 0 => stop.checked_add(1)?,
+        (Eq, false) => stop,
+        _ => return None,
+    };
+    if delta == 0 || (edge > start) != (delta > 0) {
+        return None;
+    }
+    let distance = edge.abs_diff(start);
+    let stride = delta.unsigned_abs();
+    if matches!(test, Eq) && !distance.is_multiple_of(stride) {
+        return None;
+    }
+    let count = distance.div_ceil(stride);
+    // Leave short runs alone and bound the i128 moments and
+    // logical instruction counts (at most 32 operations per step).
+    if !(32..=u32::MAX as u64).contains(&count) || count > (usize::MAX / 64) as u64 {
+        return None;
+    }
+    let end = i128::from(start) + i128::from(count) * i128::from(delta);
+    Some((i64::try_from(end).ok()?, count as usize))
 }
 
 impl Term {

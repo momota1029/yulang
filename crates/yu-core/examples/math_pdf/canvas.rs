@@ -354,14 +354,24 @@ impl Page for Sheets<'_> {
                     }
                 }
                 Mark::Glyph(f, i, n, cluster) => {
-                    let glyph = key(
-                        if self.table.script_at(i).is_some() {
-                            SCRIPT
-                        } else {
-                            scaled_face(MATH + f, expansion)
-                        },
-                        self.table.glyphs[i].id.into(),
-                    );
+                    let glyph = if let Some((face, id)) = self
+                        .scene
+                        .optical
+                        .as_ref()
+                        .filter(|_| matches!(cluster, Cluster::Single))
+                        .and_then(|faces| faces.glyph(f, i, f32::from(n) * s))
+                    {
+                        key(scaled_face(body_face(face), expansion), id.into())
+                    } else {
+                        key(
+                            if self.table.script_at(i).is_some() {
+                                SCRIPT
+                            } else {
+                                scaled_face(MATH + f, expansion)
+                            },
+                            self.table.glyphs[i].id.into(),
+                        )
+                    };
                     for x in cluster.positions(x, s) {
                         self.items.push(Item::Glyph(glyph, x, y, n as f32 * s, ink));
                     }

@@ -2,7 +2,7 @@
 //! failed guard leaves the caller in exactly the state needed by cut.
 use super::*;
 use direct::Word;
-use linear::routes::{Batch, Delta, Routes, SLOTS, Step};
+use linear::routes::{Batch, Cycle, Delta, Routes, SLOTS, Step};
 
 fn scalar(v: &V) -> Option<Word> {
     match v {
@@ -58,6 +58,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 {
                     path.trace.batched = n;
                 }
+            }
+        } else if let Some(cycle) = &routes.cycle
+            && matches!(callee, V::Function(_))
+            && let Some(repeats) = cycle.apply(&mut regs[1..top], pass.shot)
+        {
+            self.cycles(&mut path, &cycle.edges, repeats)?;
+            #[cfg(test)]
+            {
+                path.trace.batched = repeats * cycle.edges.len();
             }
         }
         let mut pc = 0;
@@ -178,5 +187,31 @@ impl Batch {
         }
         regs[self.counter] = Word::Int(0);
         Some(n as usize)
+    }
+}
+
+impl Cycle {
+    fn apply(&self, args: &mut [Word], shot: usize) -> Option<usize> {
+        let Word::Int(n @ 1..=65536) = args[self.counter] else {
+            return None;
+        };
+        let repeats = n as usize / self.edges.len();
+        if repeats == 0 {
+            return None;
+        }
+        let mut initial = [0i64; 8];
+        for (i, &x) in args.iter().enumerate() {
+            if i != shot {
+                let Word::Int(v) = x else { return None };
+                initial[i] = v;
+            }
+        }
+        let values = self.series.run(&initial[..args.len()], repeats)?;
+        for (i, word) in args.iter_mut().enumerate() {
+            if i != shot {
+                *word = Word::Int(values[i]);
+            }
+        }
+        Some(repeats)
     }
 }

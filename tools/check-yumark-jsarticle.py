@@ -4,6 +4,7 @@
 Needs pLaTeX, upLaTeX, TikZ, dvipdfmx and mutool. The article size comparison
 also runs when XeLaTeX and xeCJK are installed. Set YULANG to the binary to
 test and YUMARK_FONTS to the directory containing the preview fonts.
+Set TEX_SYMBOLS to the companion built with --math to check its PDF glyphs too.
 """
 import os
 from pathlib import Path
@@ -2724,6 +2725,18 @@ def check_minipage_caption(root, tool):
     check_export_rows(root, original)
 
 
+def ptex_positions(root, pdf, ascii_only=False):
+    doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
+    return [float(c.get("x")) for c in doc.iter("char") if not c.get("c").isspace()
+            and (not ascii_only or unicodedata.normalize("NFKC", c.get("c")).isascii())]
+
+
+def ptex_companion_text(doc):
+    chars = (c.get("c") for face in doc.iter("font") if face.get("name") == "FuzukueSymbols-Regular"
+             for c in face.iter("char") if not c.get("c").isspace())
+    return unicodedata.normalize("NFKC", "".join(chars))
+
+
 def check_ptex_article(root, tool):
     # In article.cls, 11pt changes the Mincho em but not the format's
     # kanjiskip or xkanjiskip. The first line only fits with that shrink.
@@ -2747,18 +2760,113 @@ BODY
         raise ValueError(exported)
     check_export_rows(root, original)
 
-    def positions(pdf):
-        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
-        return [float(c.get("x")) for c in doc.iter("char") if not c.get("c").isspace()]
-
     # A one-unit TJ correction moves a glyph by about 0.01 bp. A loose
     # line-break tolerance would miss both a wrong initial indent and
     # the accumulated difference between CM and LM character widths.
-    expected = positions("original.pdf")
+    expected = ptex_positions(root, "original.pdf")
     for pdf in ("native.pdf", "export.pdf"):
-        for i, (x, u) in enumerate(zip(expected, positions(pdf), strict=True)):
+        for i, (x, u) in enumerate(zip(expected, ptex_positions(root, pdf), strict=True)):
             if abs(x - u) > 0.001:
                 raise ValueError((pdf, i, x, u))
+    if os.environ.get("TEX_SYMBOLS"):
+        # The companion supplies OT1 outlines. The selectable text must
+        # keep the source letters and spaces, including the gap before 12.
+        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf"))
+        roman = ptex_companion_text(doc)
+        text = "".join(c.get("c") for c in doc.iter("char"))
+        if roman != "Arevision12A" or " revision 12 " not in text:
+            raise ValueError((roman, text))
+
+
+PTEX_TEX = r"""\documentclass[@pt,a4paper,dvipdfmx]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath}
+\pagestyle{empty}
+\begin{document}
+"""
+PTEX_YU = YU.split("jsarticle(")[0] + r"""article(stock="a4", size=@, margin=25, japanese="ptex", folio="none", manuscript::get())
+...
+"""
+
+
+def check_ptex_mixed(root, tool):
+    # A change of font must carry the DVI pen's rounding error. Brackets
+    # and stops also exercise explicit glue among implicit kanjiskips.
+    mixed = ("和文AとBの間に数式$x$が来る。括弧（英字ABC）や、直後に文字を置いた例「日本語」"
+             "などを含める。次の一文でも英小文字abcと記号$C$の位置を調べる。")
+    # A one-sp change to the measure affects all five Japanese gaps
+    # before alpha at 12pt. At 10pt the space before revision is critical.
+    latin = ("変数の名前を alpha とする。英字ABCと日本語の境界に加えて、数字1234を含む文を"
+             "同じ段落に並べる。原稿の revision 12 では記号Aの後にも説明を加えた。")
+    fences = ("文字の並びを「見本」と呼ぶ。その直後の（補足）を読み、項目「番号」と項目「日付」を"
+              "確認する。括弧（特に丸括弧）の前後の位置と、次の行の先頭を記録する。")
+    stops = ("読点、句点。読点、句点。別の組合せ，句点．さらに別の句読点、最後の句点。"
+             "どこまで縮められるか、同じ記号を何度か挟みながら実際の位置を確かめる。")
+    for size, kind, body in ((10, "mixed", mixed), (11, "mixed", mixed), (12, "mixed", mixed),
+                             (10, "latin", latin), (11, "latin", latin), (12, "latin", latin),
+                             (10, "fences", fences), (11, "stops", stops)):
+        sample = root / f"{size}-{kind}"
+        sample.mkdir()
+        tex = PTEX_TEX.replace("@", str(size)) + body + "\n\\end{document}\n"
+        yu = PTEX_YU.replace("@", str(size)) + body.replace("$x$", "$ x $").replace("$C$", "$ C $") + "\n"
+        typeset(sample, tool, yu, tex)
+        expected = ptex_positions(sample, "original.pdf")
+        actual = ptex_positions(sample, "native.pdf")
+        for i, (x, u) in enumerate(zip(expected, actual, strict=True)):
+            if abs(x - u) > 0.001:
+                raise ValueError((sample.name, i, x, u))
+
+
+def check_ptex_math(root, tool):
+    # Use both a single inline box and a centered stack. A width rounded
+    # to 1/1000 em per atom moves the last parenthesis and the shorter rows.
+    tex = PTEX_TEX.replace("@", "12") + r"""
+写像の値 $f(x)$ を比較する。
+\[
+\begin{gathered}
+a=b+c\\
+d=e+f\\
+g=h+i
+\end{gathered}
+\]
+次の段落。
+\end{document}
+"""
+    yu = PTEX_YU.replace("@", "12") + r"""
+写像の値 $ f(x) $ を比較する。
+
+$$
+    gathered(a=b+c; d=e+f; g=h+i)
+$$
+
+次の段落。
+"""
+    typeset(root, tool, yu, tex)
+    expected = ptex_positions(root, "original.pdf", ascii_only=True)
+    actual = ptex_positions(root, "native.pdf", ascii_only=True)
+    if len(expected) != 19 or any(abs(a - b) > 0.001 for a, b in zip(expected, actual, strict=True)):
+        raise ValueError((expected, actual))
+    if os.environ.get("TEX_SYMBOLS"):
+        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf"))
+        math = ptex_companion_text(doc)
+        if math != "f(x)a=b+cd=e+fg=h+i":
+            raise ValueError(math)
+
+    # The first line has breakable binary glue. At 10.95 pt, scaling
+    # the italic correction with the width changes the next kanjiskip.
+    body = ("本文に数式$x+y$を置くときと、左辺を$A$にして右辺を$B$にするときの空きを比べる。"
+            "ここで写像$f:X\\to Y$を取り、任意の点$x\\in X$で値$f(x)$を調べる。")
+    tex = PTEX_TEX.replace("@", "11") + body + "\n\\end{document}\n"
+    yu = PTEX_YU.replace("@", "11") + (
+        "本文に数式$ x+y $を置くときと、左辺を$ A $にして右辺を$ B $にするときの空きを比べる。"
+        "ここで写像$ f:X -> Y $を取り、任意の点$ x in X $で値$ f(x) $を調べる。\n")
+    sample = root / "inline"
+    sample.mkdir()
+    typeset(sample, tool, yu, tex)
+    expected = ptex_positions(sample, "original.pdf")
+    actual = ptex_positions(sample, "native.pdf")
+    if any(abs(a - b) > 0.001 for a, b in zip(expected, actual, strict=True)):
+        raise ValueError((expected, actual))
 
 
 def check_substack_pitch(root, tool):
@@ -4019,6 +4127,10 @@ def main():
         check_parskip_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ptex_article(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ptex_mixed(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ptex_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_substack_pitch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

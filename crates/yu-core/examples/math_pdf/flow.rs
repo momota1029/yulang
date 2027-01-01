@@ -97,7 +97,8 @@ pub(super) fn flow_pdf(
         })
     });
     book.columns = scene.columns;
-    let text_fonts = if texts.runs.is_empty() && !scene.has_drawing_text {
+    let text_fonts = if texts.runs.is_empty() && !scene.has_drawing_text && scene.optical.is_none()
+    {
         Vec::new()
     } else {
         bodies
@@ -123,6 +124,7 @@ pub(super) fn flow_pdf(
         return Err("slide images require native PDF export".into());
     }
     let painter = Painter {
+        optical: scene.optical.as_ref(),
         #[cfg(not(target_family = "wasm"))]
         images: Some(&images),
         fonts,

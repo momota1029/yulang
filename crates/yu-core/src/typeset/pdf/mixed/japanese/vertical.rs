@@ -242,7 +242,8 @@ impl PageStyle {
             && let super::super::Content::Object(obj) = run.content
             && let Some(width) = p.inline_advances.as_ref().and_then(|a| a.get(&obj.id))
         {
-            start += (obj.width as f32 - width) * run.size.unwrap_or(self.em) / (2. * self.zw);
+            start +=
+                (obj.width as f32 - width.units) * run.size.unwrap_or(self.em) / (2. * self.zw);
         }
         end + 2000. * quad / self.zw < start
     }

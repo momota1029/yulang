@@ -1,6 +1,6 @@
 //! Shape literal text once for each available body face. Failure in a
 //! face is local to that lookup, so unused alternatives require no glyphs.
-use rustybuzz::ttf_parser::{Face, name_id};
+use rustybuzz::ttf_parser::Face;
 use std::collections::BTreeSet;
 use yu_core::typeset::pdf::{FormulaShaper, FormulaText};
 
@@ -895,17 +895,7 @@ pub(super) fn matches_family(faces: &[impl AsRef<[u8]>], names: &[(&str, &str)])
                 let Ok(face) = Face::parse(data.as_ref(), 0) else {
                     return false;
                 };
-                face.names().into_iter().any(|name| {
-                    name.name_id == name_id::POST_SCRIPT_NAME
-                        && if name.is_unicode() {
-                            name.name
-                                .iter()
-                                .copied()
-                                .eq(expected.bytes().flat_map(|b| [0, b]))
-                        } else {
-                            name.name == expected.as_bytes()
-                        }
-                })
+                super::measure::matches_name(&face, expected)
             })
 }
 

@@ -203,8 +203,12 @@ struct Node {
 
 #[derive(Default)]
 pub struct Scene {
+    pub(super) optical: Option<super::measure::optical::Designs>,
+    symbols: Option<usize>,
     pub(super) math_samples: String,
     nodes: Vec<Node>,
+    /// Unrounded horizontal positions for verified pTeX math lists.
+    exact_x: std::collections::BTreeMap<usize, Box<[f64]>>,
     roots: Vec<Placement>,
     pub leaves: usize,
     pub has_drawing_text: bool,
@@ -313,7 +317,7 @@ impl Scene {
         texts: &Texts,
         bodies: &[impl AsRef<[u8]>],
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
-        let (scene, mut paragraphs, labels) = Self::flow_with_objects(
+        let (mut scene, mut paragraphs, labels) = Self::flow_with_objects(
             commands,
             &(tables, Some(texts)),
             limit,
@@ -323,6 +327,15 @@ impl Scene {
         )?;
         scene.inline_expansion(&mut paragraphs, tables, &labels.math);
         scene.inline_advances(&mut paragraphs, tables);
+        if scene
+            .book
+            .as_ref()
+            .and_then(|b| b.composition.as_ref())
+            .is_some_and(|style| style.ptex_computer_modern())
+            && let Some(index) = scene.symbols
+        {
+            scene.optical = super::measure::optical::Designs::read(index, bodies, tables);
+        }
         Ok((scene, paragraphs, labels))
     }
 
@@ -373,6 +386,7 @@ impl Scene {
         } else {
             Default::default()
         };
+        scene.symbols = fonts.symbols;
         let mut drawing_face = None;
         let mut slide_formats = Vec::new();
         let mut label_shapers = std::collections::BTreeMap::new();
@@ -2049,7 +2063,13 @@ impl Scene {
         scale: f32,
         mut draw: impl FnMut(f32, f32, Mark, Option<[u8; 3]>),
     ) {
+        let mut exact_x = self.exact_x.get(&id).map(|xs| xs.iter());
         self.visit_box(id, |dx, dy, mark, ink| {
+            let dx = exact_x
+                .as_mut()
+                .and_then(|xs| xs.next())
+                .copied()
+                .unwrap_or(dx);
             let point = |start: f32, offset: f64| match mark {
                 Mark::Label(_) | Mark::Path(_) => {
                     (f64::from(start) + offset * f64::from(scale)) as f32

@@ -1,4 +1,4 @@
-use rustybuzz::ttf_parser::{Face, GlyphId};
+use rustybuzz::ttf_parser::{Face, GlyphId, name_id};
 
 // A formula may also need glyphs absent from its spelling (italic
 // identifiers, fences, the radical, and the base characters of accents).
@@ -54,6 +54,8 @@ pub struct Glyph {
 
 #[path = "measure/newtx.rs"]
 mod newtx;
+#[path = "measure/optical.rs"]
+pub(super) mod optical;
 #[path = "measure/script.rs"]
 mod script;
 #[path = "measure/tex_metrics.rs"]
@@ -65,7 +67,23 @@ pub(super) fn bullet_advances() -> [f32; 7] {
         .map(|fix| fix as f32 / 1_048_576.)
 }
 
+pub(super) fn matches_name(face: &Face<'_>, expected: &str) -> bool {
+    face.names().into_iter().any(|name| {
+        name.name_id == name_id::POST_SCRIPT_NAME
+            && if name.is_unicode() {
+                name.name
+                    .iter()
+                    .copied()
+                    .eq(expected.bytes().flat_map(|b| [0, b]))
+            } else {
+                name.name == expected.as_bytes()
+            }
+    })
+}
+
 pub struct Table {
+    /// Start of the TeX slot directory in extra, for the standard math face.
+    optical_directory: Option<usize>,
     pub script: Option<script::ScriptFace>,
     /// The ink of the text-size vertical bar, in em units. Its outline
     /// also supplies a selectable stem for CMEX extensible delimiters.
@@ -268,6 +286,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         glyphs.push(glyph);
     }
     let mut extra = Vec::new();
+    let mut optical_directory = None;
     if layout {
         // The library chooses the script size and vertical variant. All
         // distances and both scale factors use 1000 as the unit.
@@ -576,6 +595,9 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             }
         }
         extra.extend(stack_data);
+        if matches_name(&face, "LatinModernMath-Regular") {
+            optical_directory = Some(extra.len());
+        }
         extra.extend(directory);
         let corners = append_corners(
             &glyphs,
@@ -592,6 +614,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             i32::try_from(metrics + 4 * glyphs.len()).map_err(|_| "large MATH table")?;
     }
     Ok(Table {
+        optical_directory,
         script: None,
         bar_bounds: face
             .glyph_index('|')

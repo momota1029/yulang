@@ -486,6 +486,12 @@ pub(super) struct InlineSpace {
     pub(super) joined: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct MathAdvance {
+    pub(super) units: f32,
+    carry: bool,
+}
+
 impl Paragraph {
     pub(super) fn article_heading(&self) -> bool {
         self.composition.enabled
@@ -516,12 +522,49 @@ impl Paragraph {
             || byte < self.article_label_end
     }
 
-    /// Recover sub-unit advances for TeX paragraph breaks and the
-    /// pre-display comparison. Keep the original boxes for drawing and links.
+    /// Select horizontal math that can use the pTeX advances for drawing.
+    /// Wrapped, tagged and inset displays have separate alignment rules.
+    pub fn ptex_math(&self) -> bool {
+        self.composition.ptex_article
+            && !self.lmodern
+            && self.composition.full_display()
+            && (!self.display_math
+                || self.block.align == Alignment::Center
+                    && self.runs.len() == 1
+                    && self.end_label.is_none()
+                    && self.multline.is_empty()
+                    && self.side_inset == 0
+                    && self.composition.side.unwrap_or(0.) == 0.
+                    && !self.composition.ams_row
+                    && !self.composition.ams_first)
+    }
+
+    /// Recover sub-unit advances for TeX paragraph breaks and drawing.
     pub fn measure_inline_math(
         &mut self,
         style: &PageStyle,
         mut width: impl FnMut(super::Object, usize) -> Option<f32>,
+    ) {
+        self.measure_sized_math(style, |obj, design, _| width(obj, design))
+    }
+
+    /// The actual size in TeX points is needed to scale TFM fix_words.
+    pub fn measure_sized_math(
+        &mut self,
+        style: &PageStyle,
+        mut width: impl FnMut(super::Object, usize, f32) -> Option<f32>,
+    ) {
+        self.measure_dvi_math(style, |obj, design, size| {
+            width(obj, design, size).map(|w| (w, false))
+        })
+    }
+
+    /// The second result records a one-scaled-point carry from rounding
+    /// a single glyph's advance in the DVI driver.
+    pub fn measure_dvi_math(
+        &mut self,
+        style: &PageStyle,
+        mut width: impl FnMut(super::Object, usize, f32) -> Option<(f32, bool)>,
     ) {
         if self.slide.is_some()
             || (style.xe != 0 && !style.ptex_article)
@@ -530,7 +573,7 @@ impl Paragraph {
         {
             return;
         }
-        if self.display_math && self.equation.is_none() {
+        if self.display_math && self.equation.is_none() && !self.ptex_math() {
             return;
         }
         let advances = self.inline_advances.get_or_insert_with(Default::default);
@@ -548,11 +591,11 @@ impl Paragraph {
                 size / PT
             };
             let design = [5.5, 6.5, 7.5, 8.5, 9.5, 11.5].partition_point(|&limit| pt >= limit);
-            if let Some(w) = width(obj, design)
+            if let Some((w, carry)) = width(obj, design, pt)
                 && w.is_finite()
                 && w >= 0.
             {
-                advances.insert(obj.id, w);
+                advances.insert(obj.id, MathAdvance { units: w, carry });
             }
         }
     }
@@ -2178,6 +2221,9 @@ impl Layout {
             p.composition = b;
             js.style(p, roman, fonts);
             last = Some(p.composition.role);
+        }
+        if roman && js.ptex_computer_modern() {
+            js.roman_symbols = fonts.symbols;
         }
         book.composition = Some(js);
         Ok(())

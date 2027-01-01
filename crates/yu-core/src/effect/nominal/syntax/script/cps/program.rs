@@ -21,6 +21,7 @@ mod image;
 mod linear;
 mod machine;
 mod real;
+mod series;
 mod terminal;
 mod value;
 

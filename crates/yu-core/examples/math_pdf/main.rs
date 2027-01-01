@@ -51,6 +51,7 @@ fn paint(scene: &Scene, fonts: &[Font], tables: &[Table]) -> Result<Vec<u8>, Str
         pdf.start_page_with(PageSettings::from_wh(419.53, 595.28).ok_or("page dimensions")?);
     let mut surface = page.surface();
     let painter = Painter {
+        optical: None,
         #[cfg(not(target_family = "wasm"))]
         images: None,
         fonts,

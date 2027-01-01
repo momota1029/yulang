@@ -2,6 +2,8 @@
 //! Scratch values never escape a failing step. Only complete calls
 //! advance the parameter window (RegisterCalls.checked_block).
 use super::*;
+use crate::effect::nominal::syntax::script::cps::program::series::Batch;
+use num_bigint::BigInt;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
@@ -47,21 +49,23 @@ pub(super) fn repeat<const TRACE: bool>(
         Box<lanes::Engine>,
     >,
     report: &mut Report,
-) {
-    let [_, params @ ..] = regs else { return };
-    let Some(mut path) = Path::read(p, start, end, params) else {
-        return;
+) -> Option<Vec<BigInt>> {
+    let params = regs.get_mut(1..)?;
+    let mut path = Path::read(p, start, end, params)?;
+    let count = match sum::run::<TRACE>(&mut path) {
+        Some(Batch::Wide(values)) => return Some(values),
+        Some(Batch::Checked(n)) => n,
+        None => {
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            {
+                native::run::<TRACE>(&mut path, start, end, lanes)
+            }
+            #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+            {
+                path.portable::<TRACE>()
+            }
+        }
     };
-    let count = sum::run::<TRACE>(&mut path).unwrap_or_else(|| {
-        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        {
-            native::run::<TRACE>(&mut path, start, end, lanes)
-        }
-        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-        {
-            path.portable::<TRACE>()
-        }
-    });
     for (word, &x) in params.iter_mut().zip(&path.values) {
         *word = Word::Int(x);
     }
@@ -72,6 +76,7 @@ pub(super) fn repeat<const TRACE: bool>(
         report.calls += count * (1 + path.primitives);
         report.primitives += count * path.primitives;
     }
+    None
 }
 
 impl Path {

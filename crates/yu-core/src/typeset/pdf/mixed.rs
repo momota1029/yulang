@@ -306,7 +306,7 @@ pub struct Paragraph {
     pub display_math: bool,
     pub composition: japanese::BlockStyle,
     inline_cuts: Vec<japanese::InlineSpace>,
-    inline_advances: Option<std::collections::BTreeMap<usize, f32>>,
+    inline_advances: Option<std::collections::BTreeMap<usize, japanese::MathAdvance>>,
     inline_ink: equations::InlineInk,
     /// A display tag, right-aligned unless the class selects the left margin.
     pub end_label: Option<String>,
@@ -1104,6 +1104,10 @@ pub fn layout_book_deferred<T: BookTarget>(
         .iter()
         .map(|d| Shaper::new(d.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
+    let roman_ink = book
+        .composition
+        .as_ref()
+        .and_then(japanese::ptex::Roman::read);
     // JS supplies its own lineskip and validates actual line extents
     // below. The generic 2bp minimum exceeds a standard article's 2pt.
     if book.frame.is_some() && book.composition.is_none() && s.size + min_gap > s.leading {
@@ -1739,6 +1743,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
                 let fine = !guided && !g.residual.is_empty();
+                let mut ptex_pen = japanese::ptex::Pen::default();
                 let residual = |i: usize| if i == 0 { 0. } else { g.residual[i - 1] };
                 let inset = row.inset;
                 let diagram_scale = row
@@ -1759,8 +1764,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                 } else {
                     0.
                 };
+                let page_shift = |i| if i + 1 >= end { shift } else { 0. };
                 let x = |i| {
-                    let extra = if i + 1 >= end { shift } else { 0. };
+                    let extra = page_shift(i);
                     let extra = if fine {
                         extra + residual(i) - residual(row.glyphs.start)
                     } else {
@@ -2198,7 +2204,32 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 draw(id, x(a) + index as f32 * runs.alignment_extra, y, size)?;
                             }
                         } else if lines.is_empty() {
-                            draw(obj.id, x(a), y, size)?;
+                            // The shaping grid rounds both the measure and
+                            // the object. Center measured pTeX displays in
+                            // the original text frame, in PDF points.
+                            let left = if !guided
+                                && p.display_math
+                                && p.ptex_math()
+                                && row.area.is_none()
+                                && runs.frames.is_empty()
+                                && p.callouts.is_empty()
+                                && runs.wrapped.is_none()
+                                && let Some(width) =
+                                    p.inline_advances.as_ref().and_then(|m| m.get(&obj.id))
+                                && let space = geo.measure as f32 - width.units * (size / 1000.)
+                                && space >= 0.
+                            {
+                                origin + space / 2.
+                            } else {
+                                x(a)
+                            };
+                            draw(obj.id, left, y, size)?;
+                            if fine
+                                && let Some(metric) =
+                                    p.inline_advances.as_ref().and_then(|m| m.get(&obj.id))
+                            {
+                                ptex_pen.after_math(metric);
+                            }
                         } else {
                             for (i, (part, left, baseline, size)) in derivation().enumerate() {
                                 if let Some(w) = &runs.wrapped {
@@ -2321,21 +2352,46 @@ pub fn layout_book_deferred<T: BookTarget>(
                             && expansion == 0
                             && diagram_scale == 1.
                             && let Some((start, size)) = japanese::ptex::position(
+                                &mut ptex_pen,
                                 &mut ptex_run,
                                 &g.items[a..b],
                                 p,
                                 run.face,
                                 size,
-                                |i| x(a + i),
+                                |i| {
+                                    let j = a + i;
+                                    if p.lmodern {
+                                        return f64::from(x(j));
+                                    }
+                                    let shift = page_shift(j);
+                                    let units = (g.position(j) - start) as f64
+                                        + f64::from(shift)
+                                        + f64::from(residual(j))
+                                        - f64::from(residual(row.glyphs.start))
+                                        + f64::from(inset);
+                                    f64::from(origin)
+                                        + units * f64::from(geo.settings.size)
+                                            / f64::from(shapers[0].face.units_per_em())
+                                },
                             )
                         {
-                            canvas.text(
-                                Point::from_xy(start, y),
-                                &ptex_run,
-                                run.face,
+                            japanese::ptex::paint(
+                                &mut ptex_run,
                                 &p.text,
-                                size,
-                                color,
+                                run.face,
+                                roman_ink
+                                    .as_ref()
+                                    .and_then(|ink| ink.design(&shapers, p, run.face)),
+                                |dx, items, face, text| {
+                                    canvas.text(
+                                        Point::from_xy(start + dx * size, y),
+                                        items,
+                                        face,
+                                        text,
+                                        size,
+                                        color,
+                                    );
+                                },
                             );
                         } else {
                             canvas.expanded_text(
