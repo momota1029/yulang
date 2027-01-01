@@ -163,6 +163,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let compound = match p.code.get(f.pc..)? {
             [Instr::Unpack(3, _, _), ..] => false,
             [
+                Instr::Not(..)
+                | Instr::Copy(..)
+                | Instr::Unless(..)
+                | Instr::Return(_)
+                | Instr::Binary(_, Arithmetic::Eq, _, _),
+                ..,
+            ] if fresh && matches!(self.regs[dst], V::Bit(_)) => false,
+            [
                 Instr::Binary(3, Arithmetic::Less | Arithmetic::Greater, _, _),
                 Instr::Unless(..),
                 ..,
@@ -212,6 +220,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if let Some(plan) = affine::Plan::read(p, f.pc) {
                 return self.ordered_fold(plan, root, budget, dst, first, last, len);
             }
+        } else if let V::Bit(seed) = self.regs[dst] {
+            return boolean::scalar(p, f.pc, seed, len);
         } else if let V::Tuple(xs, false) = &self.regs[dst] {
             if fresh && matches!(xs.first(), Some(V::Bit(_))) {
                 return boolean::run(p, f.pc, xs, len);

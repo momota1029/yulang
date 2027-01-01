@@ -3,6 +3,10 @@
 use super::*;
 use series::{Action, WIDTH};
 
+mod orbit;
+use orbit::Table;
+
+const _: () = assert!(WIDTH <= u8::BITS as usize);
 const LIMIT: usize = 96;
 const SLOTS: usize = 24;
 const BLOCKS: usize = (1usize << WIDTH).div_ceil(64);
@@ -18,12 +22,12 @@ pub(super) fn run(p: &Program, pc: usize, seeds: &[V], count: usize) -> Option<V
     if !(2..=WIDTH).contains(&n) || seeds.len() != n || slot(src)? != 1 {
         return None;
     }
-    let mut state = TRUE;
+    let mut seed = 0u8;
     for (i, v) in seeds.iter().enumerate() {
         let V::Bit(b) = v else { return None };
-        state |= u16::from(*b) << i;
+        seed |= u8::from(*b) << i;
     }
-    let mut table = [[0u64; BLOCKS]; WIDTH];
+    let mut table = Table::default();
     for block in 0..blocks(n) {
         evaluate(p, pc + 1, n, block, &mut table)?;
     }
@@ -31,13 +35,35 @@ pub(super) fn run(p: &Program, pc: usize, seeds: &[V], count: usize) -> Option<V
         rows: [0; WIDTH],
         n,
     };
-    for (row, output) in graph.rows[..n].iter_mut().zip(table) {
-        *row = predecessors(&output, n)?;
+    let mut state = TRUE | u16::from(seed);
+    for (row, output) in graph.rows[..n].iter_mut().zip(&table) {
+        let Some(edges) = predecessors(output, n) else {
+            // One nonlinear output requires the joint table for *all*
+            // coordinates. Never feed newly written bits into this step.
+            return Some(tuple(u16::from(orbit::run(&table, n, seed, count)), n));
+        };
+        *row = edges;
     }
     graph.repeat(&mut state, count)?;
-    Some(V::components(
-        (0..n).map(|i| V::Bit(state & (1 << i) != 0)).collect(),
-    ))
+    Some(tuple(state, n))
+}
+
+fn tuple(state: u16, n: usize) -> V {
+    V::components((0..n).map(|i| V::Bit(state & (1 << i) != 0)).collect())
+}
+
+pub(super) fn scalar(p: &Program, pc: usize, seed: bool, count: usize) -> Option<V> {
+    let mut table = Table::default();
+    evaluate(p, pc, 1, 0, &mut table)?;
+    // The low bits are f(false) and f(true). Only negation has period two.
+    let result = match table[0][0] & 3 {
+        _ if count == 0 => seed,
+        0 => false,
+        1 => seed ^ (count & 1 != 0),
+        2 => seed,
+        _ => true,
+    };
+    Some(V::Bit(result))
 }
 
 fn blocks(n: usize) -> usize {
@@ -91,21 +117,19 @@ struct Cell {
     live: u64,
 }
 
-fn evaluate(
-    p: &Program,
-    start: usize,
-    n: usize,
-    block: usize,
-    table: &mut [[u64; BLOCKS]; WIDTH],
-) -> Option<()> {
+fn evaluate(p: &Program, start: usize, n: usize, block: usize, table: &mut Table) -> Option<()> {
     let mut cells = [Cell::default(); SLOTS];
-    let bottom = 3 + n;
+    // For a scalar the first parameter lives at 1. Slot 2 holds
+    // the range index and is deliberately absent from every table.
+    let scalar = n == 1;
+    let bottom = if scalar { 3 } else { 3 + n };
     for i in 0..n {
-        cells[3 + i] = Cell {
+        cells[if scalar { 1 } else { 3 + i }] = Cell {
             bits: input(i, block),
             live: ALL,
         };
     }
+    let mut returned = 0;
     let mut pending = [0u64; LIMIT];
     let mut active = ALL;
     for (offset, &op) in p.code.get(start..)?.iter().take(LIMIT).enumerate() {
@@ -118,16 +142,20 @@ fn evaluate(
             }
         };
         match op {
-            Instr::Copy(dst, src) | Instr::Not(dst, src) => {
+            Instr::Copy(dst, src)
+            | Instr::Not(dst, src)
+            | Instr::Binary(dst, Arithmetic::Eq, src, _) => {
                 let dst = dst as usize;
-                if !(bottom..SLOTS).contains(&dst) || active & !cells[dst - 1].live != 0 {
+                if !(bottom..SLOTS).contains(&dst)
+                    || (dst > bottom && active & !cells[dst - 1].live != 0)
+                {
                     return None;
                 }
                 let value = read(src)?;
-                let bits = if matches!(op, Instr::Not(..)) {
-                    !value
-                } else {
-                    value
+                let bits = match op {
+                    Instr::Not(..) => !value,
+                    Instr::Binary(_, Arithmetic::Eq, _, rhs) => !(value ^ read(rhs)?),
+                    _ => value,
                 };
                 let cell = &mut cells[dst];
                 cell.bits = (cell.bits & !active) | (bits & active);
@@ -150,7 +178,9 @@ fn evaluate(
                 *pending.get_mut(target)? |= active & !follow;
                 active &= follow;
             }
-            Instr::Build(dst, j) if active == ALL => {
+            // Different arms can return different tuples. Each input
+            // contributes at exactly one exit, including tail returns.
+            Instr::Build(dst, j) if !scalar => {
                 let Instr::Return(ret) = *p.code.get(start + offset + 1)? else {
                     return None;
                 };
@@ -162,11 +192,22 @@ fn evaluate(
                     return None;
                 }
                 for (out, &src) in table.iter_mut().zip(xs) {
-                    out[block] = read(src)?;
+                    out[block] |= read(src)? & active;
                 }
-                return Some(());
+                returned |= active;
+                active = 0;
             }
+            Instr::Return(src) if scalar => {
+                table[0][block] |= read(src)? & active;
+                returned |= active;
+                active = 0;
+            }
+            // The Return after a Build was checked as part of the pair.
+            Instr::Return(_) if active == 0 => {}
             _ => return None,
+        }
+        if returned == ALL {
+            return Some(());
         }
     }
     None
