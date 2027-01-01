@@ -513,6 +513,22 @@ fn unsupported(node: &Node) -> Diagnostic {
     error(node, Cause::Unsupported(node.kind()))
 }
 
+// A sparse visitor asks for children in increasing element-index order.
+// Keep the last requested node, without opening its successor in advance.
+// Element indices distinguish adjacent zero-width recovery nodes too.
+fn next_selected_child(parent: &Node, last: &mut Option<Node>, index: usize) -> Option<Node> {
+    let mut child = match last.take() {
+        Some(previous) => previous.next_sibling()?,
+        None => parent.first_child()?,
+    };
+    while child.index() < index {
+        child = child.next_sibling()?;
+    }
+    debug_assert_eq!(child.index(), index);
+    *last = Some(child.clone());
+    Some(child)
+}
+
 fn has_children<const N: usize>(node: &Node, kinds: [K; N]) -> bool {
     node.green()
         .children()

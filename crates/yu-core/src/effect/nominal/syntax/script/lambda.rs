@@ -34,7 +34,7 @@ pub(super) fn parameters(lambda: &Node) -> impl Iterator<Item = Parameter> + use
     let names = lambda.kind() == K::LambdaExpression;
     let lambda = lambda.clone();
     let mut offset = 0;
-    let mut nodes = None;
+    let mut last = None;
     std::iter::from_fn(move || {
         // Rowan's green children specialize nth on the underlying slice.
         let green = lambda.green();
@@ -43,8 +43,7 @@ pub(super) fn parameters(lambda: &Node) -> impl Iterator<Item = Parameter> + use
         Some(if let Some(t) = token {
             Parameter::Name(t.to_owned())
         } else {
-            let cursor = nodes.get_or_insert_with(|| lambda.children());
-            Parameter::Pattern(cursor.find(|n| n.index() == i)?)
+            Parameter::Pattern(super::super::next_selected_child(&lambda, &mut last, i)?)
         })
     })
 }

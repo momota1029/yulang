@@ -1,7 +1,7 @@
 //! Demand.selected_sites. Walk immutable occurrences in preorder and open
 //! cursors on demand. Prefer Rowan's usual preorder for dense selections.
 use super::{Diagnostic, K, Node};
-use rowan::{Children, Language, NodeOrToken, SyntaxNodeChildren};
+use rowan::{Children, Language, NodeOrToken};
 use smallvec::SmallVec;
 use yu_syntax::YulangLanguage;
 
@@ -104,7 +104,7 @@ fn walk<C: Copy>(
 ) -> Result<(), Diagnostic> {
     let green = root.green();
     let mut frames = Vec::<Frame<C>>::new();
-    let mut path = Vec::<(Node, Option<SyntaxNodeChildren<YulangLanguage>>)>::new();
+    let mut path = Vec::<(Node, Option<Node>)>::new();
     let mut node = &*green;
     let mut index = 0;
     'enter: loop {
@@ -116,18 +116,14 @@ fn walk<C: Copy>(
             context,
         });
         if want(kind, context, node) {
-            // Resume the child iterator of the closest materialized
-            // ancestor. Each cursor advances only to the right. Even
-            // zero-width siblings have distinct indices.
+            // Resume at the closest materialized ancestor. Skipping
+            // a declaration body must not create its first cursor.
             if path.is_empty() {
                 path.push((root.clone(), None));
             }
             for frame in &frames[path.len()..] {
-                let (parent, children) = path.last_mut().unwrap();
-                let next = children
-                    .get_or_insert_with(|| parent.children())
-                    .find(|n| n.index() == frame.index)
-                    .unwrap();
+                let (parent, last) = path.last_mut().unwrap();
+                let next = super::super::next_selected_child(parent, last, frame.index).unwrap();
                 path.push((next, None));
             }
             visit(path.last().unwrap().0.clone(), context)?;
