@@ -1,0 +1,225 @@
+[
+  {
+    "name": "complete generic formal",
+    "source": "enum box 'a=one 'a\nour take(x:box 'a):'a=case x: box::one v -> v\nsay:take(box::one 7)\nsay:take(box::one true)",
+    "stdout": "7\ntrue\n",
+    "types": [
+      [
+        "take",
+        "box 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "generic result",
+    "source": "enum box 'a=one 'a\nour mk(x:'a):box 'a=box::one x\nsay:mk(7)\nsay:mk(true)",
+    "stdout": "one 7\none true\n",
+    "types": [
+      [
+        "mk",
+        "'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "partial header",
+    "source": "enum box 'a=one 'a\nour take(x:box 'a)=case x: box::one v -> v\nsay:take(box::one 7)",
+    "stdout": "7\n",
+    "types": [
+      [
+        "take",
+        "box 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "identity",
+    "source": "enum box 'a=one 'a\nour keep(x:box 'a):box 'a=x\nsay:keep(box::one 7)\nsay:keep(box::one false)",
+    "stdout": "one 7\none false\n",
+    "types": [
+      [
+        "keep",
+        "box 'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "row result",
+    "source": "enum box 'a=one 'a\nour keep(x:box 'a):[] box 'a=x\nsay:keep(box::one 7)",
+    "stdout": "one 7\n",
+    "types": [
+      [
+        "keep",
+        "box 'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "optional tag",
+    "source": "enum box 'a:\n    none\n    one 'a\nour keep(x:box 'a):box 'a=x\nsay:keep(box::none)\nsay:keep(box::one 7)",
+    "stdout": "none\none 7\n",
+    "types": [
+      [
+        "keep",
+        "box 'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "hole",
+    "source": "enum box 'a=one 'a\nour take(x:box _)=case x: box::one v -> v\nsay:take(box::one 7)",
+    "stdout": "7\n",
+    "types": [
+      [
+        "take",
+        "box 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "concrete",
+    "source": "enum box 'a=one 'a\nour take(x:box int)=case x: box::one v -> v\nsay:take(box::one 7)",
+    "stdout": "7\n",
+    "types": [
+      [
+        "take",
+        "box int -> int"
+      ]
+    ]
+  },
+  {
+    "name": "module name",
+    "source": "mod inner:\n    pub enum box 'a=one 'a\n    pub take(x:box 'a):'a=case x: box::one v -> v\nsay:inner::take(inner::box::one 3)",
+    "stdout": "3\n",
+    "types": [
+      [
+        "inner::take",
+        "box 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "foreign enum",
+    "source": "enum box 'a=one 'a\nenum other 'a=one 'a\nour take(x:box 'a):'a=case x: box::one v -> v\nsay:take(other::one 7)",
+    "span": "say:take(other::one 7)",
+    "error": "InconsistentTypes",
+    "shape_detail": "type shape `other` is not compatible with required shape `box`"
+  },
+  {
+    "name": "constant boxed output",
+    "source": "enum box 'a=one 'a\nour bad(x:box 'a):box 'a=box::one true\nsay:bad(box::one 7)",
+    "span": "box::one true",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "covariant shared input",
+    "source": "enum box 'a=one 'a\nour f(x:box 'a,y:box 'a):'a=case x: box::one v -> v\nmy i:box int=box::one 7\nmy z:box bool=box::one true\nsay:f(i,z)",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "box 'a -> box 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "bad local binder",
+    "source": "enum box 'a=one 'a\nmy v:box 'a=box::one 7\nsay:v",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "bad result annotation arity",
+    "source": "enum box 'a=one 'a\nour take(x:box 'a 'b)=7\nsay:take(box::one 7)",
+    "span": "box 'a 'b",
+    "error": "Arity"
+  },
+  {
+    "name": "wrong direct raw",
+    "source": "enum box 'a=one 'a\nour take(x:box 'a):'a=case x: box::one v -> v\nsay:take(7)",
+    "span": "say:take(7)",
+    "error": "InconsistentTypes",
+    "shape_detail": "type shape `int` is not compatible with required shape `box`"
+  },
+  {
+    "name": "declared box",
+    "source": "enum box 'a=one 'a\nour extract(x:box 'a):'a=case x: box::one v -> v\nour make(x:'a):box 'a=box::one x\nsay:extract(make(7))\nsay:extract(make(true))",
+    "stdout": "7\ntrue\n",
+    "types": [
+      [
+        "extract",
+        "box 'a -> 'a"
+      ],
+      [
+        "make",
+        "'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "declared list",
+    "source": "enum list 'a=one 'a\nour extract(x:list 'a):'a=case x: list::one v -> v\nour make(x:'a):list 'a=list::one x\nsay:extract(make(7))\nsay:extract(make(true))",
+    "stdout": "7\ntrue\n",
+    "types": [
+      [
+        "extract",
+        "list 'a -> 'a"
+      ],
+      [
+        "make",
+        "'a -> list 'a"
+      ]
+    ]
+  },
+  {
+    "name": "declared array",
+    "source": "enum array 'a=one 'a\nour extract(x:array 'a):'a=case x: array::one v -> v\nour make(x:'a):array 'a=array::one x\nsay:extract(make(7))\nsay:extract(make(true))",
+    "stdout": "7\ntrue\n",
+    "types": [
+      [
+        "extract",
+        "array 'a -> 'a"
+      ],
+      [
+        "make",
+        "'a -> array 'a"
+      ]
+    ]
+  },
+  {
+    "name": "covariant common union",
+    "source": "enum box 'a=one 'a\nour f(x:box 'a,y:box 'a):'a=case x: box::one v -> v\nmy i:box int=box::one 7\nmy z:box bool=box::one true\nour result=f(i,z)\nsay:result",
+    "stdout": "7\n",
+    "types": [
+      [
+        "f",
+        "box 'a -> box 'a -> 'a"
+      ],
+      [
+        "result",
+        "int | bool"
+      ]
+    ]
+  },
+  {
+    "name": "grouped input and result binders",
+    "source": "enum box 'a=one 'a\nour extract(x:box (('a))):'a=case x: box::one v -> v\nour make(x:'a):box ('a)=box::one x\nsay:extract(make(7))\nsay:extract(make(true))",
+    "stdout": "7\ntrue\n",
+    "types": [
+      [
+        "extract",
+        "box 'a -> 'a"
+      ],
+      [
+        "make",
+        "'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "grouped binder rejects a fixed result without a call",
+    "source": "enum box 'a=one 'a\nour bad(x:box (('a))):box ('a)=box::one true",
+    "span": "box::one true",
+    "error": "InconsistentTypes"
+  }
+]

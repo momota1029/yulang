@@ -1341,7 +1341,14 @@ fn annotate_scoped(
             g.enum_bound(id, head, bound);
         } else {
             let payload = g.port();
-            annotate_value(d, g, payload, &arg, input)?;
+            if site.header()
+                && let Some((_, variable)) = d.open_enum_parameter(ty)
+            {
+                let value = g.header_variable(variables, Some(variable), input)?;
+                g.bind_named_value(payload, value);
+            } else {
+                annotate_value(d, g, payload, &arg, input)?;
+            }
             g.annotate_variant(id, head, payload);
         }
     } else if let Some(name) = type_name

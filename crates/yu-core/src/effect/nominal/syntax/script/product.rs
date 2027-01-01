@@ -7,6 +7,7 @@ use super::*;
 enum BindingSite {
     // Only the outermost formal can introduce an annotation variable.
     Formal,
+    CheckedEnumFormal,
     Value,
     // Other consumers (for, queue and case) have separate matching rules.
     MatchProjection,
@@ -1130,6 +1131,30 @@ impl Driver<'_> {
         self.bind_pattern(env, pat, arg, site, BindingSite::Formal)
     }
 
+    // Only a checked, direct named-function header may opt in to the
+    // shared enum parameter. Other formals retain their own contracts.
+    pub(super) fn bind_checked_enum_argument(
+        &mut self,
+        env: &mut Env,
+        pat: &Node,
+        arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        self.bind_pattern(env, pat, arg, site, BindingSite::CheckedEnumFormal)
+    }
+
+    pub(super) fn checked_enum_header(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        if self.open_enum_parameter(ty).is_none() {
+            return Err(unsupported(ty));
+        }
+        match arg {
+            Data::Never(_) => Ok(arg),
+            Data::Choice(i) => self.each_member(i, site, |d, v| d.checked_enum_header(v, ty, site)),
+            Data::Symbol(..) | Data::Variant(..) => self.check_tag_type(arg, ty, site, true),
+            _ => Err(mismatch(site)),
+        }
+    }
+
     pub(super) fn binding_name(&self, first: &Node) -> Check<String> {
         let name = identifier(first)?;
         if matches!(name.as_str(), "true" | "false")
@@ -1155,7 +1180,15 @@ impl Driver<'_> {
         if context != BindingSite::MatchProjection
             && let Some(plan) = self.checked_scalar_bindings.get(pat).cloned()
         {
-            let checked = self.expect_in(arg, &plan.ty, site, context == BindingSite::Formal)?;
+            let checked = self.expect_in(
+                arg,
+                &plan.ty,
+                site,
+                matches!(
+                    context,
+                    BindingSite::Formal | BindingSite::CheckedEnumFormal
+                ),
+            )?;
             for name in plan.names {
                 env.insert(name, checked.clone());
             }
@@ -1190,7 +1223,10 @@ impl Driver<'_> {
             }
             return Ok(());
         }
-        let parameter = context == BindingSite::Formal;
+        let parameter = matches!(
+            context,
+            BindingSite::Formal | BindingSite::CheckedEnumFormal
+        );
         let child_site = if parameter {
             BindingSite::Value
         } else {
@@ -1204,7 +1240,12 @@ impl Driver<'_> {
         if let Some(ty) = annotation {
             // An opened parameter variable already has its type from
             // the arrow. A value binding cannot introduce this binder.
-            if parameter
+            if context == BindingSite::CheckedEnumFormal
+                && first.kind() == K::IdentifierPattern
+                && self.open_enum_parameter(&ty).is_some()
+            {
+                arg = self.checked_enum_header(arg, &ty, site)?;
+            } else if parameter
                 && matches!(first.kind(), K::IdentifierPattern | K::ListPattern)
                 && self.annotation_open_list(&ty).is_some()
             {
@@ -1641,7 +1682,7 @@ impl Driver<'_> {
             };
         }
         if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
-            return self.check_tag_type(arg, ty, site);
+            return self.check_tag_type(arg, ty, site, false);
         }
         if let Some(group) = self
             .types_at(ty)
@@ -2008,7 +2049,7 @@ impl Driver<'_> {
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Symbol(..) | Data::Variant(..)) {
-            return self.check_tag_type(arg, ty, site);
+            return self.check_tag_type(arg, ty, site, false);
         }
         if self.is_list_annotation(ty) || self.standard_str_annotation(ty) {
             return self.expect(arg, ty, site);

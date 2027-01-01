@@ -59,6 +59,7 @@ impl Graph {
                         let ty = part.parent()?;
                         if d.annotation_list_argument(&ty).is_err()
                             && d.option_column_argument(&ty).is_none()
+                            && d.open_enum_parameter(&ty).is_none()
                             && d.open_structure(&ty).is_none()
                             && d.mixed_structure(&ty).is_none()
                             && d.closed_structure_annotation(&ty).is_none()
