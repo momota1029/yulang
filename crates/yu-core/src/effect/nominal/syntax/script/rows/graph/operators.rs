@@ -125,7 +125,7 @@ impl Graph {
                 ..
             }
         ) && self.ports[a].lower == Bound::NEVER)
-            || self.comparison_bound(a, b, lower, &mut ()).is_none()
+            || self.comparison_bound(a, b, lower).is_none()
         {
             self.comparisons.push((a, b, kind));
         }
@@ -149,13 +149,7 @@ impl Graph {
         ));
     }
 
-    fn comparison_bound(
-        &mut self,
-        a: Id,
-        b: Id,
-        lower: Bound,
-        writes: &mut impl Writes,
-    ) -> Option<()> {
+    fn comparison_bound(&mut self, a: Id, b: Id, lower: Bound) -> Option<()> {
         let numeric = Bound::scalar(Base::Float);
         let text = Bound::scalar(Base::Str);
         let domain = if lower != Bound::NEVER && lower.meet(numeric) == lower {
@@ -167,8 +161,8 @@ impl Graph {
         } else {
             return None;
         };
-        writes.demand(self, a, domain);
-        writes.demand(self, b, domain);
+        self.require(a, domain);
+        self.require(b, domain);
         Some(())
     }
 
@@ -295,14 +289,6 @@ impl Graph {
     }
 
     pub(super) fn resolve_operators(&mut self, upper: &mut UpperDelta) -> Option<bool> {
-        self.resolve_operators_with(upper, &mut ())
-    }
-
-    pub(super) fn resolve_operators_with(
-        &mut self,
-        upper: &mut UpperDelta,
-        writes: &mut impl Writes,
-    ) -> Option<bool> {
         if self.operators.is_empty() && self.comparisons.is_empty() {
             return Some(true);
         }
@@ -311,7 +297,7 @@ impl Graph {
         }
         // OperatorFold.agree. Collect only from the two endpoints of
         // each demand. Nothing below reschedules completed components.
-        let mut inputs = inputs::Inputs::new(self, writes);
+        let mut inputs = inputs::Inputs::new(self);
         let numeric = Bound::scalar(Base::Float);
         for (a, b, kind) in std::mem::take(&mut self.comparisons) {
             let (lhs, rhs) = (inputs.get(a), inputs.get(b));
@@ -342,7 +328,7 @@ impl Graph {
                 }
             }
             if self.leaf(a) && self.leaf(b) {
-                if self.comparison_bound(a, b, lower, writes).is_some() {
+                if self.comparison_bound(a, b, lower).is_some() {
                     continue;
                 }
                 if structural {
@@ -363,7 +349,7 @@ impl Graph {
             return None;
         }
         if !self.product_bounds.is_empty() || inputs.open {
-            *upper = self.path_bounds_with::<true>(writes);
+            *upper = self.path_bounds::<true>();
         }
         let text = Bound::scalar(Base::Str);
         for (receiver, out, op) in std::mem::take(&mut self.operators) {
@@ -398,12 +384,11 @@ impl Graph {
                 if !composite {
                     weak::record(self, receiver, op, lower, None);
                 }
-                writes.request(self, receiver, out, op);
+                self.request(receiver, out, op);
                 continue;
             }
             let domain = if lower.meet(numeric) == lower {
                 if op == Arithmetic::Div {
-                    writes.output(self, out);
                     self.numeric_division(receiver, out);
                     self.ports[out].set_dividing(false);
                 }
@@ -413,7 +398,7 @@ impl Graph {
             } else if op == Arithmetic::Eq && lower == Bound::scalar(Base::Bool) {
                 lower
             } else if !self.members.is_empty() || !self.projections.is_empty() {
-                writes.request(self, receiver, out, op);
+                self.request(receiver, out, op);
                 continue;
             } else {
                 return Some(false);
@@ -422,13 +407,13 @@ impl Graph {
             // bound propagates backwards through the same cycle.
             #[cfg(test)]
             weak::record(self, receiver, op, lower, Some(domain));
-            writes.demand(self, out, domain);
+            self.require(out, domain);
             // Division adds an edge at out even if its cap was unchanged.
             upper.changed(self, out);
         }
         if sharing::repeated(&self.operators) {
             inputs.group(self);
-            self.group_operators(|i| inputs.get(i).live, upper, writes);
+            self.group_operators(|i| inputs.get(i).live, upper);
         }
         Some(true)
     }
@@ -436,25 +421,15 @@ impl Graph {
     // §6.3. Share a dictionary only through variables, never because
     // the same literal occurs twice. Equate the carriers and associated
     // results, leaving the original operands independently observable.
-    fn group_operators(
-        &mut self,
-        live: impl Fn(Id) -> bool,
-        upper: &mut UpperDelta,
-        writes: &mut impl Writes,
-    ) {
-        if !sharing::group(self, &live, upper, writes) {
-            self.group_aliased(live, upper, writes);
+    fn group_operators(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
+        if !sharing::group(self, &live, upper) {
+            self.group_aliased(live, upper);
         }
     }
 
     // The same carrier occurs at multiple roles. Recompute their joint
     // partition from exactly the surviving requests at each round.
-    fn group_aliased(
-        &mut self,
-        live: impl Fn(Id) -> bool,
-        upper: &mut UpperDelta,
-        writes: &mut impl Writes,
-    ) {
+    fn group_aliased(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
         // Joining two carriers can expose another shared input to a
         // downstream role. Every further round removes a demand.
         while self.operators.len() > 1 {
@@ -499,9 +474,9 @@ impl Graph {
             for group in groups {
                 let (a, b, op) = old[group.origins[0]];
                 for &n in &group.origins[1..] {
-                    sharing::merge(self, upper, (a, b, op), old[n], writes);
+                    sharing::merge(self, upper, (a, b, op), old[n]);
                 }
-                writes.request(self, a, b, op);
+                self.request(a, b, op);
             }
         }
     }

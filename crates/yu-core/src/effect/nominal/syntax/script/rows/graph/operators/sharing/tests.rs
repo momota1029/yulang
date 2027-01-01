@@ -4,9 +4,9 @@ fn compare(mut g: Graph, live: impl Fn(Id) -> bool) {
     let mut old = g.clone();
     let mut upper = UpperDelta(Some(Vec::new()));
     let mut other = UpperDelta(Some(Vec::new()));
-    old.group_aliased(&live, &mut upper, &mut ());
+    old.group_aliased(&live, &mut upper);
     if repeated(&g.operators) {
-        g.group_operators(&live, &mut other, &mut ());
+        g.group_operators(&live, &mut other);
     }
     assert_eq!(g.operators, old.operators);
     assert_eq!(upper.0, other.0);
@@ -91,7 +91,7 @@ fn a_new_division_output_restarts_only_the_affected_paths() {
     for depth in [8, 128, 2048] {
         let mut g = divisions(depth);
         let mut sharing = Sharing::seed(&g).unwrap();
-        sharing.run(&mut g, &|_| true, &mut UpperDelta::default(), &mut ());
+        sharing.run(&mut g, &|_| true, &mut UpperDelta::default());
         assert_eq!(g.operators.len(), depth);
         // Two input edges per level, two carrier links and at most
         // two links between the associated results, all in one role.

@@ -133,7 +133,7 @@ impl<'a> Wave<'a> {
             }
             std::mem::swap(&mut q.now, &mut q.next);
             // Only now can a cap cross an edge.
-            self.upper.resume(self.evidence, |i, _| q.wake(i, None));
+            self.upper.resume(self.evidence, |i| q.wake(i, None));
         }
         let mut done = q.done.into_iter();
         writes.retain(|_| !done.next().unwrap());

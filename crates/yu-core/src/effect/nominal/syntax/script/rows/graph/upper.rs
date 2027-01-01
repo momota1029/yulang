@@ -27,20 +27,11 @@ impl Port {
 
 impl Graph {
     // Send every demand to all suppliers, including unexported ports.
-    #[cfg(test)]
     pub(super) fn propagate_upper_bounds(&mut self) {
         self.start_upper::<false>();
     }
 
-    #[cfg(test)]
     pub(super) fn start_upper<const RESUME: bool>(&mut self) -> UpperDelta {
-        self.start_upper_with::<RESUME>(|_, _| {})
-    }
-
-    pub(super) fn start_upper_with<const RESUME: bool>(
-        &mut self,
-        changed: impl FnMut(Id, Option<Bound>),
-    ) -> UpperDelta {
         #[cfg(test)]
         let trace = upper_probe::begin(self);
         #[cfg(test)]
@@ -61,7 +52,7 @@ impl Graph {
         }
         let work = self.send_upper(
             work,
-            changed,
+            |_| {},
             #[cfg(test)]
             trace,
         );
@@ -71,7 +62,7 @@ impl Graph {
     pub(super) fn send_upper(
         &mut self,
         mut work: Vec<Id>,
-        mut changed: impl FnMut(Id, Option<Bound>),
+        mut changed: impl FnMut(Id),
         #[cfg(test)] mut trace: Option<upper_probe::Sample>,
     ) -> Vec<Id> {
         while let Some(i) = work.pop() {
@@ -88,7 +79,7 @@ impl Graph {
                         self.bound_support.cap(j);
                     }
                     self.ports[j].upper = merged;
-                    changed(j, old);
+                    changed(j);
                     #[cfg(test)]
                     if let Some(t) = &mut trace {
                         t.writes.push((i, j, old, sent, self.ports[j].upper));

@@ -20,15 +20,11 @@ impl UpperDelta {
         }
     }
 
-    pub(super) fn finish(self, g: &mut Graph) {
-        self.finish_with(g, &mut ());
-    }
-
-    pub(super) fn finish_with(mut self, g: &mut Graph, writes: &mut impl Writes) {
+    pub(super) fn finish(mut self, g: &mut Graph) {
         if self.0.is_none() {
-            g.path_bounds_with::<false>(writes);
+            g.path_bounds::<false>();
         } else {
-            self.resume(g, |i, old| writes.cap(i, old));
+            self.close(g);
         }
     }
 
@@ -47,13 +43,13 @@ impl UpperDelta {
         if self.0.is_none() {
             *self = g.path_bounds::<true>();
         } else {
-            self.resume(g, |_, _| {});
+            self.resume(g, |_| {});
         }
     }
 
     // Observe only actual changes on edges. Callers that watch the
     // result also observe their own direct demands between passes.
-    pub(super) fn resume(&mut self, g: &mut Graph, changed: impl FnMut(Id, Option<Bound>)) {
+    pub(super) fn resume(&mut self, g: &mut Graph, changed: impl FnMut(Id)) {
         let work = self.seeds().expect("resuming a canonical upper pass");
         #[cfg(test)]
         let before = g.ports.iter().map(|p| p.upper).collect();
