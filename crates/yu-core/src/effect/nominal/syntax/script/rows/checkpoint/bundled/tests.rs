@@ -70,8 +70,11 @@ fn alternating_imports_recheck_clients_and_evict_only_after_success() {
     assert_eq!(run(&stats("4").unwrap()), b"3.0\n");
     series();
     assert_eq!(HIT.take(), (0, 0));
+    let newest = RECENT.with_borrow(|slots| slots[0].1.clone());
     let wrong = stats("true").err().unwrap();
     assert!(HIT.take().0 > 0);
+    RECENT.with_borrow(|slots| assert!(Rc::ptr_eq(&newest, &slots[0].1)));
+    drop(newest);
     assert!(other("my bad:bool = 123").is_err());
     assert_eq!(HIT.take(), (0, 0));
     assert_eq!(run(&stats("8").unwrap()), b"5.0\n");

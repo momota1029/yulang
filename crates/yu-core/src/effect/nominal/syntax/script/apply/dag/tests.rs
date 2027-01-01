@@ -443,6 +443,20 @@ fn shared_wide_inputs_require_symbolic_alias_checks() {
 }
 
 #[test]
+fn shared_wide_results_are_not_scalar_trees() {
+    let tuple = (0..36).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let source = format!(
+        "my f x = (builtin::int_mod x.0 17, x.1, x.1)\nsay: ((f (1+2,({tuple}))).1.0,(f (4+5,({tuple}))).2.35)"
+    );
+    SCALARS.set(0);
+    Prelude::standard()
+        .unwrap()
+        .check_at(source.into(), None, true)
+        .unwrap();
+    assert_eq!(SCALARS.get(), 0);
+}
+
+#[test]
 fn wide_forwarding_observes_the_product_once_per_definition() {
     let lib = Prelude::standard().unwrap();
     let tuple = (0..72).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
