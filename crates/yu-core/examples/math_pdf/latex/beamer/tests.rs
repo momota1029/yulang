@@ -104,6 +104,18 @@ fn beamer_columns_do_not_share_display_paragraph_state() {
     let lines = tex.lines().map(str::trim).collect::<Vec<_>>().join("\n");
     assert!(lines.contains("Heading\n\\medskip\n\nBody"), "{tex}");
     assert!(lines.contains("\\end{columns}\nOutside"), "{tex}");
+    for (key, command) in [("m", r"\centering"), ("e", r"\raggedleft")] {
+        let aligned = input.replace(
+            "paragraph 0 \n\n|\ntext 0 \n\n|Heading",
+            &format!("justification 0 \n\n|{key}\nparagraph 0 \n\n|\ntext 0 \n\n|Heading"),
+        );
+        let tex = export(&aligned).unwrap();
+        let lines = tex.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        assert!(
+            lines.contains(&format!("{command}\nHeading\n\\medskip\n\nBody")),
+            "{tex}"
+        );
+    }
     let explicit = export(&input.replace(
         "columns-end 0 \n\n|\n",
         "columns-end 0 \n\n|\nnew-par 0 \n\n|\n",

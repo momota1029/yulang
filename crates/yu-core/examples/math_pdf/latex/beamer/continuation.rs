@@ -340,9 +340,6 @@ pub(super) fn write(
             }
             "column-ratio" | "column-width" => {
                 let state = columns.as_mut().ok_or("column outside columns")?;
-                // A display can resume its paragraph only in its own
-                // minipage. The next column consumes its opener below.
-                resume_paragraph = false;
                 if state.active {
                     paper.body.push_str("\\end{column}\n");
                 }
@@ -350,15 +347,17 @@ pub(super) fn write(
                 side = "l";
                 state.active = true;
                 writeln!(paper.body, "\\begin{{column}}{{{}}}", column_width(p)?).unwrap();
-                // A column starts in horizontal mode (\leavevmode). Its
-                // first paragraph marker opens the text, an empty line
-                // here would insert an extra row above a top-aligned item.
-                if let [first, rest @ ..] = tail
-                    && first.kind == "paragraph"
-                {
-                    body = rest;
-                    continue;
-                }
+                // Each minipage starts its own line with \leavevmode.
+                // An alignment declaration such as \centering leaves
+                // that line open. A skip or explicit new-par does not.
+                resume_paragraph = tail
+                    .iter()
+                    .find(|s| {
+                        !(s.kind == "justification"
+                            && s.family != "block"
+                            && matches!(s.text.as_str(), "m" | "e" | "c" | "l" | "r"))
+                    })
+                    .is_some_and(|s| s.kind == "paragraph");
             }
             "columns-end" => {
                 // The first prose span after columns has a paragraph
