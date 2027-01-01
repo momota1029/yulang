@@ -6,7 +6,9 @@ import sys
 
 rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
 names = list(dict.fromkeys(r["case"] for r in rows))
-assert len(names) == 27 and len(rows) == 4 * 2 * len(names)
+pairs = max(r["sample"] for r in rows)
+assert pairs in (3, 5)
+assert len(names) == 27 and len(rows) == (pairs + 1) * 2 * len(names)
 assert names[:3] == ["stationarity", "regression", "pcatools"]
 assert all(n.startswith("cold-") for n in names[-3:])
 assert len({r["cpu"] for r in rows}) == 1
@@ -34,7 +36,7 @@ for clock in ["cpu_ns", "wall_ns"]:
     for label, group in groups:
         old, new = [
             [sum(samples[n, i, side][clock] / batches[n] for n in group) / 1e6
-             for i in (1, 2, 3)]
+             for i in range(1, pairs + 1)]
             for side in ["baseline", "candidate"]
         ]
         delta = [100 * (y / x - 1) for x, y in zip(old, new)]
