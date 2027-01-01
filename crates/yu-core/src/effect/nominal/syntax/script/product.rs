@@ -103,6 +103,14 @@ pub(super) enum Collection {
 
 impl Driver<'_> {
     pub(super) fn open_collection(&self, ty: &Node) -> Option<(Vec<Collection>, Option<String>)> {
+        let (path, key, _) = self.open_collection_with_site(ty)?;
+        Some((path, key))
+    }
+
+    fn open_collection_with_site(
+        &self,
+        ty: &Node,
+    ) -> Option<(Vec<Collection>, Option<String>, Node)> {
         if ty.first_child().is_none_or(|t| t.kind() == K::BracketRow) {
             return None;
         }
@@ -120,7 +128,7 @@ impl Driver<'_> {
             };
             t = lists::ungroup_element(arg).ok()?;
             if let Some(key) = open_argument(&t) {
-                return Some((path, key));
+                return Some((path, key, t));
             }
         }
     }
@@ -1767,6 +1775,18 @@ impl Driver<'_> {
             return self.expect_group(arg, &group, site, header);
         }
         if ty.children().next().is_some() {
+            // A nominal field can take a closed sequence argument. If its
+            // element still refers to a parameter of the enclosing struct,
+            // point at that occurrence without treating the head as a list.
+            if let Some(shape) = owner {
+                for argument in kinds::direct_value_arguments(self, ty) {
+                    if let Some((_, Some(key), leaf)) = self.open_collection_with_site(&argument)
+                        && shape.slot(&key).is_some()
+                    {
+                        return Err(unsupported(&leaf));
+                    }
+                }
+            }
             return Err(unsupported(ty));
         }
         self.expect_named(arg, NameSource::Named(ty), site)
