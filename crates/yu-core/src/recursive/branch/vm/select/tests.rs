@@ -442,7 +442,12 @@ fn boolean_arms_observe_rebound_guards_in_assignments_and_batches() {
         code.group_selections(&mut steps, private);
         let arms = match &steps[2] {
             Step::Assign(a) if end == 3 => a.sources,
-            Step::Select(run) if end == 6 => run.fields[0],
+            Step::Select(run) if end == 6 => {
+                let Selection::Pairs(run) = run.as_ref() else {
+                    panic!()
+                };
+                run.fields[0]
+            }
             _ => panic!("missing conditional assignment"),
         };
         assert!(matches!(arms, [Source::Bit(false), Source::Bit(true)]));
@@ -475,7 +480,12 @@ fn boolean_arms_observe_rebound_guards_in_assignments_and_batches() {
         // Even the unselected arm must still match the checked image.
         let unselected = match &mut steps[2] {
             Step::Assign(a) => &mut a.sources[0],
-            Step::Select(run) => &mut run.fields[0][0],
+            Step::Select(run) => {
+                let Selection::Pairs(run) = run.as_mut() else {
+                    panic!()
+                };
+                &mut run.fields[0][0]
+            }
             _ => unreachable!(),
         };
         *unselected = Source::Bit(true);

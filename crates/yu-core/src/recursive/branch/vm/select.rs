@@ -31,8 +31,16 @@ enum Decoded {
     Binary(Binary),
 }
 
+mod rows;
+
 #[derive(Clone)]
-pub(crate) struct Selection {
+pub(crate) enum Selection {
+    Pairs(Pairs),
+    Rows(rows::Rows),
+}
+
+#[derive(Clone)]
+pub(crate) struct Pairs {
     test: Option<u32>,
     first: usize,
     lists: bool,
@@ -51,7 +59,8 @@ impl Program {
         let mut open: Option<(Assignment, bool)> = None;
         // The last iteration flushes a run ending at the end of the tape.
         // Decode the first unrelated step only once, even for singletons.
-        for pc in 0..=steps.len() {
+        let mut pc = 0;
+        while pc <= steps.len() {
             let next = match steps.get(pc).and_then(|step| decode(image, step, &private)) {
                 Some(Decoded::Lane(lane, lists)) => Some((lane, lists)),
                 Some(Decoded::Binary(op)) => {
@@ -67,11 +76,23 @@ impl Program {
                     && a.to.checked_sub(head.to).map(|n| n as usize) == Some(fields.len())
                 {
                     fields.push(a.sources);
+                    pc += 1;
                     continue;
                 }
                 head.install(&mut steps[pc - fields.len()..pc], &fields, lists);
                 fields.clear();
             }
+            if next.is_none()
+                && pc < steps.len()
+                && let Some(rows) = rows::Rows::read(image, &steps[pc..], &private)
+            {
+                let n = rows.width();
+                steps[pc] = Step::Select(Box::new(Selection::Rows(rows)));
+                open = None;
+                pc += n;
+                continue;
+            }
+            pc += 1;
             open = next;
             if let Some((head, _)) = next {
                 fields.push(head.sources);
@@ -83,12 +104,12 @@ impl Program {
 impl Assignment {
     fn install(self, steps: &mut [Step], fields: &[[Source; 2]], lists: bool) {
         if fields.len() >= 4 {
-            steps[0] = Step::Select(Box::new(Selection {
+            steps[0] = Step::Select(Box::new(Selection::Pairs(Pairs {
                 test: self.test,
                 first: self.to as usize,
                 lists,
                 fields: fields.into(),
-            }));
+            })));
         } else if !lists {
             // Small groups need no allocation. Retain every entry point.
             for (i, step) in steps.iter_mut().enumerate() {
@@ -273,16 +294,26 @@ impl Assignment {
 
 impl Selection {
     #[cfg(test)]
+    pub(crate) fn replay_row_shape(&self) -> Option<(usize, usize)> {
+        let Self::Rows(rows) = self else { return None };
+        Some((rows.width(), rows.tests.len()))
+    }
+
+    #[cfg(test)]
     pub(crate) fn replay_scalar_width(&self) -> Option<usize> {
-        (!self.lists).then_some(self.fields.len())
+        match self {
+            Self::Rows(rows) => Some(rows.width()),
+            Self::Pairs(run) => (!run.lists).then_some(run.fields.len()),
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn replay_list_fields(&self) -> Option<(usize, usize, Vec<(usize, usize)>)> {
-        if !self.lists {
+        let Self::Pairs(run) = self else { return None };
+        if !run.lists {
             return None;
         }
-        let fields = self
+        let fields = run
             .fields
             .iter()
             .map(|pair| match *pair {
@@ -290,7 +321,7 @@ impl Selection {
                 _ => None,
             })
             .collect::<Option<_>>()?;
-        Some((self.test? as usize, self.first, fields))
+        Some((run.test? as usize, run.first, fields))
     }
 
     pub(super) fn execute(
@@ -299,6 +330,15 @@ impl Selection {
         cells: &mut [Slot],
         choices: &mut Choices,
     ) -> Option<usize> {
+        match self {
+            Self::Pairs(run) => run.execute(image, cells, choices),
+            Self::Rows(rows) => rows.execute(image, cells, choices),
+        }
+    }
+}
+
+impl Pairs {
+    fn execute(&self, image: &Image, cells: &mut [Slot], choices: &mut Choices) -> Option<usize> {
         let b = arm(self.test, cells)?;
         let end = self.first + self.fields.len();
         let cells = cells.get_mut(..end)?;
@@ -346,7 +386,18 @@ impl Program {
                     continue;
                 }
                 Step::Assign(a) => *a,
-                Step::Select(run) if !run.lists => {
+                Step::Select(batch) => {
+                    let run = match batch.as_ref() {
+                        Selection::Rows(rows) => {
+                            original[pc] = Step::Eval(rows.first);
+                            if rows::Rows::read(self.image(), &original[pc..], &private)?.ne(rows) {
+                                return None;
+                            }
+                            continue;
+                        }
+                        Selection::Pairs(run) if run.lists => continue,
+                        Selection::Pairs(run) => run,
+                    };
                     for (j, sources) in run.fields.iter().enumerate().skip(1) {
                         let next = steps.get(pc + j)?;
                         let Decoded::Lane(a, false) = decode(self.image(), next, &private)? else {

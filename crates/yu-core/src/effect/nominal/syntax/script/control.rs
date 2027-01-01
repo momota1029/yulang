@@ -1,6 +1,7 @@
 use super::super::operators::Infix;
 use super::*;
 pub(super) mod branches;
+mod product_join;
 pub(super) mod tagged_case;
 pub(super) use branches::Branches;
 
@@ -187,11 +188,11 @@ impl Driver<'_> {
         // arm skips all the remaining tests and their merge code.
         // Borrow the caller's names for a plain arm. Blocks, closures
         // and with clauses already copy the scope in expr.
-        let (pending, fallback) = self.conditional_arms(n, |d, condition, body| {
-            let bit = d.condition_expr(env, condition)?;
-            d.begin_choice(bit, n, |d| d.expr(env, body))
-        })?;
+        let (pending, fallback, products) = self.emit_if_arms(env, n)?;
         let (just, value) = match fallback {
+            Some(other) if products && pending.size_hint().0 <= 64 => {
+                return self.product_chain(env, n, pending, other);
+            }
             Some(other) => (None, self.expr(env, &other)?),
             None => {
                 let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(n))?;

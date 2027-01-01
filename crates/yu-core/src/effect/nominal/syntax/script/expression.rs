@@ -169,6 +169,20 @@ impl Driver<'_> {
             .and_then(|value| self.finish_expression(env, n, value))
     }
 
+    // Complete expr(OperatorChain [IfExpression]) after the nested
+    // conditional has been lowered by control::product_join.
+    pub(super) fn finish_nested_if(
+        &mut self,
+        env: &mut Env,
+        site: &Node,
+        chain: &Node,
+        value: Data,
+    ) -> Check<Data> {
+        let value = self.finish_expression(env, site, value)?;
+        let value = self.constructor_payload(env, value, &mut &[][..], chain)?;
+        self.finish_expression(env, chain, value)
+    }
+
     fn finish_expression(&mut self, env: &Env, n: &Node, mut value: Data) -> Check<Data> {
         if let Some(to) = self.decisions.construction_casts.get(n).cloned() {
             value = self.construct_element(value, &to, n)?;
