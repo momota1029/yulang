@@ -6,6 +6,48 @@ use super::*;
 mod inhabited;
 mod presence;
 
+// check_binding_forms has no work for a lambda without direct pattern
+// children or an immutable binding that only defines an ordinary name.
+// Nested annotations are independent visits, including under skipped heads.
+fn needs_form_check(kind: K, node: &rowan::GreenNodeData) -> bool {
+    let mut children = node.children().filter_map(rowan::NodeOrToken::into_node);
+    match kind {
+        K::LambdaExpression => children.any(|n| n.kind() == K::Pattern.into()),
+        K::BindingHeader => {
+            let Some(pat) = children.next().filter(|n| n.kind() == K::Pattern.into()) else {
+                return false;
+            };
+            let mut parts = pat.children().filter_map(rowan::NodeOrToken::into_node);
+            let Some(head) = parts
+                .next()
+                .filter(|n| n.kind() == K::IdentifierPattern.into())
+            else {
+                return true;
+            };
+            !parts.all(|n| n.kind() == K::PatternTypeAnnotation.into())
+                || matches!(bindings::single_name(head), None | Some("true" | "false"))
+        }
+        _ => true,
+    }
+}
+
+#[test]
+fn plain_definitions_skip_only_the_header() {
+    let lib = Prelude::standard().unwrap();
+    let surface = lib
+        .surface("my a = 1\nmy b: int = a\nmy f(x) = x".into())
+        .unwrap();
+    for linked in [false, true] {
+        let mut selected = Vec::new();
+        super::super::surface::visit_written_sites(&surface.root, linked, needs_form_check, |n| {
+            selected.push(n.kind());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(selected, [K::PatternTypeAnnotation, K::BindingHeader]);
+    }
+}
+
 // Grouping is transparent, but a tuple component, record field, or
 // alternative is not a whole parameter. An uninhabited sibling could
 // make even a literal in a product vacuously total.
@@ -263,11 +305,12 @@ impl Driver<'_> {
     // has nothing to miss. An alternative may cover the rest, so it is
     // left to the coverage check of its own domain.
     fn first_refutation(&self, pat: &Node) -> Result<Option<Node>, ()> {
-        let Some(head) = pat.first_child() else {
+        let mut parts = pat.children();
+        let Some(head) = parts.next() else {
             return Ok(None);
         };
         let mut annotation = None;
-        for tail in pat.children().skip(1) {
+        for tail in parts {
             match tail.kind() {
                 K::PatternAlternationTail => return Ok(None),
                 K::PatternTypeAnnotation => annotation = one(&tail, K::TypeExpression).ok(),
@@ -405,10 +448,14 @@ impl Driver<'_> {
     }
 
     pub(super) fn check_written_sites(&mut self, item: &Node) -> Check<()> {
-        let types =
-            super::super::surface::visit_written_sites(item, self.link.is_some(), |node| {
-                self.check_binding_pattern(&node)
-            })?;
+        // On editable trees plain_identifier can decline to borrow.
+        let editable = matches!(item.green(), std::borrow::Cow::Owned(_));
+        let types = super::super::surface::visit_written_sites(
+            item,
+            self.link.is_some(),
+            |kind, node| editable || needs_form_check(kind, node),
+            |node| self.check_binding_pattern(&node),
+        )?;
         self.check_written_type_names(&types)
     }
 

@@ -14,7 +14,7 @@ pub(in super::super) fn visit_selected(
         root,
         false,
         |row, kind| row || kind == K::BracketRow,
-        want,
+        |k, row, _| want(k, row),
         visit,
     )
 }
@@ -52,11 +52,20 @@ fn pattern_site(kind: K) -> bool {
 pub(in super::super) fn visit_written_sites(
     root: &Node,
     linked: bool,
+    needs_check: impl Fn(K, &rowan::GreenNodeData) -> bool,
     mut pattern: impl FnMut(Node) -> Result<(), Diagnostic>,
 ) -> Result<SmallVec<[Node; 4]>, Diagnostic> {
     let mut types = SmallVec::new();
+    let selected =
+        |kind, node: &rowan::GreenNodeData| pattern_site(kind) && needs_check(kind, node);
     if !linked {
-        visit_selected(root, |kind, _| pattern_site(kind), |node, _| pattern(node))?;
+        walk(
+            root,
+            (),
+            |_, _| (),
+            |kind, _, node| selected(kind, node),
+            |node, _| pattern(node),
+        )?;
         return Ok(types);
     }
     // The item can start inside a declaration. Only the row test is
@@ -67,8 +76,8 @@ pub(in super::super) fn visit_written_sites(
         root,
         (member, false),
         |(scope, row), kind| (scope.push(kind), row || kind == K::BracketRow),
-        |kind, (scope, row)| {
-            pattern_site(kind)
+        |kind, (scope, row), node| {
+            selected(kind, node)
                 || !row
                     && (kind == K::TypePathTail
                         || kind == K::TypeExpression && matches!(scope, Member::Inside))
@@ -90,7 +99,7 @@ fn walk<C: Copy>(
     root: &Node,
     initial: C,
     push: impl Fn(C, K) -> C,
-    want: impl Fn(K, C) -> bool,
+    want: impl Fn(K, C, &rowan::GreenNodeData) -> bool,
     mut visit: impl FnMut(Node, C) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
     let green = root.green();
@@ -106,7 +115,7 @@ fn walk<C: Copy>(
             index,
             context,
         });
-        if want(kind, context) {
+        if want(kind, context, node) {
             // Resume the child iterator of the closest materialized
             // ancestor. Each cursor advances only to the right. Even
             // zero-width siblings have distinct indices.
@@ -287,10 +296,15 @@ mod tests {
                     }
                 }
                 let mut patterns = Vec::new();
-                let types = visit_written_sites(&item, linked, |n| {
-                    patterns.push(n);
-                    Ok(())
-                })
+                let types = visit_written_sites(
+                    &item,
+                    linked,
+                    |_, _| true,
+                    |n| {
+                        patterns.push(n);
+                        Ok(())
+                    },
+                )
                 .unwrap();
                 let path = |n: &Node| n.ancestors().map(|a| a.index()).collect::<Vec<_>>();
                 assert!(
@@ -315,10 +329,15 @@ mod tests {
                 tree(K::LambdaExpression, []),
             ],
         ));
-        let result = visit_written_sites(&root, true, |node| {
-            assert_eq!(node.kind(), K::BindingHeader);
-            Err(Diagnostic::new(0..0, Cause::RefutableParameter))
-        });
+        let result = visit_written_sites(
+            &root,
+            true,
+            |_, _| true,
+            |node| {
+                assert_eq!(node.kind(), K::BindingHeader);
+                Err(Diagnostic::new(0..0, Cause::RefutableParameter))
+            },
+        );
         assert!(matches!(
             result.unwrap_err().cause,
             Cause::RefutableParameter

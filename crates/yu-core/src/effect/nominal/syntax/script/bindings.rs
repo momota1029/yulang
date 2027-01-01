@@ -75,7 +75,7 @@ fn single_child(green: &GreenNodeData) -> Option<&GreenNodeData> {
     nodes.next().is_none().then_some(first)
 }
 
-fn single_name(green: &GreenNodeData) -> Option<&str> {
+pub(super) fn single_name(green: &GreenNodeData) -> Option<&str> {
     let mut words = spellings(green);
     let (K::Identifier, name) = words.next()? else {
         return None;
