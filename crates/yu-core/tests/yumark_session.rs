@@ -1598,6 +1598,58 @@ jsarticle(size=11, manuscript::get())
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn opening_article_gathered_rows_keep_local_pitch_and_below_skip() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+article(manuscript::get())
+
+...
+
+$$ gathered(x; rowgap(2); x; x; x) $$
+
+Inline
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let dir = PathBuf::from(env::var_os("YUMARK_FONTS").unwrap());
+            let mut session = Session::from_font_directory("main.yu", &dir, "").unwrap();
+            let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(SOURCE)))];
+            session.build(1, files, false, None).unwrap();
+            let mut lines: Vec<_> = session
+                .page(1, 0)
+                .unwrap()
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Glyph(_, _, y, ..) => Some(*y * 72.27 / 72.),
+                    _ => None,
+                })
+                .collect();
+            lines.sort_by(f32::total_cmp);
+            lines.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+            // The first gap adds 2pt to the 12pt baseline plus 3pt jot.
+            // After the last 3.6pt strut depth come 6pt of short glue,
+            // 1pt of lineskip and the height of the lowercase l.
+            assert_eq!(lines.len(), 6, "{lines:?}"); // includes the footer
+            for (pair, step) in lines
+                .windows(2)
+                .zip([17., 15., 15., 3.6 + 6. + 1. + 6.94444])
+            {
+                assert!((pair[1] - pair[0] - step).abs() < 0.02, "{lines:?}");
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn japanese_paragraph_skips_follow_headings_centered_lines_and_pictures() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*
