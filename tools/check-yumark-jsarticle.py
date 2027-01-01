@@ -411,6 +411,26 @@ def check_js_limit_heights(root, tool):
     compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲乙丙丁戊"), .015)
 
 
+def check_js_scripted_accents(root, tool):
+    # TeX attaches scripts to a single letter before stacking its
+    # accent. For a compound nucleus the scripts see the full height.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + "甲"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "甲"
+    for source, formula, mark in [
+            (r"\widehat G", "widehat(G)", "乙"),
+            (r"\widetilde X", "widetilde(X)", "丙"),
+            (r"\widehat{\operatorname{Wg}}", 'widehat(op("Wg"))', "丁")]:
+        tex += rf"$z_j$\[{source}_{{n,k}}^K\]" + f"\n{mark}"
+        yu += f"$ z_j $\n\n$$ {formula}_(n,k)^K $$\n\n{mark}"
+    # A binary symbol, a relation and a named operator stay boxed.
+    # The ordinary symbol \bot has the same glyph as the relation \perp.
+    tex += (r"\[\widehat{\oplus}^K \widehat{\perp}^K \widehat{\bot}^K"
+            r" \widehat{\operatorname{X}}^K\]" + "\n戊")
+    yu += '\n\n$$ widehat(⊕)^K widehat(perp)^K widehat(bot)^K widehat(op("X"))^K $$\n\n戊'
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n",
+                         list("甲GKk乙XKk丙WgKk丁KKKXK戊"), .04)
+
+
 def check_js_math_arrows(root, tool):
     # In TeX each relation combines several glyphs. Check the following
     # letter at both sizes and preserve a single searchable arrow.
@@ -4894,6 +4914,8 @@ def main():
         check_js_math_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_limit_heights(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_scripted_accents(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_flush(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
