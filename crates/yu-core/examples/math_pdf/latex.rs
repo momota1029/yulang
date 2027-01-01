@@ -1055,14 +1055,16 @@ fn inline_run(
     } else {
         // A text color can cover prose and several formulas. Each
         // \textcolor also inserts whatsits into the horizontal list.
-        // Keep link captions, reference markers and boxes intact.
+        // A complete cleveref command owns its links. Keep separate
+        // link captions, raw reference markers and boxes intact.
         let same_ink = |s: &Span| {
-            matches!(s.kind, "text" | "inline")
-                && matches!(
-                    s.family,
+            matches!(
+                (s.kind, s.family),
+                (
+                    "text" | "inline",
                     "" | "tex-italic" | "tex-strong" | "tex-emph" | "tex-sans"
-                )
-                && s.points.is_none()
+                ) | ("auto-ref", "cref" | "Cref")
+            ) && s.points.is_none()
                 && s.article_size.is_none()
                 && s.slide_style.is_none()
                 && s.article_ink == first.article_ink
@@ -3156,6 +3158,36 @@ mod tests {
         );
         assert!(out.contains(r"\textcolor[RGB]{255,0,0}{ one}."), "{out}");
         assert_eq!(out.matches(r"\textcolor").count(), 3);
+    }
+
+    #[test]
+    fn cleveref_ink_resumes_after_an_inner_colour_and_preserves_link_options() {
+        let input = concat!(
+            "amsart 0 \n\n|10 letter 0 document left\n",
+            "statement-end 1 layout\nlink-colors 112233 445566 778899 all\n|\n",
+            "division 1 section\na\n|First\ndivision 1 section\nb\n|Second\n",
+            "paragraph 1 \n\n|\n",
+            "article-ink 0 \n\n|0 0 255\ntext 1 \n\n|See \n",
+            "article-ink 0 \n\n|0 0 255\nauto-ref 1 cref\n\n|a,b\n",
+            "article-ink 0 \n\n|0 0 255\ntext 1 \n\n| and \n",
+            "article-ink 0 \n\n|255 0 0\nauto-ref 1 Cref\n\n|b\n",
+            "article-ink 0 \n\n|0 0 255\ntext 1 \n\n| here\n",
+            "text 1 \n\n|.\n"
+        );
+        let out = export(input).unwrap();
+        assert!(
+            out.contains(r"\definecolor{DocumentLink}{HTML}{112233}"),
+            "{out}"
+        );
+        assert!(out.contains(r"linkcolor=DocumentLink"), "{out}");
+        assert!(
+            out.contains(concat!(
+                r"\textcolor[RGB]{0,0,255}{See \cref{a,b} and }",
+                r"\textcolor[RGB]{255,0,0}{\Cref{b}}",
+                r"\textcolor[RGB]{0,0,255}{ here}."
+            )),
+            "{out}"
+        );
     }
 
     #[test]

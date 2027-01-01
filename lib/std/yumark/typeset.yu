@@ -6561,7 +6561,10 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             // A displayed section has its own ink, including the number.
             // Lower-level AMS headings run into the next paragraph.
             my section_ink = ams and is_heading part.kind and t.level == 1
-            if metadata == "" and (opening or section_ink or styled_text or part.kind == "display" or ($js and part.kind == "step-heading")):
+            // A grouped reference sits inside the author's colour, while
+            // hyperref still owns the colour of its individual links.
+            my clever = part.kind == "auto-ref" and (t.family == "cref" or t.family == "Cref")
+            if metadata == "" and (opening or section_ink or styled_text or clever or part.kind == "display" or ($js and part.kind == "step-heading")):
                 my ink: rgb = part.font.ink
                 if not same_ink ink $inks[0]:
                     print_job::line "article-ink 0 "

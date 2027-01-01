@@ -69,6 +69,7 @@ pub struct PageStyle {
     pub(super) ink: [u8; 3],
     pub(super) muted: [u8; 3],
     pub(super) link: [u8; 3],
+    pub(super) explicit_link: bool,
     pub(super) mint: [u8; 3],
 }
 
@@ -271,6 +272,7 @@ impl PageStyle {
             ink: color("ink", [0; 3])?,
             muted: color("muted", [0; 3])?,
             link: color("blueink", [0; 3])?,
+            explicit_link: values.contains_key("blueink"),
             mint: color("mint", [225, 242, 237])?,
         })
     }

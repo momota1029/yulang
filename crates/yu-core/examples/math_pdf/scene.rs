@@ -1504,6 +1504,9 @@ impl Scene {
                         }
                         (Some(_), _) if toc => ink,
                         (Some(style), _) => style.link,
+                        (None, _) if matches!(op, "cref" | "Cref") => {
+                            layout.explicit_link_ink().unwrap_or(ink)
+                        }
                         (None, _) => layout.link_ink().unwrap_or(ink),
                     };
                     p.set_ink(color);

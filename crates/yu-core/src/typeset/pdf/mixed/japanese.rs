@@ -793,6 +793,14 @@ impl Layout {
     pub fn link_ink(&self) -> Option<[u8; 3]> {
         self.style.as_ref().map(|s| s.link)
     }
+    /// Inline references can inherit their surrounding colour when the
+    /// class has no explicit link palette. Black is a valid override.
+    pub fn explicit_link_ink(&self) -> Option<[u8; 3]> {
+        self.style
+            .as_ref()
+            .filter(|s| s.explicit_link)
+            .map(|s| s.link)
+    }
     pub fn sans_label(&self) -> bool {
         self.style.as_ref().is_some_and(|s| s.sans_label)
     }
@@ -2972,6 +2980,27 @@ impl PageStyle {
         ) {
             p.colors.clear();
         }
+    }
+}
+
+#[test]
+fn cleveref_ink_distinguishes_inheritance_from_explicit_black() {
+    let page = concat!(
+        "js-v1 class=article em=10 zw=9.25 cv=16 leading=16 indent=9.25 ",
+        "left=50 even=50 top=60 width=400 height=630 top_skip=10 parskip=0 ",
+        "title=16 rule_only=0 rule_before=0 rule_after=0 sub_before=0 sub_after=0 ",
+        "above=11 below=9 above_short=0 below_short=9 headsep=0 footskip=20 ",
+        "cover=false custom=false open=0"
+    );
+    for (setting, expected) in [
+        ("", None),
+        (" blueink=000000", Some([0; 3])),
+        (" blueink=FF3300", Some([255, 51, 0])),
+    ] {
+        let mut layout = Layout::default();
+        layout.record(0, &format!("{page}{setting}")).unwrap();
+        assert_eq!(layout.explicit_link_ink(), expected);
+        assert_eq!(layout.link_ink(), Some(expected.unwrap_or([0; 3])));
     }
 }
 
