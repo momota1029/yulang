@@ -201,43 +201,73 @@ impl Binary {
     }
 }
 
+/// Only the immediately following guard may use the saved bit. The
+/// register itself remains live for merges, snapshots and later reads.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Stored {
+    Bit(usize, bool),
+    Other,
+}
+
+impl Stored {
+    #[inline]
+    pub(super) fn next_jump(self, steps: &[Step], pc: &mut usize) -> Option<usize> {
+        if let Self::Bit(to, bit) = self
+            && let Some(Step::Unless { test, target }) = steps.get(*pc)
+            && *test == to
+        {
+            *pc += 1;
+            return (!bit).then_some(*target);
+        }
+        None
+    }
+}
+
 impl Assignment {
+    #[inline]
     pub(super) fn execute(
         &self,
         image: &Image,
         cells: &mut [Slot],
         choices: &mut Choices,
         publish: &mut impl FnMut(Option<usize>, &Value) -> Option<()>,
-    ) -> Option<()> {
+    ) -> Option<Stored> {
         let to = self.to as usize;
-        // Preserve the ordinary Eval notification, even for a one-step
-        // assignment. A failed publication must neither save nor write.
-        match self.sources[arm(self.test, cells)?] {
+        // Check the selected source and publish before recording a write.
+        // A boolean fits in a local across the snapshot of the old registers.
+        let bit = match self.sources[arm(self.test, cells)?] {
             Source::Cell(i) => {
-                // PrefixTransfer.earlier. decode checked i < to. Publish
-                // before saving the complete old register file, then
-                // borrow the input from the disjoint earlier prefix.
                 let i = i as usize;
-                let cell = cells.get(i)?.atom()?;
+                let cell = cells.get(..to)?.get(i)?.atom()?;
                 if cell.tag.is_some() {
                     return None;
                 }
                 publish(Some(to), &cell.value)?;
-                choices.before_write(cells, to)?;
-                let (prefix, out) = cells.split_at_mut(to);
-                out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
+                let Value::Bit(b) = cell.value else {
+                    // PrefixTransfer.earlier: saving cannot change the prefix.
+                    choices.before_write(cells, to)?;
+                    let (prefix, out) = cells.split_at_mut(to);
+                    out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
+                    return Some(Stored::Other);
+                };
+                b
             }
             Source::Bit(b) => {
                 publish(Some(to), &Value::Bit(b))?;
-                choices.destination(cells, to)?.copy_scalar(&Value::Bit(b));
+                b
             }
             Source::Literal(i) => {
                 let v = literal(image, to, i as usize)?;
                 publish(Some(to), v)?;
-                choices.destination(cells, to)?.copy_scalar(v);
+                let Value::Bit(b) = *v else {
+                    choices.destination(cells, to)?.copy_scalar(v);
+                    return Some(Stored::Other);
+                };
+                b
             }
-        }
-        Some(())
+        };
+        choices.destination(cells, to)?.write_bit(bit);
+        Some(Stored::Bit(to, bit))
     }
 }
 

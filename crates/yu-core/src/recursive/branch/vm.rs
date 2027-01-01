@@ -79,6 +79,20 @@ impl Slot {
 
     #[cfg(feature = "syntax")]
     #[inline]
+    fn write_bit(&mut self, bit: bool) {
+        if let Self::Atom(Atom {
+            tag: None,
+            value: Value::Bit(old),
+        }) = self
+        {
+            *old = bit;
+        } else {
+            self.replace_scalar(&Value::Bit(bit));
+        }
+    }
+
+    #[cfg(feature = "syntax")]
+    #[inline]
     fn copy_scalar(&mut self, value: &Value) {
         // The old scalar can stay in place only if it carries no tag.
         // Use the raw floating bits and preserve the source text allocation.
@@ -569,15 +583,10 @@ impl Program {
                     continue;
                 };
                 pc += 1;
-                match *step {
-                    Step::Assign(ref assignment) => {
-                        assignment.execute(
-                            &exe.0,
-                            &mut machine.stack,
-                            &mut choices,
-                            &mut observe,
-                        )?;
-                    }
+                let jump = match *step {
+                    Step::Assign(ref assignment) => assignment
+                        .execute(&exe.0, &mut machine.stack, &mut choices, &mut observe)?
+                        .next_jump(steps, &mut pc),
                     Step::Binary(ref op) => {
                         let Some(result) = op.evaluate(&exe.0, &machine.stack) else {
                             // A miss has no effects. Let the ordinary evaluator
@@ -590,19 +599,27 @@ impl Program {
                         };
                         let i = op.to as usize;
                         observe(Some(i), &v)?;
-                        *choices.destination(&mut machine.stack, i)? = Slot::scalar(v);
+                        let out = choices.destination(&mut machine.stack, i)?;
+                        if let Value::Bit(b) = v {
+                            out.write_bit(b);
+                            select::Stored::Bit(i, b).next_jump(steps, &mut pc)
+                        } else {
+                            *out = Slot::scalar(v);
+                            None
+                        }
                     }
                     Step::Unless { test, target } => {
                         let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {
                             return None;
                         };
-                        if !b {
-                            handlers.jump(target, steps)?;
-                            choices.jump(target);
-                            pc = target;
-                        }
+                        (!b).then_some(target)
                     }
                     _ => break step,
+                };
+                if let Some(target) = jump {
+                    handlers.jump(target, steps)?;
+                    choices.jump(target);
+                    pc = target;
                 }
             };
             match *step {

@@ -121,7 +121,7 @@ fn an_assignment_observes_only_the_live_arm_and_logs_after_acceptance() {
     cells[2] = bit(false);
     assert_eq!(
         assignment.execute(code.image(), &mut cells, &mut choices, &mut |_, _| Some(())),
-        Some(())
+        Some(Stored::Other)
     );
     assert_eq!(cells[2].atom().unwrap().value, Value::Num((-2).into()));
     choices.resolve(4, true, &mut cells);
@@ -565,6 +565,95 @@ fn private_stores_skip_only_inert_notifications_in_script_sessions() {
                 };
                 assert_eq!(seen, [(Some(4), value)]);
                 assert_eq!(result.is_some(), accept);
+            }
+        }
+    }
+}
+
+#[test]
+fn bit_stores_preserve_the_first_snapshot_and_clear_tags() {
+    use super::super::{Atom, LiveTag};
+    let p = program(true);
+    let mut steps = [Step::Eval(0)];
+    p.group_selections(&mut steps, |_| true);
+    let Step::Assign(set) = steps[0] else {
+        panic!()
+    };
+    for tag in [None, Some(LiveTag::Inline { owner: 3, tag: 2 })] {
+        // Writing the same bit must still save the old register.
+        let mut cells = [Slot::Atom(Atom {
+            tag: tag.clone(),
+            value: Value::Bit(true),
+        })];
+        let mut choices = Choices::default();
+        choices.offer(0..2, 0, 1, true, 2, Default::default());
+        set.execute(p.image(), &mut cells, &mut choices, &mut |_, _| Some(()))
+            .unwrap();
+        assert!(cells[0].atom().unwrap().tag.is_none());
+        cells[0] = Slot::scalar(Value::Bit(false));
+        choices.resolve(2, true, &mut cells);
+        let old = cells[0].atom().unwrap();
+        assert_eq!(old.tag, tag);
+        assert_eq!(old.value, Value::Bit(true));
+    }
+}
+
+#[test]
+fn guards_keep_independent_entry_points_operands_and_later_reads() {
+    use crate::recursive::branch::Links;
+    let num = |n: i32| Expr::Literal(Value::Num(n.into()));
+    for op in [Op::Greater, Op::Less] {
+        let entry = Function {
+            bindings: vec![
+                Expr::Literal(Value::Bit(op == Op::Less)),
+                num(9),
+                num(0),
+                Expr::Binary(op, Box::new(Expr::Read(2)), Box::new(Expr::Read(3))),
+                num(1),
+                Expr::Read(4),
+            ],
+            body: num(0),
+        };
+        let p = Program::prepare_script(vec![entry], Links::default(), None)
+            .unwrap()
+            .link()
+            .unwrap();
+        for test in [0, 3] {
+            for bypass in [false, true] {
+                let mut steps = (0..4).map(Step::Eval).collect::<Vec<_>>();
+                if bypass {
+                    steps.insert(3, Step::Jump(5));
+                }
+                steps.push(Step::Unless {
+                    test,
+                    target: steps.len() + 2,
+                });
+                steps.extend([Step::Eval(4), Step::Eval(5)]);
+                let mut grouped = steps.clone();
+                p.group_selections(&mut grouped, |i| i < 4);
+                assert!(matches!(grouped[3 + usize::from(bypass)], Step::Binary(_)));
+                let run = |tape: &[Step]| {
+                    let mut events = Vec::new();
+                    let result = p.run_script(
+                        tape,
+                        1,
+                        None,
+                        None,
+                        |_, _| None,
+                        |i, v| {
+                            events.push((i?, v.clone()));
+                            Some(())
+                        },
+                    );
+                    assert!(matches!(result, Some(Exit::Return(_))));
+                    events
+                };
+                let events = run(&grouped);
+                assert_eq!(events, run(&steps));
+                assert_eq!(
+                    events.last(),
+                    Some(&(5, Value::Bit(!bypass && op == Op::Greater)))
+                );
             }
         }
     }
