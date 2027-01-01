@@ -221,6 +221,18 @@ impl Page for Sheets<'_> {
     fn link(&mut self, rect: Rect, page: usize, point: Point) {
         self.print.link(rect, page, point);
     }
+    fn internal_link(
+        &mut self,
+        rect: Rect,
+        page: usize,
+        point: Point,
+        source: usize,
+        glyph: Option<(usize, usize)>,
+        target: usize,
+    ) {
+        self.print
+            .internal_link(rect, page, point, source, glyph, target);
+    }
     fn text(
         &mut self,
         at: Point,

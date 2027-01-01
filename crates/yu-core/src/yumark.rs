@@ -316,6 +316,20 @@ impl Session {
         Ok(Draft { proof, deferred })
     }
 
+    /// Bidirectional references independent of any editor or visit history.
+    /// Look up a window of targets, including origins outside that window.
+    pub fn navigation(
+        &self,
+        revision: u64,
+        pages: Range<usize>,
+    ) -> Result<serde_json::Value, Problem> {
+        let proof = self.display(revision)?;
+        if pages.start > pages.end || pages.end > proof.count() {
+            return Err(invalid_range());
+        }
+        Ok(proof.navigation(pages.start, pages.end))
+    }
+
     /// JSON transport for existing canvas clients. Native embedders can use
     /// page() directly. Each connection owns its own outline cache.
     pub fn canvas(
@@ -349,6 +363,7 @@ impl Session {
         let selection = proof.selection(old, first, end);
         Ok(serde_json::json!({
             "view": view, "links": proof.links(first, end), "selection": selection,
+            "navigation": proof.navigation(first,end),
             "paths": paths, "patch": old.is_some(),
         }))
     }

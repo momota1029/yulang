@@ -47,7 +47,7 @@ pub qed_here() =
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" "qed-line 399"}],}
 
 // Render the body once, outside the styles of both marks.
-pub proof({title = (if current().english: "Proof" else: "証明"), ink = current().ink, heading_font = (if current().english: single 2 else: current().fonts), upright = false}, d: _ -> [typography] _) =
+pub proof({title = (if current().english: "Proof" else: "証明"), ink = (if current().english or not (current().ink.red == 0 and current().ink.green == 0 and current().ink.blue == 0): current().ink else: rgb {red:75,green:89,blue:98}), heading_font = (if current().english: single 2 else if current().fonts.regular == 0: single 1 else: current().fonts), upright = false}, d: _ -> [typography] _) =
     my body = fragment d
     my p = paper {site:"",}
     my $rich = false

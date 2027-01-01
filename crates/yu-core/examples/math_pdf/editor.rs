@@ -291,6 +291,11 @@ fn answer(
             }
             session.canvas(revision, first..end, base.filter(|_| !reset), known)
         }
+        Request::Navigation {
+            revision,
+            first,
+            end,
+        } => Ok(json!({"navigation":session.navigation(revision,first..end)?})),
         Request::Locate {
             revision,
             file,
@@ -478,6 +483,7 @@ jsarticle(manuscript::get())
         assert!(hello.supports(Feature::Draft));
         assert!(hello.supports(Feature::RequestId));
         assert!(Hello::current().supports(Feature::PdfImages));
+        assert!(Hello::current().supports(Feature::Navigation));
         assert!(!hello.supports(Feature::PdfImages));
         let images = json!({"op":"pdf_with_images","revision":7,"images":{"a.png":"AQID"}});
         let request: Request = serde_json::from_value(images.clone()).unwrap();

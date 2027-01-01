@@ -825,7 +825,8 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("run-in title outside a paragraph"))?;
                 layout.record(index, kind).map_err(fail)?;
-            } else if line.starts_with("layout link-colors ")
+            } else if line.starts_with("layout navigation-style ")
+                || line.starts_with("layout link-colors ")
                 || line.starts_with("layout ref-name ")
                 || line.starts_with("layout ref-style")
             {
@@ -1383,6 +1384,9 @@ impl Scene {
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("page reference outside paragraph"))?;
+                if !inline {
+                    p.contents_target = Some(target.paragraph);
+                }
                 if let Some(colors) = links
                     && toc
                     && !inline

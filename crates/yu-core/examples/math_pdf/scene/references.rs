@@ -64,7 +64,7 @@ fn link_colors_accept_only_rgb_and_known_contents_modes() {
 }
 
 pub(crate) struct Label<'a> {
-    pub(super) family: &'a str,
+    pub(crate) family: &'a str,
     pub text: &'a str,
     description: &'a str,
     pub paragraph: usize,
@@ -79,6 +79,7 @@ pub(crate) struct Index<'a> {
     works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
     pub colors: Option<LinkColors>,
+    pub navigation_style: (u32, bool),
     pub names: names::Names,
 }
 
@@ -114,6 +115,7 @@ impl<'a> Index<'a> {
         let mut entries = BTreeMap::new();
         let mut works = BTreeMap::new();
         let mut colors = None;
+        let mut navigation_style = (0x168773, false);
         let mut names = names::Names::default();
         let mut lines = commands.lines().enumerate().peekable();
         let mut description = None;
@@ -125,6 +127,19 @@ impl<'a> Index<'a> {
             let next = lines.peek().map_or("", |&(_, l)| l);
             if let Some(spec) = command.strip_prefix("layout link-colors ") {
                 colors = Some(LinkColors::read(spec)?);
+            } else if let Some(spec) = command.strip_prefix("layout navigation-style ") {
+                let (hex, line) = spec.split_once(' ').ok_or("missing navigation style")?;
+                if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("expected six hex digits for hover color".into());
+                }
+                navigation_style = (
+                    u32::from_str_radix(hex, 16).map_err(|_| "bad hover color")?,
+                    match line {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err("invalid underline".into()),
+                    },
+                );
             } else if let Some(spec) = command.strip_prefix("layout ")
                 && (spec.starts_with("ref-name ") || spec.starts_with("ref-style"))
             {
@@ -247,8 +262,16 @@ impl<'a> Index<'a> {
             folios: Default::default(),
             paragraphs: count,
             colors,
+            navigation_style,
             names,
         })
+    }
+
+    pub(crate) fn navigation_labels(&self) -> impl Iterator<Item = (&str, &Label<'_>)> {
+        self.entries
+            .iter()
+            .chain(&self.works)
+            .map(|(&key, label)| (key, label))
     }
 
     pub fn work(&self, name: &str) -> Result<&Label<'a>, String> {

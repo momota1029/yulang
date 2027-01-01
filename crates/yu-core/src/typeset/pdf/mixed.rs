@@ -255,6 +255,8 @@ struct OutlineLinks {
 pub struct Paragraph {
     bookmarks: Vec<bookmarks::Bookmark>,
     outline_links: Option<OutlineLinks>,
+    /// Destination of a generated contents row, independent of its ink.
+    pub contents_target: Option<usize>,
     callouts: Vec<callout::Layer>,
     multicol: Option<multicol::Column>,
     pub english: Option<std::sync::Arc<English>>,
@@ -662,6 +664,17 @@ impl Paragraph {
         self.styled_text(text, face, size);
         self.references
             .push((start..self.text.len(), Hyperlink::Paragraph(target)));
+    }
+
+    pub fn navigation_level(&self) -> Option<i8> {
+        self.bookmarks
+            .last()
+            .map(|b| b.level)
+            .or_else(|| match self.heading {
+                Some(book::Heading::Chapter(_)) => Some(0),
+                Some(book::Heading::Section(_)) => Some(1),
+                None => None,
+            })
     }
 
     /// Select the clickable areas of a contents row. Keep the original
@@ -2084,7 +2097,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                         .ok_or(Error::Geometry)?;
                     // A destination may be introduced after the title.
                     let first = paragraphs[*target].first_step();
-                    canvas.link(rect, physical(page).start + first, point);
+                    canvas.internal_link(
+                        rect,
+                        physical(page).start + first,
+                        point,
+                        row.paragraph,
+                        Some((range.start, g.items[range.start].text_range.start)),
+                        *target,
+                    );
                 }
                 if row.glyphs.start == 0
                     && let Some(mark) = marker(row.paragraph)
@@ -2161,7 +2181,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                                             .flatten()
                                             .ok_or(Error::Geometry)?;
                                         let first = paragraphs[link.paragraph].first_step();
-                                        canvas.link(rect, physical(page).start + first, point);
+                                        canvas.internal_link(
+                                            rect,
+                                            physical(page).start + first,
+                                            point,
+                                            row.paragraph,
+                                            None,
+                                            link.paragraph,
+                                        );
                                         if let Some(slot) = link.folio {
                                             // Never bake a page number into a cached formula.
                                             // As for prose page references, use the logical
