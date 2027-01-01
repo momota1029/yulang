@@ -233,13 +233,21 @@ pub(super) fn list_argument(
     }
 }
 
-impl Driver<'_> {
-    // The syntax recognizer also accepts a lexical declaration named
-    // list, array, vec or mat. Only the installed head has sequence
-    // semantics. Test the original annotation in its declaration scope.
-    fn sequence_head_shadowed(&self, ty: &Node) -> bool {
+// A written name is not necessarily the installed sequence declaration.
+// Share this lexical decision with CPS rather than rebuilding it from a
+// spelling or from the runtime namespace.
+pub(super) struct SequenceScope<'a> {
+    pub(super) lib: &'a Prelude,
+    pub(super) link: Option<&'a super::super::modules::Link>,
+    pub(super) bundled: &'a text::Modules,
+    pub(super) types: &'a super::super::declarations::Scope,
+    pub(super) shapes: &'a Shapes,
+}
+
+impl SequenceScope<'_> {
+    fn shadowed(&self, ty: &Node) -> bool {
         identifier(ty).is_ok_and(|name| {
-            let scope = self.types_at(ty);
+            let scope = self.bundled.types_at(ty, self.types, &self.lib.exports);
             matches!(name.as_str(), "list" | "array" | "vec" | "mat")
                 && (scope.declared_type(&name)
                     || scope.aliases.contains_at(ty, &name)
@@ -255,13 +263,33 @@ impl Driver<'_> {
         })
     }
 
+    pub(super) fn argument(&self, ty: &Node, numeric: bool) -> Option<Node> {
+        list_argument(self.lib, self.link, ty, numeric).filter(|_| !self.shadowed(ty))
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn sequence_scope(&self) -> SequenceScope<'_> {
+        SequenceScope {
+            lib: self.lib,
+            link: self.link,
+            bundled: &self.bundled,
+            types: &self.types,
+            shapes: &self.shapes,
+        }
+    }
+
+    fn sequence_head_shadowed(&self, ty: &Node) -> bool {
+        self.sequence_scope().shadowed(ty)
+    }
+
     pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
         list_head(self.lib, self.link, ty, false) && !self.sequence_head_shadowed(ty)
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
-        list_argument(self.lib, self.link, ty, true)
-            .filter(|_| !self.sequence_head_shadowed(ty))
+        self.sequence_scope()
+            .argument(ty, true)
             .ok_or_else(|| unsupported(ty))
     }
 
@@ -290,9 +318,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn structural_list_annotation(&self, ty: &Node) -> bool {
-        let Some(arg) = list_argument(self.lib, self.link, ty, false)
-            .filter(|_| !self.sequence_head_shadowed(ty))
-        else {
+        let Some(arg) = self.sequence_scope().argument(ty, false) else {
             return false;
         };
         let Ok(item) = one(&arg, K::TypeExpression).and_then(ungroup_element) else {

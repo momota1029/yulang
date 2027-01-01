@@ -281,5 +281,332 @@
     "source": "struct array {v:int}\nour f(x:array int)=7\nsay 3",
     "span": "array int",
     "error": "Arity"
+  },
+  {
+    "name": "dense/result/vec/shared",
+    "source": "our echo(x:vec 'a):vec 'a=x\nsay:echo(vec [3,4])",
+    "stdout": "vec [3, 4]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/hole",
+    "source": "our echo(x:vec 'a):vec _=x\nsay:echo(vec [3,4])",
+    "stdout": "vec [3, 4]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/grouped",
+    "source": "our echo(x:vec 'a):(vec ('a))=x\nsay:echo(vec [3,4])",
+    "stdout": "vec [3, 4]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/pure row",
+    "source": "our echo(x:vec 'a):[] vec 'a=x\nsay:echo(vec [3,4])",
+    "stdout": "vec [3, 4]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/shared",
+    "source": "our echo(x:mat 'a):mat 'a=x\nsay:echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/hole",
+    "source": "our echo(x:mat 'a):mat _=x\nsay:echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/grouped",
+    "source": "our echo(x:mat 'a):(mat ('a))=x\nsay:echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/pure row",
+    "source": "our echo(x:mat 'a):[] mat 'a=x\nsay:echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/nonempty mat",
+    "source": "our echo(x:mat 'a):mat 'a=x\nsay:echo(mat [[3,4],[5,6]])",
+    "stdout": "mat [[3, 4], [5, 6]]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/row/group",
+    "source": "our echo(x:vec 'a):[] (vec 'a)=x\nsay:echo(vec [3,4])",
+    "stdout": "vec [3, 4]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/tuple",
+    "source": "our dup(x:vec 'a):(vec 'a,vec 'a)=(x,x)\nsay:dup(vec [3,4])",
+    "stdout": "(vec [3, 4], vec [3, 4])\n",
+    "types": [
+      [
+        "dup",
+        "vec 'a -> (vec 'a, vec 'a)"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/same/twice",
+    "source": "our echo(x:vec 'a):vec 'a=x\nsay:echo(vec [1])\nsay:echo(vec [0.5])",
+    "stdout": "vec [1]\nvec [0.5]\n",
+    "types": [
+      [
+        "echo",
+        "vec 'a -> vec 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/vec/wrong/dense/head",
+    "source": "our wrong(x:vec 'a):vec 'a=mat [[3,4]]\nsay:wrong(vec [3,4])",
+    "span": "mat [[3,4]]",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/scalar",
+    "source": "our wrong(x:vec 'a):vec 'a=true\nsay:wrong(vec [3,4])",
+    "span": "true",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/shared/mismatch",
+    "source": "our fst(x:vec 'a,y:vec 'a):vec 'a=x\nmy ints:vec int=vec [1]\nmy floats:vec float=vec [1.0]\nsay:fst(ints,floats)",
+    "span": "say:fst(ints,floats)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/unrelated/rigid/result",
+    "source": "our bad(x:vec 'a,y:vec 'b):vec 'b=x\nsay:bad(vec [3,4],vec [3,4])",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/constant/in/rigid/result",
+    "source": "our bad(x:vec 'a):vec 'a=vec [1.0]\nsay:bad(vec [3,4])",
+    "span": "vec [1.0]",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/local/named/binder",
+    "source": "my row:vec 'a=vec [3,4]\nsay:row",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "dense/result/vec/local/nominal",
+    "source": "struct vec 'a {v:'a}\nmy echo(x:vec 'a):vec 'a=x\nsay:echo(vec {v:7}).v",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "dense/result/mat/row/group",
+    "source": "our echo(x:mat 'a):[] (mat 'a)=x\nsay:echo(mat [[],[]])",
+    "stdout": "mat [[], []]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/tuple",
+    "source": "our dup(x:mat 'a):(mat 'a,mat 'a)=(x,x)\nsay:dup(mat [[],[]])",
+    "stdout": "(mat [[], []], mat [[], []])\n",
+    "types": [
+      [
+        "dup",
+        "mat 'a -> (mat 'a, mat 'a)"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/same/twice",
+    "source": "our echo(x:mat 'a):mat 'a=x\nsay:echo(mat [[1]])\nsay:echo(mat [[0.5]])",
+    "stdout": "mat [[1]]\nmat [[0.5]]\n",
+    "types": [
+      [
+        "echo",
+        "mat 'a -> mat 'a"
+      ]
+    ]
+  },
+  {
+    "name": "dense/result/mat/wrong/dense/head",
+    "source": "our wrong(x:mat 'a):mat 'a=vec [3,4]\nsay:wrong(mat [[],[]])",
+    "span": "vec [3,4]",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/plain/list",
+    "source": "our wrong(x:mat 'a):mat 'a=[[3,4]]\nsay:wrong(mat [[],[]])",
+    "span": "[[3,4]]",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/scalar",
+    "source": "our wrong(x:mat 'a):mat 'a=true\nsay:wrong(mat [[],[]])",
+    "span": "true",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/shared/mismatch",
+    "source": "our fst(x:mat 'a,y:mat 'a):mat 'a=x\nmy ints:mat int=mat [[1]]\nmy floats:mat float=mat [[1.0]]\nsay:fst(ints,floats)",
+    "span": "say:fst(ints,floats)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/unrelated/rigid/result",
+    "source": "our bad(x:mat 'a,y:mat 'b):mat 'b=x\nsay:bad(mat [[],[]],mat [[],[]])",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/constant/in/rigid/result",
+    "source": "our bad(x:mat 'a):mat 'a=mat [[1.0]]\nsay:bad(mat [[],[]])",
+    "span": "mat [[1.0]]",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/local/named/binder",
+    "source": "my row:mat 'a=mat [[],[]]\nsay:row",
+    "span": "'a",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "dense/result/mat/local/nominal",
+    "source": "struct mat 'a {v:'a}\nmy echo(x:mat 'a):mat 'a=x\nsay:echo(mat {v:7}).v",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "dense/result/vec/result-only/name",
+    "source": "our bad(x:vec 'a):vec 'b=x\nsay:bad(vec [1])",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/distinct/pinned",
+    "source": "our bad(x:vec 'a,y:vec 'b):vec 'b=x\nmy ia:vec int=vec [1]\nmy fa:vec float=vec [1.0]\nsay:bad(ia,fa)",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/conditional/mixed",
+    "source": "our bad(flag:bool,x:vec 'a,y:vec float):vec 'a=if flag:x else:y\nmy ia:vec int=vec [1]\nmy fa:vec float=vec [1.0]\nsay:bad(true,ia,fa)",
+    "span": "if flag:x else:y",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/result-only/name/[]",
+    "source": "our bad(x:vec 'a):[] vec 'b=x\nsay:bad(vec [1])",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/distinct/pinned/[]",
+    "source": "our bad(x:vec 'a,y:vec 'b):[] vec 'b=x\nmy ia:vec int=vec [1]\nmy fa:vec float=vec [1.0]\nsay:bad(ia,fa)",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/vec/conditional/mixed/[]",
+    "source": "our bad(flag:bool,x:vec 'a,y:vec float):[] vec 'a=if flag:x else:y\nmy ia:vec int=vec [1]\nmy fa:vec float=vec [1.0]\nsay:bad(true,ia,fa)",
+    "span": "if flag:x else:y",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/result-only/name",
+    "source": "our bad(x:mat 'a):mat 'b=x\nsay:bad(mat [[1]])",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/distinct/pinned",
+    "source": "our bad(x:mat 'a,y:mat 'b):mat 'b=x\nmy ia:mat int=mat [[1]]\nmy fa:mat float=mat [[1.0]]\nsay:bad(ia,fa)",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/conditional/mixed",
+    "source": "our bad(flag:bool,x:mat 'a,y:mat float):mat 'a=if flag:x else:y\nmy ia:mat int=mat [[1]]\nmy fa:mat float=mat [[1.0]]\nsay:bad(true,ia,fa)",
+    "span": "if flag:x else:y",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/result-only/name/[]",
+    "source": "our bad(x:mat 'a):[] mat 'b=x\nsay:bad(mat [[1]])",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/distinct/pinned/[]",
+    "source": "our bad(x:mat 'a,y:mat 'b):[] mat 'b=x\nmy ia:mat int=mat [[1]]\nmy fa:mat float=mat [[1.0]]\nsay:bad(ia,fa)",
+    "span": "x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "dense/result/mat/conditional/mixed/[]",
+    "source": "our bad(flag:bool,x:mat 'a,y:mat float):[] mat 'a=if flag:x else:y\nmy ia:mat int=mat [[1]]\nmy fa:mat float=mat [[1.0]]\nsay:bad(true,ia,fa)",
+    "span": "if flag:x else:y",
+    "error": "InconsistentTypes"
   }
 ]

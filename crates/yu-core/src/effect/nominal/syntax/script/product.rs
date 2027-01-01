@@ -160,9 +160,21 @@ impl Driver<'_> {
         {
             return None;
         }
+        self.open_element_center(ty)
+    }
+
+    // Keep the original AST for lexical head resolution. A checked
+    // result may still carry its separately checked leading effect row.
+    fn open_element_center(&self, ty: &Node) -> Option<Option<String>> {
         let arg = self.annotation_list_argument(ty).ok()?;
         let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
         open_argument(&item)
+    }
+
+    fn open_dense_result(&self, ty: &Node) -> Option<bool> {
+        let matrix = dense::matrix_head(ty)?;
+        self.open_element_center(ty)?;
+        Some(matrix)
     }
 
     pub(super) fn standard_str_annotation(&self, ty: &Node) -> bool {
@@ -1191,18 +1203,11 @@ impl Driver<'_> {
                 // An open element center leaves the representation intact.
                 // Dense operands use their own invariant constructor, including
                 // the matrix row packet; a list cannot stand in for either.
-                let dense = match identifier(&ty).as_deref() {
-                    Ok("vec") => Some(false),
-                    Ok("mat") => Some(true),
-                    _ => None,
-                };
-                if let Some(matrix) = dense {
-                    if first.kind() != K::IdentifierPattern
-                        || !matches!(&arg, Data::Dense(v) if v.rows.is_some() == matrix)
-                            && !matches!(arg, Data::Never(_))
-                    {
+                if let Some(matrix) = dense::matrix_head(&ty) {
+                    if first.kind() != K::IdentifierPattern {
                         return Err(mismatch(site));
                     }
+                    arg = dense::checked_operand(arg, matrix, site)?;
                 } else {
                     arg = self.list_input(arg);
                     if !matches!(
@@ -1498,6 +1503,12 @@ impl Driver<'_> {
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect_scoped(arg, &inner, site, header, owner);
+        }
+        // A checked signature relates the element center across its
+        // inputs and result. Preserve the supplied numeric column; it
+        // is not a closed scalar target to convert or pin again.
+        if header && let Some(matrix) = self.open_dense_result(ty) {
+            return dense::checked_operand(arg, matrix, site);
         }
         if header && let Some((path, _)) = self.open_collection(ty) {
             return self.checked_collection(arg, &path, site);
@@ -1955,6 +1966,9 @@ impl Driver<'_> {
             named_record_after_row(ty).or_else(|| self.types_at(ty).aliases.record(ty, true))
         {
             return self.annotated_record(arg, &record, site, header);
+        }
+        if header && let Some(matrix) = self.open_dense_result(ty) {
+            return dense::checked_operand(arg, matrix, site);
         }
         if let Some((_, base)) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
