@@ -475,6 +475,15 @@ impl Scope {
         self.open.contains_key(name)
     }
 
+    // Ambiguity is a hit. Only absence lets a formal be treated as
+    // an ordinary binder before we have its diagnostic site.
+    pub(super) fn open_candidate(&self, name: &str) -> Option<Option<Key>> {
+        self.open
+            .get(name)
+            .or_else(|| self.parent.as_ref()?.open.get(name))
+            .copied()
+    }
+
     pub(super) fn resolve(
         &self,
         base: &Node,
@@ -482,13 +491,9 @@ impl Scope {
     ) -> Result<Option<Key>, Diagnostic> {
         let name = identifier_text(base)?;
         let Some(tail) = tail else {
-            let found = self
-                .open
-                .get(name.as_ref())
-                .or_else(|| self.parent.as_ref()?.open.get(name.as_ref()));
-            return match found {
+            return match self.open_candidate(name.as_ref()) {
                 None => Ok(None),
-                Some(Some(key)) => Ok(Some(*key)),
+                Some(Some(key)) => Ok(Some(key)),
                 Some(None) => Err(error(base, Cause::Ambiguous(name.into_owned()))),
             };
         };

@@ -71,7 +71,7 @@ pub(super) fn identifier_binding(
     Some((single_name(head)?, annotation))
 }
 
-fn single_child(green: &GreenNodeData) -> Option<&GreenNodeData> {
+pub(super) fn single_child(green: &GreenNodeData) -> Option<&GreenNodeData> {
     let mut nodes = green.children().filter_map(|c| c.into_node());
     let first = nodes.next()?;
     nodes.next().is_none().then_some(first)
@@ -440,10 +440,14 @@ pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
 
 // A single identifier has no defaults or aliases. Retain its original
 // pattern for later resolution, without opening a cursor for the head.
-fn bare_parameter(node: &Node) -> Option<&str> {
+pub(super) fn bare_parameter(node: &Node) -> Option<&str> {
     let std::borrow::Cow::Borrowed(pattern) = node.green() else {
         return None;
     };
+    bare_pattern(pattern)
+}
+
+pub(super) fn bare_pattern(pattern: &GreenNodeData) -> Option<&str> {
     let head = single_child(pattern)?;
     if pattern.kind() != K::Pattern.into()
         || head.kind() != K::IdentifierPattern.into()

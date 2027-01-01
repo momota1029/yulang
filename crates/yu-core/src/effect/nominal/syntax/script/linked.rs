@@ -5,6 +5,32 @@
 use super::super::{children, expressions::strip, modules};
 use super::*;
 
+// A chain with multiple parts survives strip intact and forward rejects
+// it, including prefix operators. Only a bare binder can bypass all
+// header checks here (no alias diagnostics or mutable layout hint).
+fn computed_initializer(item: &Node) -> bool {
+    let std::borrow::Cow::Borrowed(green) = item.green() else {
+        return false;
+    };
+    let mut parts = green.children().filter_map(rowan::NodeOrToken::into_node);
+    let (Some(header), Some(body), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    header.kind() == K::BindingHeader.into()
+        && body.kind() == K::BindingBody.into()
+        && bindings::single_child(body).is_some_and(|rhs| {
+            rhs.kind() == K::OperatorChain.into()
+                && rhs
+                    .children()
+                    .filter_map(rowan::NodeOrToken::into_node)
+                    .nth(1)
+                    .is_some()
+        })
+        && bindings::single_child(header)
+            .and_then(bindings::bare_pattern)
+            .is_some()
+}
+
 type Names = smallvec::SmallVec<[String; 1]>;
 type Published<'a> = smallvec::SmallVec<[(String, std::borrow::Cow<'a, str>); 1]>;
 // A verified insertion only needs an ordinary header for the new
@@ -1145,6 +1171,9 @@ impl<'link> Driver<'link> {
         item: &Node,
         layout_hint: Option<&mut bool>,
     ) -> Check<Option<(Names, Data)>> {
+        if computed_initializer(item) {
+            return Ok(None);
+        }
         let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&head, K::Pattern)?;
         // Reuse the binding pattern already opened here. A scalar

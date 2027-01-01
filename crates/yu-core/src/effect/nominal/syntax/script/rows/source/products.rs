@@ -548,6 +548,13 @@ fn bind_value(
     declaration: Option<(&Driver<'_>, bool)>,
     mut view: Option<Rc<defaults::BindingPath>>,
 ) -> Option<()> {
+    if let Some(name) = bindings::bare_parameter(pat) {
+        if name != "_" {
+            g.name_projection(value, actual);
+            names.insert(name, value);
+        }
+        return Some(());
+    }
     let bindings::BindingShape {
         head,
         annotation,
@@ -913,6 +920,16 @@ impl Source<'_, '_> {
         now: Id,
         slots: &mut LexicalPorts,
     ) {
+        // A bare declaration introduces the value itself. Nested fields
+        // can instead inherit the weak identity of a different port.
+        if let Some(name) = bindings::bare_parameter(pat)
+            && !self.d.checked_scalar_bindings.contains_key(pat)
+        {
+            if name != "_" {
+                slots.insert(name, value);
+            }
+            return;
+        }
         // A $ binding has a sigil token and exports no immutable name.
         // Solve the written type of a mutable product or list just as
         // for a local binding. Its initializer alone can be narrower.

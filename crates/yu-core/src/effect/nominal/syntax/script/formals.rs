@@ -31,6 +31,40 @@ fn needs_form_check(kind: K, node: &rowan::GreenNodeData) -> bool {
     }
 }
 
+fn ordinary_formals(
+    kind: K,
+    node: &rowan::GreenNodeData,
+    types: &super::super::declarations::Scope,
+) -> bool {
+    let ordinary = |pat: &rowan::GreenNodeData| {
+        pat.kind() != K::Pattern.into()
+            || bindings::bare_pattern(pat).is_some_and(|name| types.open_candidate(name).is_none())
+    };
+    let mut children = node.children().filter_map(rowan::NodeOrToken::into_node);
+    if kind == K::LambdaExpression {
+        return children.all(ordinary);
+    }
+    let Some(pat) = children.next().filter(|n| n.kind() == K::Pattern.into()) else {
+        return false;
+    };
+    let mut function = false;
+    for part in pat.children().filter_map(rowan::NodeOrToken::into_node) {
+        if part.kind() == K::PatternCallTail.into()
+            || part.kind() == K::PatternMlApplicationTail.into()
+        {
+            function = true;
+            if !part
+                .children()
+                .filter_map(rowan::NodeOrToken::into_node)
+                .all(ordinary)
+            {
+                return false;
+            }
+        }
+    }
+    function
+}
+
 #[test]
 fn plain_definitions_skip_only_the_header() {
     let lib = Prelude::standard().unwrap();
@@ -397,6 +431,14 @@ impl Driver<'_> {
     // application defines a function even when its name is also an
     // opened constructor.
     fn check_binding_forms(&self, site: &Node) -> Check<()> {
+        // A header and its direct parameter patterns are in one type
+        // scope. Nested defaults and annotations have independent visits.
+        // Keep the original order and sites if any formal needs a test.
+        if let std::borrow::Cow::Borrowed(green) = site.green()
+            && ordinary_formals(site.kind(), green, self.types_at(site))
+        {
+            return Ok(());
+        }
         if site.kind() == K::LambdaExpression {
             for pat in site.children().filter(|n| n.kind() == K::Pattern) {
                 self.check_total_form(&pat)?;

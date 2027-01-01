@@ -51,6 +51,15 @@ impl Driver<'_> {
     /// tuple rows), nested patterns, and written annotations are not
     /// decided by this restricted reader.
     pub(super) fn tuple_binding(&self, pat: &Node) -> Check<Option<TupleBinding>> {
+        // Both ungroup and the first tuple alternative require this head.
+        if !pat
+            .green()
+            .children()
+            .find_map(rowan::NodeOrToken::into_node)
+            .is_some_and(|n| n.kind() == K::ParenthesizedPattern.into())
+        {
+            return Ok(None);
+        }
         let pat = ungroup(pat);
         // Fast path for ordinary identifiers and tuple bindings: only
         // inspect a chain of grouping/alias nodes around a disjunction.
