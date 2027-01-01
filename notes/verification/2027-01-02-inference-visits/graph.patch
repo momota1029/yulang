@@ -1,0 +1,168 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/defaults.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/defaults.rs
+index 65879ec5c8..7036a04ceb 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/defaults.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/defaults.rs
+@@ -312,4 +312,14 @@ impl Graph {
+-            // A literal split invalidates the projection. A closed
+-            // model leaves the original alternative stream in place.
+-            let parent =
+-                parent.filter(|_| matches!(ready, None | Some(graph::ShapeWork::Closed(_))));
++            // With writes, even None can follow a literal split. Only
++            // BeforeWrites certifies that the decision is still pristine.
++            let parent = parent.filter(|_| match ready {
++                Some(graph::ShapeWork::BeforeWrites(_)) => true,
++                None => self.indexed_writes.is_empty(),
++                Some(graph::ShapeWork::Closed(_)) => true,
++                _ => false,
++            });
++            if self.defaults.is_empty()
++                && matches!(ready, Some(graph::ShapeWork::BeforeWrites(_)))
++                && let Some(base) = parent
++            {
++                return self.solve_writes(ready.as_mut(), Some(graph::CutOrigin::Decision(base)));
++            }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+index e6a1be2126..56248e3cbe 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -1483 +1483 @@ impl Graph {
+-            return self.solve_writes(prefix);
++            return self.solve_writes(prefix, None);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
+index 14fc5434ea..022dd1377b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
+@@ -104 +104 @@ impl CutOrigin<'_> {
+-    fn restore(self) -> Graph {
++    pub(super) fn restore(self) -> Graph {
+@@ -131,2 +131,4 @@ impl Graph {
+-        if !self.indexed_writes.is_empty()
+-            || self.may_meet_option_inputs()
++        if !self.indexed_writes.is_empty() {
++            return self.solve_writes(prefix, original);
++        }
++        if self.may_meet_option_inputs()
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs
+index 0040277c5f..08ff6a51c0 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs
+@@ -42,2 +42,2 @@ impl ReceiverCut {
+-            // append edges before literal preparation. Calls and writes
+-            // can rewrite the stream even without a literal plan.
++            // append edges before literal preparation. For writes
++            // solve_from also needs a witness that literals did not split.
+@@ -45 +45 @@ impl ReceiverCut {
+-                && !g.defaults.is_empty()
++                && (!g.defaults.is_empty() || !g.indexed_writes.is_empty())
+@@ -49 +48,0 @@ impl ReceiverCut {
+-                && g.indexed_writes.is_empty()
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs
+index 1ca30cb6d1..8588b35a2b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs
+@@ -704,0 +705,47 @@ fn writes_through_aliased_cells_and_arrow_polarities_keep_the_original_edges() {
++
++#[test]
++fn write_cuts_keep_the_parent_and_retry_from_the_original_equations() {
++    for fail in [false, true] {
++        let mut g = Graph::default();
++        let (a, b, alias) = (g.port(), g.port(), g.port());
++        let xs = g.list(a, true);
++        let ys = g.list(b, false);
++        g.flow(xs, ys);
++        g.flow(ys, alias);
++        let index = g.literal(Bound::scalar(if fail { Base::Str } else { Base::Int }));
++        let rhs = g.literal(Bound::scalar(Base::Int));
++        g.write_element(alias, index, rhs, None);
++
++        let initial = g.clone();
++        let mut reference = g.clone();
++        DISABLED.set(true);
++        let expected = reference.solve();
++        DISABLED.set(false);
++        assert_eq!(expected, Some(!fail));
++        let mut open = g.snapshot();
++        let mut plan = open.prepare_literals();
++        let Some(ShapeWork::BeforeWrites(model)) = &plan else {
++            panic!("expected an unmodified write cut")
++        };
++        assert!(model.independent_writes(&open));
++        WRITES.take();
++        assert_eq!(
++            open.solve_cut_from(plan.as_mut(), &mut None, Some(CutOrigin::Saved(&g))),
++            expected
++        );
++        assert_eq!(WRITES.take(), usize::from(!fail));
++        same_graph(&open, &reference);
++        same_graph(&g, &initial);
++
++        let mut probe = g.decision_probe();
++        let mut ordinary = probe.clone();
++        assert_eq!(ordinary.solve(), expected);
++        WRITES.take();
++        assert_eq!(ReceiverCut::default().solve(&mut probe, &mut g), expected);
++        assert_eq!(WRITES.take(), usize::from(!fail));
++        assert!(probe.decision_only && probe.probing);
++        same_graph(&probe, &ordinary);
++        same_graph(&g, &initial);
++        assert_eq!(g.indexed_writes.len(), 1);
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/writes.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/writes.rs
+index 88bea44d37..a05a99e17f 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/writes.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/writes.rs
+@@ -7 +7 @@ impl Graph {
+-    pub(in super::super) fn solve_writes(
++    pub(in super::super::super) fn solve_writes(
+@@ -9,0 +10 @@ impl Graph {
++        original: Option<CutOrigin<'_>>,
+@@ -27,2 +28,13 @@ impl Graph {
+-                if self.try_sequence_writes(m).is_some() {
+-                    return Some(true);
++                // A cut is already a private copy. Rebuild it only if
++                // the trial fails, before running the ordinary resolver.
++                if let Some(origin) = original {
++                    if self.try_sequence_writes(m).is_some() {
++                        return Some(true);
++                    }
++                    *self = origin.restore();
++                } else {
++                    let mut trial = self.snapshot();
++                    if trial.try_sequence_writes(m).is_some() {
++                        *self = trial;
++                        return Some(true);
++                    }
+@@ -50,3 +62,4 @@ impl Graph {
+-        let mut trial = self.snapshot();
+-        let writes = std::mem::take(&mut trial.indexed_writes);
+-        let first = trial.logical_id(trial.ports.len());
++        #[cfg(test)]
++        let mut prior = self.clone();
++        let writes = std::mem::take(&mut self.indexed_writes);
++        let first = self.logical_id(self.ports.len());
+@@ -59,4 +72,4 @@ impl Graph {
+-                trial.require(k, Bound::scalar(Base::Int));
+-                let item = old.unwrap_or_else(|| trial.port());
+-                let demand = trial.write_receiver(s, item, old.is_none());
+-                trial.flow(rhs, item);
++                self.require(k, Bound::scalar(Base::Int));
++                let item = old.unwrap_or_else(|| self.port());
++                let demand = self.write_receiver(s, item, old.is_none());
++                self.flow(rhs, item);
+@@ -65,4 +78,4 @@ impl Graph {
+-        debug_assert_eq!(m.shapes.len(), trial.ports.len());
+-        if trial.may_meet_option_inputs()
+-            || !trial.solve_after_writes(Some(&mut ShapeWork::Closed(m)))?
+-            || trial.logical_id(trial.ports.len()).saturating_sub(first) + slack >= TREE_LIMIT
++        debug_assert_eq!(m.shapes.len(), self.ports.len());
++        if self.may_meet_option_inputs()
++            || !self.solve_after_writes(Some(&mut ShapeWork::Closed(m)))?
++            || self.logical_id(self.ports.len()).saturating_sub(first) + slack >= TREE_LIMIT
+@@ -74 +86,0 @@ impl Graph {
+-            let mut prior = self.snapshot();
+@@ -77 +89 @@ impl Graph {
+-            tests::same_graph(&trial, &prior);
++            tests::same_graph(self, &prior);
+@@ -80 +91,0 @@ impl Graph {
+-        *self = trial;

@@ -1,0 +1,25 @@
+control
+
+real	0m2.234s
+user	0m2.165s
+sys	0m0.068s
+graph
+
+real	0m2.270s
+user	0m2.205s
+sys	0m0.064s
+final
+
+real	0m6.198s
+user	0m4.922s
+sys	0m1.235s
+profile
+
+real	0m8.781s
+user	0m7.179s
+sys	0m1.289s
+pairs
+
+real	1m40.084s
+user	1m26.022s
+sys	0m12.653s

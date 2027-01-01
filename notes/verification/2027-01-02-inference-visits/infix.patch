@@ -1,0 +1,211 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs b/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs
+index 00aef9c68c..5dfbcf9f2c 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs
+@@ -235,0 +236,68 @@ pub(in super::super) fn parse_in<'a>(
++enum InfixDefinition<'a> {
++    Declared(&'a yu_syntax::HeaderOperator),
++    Standard(yu_syntax::OperatorDefinition<'a>),
++}
++
++impl<'a> InfixDefinition<'a> {
++    fn resolve(lib: &'a Prelude, link: Option<&'a Link>, site: &Node, text: &str) -> Option<Self> {
++        if let Some(op) = link.and_then(|link| link.infix(site, text)) {
++            Some(Self::Declared(op))
++        } else {
++            lib.syntax.operators().definition(text).map(Self::Standard)
++        }
++    }
++
++    fn powers(&self) -> Option<(&[i8], &[i8])> {
++        match self {
++            Self::Declared(op) => {
++                let powers = op.binding_power();
++                Some((powers.left()?.components(), powers.right()?.components()))
++            }
++            Self::Standard(op) => op.infix_binding_powers(),
++        }
++    }
++}
++
++pub(in super::super) enum Chain<'a> {
++    Operand,
++    Binary(Infix, &'a [Node], &'a [Node]),
++    General,
++}
++
++// With one infix and no prefix, the powers must exist but no two
++// compete. Preserve exactly the operand slices that group would box.
++#[inline]
++pub(in super::super) fn classify<'a>(
++    lib: &Prelude,
++    link: Option<&Link>,
++    nodes: &'a [Node],
++) -> Chain<'a> {
++    let operator = |n: &Node| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse);
++    let Some(i) = nodes.iter().position(operator) else {
++        return Chain::Operand;
++    };
++    let (left, rest) = nodes.split_at(i);
++    if let [site, right @ ..] = rest
++        && !left.is_empty()
++        && !right.is_empty()
++        && site.kind() == K::InfixOperatorUse
++        && !right.iter().any(operator)
++        && let Some(op) = single_binary(lib, link, site)
++    {
++        return Chain::Binary(op, left, right);
++    }
++    Chain::General
++}
++
++// Declared operators and prelude bodies retain the operator node.
++fn single_binary(lib: &Prelude, link: Option<&Link>, site: &Node) -> Option<Infix> {
++    let green = site.green();
++    let (_, text) = operator(&green)?;
++    let definition = InfixDefinition::resolve(lib, link, site, text)?;
++    if matches!(definition, InfixDefinition::Declared(_)) || lib.bodies.infix(text) {
++        return None;
++    }
++    definition.powers()?;
++    lib.binary_operator(site).ok()
++}
++
+@@ -288,18 +356,3 @@ fn group<'a>(
+-        let declared = link.and_then(|link| link.infix(site, text));
+-        let table;
+-        let def;
+-        let (left, right) = if let Some(op) = declared {
+-            let powers = op.binding_power();
+-            (
+-                powers.left().ok_or_else(|| unsupported(site))?.components(),
+-                powers
+-                    .right()
+-                    .ok_or_else(|| unsupported(site))?
+-                    .components(),
+-            )
+-        } else {
+-            table = lib.syntax.operators();
+-            def = table.definition(text).ok_or_else(|| unsupported(site))?;
+-            def.infix_binding_powers()
+-                .ok_or_else(|| unsupported(site))?
+-        };
++        let definition =
++            InfixDefinition::resolve(lib, link, site, text).ok_or_else(|| unsupported(site))?;
++        let (left, right) = definition.powers().ok_or_else(|| unsupported(site))?;
+@@ -320 +373 @@ fn group<'a>(
+-        lhs = if let Some(op) = declared {
++        lhs = if let InfixDefinition::Declared(op) = definition {
+@@ -381,0 +435,45 @@ mod tests {
++    #[test]
++    fn single_infix_keeps_the_same_operator_and_operand_slices() {
++        let lib = Prelude::standard().unwrap();
++        for text in [
++            "a+b",
++            "f x + g(y)",
++            "x.left == y.right",
++            "(a+b) * c",
++            "true and false",
++            "1..2",
++            "x | f",
++        ] {
++            let chain = lib.parse(text.into()).unwrap().first_child().unwrap();
++            let nodes: Vec<_> = chain.children().collect();
++            let Chain::Binary(op, left, right) = classify(lib, None, &nodes) else {
++                panic!("expected one infix in {text}");
++            };
++            let Group::Binary(expected, a, b) = parse(lib, &nodes, &chain).unwrap() else {
++                panic!("expected binary group in {text}");
++            };
++            assert!(op == expected, "{text}");
++            assert!(
++                matches!(*a, Group::Operand(ns) if std::ptr::eq(ns, left)),
++                "{text}"
++            );
++            assert!(
++                matches!(*b, Group::Operand(ns) if std::ptr::eq(ns, right)),
++                "{text}"
++            );
++        }
++    }
++
++    #[test]
++    fn competing_operators_and_prelude_bodies_still_need_grouping() {
++        let lib = Prelude::standard().unwrap();
++        for text in ["-x + y", "x and not y", "a+b * c", "1..2 + 1..2", "x >= y"] {
++            let chain = lib.parse(text.into()).unwrap().first_child().unwrap();
++            let nodes: Vec<_> = chain.children().collect();
++            assert!(
++                matches!(classify(lib, None, &nodes), Chain::General),
++                "{text}"
++            );
++        }
++    }
++
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index 2533941961..a8820b83f6 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -2920,8 +2920,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-        if nodes
+-            .iter()
+-            .any(|n| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse))
+-        {
+-            return self.group(
+-                condition::parse_in(self.d.lib, self.d.link, nodes, n).ok()?,
+-                now,
+-            );
++        match condition::classify(self.d.lib, self.d.link, nodes) {
++            condition::Chain::Operand => (),
++            condition::Chain::Binary(op, left, right) => {
++                return self.binary_group(op, Group::Operand(left), Group::Operand(right), now);
++            }
++            condition::Chain::General => {
++                return self.group(
++                    condition::parse_in(self.d.lib, self.d.link, nodes, n).ok()?,
++                    now,
++                );
++            }
+@@ -3014,2 +3017,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-            Group::Binary(Infix::ShortCircuit { close_right, .. }, a, b) => {
+-                self.condition(now, |s, r| s.group(*a, r))?;
++            Group::Binary(op, left, right) => self.binary_group(op, *left, *right, now),
++        }
++    }
++
++    fn binary_group(
++        &mut self,
++        op: Infix,
++        left: Group<'_>,
++        right: Group<'_>,
++        now: Id,
++    ) -> Option<Id> {
++        match op {
++            Infix::ShortCircuit { close_right, .. } => {
++                self.condition(now, |s, r| s.group(left, r))?;
+@@ -3017 +3032 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                    self.condition(now, |s, r| s.group(*b, r))?;
++                    self.condition(now, |s, r| s.group(right, r))?;
+@@ -3019 +3034 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                    let bit = self.group(*b, now)?;
++                    let bit = self.group(right, now)?;
+@@ -3024,3 +3039,3 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-            Group::Binary(Infix::Pipe, arg, callee) => {
+-                let f = self.group(*callee, now)?;
+-                self.application(f, now, *arg)
++            Infix::Pipe => {
++                let f = self.group(right, now)?;
++                self.application(f, now, left)
+@@ -3028,2 +3043,2 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-            Group::Binary(Infix::Inclusive | Infix::HalfOpen, start, end) => {
+-                for endpoint in [*start, *end] {
++            Infix::Inclusive | Infix::HalfOpen => {
++                for endpoint in [left, right] {
+@@ -3035 +3050 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-            Group::Binary(op, left, right) if op.method().is_some() => {
++            op if op.method().is_some() => {
+@@ -3038,2 +3053,2 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                let a = self.ordered_operand(*left, Some(op), now)?;
+-                let b = self.ordered_operand(*right, Some(op), now)?;
++                let a = self.ordered_operand(left, Some(op), now)?;
++                let b = self.ordered_operand(right, Some(op), now)?;

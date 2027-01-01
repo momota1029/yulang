@@ -1,0 +1,51 @@
+1938 samples
+ 119  6.14% _mi_page_malloc_zero
+ 115  5.93% mi_page_free_list_extend
+  63  3.25% outside executable
+  32  1.65% mi_free
+  22  1.14% rowan::cursor::free
+  20  1.03% mi_theap_malloc_aligned
+  19  0.98% <script::Driver>::apply
+  18  0.93% <core::iter::sources::successors::Successors<rowan::cursor::SyntaxNode, <rowan::cursor::SyntaxNode>::parent> as core::iter::traits::iterator::Iterator>::fold::<
+  17  0.88% <rowan::cursor::SyntaxNode>::first_child
+  16  0.83% surface::sparse::visit_written_sites::<<script::Driver>::check_written_sites::{closure#0}, <script::Driver>::check_written_sites::{closure#1}>
+  15  0.77% mi_theap_umalloc
+  14  0.72% core::ptr::drop_glue::<graph::Graph>
+  13  0.67% source::solve_component
+  12  0.62% <rowan::cursor::SyntaxNode>::next_sibling
+  12  0.62% <script::Driver>::emit_expression
+  11  0.57% __rustc::__rust_no_alloc_shim_is_unstable_v2
+  11  0.57% surface::sparse::visit_matching::<<modules::Link>::collect::{closure#10}, <modules::Link>::collect::{closure#11}>
+  11  0.57% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+  11  0.57% <graph::envelope::Envelope>::build
+  11  0.57% <graph::Graph>::resolve_operators
+  11  0.57% <graph::Graph as core::clone::Clone>::clone
+  11  0.57% <script::bindings::dependencies::walk::Walk>::next
+  10  0.52% <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+  10  0.52% <modules::At>::lookup
+  10  0.52% <graph::width::Width>::finish
+   9  0.46% source::handler::solve_in
+   9  0.46% <source::Source>::apply
+   9  0.46% _mi_theap_malloc_zero
+   9  0.46% <script::Driver>::sequence
+   8  0.41% <script::Driver>::declaration
+   8  0.41% script::bindings::local_binding
+   8  0.41% <source::Source>::expr
+   8  0.41% <hashbrown::map::HashMap<rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, yu_core::interval::Base, rustc_hash::FxBuildHasher>>::insert
+   7  0.36% <graph::Graph>::path_bounds::<true>
+   7  0.36% <graph::Graph>::split_join_bounds
+   7  0.36% <source::Source>::block_statements::<core::iter::adapters::filter::Filter<rowan::api::SyntaxNodeChildren<yu_syntax::syntax_kind::YulangLanguage>, <source::Sourc
+   7  0.36% one
+   7  0.36% <hashbrown::raw::RawTable<(usize, ())>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (), rustc_hash::FxBuildHasher>::{closure#0}>
+   7  0.36% <modules::imports::Imports>::lookup
+   7  0.36% _mi_theap_realloc_zero
+   7  0.36% <hashbrown::map::HashMap<usize, (), rustc_hash::FxBuildHasher>>::insert
+   7  0.36% <Instance>::open
+   7  0.36% <graph::Graph>::expand_shapes
+   7  0.36% <script::expression::Chains>::get
+   6  0.31% <script::lists::SequenceScope>::shadowed
+   6  0.31% <script::flow::locals::Locals>::get
+   6  0.31% <hashbrown::raw::RawTable<(rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, core::result::Result<core::option::Option<yu_core::interval::Base>, (
+   6  0.31% <shape::Classes>::acyclic
+   6  0.31% modules::function
+   6  0.31% <modules::Link>::collect

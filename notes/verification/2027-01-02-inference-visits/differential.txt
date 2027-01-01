@@ -1,0 +1,111 @@
+all
+outside CPS called0013.yu
+outside CPS called0021.yu
+outside CPS called0023.yu
+outside CPS called0218.yu
+different execution receiver0647.yu
+identical reports 8065
+different execution 1
+outside CPS 4
+rejected 4608
+same abort 12
+same output 3440
+joint
+identical reports 120
+rejected 40
+same output 80
+shared
+identical reports 2
+rejected 2
+walk
+identical reports 161
+rejected 81
+same output 80
+chains
+outside CPS write_064.yu
+outside CPS write_128.yu
+outside CPS write_256.yu
+outside CPS write_512.yu
+identical reports 14
+outside CPS 4
+same output 10
+slice
+identical reports 2
+rejected 1
+same output 1
+products
+identical reports 87
+rejected 36
+same output 51
+residual
+identical reports 25
+same output 25
+layouts
+identical reports 136
+rejected 76
+same output 60
+cross
+identical reports 576
+rejected 188
+same output 388
+width
+identical reports 20
+same output 20
+heads
+identical reports 288
+rejected 200
+same output 88
+mixed
+identical reports 361
+rejected 84
+same output 277
+spines
+identical reports 602
+rejected 257
+same output 345
+interleave
+identical reports 480
+rejected 215
+same output 265
+matched
+identical reports 60
+rejected 16
+same output 44
+local
+identical reports 4
+same output 4
+cursors
+identical reports 395
+rejected 171
+same output 224
+sites
+identical reports 314
+rejected 167
+same output 147
+operands
+outside CPS operand0332.yu
+outside CPS operand0335.yu
+outside CPS operand0338.yu
+outside CPS operand0347.yu
+outside CPS operand0350.yu
+outside CPS operand0353.yu
+outside CPS operand0356.yu
+outside CPS operand0362.yu
+outside CPS operand0374.yu
+outside CPS operand0377.yu
+outside CPS operand0380.yu
+identical reports 474
+outside CPS 11
+rejected 191
+same output 272
+annotations
+identical reports 1
+rejected 1
+expressions
+outside CPS operator0720.yu
+outside CPS operator0722.yu
+outside CPS operator0729.yu
+identical reports 730
+outside CPS 3
+rejected 525
+same output 202
