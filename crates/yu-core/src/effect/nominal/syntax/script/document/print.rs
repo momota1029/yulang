@@ -83,12 +83,16 @@ impl Inputs {
 }
 
 impl Window {
+    pub(in super::super) fn accepts(self, inputs: &Inputs) -> bool {
+        self.paper == inputs.prose.paper
+            && self.texts == inputs.values.len()
+            && self.columns == inputs.prose.len()
+    }
+
     pub(in super::super) fn bind(self, script: Script, inputs: &Inputs) -> Option<Script> {
         // Same restriction as ManuscriptSession. A label inside the
         // variable tail would still describe the previous revision.
-        if self.paper != inputs.prose.paper
-            || self.texts != inputs.values.len()
-            || self.columns != inputs.prose.len()
+        if !self.accepts(inputs)
             || script
                 .host_sites
                 .values()

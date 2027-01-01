@@ -103,6 +103,12 @@ pub(in crate::effect::nominal::syntax::script) fn restore(
         if !text.starts_with(plan.prefix()) {
             continue;
         }
+        // Reject an incompatible input count before parsing or linking
+        // this example. A match still requires the full plan and bind.
+        let (window, _) = postcard::take_from_bytes::<Option<Window>>(code).ok()?;
+        if !window?.accepts(inputs) {
+            continue;
+        }
         let before = lib.surface_for_lock(Arc::from(text), None, None).ok()?;
         if !Inputs::local_projection(&before, surface) {
             continue;
