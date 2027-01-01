@@ -3,7 +3,7 @@ use super::*;
 fn install(source: &str, run: bool) {
     let lib = Prelude::standard().unwrap();
     let data = generate::record(lib, source.into(), run).unwrap();
-    assert!(LAST.with_borrow(Option::is_none));
+    assert!(RECENT.with_borrow(Vec::is_empty));
     generate::TEST.replace(Some(data.into()));
 }
 
@@ -19,7 +19,7 @@ fn a_fresh_client_can_use_a_checked_stats_import() {
     let mut out = Vec::new();
     image.run(&mut out, 65536).unwrap();
     assert_eq!(out, b"3.0\n");
-    LAST.take();
+    RECENT.take();
     let annotated = lib
         .compile_script("use std::stats::*\nmy g (x:float) = mean [x,2.0]\nsay: g 6".into())
         .unwrap();
@@ -27,11 +27,11 @@ fn a_fresh_client_can_use_a_checked_stats_import() {
     out.clear();
     annotated.run(&mut out, 65536).unwrap();
     assert_eq!(out, b"4.0\n");
-    LAST.take();
+    RECENT.take();
     let wrong = || compile("\"bad\"").err().expect("number required");
     let restored = wrong();
     assert!(INSTALLED.take() > 0);
-    assert!(LAST.with_borrow(Option::is_none));
+    assert!(RECENT.with_borrow(Vec::is_empty));
     super::super::tests::DISABLED.set(true);
     let checked = wrong();
     assert_eq!(format!("{restored:?}"), format!("{checked:?}"));
@@ -62,7 +62,7 @@ fn a_different_environment_or_an_incomplete_record_uses_normal_inference() {
     let fresh = |source: &str| {
         lib.compile_script(source.into()).unwrap();
         assert_eq!(INSTALLED.take(), 0);
-        LAST.take();
+        RECENT.take();
     };
     fresh("use std::stats::series::*\nsay: rolling_mean 2 [1.0,2.0]");
     fresh(
@@ -89,7 +89,7 @@ fn delayed_stats_checks_keep_initializers_and_client_diagnostics() {
     assert_eq!(out, b"37\n4.0\n");
     assert!(INSTALLED.take() > 0);
     assert!(delayed::REPLAYED.take().1 > 0);
-    LAST.take();
+    RECENT.take();
     let wrong = || solve("\"bad\"").err().expect("numeric argument required");
     let restored = wrong();
     assert!(delayed::REPLAYED.take().1 > 0);
@@ -166,7 +166,7 @@ fn prechecked_distribution_reads_real_clients_from_an_empty_cache() {
         ("report", &*report),
     ] {
         for run in [false, true] {
-            LAST.take();
+            RECENT.take();
             let compile = || {
                 if run {
                     lib.run_selected(source.into(), None, true, true, |_| Ok(Vec::new()))

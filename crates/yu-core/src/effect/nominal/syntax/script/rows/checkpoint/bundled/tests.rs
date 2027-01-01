@@ -50,10 +50,41 @@ fn statistical_functions_recheck_the_client_and_keep_the_last_good_prefix() {
     assert_eq!(HIT.take(), (0, 0));
     assert_eq!(run(&check("mean [x,6]", "2").unwrap()), b"4.0\n");
     assert!(HIT.take().0 > 0);
-    LAST.take();
+    RECENT.take();
     let cold = wrong();
     assert_eq!(format!("{warm:?}"), format!("{cold:?}"));
-    assert!(LAST.with_borrow(Option::is_none));
+    assert!(RECENT.with_borrow(Vec::is_empty));
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn alternating_imports_recheck_clients_and_evict_only_after_success() {
+    let lib = Prelude::standard().unwrap();
+    let stats = |v| lib.compile_script(format!("use std::stats::*\nsay: mean [2,{v}]").into());
+    let series = || {
+        lib.compile_script("use std::stats::series::*\nsay: rolling_mean 2 [1,3]".into())
+            .unwrap()
+    };
+    let other = |body| lib.compile_script(format!("use std::stats::dataframe::*\n{body}").into());
+
+    assert_eq!(run(&stats("4").unwrap()), b"3.0\n");
+    series();
+    assert_eq!(HIT.take(), (0, 0));
+    let wrong = stats("true").err().unwrap();
+    assert!(HIT.take().0 > 0);
+    assert!(other("my bad:bool = 123").is_err());
+    assert_eq!(HIT.take(), (0, 0));
+    assert_eq!(run(&stats("8").unwrap()), b"5.0\n");
+    assert!(HIT.take().0 > 0);
+    other("say 1").unwrap();
+    assert_eq!(HIT.take(), (0, 0));
+    assert_eq!(RECENT.with_borrow(Vec::len), 2);
+    assert_eq!(run(&stats("6").unwrap()), b"4.0\n");
+    assert!(HIT.take().0 > 0);
+    series();
+    assert_eq!(HIT.take(), (0, 0));
+    RECENT.take();
+    assert_eq!(stats("true").err().unwrap(), wrong);
 }
 
 #[test]
@@ -76,7 +107,7 @@ fn only_the_library_survives_a_change_of_imports_and_client_headers() {
     };
     let warm = wrong();
     assert!(HIT.take().0 > 0);
-    LAST.take();
+    RECENT.take();
     DISABLED.set(true);
     assert_eq!(format!("{warm:?}"), format!("{:?}", wrong()));
     DISABLED.set(false);
@@ -125,7 +156,7 @@ fn user_types_and_child_scopes_do_not_enter_the_standard_snapshot() {
         let src = format!("use std::stats::*\n{declaration}\nsay: mean [2.0,4.0]");
         let script = lib.compile_script(src.into()).unwrap();
         assert_eq!(run(&script), b"3.0\n");
-        assert!(LAST.with_borrow(Option::is_none));
+        assert!(RECENT.with_borrow(Vec::is_empty));
     }
 }
 
@@ -187,7 +218,7 @@ fn the_manuscript_reader_changes_the_operation_numbers() {
         assert_eq!(run(&image), b"1\n");
         assert_eq!(HIT.take(), (0, 0));
         assert_eq!(
-            LAST.with_borrow(|slot| slot.as_ref().map(|(key, _)| key.manuscript)),
+            RECENT.with_borrow(|slots| slots.first().map(|(key, _)| key.manuscript)),
             Some(!tail.is_empty())
         );
     }

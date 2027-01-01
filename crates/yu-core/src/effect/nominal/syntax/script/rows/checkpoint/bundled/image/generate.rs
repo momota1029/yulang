@@ -21,7 +21,7 @@ pub(super) fn recording() -> bool {
 }
 
 pub(super) fn record(lib: &Prelude, source: Arc<str>, run: bool) -> Result<Vec<u8>, String> {
-    LAST.take();
+    RECENT.take();
     INPUT.take();
     STAGES.take();
     BUILD.set(true);
@@ -38,7 +38,12 @@ pub(super) fn record(lib: &Prelude, source: Arc<str>, run: bool) -> Result<Vec<u
     let stages = STAGES.take();
     checked?;
     let values = INPUT.take().ok_or("no independent standard programs")?;
-    let (context, saved) = LAST.take().ok_or("no closed standard headers")?;
+    let (context, saved) = RECENT
+        .take()
+        .into_iter()
+        .next()
+        .ok_or("no closed standard headers")?;
+    let saved = Rc::try_unwrap(saved).map_err(|_| "shared standard headers during generation")?;
     let first = Stored::save(&context, saved.first).ok_or("unsupported standard plans")?;
     let external: Vec<_> = values.iter().map(|(_, s)| s).collect();
     // One owner graph preserves shared call targets across initializer cuts.

@@ -9,10 +9,12 @@ mod image;
 #[cfg(not(target_family = "wasm"))]
 pub(in super::super) use image::Pass;
 
-// Rowan cursors and plans are thread-local. Bound retention to the last
-// successful environment, even when a host opens many unrelated files.
+// Native clients can alternate between two sets of standard imports.
+// Keep one successful context per set, most recent first. Conserve the
+// single-entry memory bound on Wasm.
+const CAPACITY: usize = if cfg!(target_family = "wasm") { 1 } else { 2 };
 thread_local! {
-    static LAST: RefCell<Option<(Context, Saved)>> = const { RefCell::new(None) };
+    static RECENT: RefCell<Vec<(Context, Rc<Saved>)>> = RefCell::new(Vec::with_capacity(CAPACITY));
 }
 
 // Keep the prefix and its deferred steps together. The latter contain
@@ -42,7 +44,7 @@ fn owners(d: &Driver<'_>) -> Owners {
     values
 }
 
-// The image and the last successful solve must agree on everything
+// The image and a saved solve must agree on everything
 // observable by the library. In memory we also require identical trees.
 #[derive(PartialEq, Eq)]
 #[cfg_attr(not(target_family = "wasm"), derive(serde::Serialize))]
@@ -63,7 +65,7 @@ struct Context {
 
 pub(in super::super::super) struct ProgramPass {
     key: Context,
-    checked: Option<Saved>,
+    checked: Option<Rc<Saved>>,
     #[cfg(not(target_family = "wasm"))]
     delayed: image::Delayed,
 }
@@ -195,11 +197,8 @@ impl ProgramPass {
         self.key.waits = waits.is_some();
         let current = owners(d);
         self.key.owners = current.iter().map(|(name, _)| name.clone()).collect();
-        let installed = LAST.with_borrow(|slot| {
-            let (key, saved) = slot.as_ref()?;
-            if *key != self.key {
-                return None;
-            }
+        let installed = RECENT.with_borrow(|slots| {
+            let (_, saved) = slots.iter().find(|(key, _)| *key == self.key)?;
             // Inspect prelude ownership before installing any new headers.
             #[cfg(not(target_family = "wasm"))]
             let replay = saved.later.as_ref().filter(|r| r.matches(&current));
@@ -210,9 +209,10 @@ impl ProgramPass {
             }
             #[cfg(test)]
             tests::restored(&saved.first.headers);
-            Some(())
+            Some(saved.clone())
         });
         if installed.is_some() {
+            self.checked = installed;
             return d.infer_linked_rows(&entry, waits);
         }
 
@@ -228,7 +228,7 @@ impl ProgramPass {
             if let Some(replay) = &saved.later {
                 self.delayed = image::Delayed::Replay(replay.clone(), 0);
             }
-            self.checked = Some(saved);
+            self.checked = Some(Rc::new(saved));
             return d.infer_linked_rows(&entry, waits);
         }
 
@@ -240,10 +240,12 @@ impl ProgramPass {
         {
             self.checked =
                 Published::freeze(&programs, inputs, waits, std::borrow::Cow::Owned(plans)).map(
-                    |first| Saved {
-                        first,
-                        #[cfg(not(target_family = "wasm"))]
-                        later: None,
+                    |first| {
+                        Rc::new(Saved {
+                            first,
+                            #[cfg(not(target_family = "wasm"))]
+                            later: None,
+                        })
                     },
                 );
         }
@@ -275,7 +277,13 @@ impl ProgramPass {
             ..
         }) = pass
         {
-            LAST.replace(Some((key, saved)));
+            // Promote only after the entire client succeeded. Program IDs
+            // control eviction only. Restore always compares the full key.
+            RECENT.with_borrow_mut(|slots| {
+                slots.retain(|(old, _)| old.ids != key.ids);
+                slots.truncate(CAPACITY - 1);
+                slots.insert(0, (key, saved));
+            });
         }
     }
 }
