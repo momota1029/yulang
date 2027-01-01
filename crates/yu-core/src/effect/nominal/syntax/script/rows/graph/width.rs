@@ -306,10 +306,7 @@ impl Width {
                 && let Some(items) = g.products.get(&id)
                 && product::tuple(items)
             {
-                g.required
-                    .entry(id)
-                    .or_default()
-                    .extend(items.keys().cloned());
+                g.required.entry(id).or_default().include_layout(items);
             }
         }
         self.projectable_inputs(g);
@@ -354,10 +351,14 @@ impl Width {
                 if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
                     inputs.insert(id);
                 }
+                let required = g.required.get(&id);
+                if required.is_some_and(|r| r.shares_layout(fields)) {
+                    return;
+                }
                 self.absent.extend(
                     fields
                         .keys()
-                        .filter(|k| !g.requires(id, k))
+                        .filter(|k| !required.is_some_and(|r| r.contains(k)))
                         .map(|k| (id, k.clone())),
                 );
             }

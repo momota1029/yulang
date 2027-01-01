@@ -30,6 +30,21 @@ impl Required {
         }
     }
 
+    // Tuple reads demand every key, even when the shape came from
+    // another port. Borrow only the keys of this snapshot. Earlier
+    // requirements can extend beyond the currently visible layout.
+    pub(super) fn include_layout(&mut self, fields: &product::FieldPorts) {
+        if self.is_empty() {
+            *self = Self::Layout(fields.clone());
+        } else if !self.shares_layout(fields) {
+            self.extend(fields.keys().cloned());
+        }
+    }
+
+    pub(super) fn shares_layout(&self, fields: &product::FieldPorts) -> bool {
+        matches!(self, Self::Layout(old) if old.shares_table(fields))
+    }
+
     // Index a wide layout once at its first transfer. Shared recipients
     // may face independently allocated overlapping demands. Keeping a
     // tree there would add a logarithmic lookup per colliding key.
@@ -147,5 +162,21 @@ mod tests {
         assert!(demand.insert(key("y")));
         assert_eq!(saved.iter().cloned().collect::<Vec<_>>(), [key("x")]);
         assert_eq!(demand.iter().count(), 2);
+    }
+
+    #[test]
+    fn a_complete_tuple_read_keeps_prior_keys_when_the_layout_changes() {
+        let mut fields = product::FieldPorts::from([(Field::Index(0), 1), (Field::Index(1), 2)]);
+        let mut demand = Required::default();
+        demand.include_layout(&fields);
+        assert!(demand.shares_layout(&fields));
+        let saved = demand.clone();
+        fields.edit().remove(&Field::Index(0));
+        fields.edit().insert(Field::Index(2), 3);
+        assert!(!demand.shares_layout(&fields));
+        assert!(!demand.contains(&Field::Index(2)));
+        demand.include_layout(&fields);
+        assert!((0..3).all(|i| demand.contains(&Field::Index(i))));
+        assert!(!saved.contains(&Field::Index(2)));
     }
 }

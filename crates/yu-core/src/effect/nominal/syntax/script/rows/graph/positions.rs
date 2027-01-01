@@ -84,9 +84,10 @@ impl Graph {
             .item_product(input)
             .filter(|fields| product::tuple(fields))?;
         *budget = budget.checked_sub(fields.len())?;
-        (0..fields.len())
-            .all(|i| fields.contains_key(&Field::Index(i)))
-            .then_some(fields.len())
+        // Names sort after indices. With n distinct keys, a maximum
+        // index of n - 1 excludes both named fields and gaps.
+        let (last, _) = fields.last_key_value()?;
+        (*last == Field::Index(fields.len() - 1)).then_some(fields.len())
     }
 
     // A reopened union need not have a marked source-level branch join.
@@ -371,6 +372,28 @@ mod tests {
         let id = g.port();
         g.product(id, fields, supplied);
         id
+    }
+
+    #[test]
+    fn supplied_width_needs_every_index_and_still_charges_the_whole_tuple() {
+        let mut g = Graph::default();
+        let dense = tuple(&mut g, 64, true);
+        let mut budget = 65;
+        assert_eq!(g.supplied_tuple_width(dense, &mut budget), Some(64));
+        assert_eq!(budget, 1);
+        assert_eq!(g.supplied_tuple_width(dense, &mut budget), None);
+        assert_eq!(budget, 1);
+        for last in [
+            Field::Index(2),
+            Field::Index(usize::MAX),
+            Field::Name("x".into()),
+        ] {
+            let id = g.port();
+            g.product(id, [(Field::Index(0), dense), (last, dense)].into(), true);
+            let mut budget = 2;
+            assert_eq!(g.supplied_tuple_width(id, &mut budget), None);
+            assert_eq!(budget, 0);
+        }
     }
 
     #[test]
