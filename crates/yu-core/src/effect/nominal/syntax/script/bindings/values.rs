@@ -7,7 +7,7 @@ use crate::inference::{Instantiation, ValuePrefix};
 /// No arguments are executed while establishing the value restriction.
 pub(in super::super) struct Application {
     pub head: Node,
-    pub arguments: Vec<Node>,
+    pub arguments: smallvec::SmallVec<[Node; 2]>,
 }
 
 impl Application {
@@ -20,7 +20,7 @@ impl Application {
 
     pub(in super::super) fn read(body: &Node) -> Option<Self> {
         let mut chain = body.clone();
-        let mut arguments = Vec::new();
+        let mut arguments = smallvec::SmallVec::new();
         loop {
             // The backwards walk already visits the head. An empty
             // recovery node can share its identity with a sibling at the
@@ -318,13 +318,19 @@ impl Values<'_, '_> {
                 Application::read(node).and_then(|call| self.classify(&call))
                     == Some(Instantiation::Fresh)
             }
-            K::OperatorChain | K::MlArgument => single(node).is_ok_and(|n| self.is_value(&n)),
+            // The preceding guard ruled out a second operand.
+            K::OperatorChain => node.first_child().is_some_and(|n| self.is_value(&n)),
+            K::MlArgument => single(node).is_ok_and(|n| self.is_value(&n)),
             K::LambdaExpression | K::IntegerLiteral | K::FloatLiteral => true,
             K::IdentifierExpression => {
                 spellings(&node.green()).all(|(kind, _)| kind != K::SigilIdentifier)
                     && identifier_text(node).is_ok_and(|id| (self.is_bound)(&id))
             }
-            K::StringLiteral => !node.children().any(|n| n.kind() == K::StringInterpolation),
+            K::StringLiteral => !node
+                .green()
+                .children()
+                .filter_map(rowan::NodeOrToken::into_node)
+                .any(|n| n.kind() == K::StringInterpolation.into()),
             K::ParenthesizedExpression => node.children().all(|c| self.is_value(&c)),
             K::ListExpression => node.first_child().is_none(),
             K::BracedStatementBlockExpression if product::record_literal(node) => node

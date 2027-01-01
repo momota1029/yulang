@@ -2473,10 +2473,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if let Some((template, args)) = s.local_template(&rhs, direct.as_deref()) {
                 let f = if args.len() == 0
                     && (plain.is_some()
-                        || pattern
-                            .children()
-                            .map(|n| n.kind())
-                            .eq([K::IdentifierPattern]))
+                        || super::super::super::has_children(&pattern, [K::IdentifierPattern]))
                 {
                     let port = template.capture_port(s.g);
                     if let Some(node) = &bare

@@ -107,7 +107,7 @@ impl Source<'_, '_> {
         &mut self,
         rhs: &Node,
         direct: Option<&[Node]>,
-    ) -> Option<(Rc<stored::Local>, std::vec::IntoIter<Node>)> {
+    ) -> Option<(Rc<stored::Local>, smallvec::IntoIter<[Node; 2]>)> {
         use bindings::values::{Application, Qualified, Values, lambda_prefix, value_prefix};
         let mut call = if let Some([head, tails @ ..]) = direct {
             if !matches!(head.kind(), K::IdentifierExpression | K::LambdaExpression) {
@@ -115,7 +115,7 @@ impl Source<'_, '_> {
             }
             Application {
                 head: head.clone(),
-                arguments: tails.to_vec(),
+                arguments: tails.iter().cloned().collect(),
             }
         } else {
             Application::read(rhs)?
@@ -123,7 +123,7 @@ impl Source<'_, '_> {
         if !self.d.attached.results.is_empty()
             && let Some(local) = self.member_template(&call)
         {
-            return Some((local, Vec::new().into_iter()));
+            return Some((local, smallvec::SmallVec::new().into_iter()));
         }
         let scope = Values {
             driver: self.d,
