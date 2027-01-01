@@ -114,7 +114,7 @@ mod tests {
             let good = scope.spawn(|| {
                 generate::TEST.replace(Some(Rc::from(&[][..])));
                 let result = check("4").unwrap();
-                assert_eq!(format!("{result:?}"), format!("{original:?}"));
+                assert_eq!(result, original);
                 assert!(INSTALLED.take() > 0);
                 assert_eq!(RECENT.with_borrow(Vec::len), 1);
                 lib.check_at("use std::stats::series::*\nsay 1".into(), None, true)
@@ -124,5 +124,32 @@ mod tests {
             bad.join().unwrap();
             good.join().unwrap();
         });
+    }
+
+    #[test]
+    #[ignore = "checks the complete stats and bioc libraries on new threads"]
+    fn fresh_workers_rebind_real_standard_headers_and_public_types() {
+        let lib = Prelude::load_standard().unwrap();
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        generate::TEST.replace(Some(Rc::from(&[][..])));
+        for name in ["stats/stationarity", "stats/regression", "bioc/pcatools"] {
+            let path = folder.join(format!("{name}.yu"));
+            let input: Arc<str> = std::fs::read_to_string(&path).unwrap().into();
+            let check = || lib.check_at(input.clone(), Some(&path), true).unwrap();
+            let original = check();
+            check();
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    generate::TEST.replace(Some(Rc::from(&[][..])));
+                    let current = check();
+                    let count = INSTALLED.take();
+                    assert!(count > 0, "{name}");
+                    assert_eq!(current, original);
+                    eprintln!("{name} restored {count} solved headers");
+                })
+                .join()
+                .unwrap();
+            });
+        }
     }
 }
