@@ -1797,6 +1797,53 @@ Second paragraph.
 
 
 
+def check_narrow_table(root, yulang):
+    # Each word fits alone. A p column uses \sloppy, so the first
+    # line may contain a single word with no stretchable space.
+    tex = r"""\documentclass{amsart}
+\usepackage{float,array}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+See the following comparison.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{.2\textwidth}p{.09\textwidth}p{.2\textwidth}@{}}
+\hline
+Family & Critical scale & Estimate \\
+\hline
+Control & One & Final value \\
+\hline
+\end{tabular}
+\end{table}
+
+The last line follows this table.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::tabular::{*, table, row}
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+See the following comparison.
+
+\table_block(place="H"):
+    \table(size=9, padding=3, left=0, right=0)[20%,9%,20%]:
+        \row(above="line")[Family & Critical scale & Estimate]
+
+        \row(above="line", below="line")[Control & One & Final value]
+
+The last line follows this table.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 72)
+
+
 def check_item_terms(root, tool):
     tex = r"""\documentclass{amsart}
 \pdfpagewidth=\paperwidth
@@ -4307,7 +4354,8 @@ if __name__ == "__main__":
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_power_fences, check_tall_pairs,
                      check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
-                     check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
+                     check_paragraph_table, check_narrow_table, check_table_row_alignment,
+                     check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,

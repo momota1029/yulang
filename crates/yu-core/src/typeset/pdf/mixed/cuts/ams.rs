@@ -111,6 +111,41 @@ fn an_oversized_float_keeps_the_tables_own_breaks() {
     }
 }
 
+#[test]
+fn a_page_break_before_an_in_place_table_measures_the_whole_box_for_topskip() {
+    use super::super::tests::{n, row};
+    let mut ps: [Paragraph; 3] = std::array::from_fn(|_| Paragraph::default());
+    ps[1].composition.float_start = true;
+    ps[1].composition.float_here = true;
+    ps[2].composition.float_end = true;
+    ps[2].composition.float_here = true;
+    ps[2].article_skip = ArticleSkip::TableCaption(Default::default());
+    // A 9pt table starts with a 7.7pt strut and a 0.4pt rule.
+    let mut rows = [
+        row(tex_pitch(7_000), tex_pitch(2_000)),
+        row(tex_pitch(8_100), tex_pitch(3_300)),
+        row(tex_pitch(7_000), tex_pitch(2_000)),
+    ];
+    rows[1].paragraph = 1;
+    rows[1].table.get_or_insert_with(Default::default).first = true;
+    rows[2].paragraph = 2;
+    let pitch = tex_pitch(12_000);
+    Skips::measure(
+        &ps,
+        &mut rows,
+        n(pitch as u32),
+        pitch,
+        &[0; 3],
+        FloatSettings::default(),
+        super::Goals::default(),
+    );
+    let top = |i: usize| super::top_skip(&rows[i], super::PageStyle::AmsArticle);
+    assert_eq!(top(0), tex_pitch(10_000));
+    assert_eq!(top(1), rows[1].up);
+    // When the table fits on the current page, keep intextsep and lineskip.
+    assert_eq!(rows[1].before, tex_pitch(12_000) + tex_pitch(1_000));
+}
+
 // amsart places the author list 30pt below the title. The abstract
 // is a vtop, so the reference point 20pt below the preceding baseline
 // is its top. Its list topsep is one half of a medskip, at \Small.
@@ -385,11 +420,13 @@ impl Skips {
                     _ => None,
                 };
                 let after_table = tabular && !left && p.article_skip.caption();
-                if entered && (previous.is_none() || row.top_float) {
+                if entered && (previous.is_none() || row.top_float || p.composition.float_here) {
                     // TeX measures the entire vbox against \topskip,
                     // including the internal space above a figure caption
                     // or below a table caption. A top float is outside
                     // that text column and has no topskip of its own.
+                    // A break before an [H] box can start a later page
+                    // with a tabular whose first row alone is below 10pt.
                     let mut head = tex_pitch(u64::from(above.unwrap_or_default()));
                     if !row.top_float
                         && p.composition.float_end
