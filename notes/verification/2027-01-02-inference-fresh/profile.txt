@@ -1,0 +1,121 @@
+47759 samples 4887 addresses
+syntax
+17761   1136704 <rowan::cursor::NodeData>::new
+ 2987    191368 <rowan::arc::ThinArc<rowan::green::node::GreenNodeHead, rowan::green::node::GreenChild>>::from_header_and_iter::<core::iter::adapters::map::Map<alloc::vec:
+ 1502    279092 <graph::Graph as core::clone::Clone>::clone
+ 1113    448672 <graph::Graph>::expand_shapes
+  957    135484 <graph::project::scalars::Reader>::read_open
+  823    112476 <graph::Graph>::propagate
+  685     68522 <graph::width::Width>::finish
+  587     88592 <graph::inputs::Inputs>::push
+  586     59090 <script::Driver>::declaration
+  495     15840 branch::condition::group
+  472    214939 <graph::Graph>::resolve_operators
+  432    184688 <graph::Graph>::initial_shapes
+  411     16000 <rowan::arc::ThinArc<rowan::green::token::GreenTokenHead, u8>>::from_header_and_iter::<core::str::iter::Bytes>
+  401     42299 <modules::Link>::resolve_imports
+  372     55644 <graph::Graph>::arithmetic_at
+  369     17948 <graph::representations::Cache>::bind
+  364      1489 <modules::Local>::new
+  357    120744 source::solve_component
+  319     60285 <graph::Graph>::element_inputs
+  306     42120 <Instance>::open
+  298      1159 binders::spelling
+  282     92668 <graph::incoming::Incoming>::join
+  274     21668 <graph::project::Boundary>::scan_with
+  274     20517 <shape::Classes>::acyclic
+  247    106548 <graph::Graph>::finish_dispatch
+  234     15020 <source::Source>::expr
+  226     11192 <graph::ports::Ports<smallvec::SmallVec<[usize; 2]>> as core::clone::Clone>::clone
+  225     69280 surface::sparse::visit_written_sites::<<script::Driver>::check_written_sites::{closure#0}, <script::Driver>::check_written_sites::{closure#1}>
+  215     29149 <graph::representations::Table>::build
+  208     21536 <graph::Graph>::bind_values
+  204     66784 surface::sparse::visit_matching::<<modules::Link>::collect::{closure#10}, <modules::Link>::collect::{closure#11}>
+  200     22259 <graph::columns::Inputs>::add
+  198      8335 <modules::Loader>::collect
+  196      7840 <product::ports::FieldPorts as core::convert::From<alloc::collections::btree::map::BTreeMap<product::Field, usize>>>::from
+  196     20576 yu_core::recursive::branch::compile::solve
+  190     54584 <graph::Graph>::insert_list
+  140     77136 <graph::Graph>::register_parameters
+  157     70016 <graph::Graph>::expression_site
+graph
+21873   1765218 -
+ 7199    547846 <graph::Buffers>::use_for::<core::option::Option<core::result::Result<alloc::vec::Vec<Scheme>, Diagnostic>>, source::component::{closure#0}>
+ 1419    265620 <graph::Graph as core::clone::Clone>::clone
+ 1177    438656 <graph::Graph>::expand_shapes
+  820    111288 <graph::Graph>::propagate
+  796     75612 <graph::project::scalars::Reader>::read_open
+  587     88592 <graph::inputs::Inputs>::push
+  573     60522 <graph::width::Width>::finish
+  432    184688 <graph::Graph>::initial_shapes
+  404    213167 <graph::Graph>::resolve_operators
+  364     44748 <graph::Graph>::arithmetic_at
+  303     19392 <script::bindings::parameter_shape::ParameterShape>::open
+  282     92668 <graph::incoming::Incoming>::join
+  279     59613 <graph::Graph>::element_inputs
+  274     20517 <shape::Classes>::acyclic
+  267     20856 <graph::project::Boundary>::scan_with
+  257     23034 graph::columns::unbind
+  251     10264 <alloc::vec::Vec<(alloc::string::String, usize)> as alloc::vec::spec_from_iter::SpecFromIter<(alloc::string::String, usize), core::iter::adapters::map::Map
+  249     43796 <shape::Classes>::merge_roots
+  235     22956 <graph::Graph>::preview_uses::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(usize, &rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangL
+  226     11192 <alloc::vec::Vec<smallvec::SmallVec<[usize; 2]>>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<smallvec::SmallVec<[usize; 2]>>,
+  215     29149 <graph::representations::Table>::build
+  190     54584 <graph::Graph>::insert_list
+  188     26656 <alloc::vec::Vec<(rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, yu_core::interval::Base)>>::extend_desugared::<core::iter::adapters::filt
+  187     30600 <graph::project::Boundary>::elements
+  178     14169 <graph::Graph>::mark_interface::<[usize; 1], <graph::project::Boundary>::new::{closure#0}>
+  169     35386 <graph::Graph>::align_separate
+  157     70016 <graph::Graph>::expression_site
+  154     19424 <yu_core::recursive::graph::edges::Edges>::append
+  151      9175 <graph::columns::Inputs>::add
+  140     18452 <graph::Graph>::stage
+  135      8624 <graph::Graph>::snapshot
+  128      8293 <graph::width::required::Required>::index_for_relay
+  127     26776 <graph::lists::Centers>::align
+  126     41008 yu_core::recursive::graph::transpose::transpose_by::<graph::representations::transpose::{closure#0}>
+  124     37072 <graph::cones::Cones<(u64, graph::project::scalars::Terms, Bound)>>::read::<<graph::project::scalars::Batch>::project::{closure#0}, <graph::project::scalar
+  112    101616 <alloc::raw_vec::RawVec<graph::Port>>::grow_one
+   52     88192 <alloc::vec::Vec<Scheme> as alloc::vec::spec_from_iter::SpecFromIter<Scheme, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::
+  121     65568 <graph::Graph>::register_parameters
+   51     62016 <hashbrown::raw::RawTable<(graph::representations::Site, usize)>>::reserve_rehash::<hashbrown::map::make_hasher<graph::representations::Site, usize, rustc_
+leaf
+17761   1136704 <rowan::cursor::NodeData>::new
+ 7311   1714880 <alloc::raw_vec::RawVecInner>::finish_grow
+ 4679   1033372 <hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+ 2987    191368 <rowan::arc::ThinArc<rowan::green::node::GreenNodeHead, rowan::green::node::GreenChild>>::from_header_and_iter::<core::iter::adapters::map::Map<alloc::vec:
+ 1249      8165 alloc::alloc::alloc
+  782     73976 <graph::project::scalars::Reader>::read_open
+  731     29920 <smallvec::SmallVec<[rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>; 2]>>::try_grow
+  495     15840 branch::condition::group
+  411     16000 <rowan::arc::ThinArc<rowan::green::token::GreenTokenHead, u8>>::from_header_and_iter::<core::str::iter::Bytes>
+  364      1489 <modules::Local>::new
+  323     51424 alloc::boxed::box_new_uninit
+  318    177872 <graph::Graph>::initial_shapes
+  305     24795 <graph::Graph as core::clone::Clone>::clone
+  298      1159 binders::spelling
+  270     84016 <hashbrown::raw::RawTable<((usize, usize), ())> as core::clone::Clone>::clone
+  243      8216 <alloc::vec::Vec<(alloc::string::String, usize)> as alloc::vec::spec_from_iter::SpecFromIter<(alloc::string::String, usize), core::iter::adapters::map::Map
+  237      1593 <script::Driver>::declaration
+  232     64278 <alloc::raw_vec::RawVecInner>::try_allocate_in
+  208      6728 <alloc::vec::Vec<smallvec::SmallVec<[usize; 2]>>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<smallvec::SmallVec<[usize; 2]>>,
+  206      9056 <smallvec::SmallVec<[rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>; 3]>>::try_grow
+  196      7840 <product::ports::FieldPorts as core::convert::From<alloc::collections::btree::map::BTreeMap<product::Field, usize>>>::from
+  196     20576 yu_core::recursive::branch::compile::solve
+  175       942 identifier
+  169      2704 <graph::Graph>::arithmetic_at
+  164       772 <script::Driver>::open_structure
+  152     34048 <alloc::rc::Rc<lexical_ports::Page>>::clone_from_ref_in
+  148     15488 <smallvec::SmallVec<[usize; 4]>>::try_grow
+  147      9444 <hashbrown::raw::RawTable<(usize, ())> as core::clone::Clone>::clone
+  137      4261 <shape::Classes>::acyclic
+  135      8624 <graph::Graph>::snapshot
+  126     41008 yu_core::recursive::graph::transpose::transpose_by::<graph::representations::transpose::{closure#0}>
+  123      2422 <modules::Loader>::collect
+  121     14738 <graph::width::Width>::finish
+  114     58232 <graph::Graph>::expand_shapes
+  111    153847 <graph::Graph>::resolve_operators
+  105       659 <script::Driver>::read_dependency
+   52     88192 <alloc::vec::Vec<Scheme> as alloc::vec::spec_from_iter::SpecFromIter<Scheme, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::
+   47     42112 <alloc::collections::btree::map::BTreeMap<product::Field, Ty> as core::iter::traits::collect::FromIterator<(product::Field, Ty)>>::from_iter::<core::iter::
+  101     37168 <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<product::Field, usize, alloc::alloc::Global>

@@ -1,0 +1,273 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+index 9535a8d3dd..d702e0f74d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/bindings.rs
+@@ -591,0 +592,27 @@ pub(super) enum ValuePattern {
++// The single name excludes functions, annotations and aliases. Read
++// exactly the shape required by BindingSyntax::read and rhs. A possible
++// continuation marker still needs the ordinary local_binding checks.
++pub(super) fn simple_local(item: &Node) -> Option<(&str, Node)> {
++    #[cfg(test)]
++    if local_block::OPEN.get() {
++        return None;
++    }
++    let std::borrow::Cow::Borrowed(green) = item.green() else {
++        return None;
++    };
++    let mut parts = green.children().filter_map(rowan::NodeOrToken::into_node);
++    let header = parts.next()?;
++    if header.kind() != K::BindingHeader.into() {
++        return None;
++    }
++    let name = bare_pattern(single_child(header)?)?;
++    if name.starts_with('$')
++        || parts.next()?.kind() != K::BindingBody.into()
++        || parts.next().is_some()
++    {
++        return None;
++    }
++    let rhs = single(&item.last_child()?).ok()?;
++    (!may_contain_marker(&rhs.green())).then_some((name, rhs))
++}
++
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/bindings/local_block.rs b/crates/yu-core/src/effect/nominal/syntax/script/bindings/local_block.rs
+index 4578772546..2e9acdb5f5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/bindings/local_block.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/bindings/local_block.rs
+@@ -51,0 +52,30 @@ fn compare_different_instantiations_restrictions_and_failures() {
++
++#[test]
++fn simple_locals_keep_the_body_and_exclude_continuations_and_patterns() {
++    let lib = Prelude::standard().unwrap();
++    for (source, expected) in [
++        ("my 名 = 42", Some("名")),
++        ("my _ = 1", Some("_")),
++        ("my z = f do", None),
++        ("my z: int = 1", None),
++        ("my z x = x", None),
++        ("my $z = 1", None),
++        ("my (x,y) = (1,2)", None),
++        ("my true = 1", None),
++    ] {
++        let root = lib.parse(source.into()).unwrap();
++        let item = root
++            .descendants()
++            .find(|n| n.kind() == K::BindingStatement)
++            .unwrap();
++        let read = simple_local(&item);
++        assert_eq!(read.as_ref().map(|p| p.0), expected, "{source}");
++        if let Some((name, rhs)) = read {
++            let (pattern, original, marker) = local_binding(&item).unwrap();
++            let head = pattern.first_child().unwrap();
++            assert_eq!(plain_local(&pattern, &head), Some(name));
++            assert_eq!(rhs, original);
++            assert!(marker.is_none());
++        }
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/kinds.rs b/crates/yu-core/src/effect/nominal/syntax/script/kinds.rs
+index 568d44572e..4a9ce08ce0 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/kinds.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/kinds.rs
+@@ -154,3 +154,13 @@ pub(super) fn applied(ty: &Node) -> bool {
+-// Traverse only declaration signatures when looking for higher kinds.
+-// The green scan never retains an editor cursor for an ordinary signature.
+-fn contains_application(n: &rowan::GreenNodeData) -> bool {
++// A declaration without an applied type variable can still need
++// first-order witnesses. Collect both facts in the same green walk.
++// Only a sigil and an argument on the same type expression count as
++// an application. An unrelated sigil elsewhere is not sufficient.
++#[derive(PartialEq, Eq)]
++enum Signature {
++    Plain,
++    Sigil,
++    Applied,
++}
++
++fn signature(n: &rowan::GreenNodeData) -> Signature {
++    let mut result = Signature::Plain;
+@@ -160,9 +170,16 @@ fn contains_application(n: &rowan::GreenNodeData) -> bool {
+-        if node.kind() == K::TypeExpression.into()
+-            && node
+-                .children()
+-                .any(|t| t.kind() == K::SigilIdentifier.into())
+-            && node
+-                .children()
+-                .any(|t| t.kind() == K::TypeApplyArgument.into())
+-        {
+-            return true;
++        let mut sigil = false;
++        let mut argument = false;
++        for part in node.children() {
++            if part.kind() == K::SigilIdentifier.into() {
++                sigil = true;
++            }
++            if let Some(child) = part.into_node() {
++                argument |= child.kind() == K::TypeApplyArgument.into();
++                stack.push(child);
++            }
++        }
++        if sigil {
++            if argument && node.kind() == K::TypeExpression.into() {
++                return Signature::Applied;
++            }
++            result = Signature::Sigil;
+@@ -170 +186,0 @@ fn contains_application(n: &rowan::GreenNodeData) -> bool {
+-        stack.extend(node.children().filter_map(|c| c.into_node()));
+@@ -172 +188 @@ fn contains_application(n: &rowan::GreenNodeData) -> bool {
+-    false
++    result
+@@ -397 +413,3 @@ pub(super) fn install<I: Iterator<Item = Node>>(
+-                if applications.len() == before && !contains_application(&item.green()) {
++                if applications.len() == before
++                    && let kind @ (Signature::Plain | Signature::Sigil) = signature(&item.green())
++                {
+@@ -399,3 +417 @@ pub(super) fn install<I: Iterator<Item = Node>>(
+-                        && item
+-                            .descendants_with_tokens()
+-                            .any(|e| e.kind() == K::SigilIdentifier)
++                        && kind == Signature::Sigil
+@@ -431 +447,3 @@ pub(super) fn install<I: Iterator<Item = Node>>(
+-            K::RoleDeclaration if contains_application(&item.green()) => headers.push(item),
++            K::RoleDeclaration if signature(&item.green()) == Signature::Applied => {
++                headers.push(item)
++            }
+@@ -433,2 +451,2 @@ pub(super) fn install<I: Iterator<Item = Node>>(
+-                if let Some(header) = item.first_child()
+-                    && contains_application(&header.green())
++                if super::super::modules::binding_header(&item.green())
++                    .is_some_and(|header| signature(header) == Signature::Applied)
+@@ -436 +454 @@ pub(super) fn install<I: Iterator<Item = Node>>(
+-                    headers.push(header);
++                    headers.push(item.first_child().expect("checked binding header"));
+@@ -677,0 +696,20 @@ pub(super) fn implementation(d: &Driver<'_>, role: &Node, head: &Node) -> Check<
++
++#[test]
++fn an_application_needs_both_witnesses_on_the_same_type_expression() {
++    let lib = Prelude::standard().unwrap();
++    for (source, expected) in [
++        (
++            "struct pair { left: int, right: list int }",
++            Signature::Plain,
++        ),
++        ("struct box 'a { value: list 'a }", Signature::Sigil),
++        ("struct box 'f { value: 'f int }", Signature::Applied),
++    ] {
++        let root = lib.parse(source.into()).unwrap();
++        let item = root
++            .descendants()
++            .find(|n| n.kind() == K::StructDeclaration)
++            .unwrap();
++        assert!(signature(&item.green()) == expected, "{source}");
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index 2533941961..ef7f135701 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -1019,0 +1020,15 @@ fn bind_parameter(
++            let bind_name = |params: &mut LexicalPorts, name: &str, id: Id| {
++                if name != "_" {
++                    if !shadow && params.contains_key(name) && !allow_scalar_rebinding() {
++                        return None;
++                    }
++                    params.insert(name, id);
++                }
++                Some(())
++            };
++            // A direct name has no written type, sigil, defaults or aliases.
++            if let Some(name) = param.plain_binder() {
++                let id = g.port();
++                bind_name(params, name, id)?;
++                return Some(Ok(id));
++            }
+@@ -1133,6 +1148 @@ fn bind_parameter(
+-            if name != "_" {
+-                if !shadow && params.contains_key(&name) && !allow_scalar_rebinding() {
+-                    return None;
+-                }
+-                params.insert(name, id);
+-            }
++            bind_name(params, &name, id)?;
+@@ -2254,0 +2265,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
++                // Inspection and cast diagnostics retain the written pattern.
++                if self.d.selections.is_none()
++                    && !self.g.has_casts()
++                    && let Some((name, rhs)) = bindings::simple_local(&item)
++                {
++                    known_prefix = known_prefix && self.known_prefix_value(&env, &rhs);
++                    self.local_parts(
++                        env.to_mut(),
++                        &item,
++                        local::Target::Name(name),
++                        rhs,
++                        &mut now,
++                    )?;
++                    result = None;
++                    continue;
++                }
+@@ -2315 +2341,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                        self.local_parts(env.to_mut(), &item, pattern, rhs, &mut now)?;
++                        self.local_parts(
++                            env.to_mut(),
++                            &item,
++                            local::Target::Pattern(pattern),
++                            rhs,
++                            &mut now,
++                        )?;
+@@ -2429 +2461 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-        self.local_parts(env, item, pattern, rhs, now)
++        self.local_parts(env, item, local::Target::Pattern(pattern), rhs, now)
+@@ -2436 +2468 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-        pattern: Node,
++        target: local::Target<'_>,
+@@ -2441,4 +2473,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-        let head = pattern.first_child();
+-        let plain = head
+-            .as_ref()
+-            .and_then(|h| bindings::plain_local(&pattern, h));
++        let (pattern, name) = match &target {
++            local::Target::Name(name) => (None, Some(*name)),
++            local::Target::Pattern(node) => (Some(node), None),
++        };
++        let head = pattern.and_then(Node::first_child);
++        let plain = name.or_else(|| bindings::plain_local(pattern?, head.as_ref()?));
+@@ -2462 +2496 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                return s.initializer(Some(&pattern), &rhs, r);
++                return s.initializer(pattern, &rhs, r);
+@@ -2476 +2510 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                        || super::super::super::has_children(&pattern, [K::IdentifierPattern]))
++                        || super::super::super::has_children(pattern?, [K::IdentifierPattern]))
+@@ -2499 +2533 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                    plain.is_none().then_some(&pattern),
++                    pattern.filter(|_| plain.is_none()),
+@@ -2535 +2569 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
++                children(pattern?, [K::IdentifierPattern, K::PatternTypeAnnotation])
+@@ -2543 +2577 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-            let declared = self.ascribe_binding(&pattern, id, &ty)?;
++            let declared = self.ascribe_binding(pattern?, id, &ty)?;
+@@ -2581 +2615,2 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-            self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
++            let pattern = pattern?;
++            self.destructure(env, pattern, id, *now, &mut defaults, None)?;
+@@ -2583 +2618 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-                && let Ok(head) = one(&pattern, K::IdentifierPattern)
++                && let Ok(head) = one(pattern, K::IdentifierPattern)
+@@ -2592,2 +2627,4 @@ impl<'a, 'lib> Source<'a, 'lib> {
+-        members::binding(self.d, self.g, &pattern, env);
+-        self.local_values(&pattern, env);
++        if let Some(pattern) = pattern {
++            members::binding(self.d, self.g, pattern, env);
++            self.local_values(pattern, env);
++        }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs
+index 3e8312b713..6b04dd52c3 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs
+@@ -54,0 +55,5 @@ fn capture_owner(g: &mut Graph, input: Id, owner: &graph::CaptureOwner) {
++pub(super) enum Target<'a> {
++    Name(&'a str),
++    Pattern(Node),
++}
++
