@@ -400,6 +400,17 @@ def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
         raise ValueError((ref, actual))
 
 
+def check_js_limit_heights(root, tool):
+    # Small errors in the x-height of an upper limit add up across
+    # displays. The last capital is a control with a different height.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + "甲\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "甲\n\n"
+    for limit, mark in zip("mnxN", "乙丙丁戊"):
+        tex += rf"\[\sum_{{i=1}}^{limit} i\]" + f"\n{mark}\n"
+        yu += f"$$ sum_(i=1)^{limit} i $$\n\n{mark}\n\n"
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲乙丙丁戊"), .015)
+
+
 def check_js_math_arrows(root, tool):
     # In TeX each relation combines several glyphs. Check the following
     # letter at both sizes and preserve a single searchable arrow.
@@ -4881,6 +4892,8 @@ def main():
         check_js_text_fractions(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_math_arrows(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_limit_heights(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_flush(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

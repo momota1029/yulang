@@ -452,6 +452,12 @@ def generate():
             # Both ot1cmss.fd and ot1lmss.fd stop at the 8 pt design.
             sizes = (8, 8, 8, 8, 9, 10, 12)
         records = [tfm(font+str(n))[index] for n in sizes]
+        # glyph_height in typeset.yu rescales the CM x-height before
+        # rounding it to thousandths. Verify the shortcut on every design.
+        for n, (_, height, _, _) in zip(sizes, records):
+            if height == 431:
+                fix = read_metrics(font+str(n))[0][index][1]
+                assert abs(fix / (1 << 20) - 0.43056) < 0.00001, (font, n, ch)
         advances(ch, font, index, sizes)
         yield f"        '{ch}' => {records},"
         # OT1 operators and bold OML use distinct shapes in lmodern.

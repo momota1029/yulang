@@ -276,9 +276,19 @@ my glyph_index(f: metrics, slot: int) =
             bank+3+4*design+(if lm: 28 else: 0)
         else: normal
     else: normal
+my cm_x_height(em: int) = std::int::div(em*43056+50000,100000)
+// CM glyphs at the x-height share a TFM value near 0.430556 em.
+// Rounding to 431 before scaling a 7pt limit to 70% gives 302
+// instead of 301. Scale first, only for a Computer Modern TFM bank.
+my glyph_height(f: metrics, size, slot: int, i: int) =
+    my h = data[f.offset+i+1]
+    if h == 431 and size < 1000 and f.tex and
+        (f.alphabet == "ams" or (f.alphabet == "" and f.article_pitch == 0)) and
+        not (i == data[f.offset+18] + 4*slot): cm_x_height size
+    else: signed size h
 my draw_glyph(f: metrics, size, slot: int, i: int) = {
     my id = drawing::store: "sized " + f.slot.show + " " + xy slot size
-    box {id:id,width:metric f size i,up:signed size data[f.offset+i+1],down:signed size data[f.offset+i+2],slot:slot}
+    box {id:id,width:metric f size i,up:glyph_height f size slot i,down:signed size data[f.offset+i+2],slot:slot}
 }
 my glyph(f: metrics, size, slot: int) = draw_glyph f size slot: glyph_index f slot
 my beside(a: box, gap, b: box) = {
@@ -579,7 +589,7 @@ my token(f: metrics, level, tag: str, s: str) =
         // OML slots 46 and 47 are small binary operators on the axis.
         my b = if not (entry == ""):
             my run = measured_text size entry
-            box {id:run.id,width:metric f size index,up:signed size data[f.offset+index+1],down:signed size data[f.offset+index+2],slot:chosen}
+            box {id:run.id,width:metric f size index,up:glyph_height f size chosen index,down:signed size data[f.offset+index+2],slot:chosen}
         else if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
             my ink = data[f.offset+18] + 4*chosen
             my width = metric f size index
@@ -700,7 +710,7 @@ my decorate(f: metrics, size, level, a: box, mark) = {
                 my second = [113889,106252,102777,100000][extension_index f size]
                 if a.width < std::int::div(em*second+50000,100000): 72222 else: 75000
             else: cm_accent design (f.alphabet == "ams-lmodern") i
-            my delta = maximum 0: a.up - std::int::div(em*43056+50000,100000)
+            my delta = maximum 0: a.up - cm_x_height em
             my up = maximum a.up: delta + std::int::div(em*h+50000,100000)
             my id = pair a.id 0 0 b.id x: b.up-up
             // For a single character TeX attaches scripts to the
