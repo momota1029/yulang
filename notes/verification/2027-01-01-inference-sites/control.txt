@@ -1,0 +1,189 @@
+samples 28200
+
+allocations
+    11692 41.46% <rowan::cursor::NodeData>::new
+      997  3.54% <rowan::arc::ThinArc<rowan::green::node::GreenNodeHead, rowan::green::node::GreenChild>>::from_header_and_iter::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<rowan:
+      632  2.24% (other)
+      447  1.59% yu_core::recursive::branch::compile::solve
+      414  1.47% <script::Driver>::declaration
+      412  1.46% <script::rows::graph::Graph as core::clone::Clone>::clone
+      365  1.29% <rowan::arc::ThinArc<rowan::green::token::GreenTokenHead, u8>>::from_header_and_iter::<core::str::iter::Bytes>
+      364  1.29% <alloc::raw_vec::RawVec<(u64, rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, core::option::Option<usize>)>>::grow_one
+      330  1.17% <alloc::raw_vec::RawVec<(u64, yu_core::method::block::Head)>>::grow_one
+      328  1.16% <script::rows::graph::project::scalars::Reader>::read_open
+      302  1.07% <script::rows::graph::width::Width>::finish
+      265  0.94% <script::rows::graph::Graph>::expand_shapes
+      238  0.84% <alloc::raw_vec::RawVec<(usize, u64, script::attached::evidence::InputKey)>>::grow_one
+      238  0.84% <script::Driver>::binary
+      208  0.74% <hashbrown::raw::RawTable<(usize, (usize, yu_core::recursive::branch::vm::handlers::evidence::Evidence))>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (usize, yu_core
+      197  0.70% <script::rows::graph::inputs::Inputs>::push
+      195  0.69% <script::rows::graph::Graph>::initial_shapes
+      175  0.62% <script::rows::source::Source>::chain_parts
+      133  0.47% <script::Driver>::sequence
+      125  0.44% <script::rows::graph::Graph>::expression_site
+      116  0.41% <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<script::rows::product::Field, usize, alloc::alloc::Global>
+      106  0.38% <script::Driver>::select_scalar
+      103  0.37% <alloc::raw_vec::RawVec<(usize, usize, usize, core::option::Option<usize>, script::casts::Module)>>::grow_one
+      102  0.36% <script::rows::shape::Classes>::merge_roots
+       99  0.35% <alloc::vec::Vec<(alloc::string::String, usize)> as alloc::vec::spec_from_iter::SpecFromIter<(alloc::string::String, usize), core::iter::adapters::map::Map<script::rows::lexic
+       99  0.35% <alloc::rc::Rc<[script::Data]> as core::convert::From<alloc::vec::Vec<script::Data>>>::from
+       99  0.35% <script::apply::dag::Input>::bind
+       98  0.35% <script::rows::graph::Graph>::mark_interface::<[usize; 1], <script::rows::graph::project::Boundary>::new::{closure#0}>
+       97  0.34% <script::rows::shape::Classes>::acyclic
+       96  0.34% <script::flow::locals::Locals>::insert
+       95  0.34% <script::rows::graph::Graph>::element_inputs
+       93  0.33% <hashbrown::raw::RawTable<(usize, (usize, script::rows::graph::direct::CallTarget))>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (usize, script::rows::graph::direct:
+       93  0.33% <script::Driver>::open_structure
+       90  0.32% <script::rows::graph::Graph>::mark_interface::<core::iter::adapters::copied::Copied<core::iter::adapters::chain::Chain<core::slice::iter::Iter<usize>, core::slice::iter::Iter<
+       90  0.32% <script::rows::product::ports::FieldPorts as core::convert::From<alloc::collections::btree::map::BTreeMap<script::rows::product::Field, usize>>>::from
+       89  0.32% <script::Driver>::emit_arms
+       87  0.31% <alloc::vec::Vec<smallvec::SmallVec<[usize; 2]>>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<smallvec::SmallVec<[usize; 2]>>, script::rows::graph
+       87  0.31% <chasa_recover::parser::Choice<(chasa_recover::parser::Token<yu_syntax::lexical::lexer::scan_horizontal_whitespace>, chasa_recover::parser::Token<yu_syntax::lexical::lexer::sc
+       86  0.30% <alloc::raw_vec::RawVec<(usize, usize, script::rows::graph::Comparison)>>::grow_one
+       85  0.30% <script::rows::graph::representations::Table>::build
+       82  0.29% <script::Driver>::operator_chain
+       79  0.28% <smallvec::SmallVec<[rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>; 3]>>::try_grow
+       76  0.27% <script::rows::graph::project::Boundary>::scan_with
+       74  0.26% <script::rows::graph::Graph>::arithmetic_at
+       72  0.26% <script::rows::graph::Graph>::snapshot
+
+bytes
+   748288 23.27% <rowan::cursor::NodeData>::new
+    85040  2.64% <alloc::raw_vec::RawVec<(usize, u64, script::attached::evidence::InputKey)>>::grow_one
+    84924  2.64% <script::rows::graph::Graph>::expand_shapes
+    79944  2.49% <script::rows::graph::Graph>::initial_shapes
+    79909  2.48% <script::rows::graph::Graph as core::clone::Clone>::clone
+    74976  2.33% <alloc::raw_vec::RawVec<(u64, yu_core::method::block::Head)>>::grow_one
+    62656  1.95% <alloc::raw_vec::RawVec<(u64, rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, core::option::Option<usize>)>>::grow_one
+    61752  1.92% <rowan::arc::ThinArc<rowan::green::node::GreenNodeHead, rowan::green::node::GreenChild>>::from_header_and_iter::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<rowan:
+    61276  1.91% <hashbrown::raw::RawTable<(usize, (usize, yu_core::recursive::branch::vm::handlers::evidence::Evidence))>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (usize, yu_core
+    55128  1.71% <hashbrown::raw::RawTable<(script::rows::graph::representations::Site, usize)>>::reserve_rehash::<hashbrown::map::make_hasher<script::rows::graph::representations::Site, usize
+    47776  1.49% yu_core::recursive::branch::compile::solve
+    47488  1.48% <alloc::vec::Vec<script::rows::Scheme> as alloc::vec::spec_from_iter::SpecFromIter<script::rows::Scheme, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core
+    45320  1.41% <script::flow::locals::Locals>::insert
+    39360  1.22% <alloc::raw_vec::RawVec<script::cps::program::real::inputs::Input>>::grow_one
+    39232  1.22% <script::rows::graph::Graph>::expression_site
+    39028  1.21% (other)
+    38184  1.19% <script::rows::graph::inputs::Inputs>::push
+    36864  1.15% <alloc::raw_vec::RawVec<(usize, usize, script::rows::graph::Comparison)>>::grow_one
+    35102  1.09% <script::Driver>::declaration
+    31448  0.98% <script::rows::graph::project::scalars::Reader>::read_open
+    31248  0.97% <alloc::raw_vec::RawVec<(usize, usize, usize, core::option::Option<usize>, script::casts::Module)>>::grow_one
+    30236  0.94% <script::rows::graph::width::Width>::finish
+    29480  0.92% <alloc::rc::Rc<smallvec::SmallVec<[(smol_str::SmolStr, script::Data); 4]>>>::clone_from_ref_in
+    29412  0.91% <hashbrown::raw::RawTable<(usize, (script::rows::graph::receiver_sites::Receiver, usize))>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (script::rows::graph::receiver
+    29080  0.90% <script::rows::graph::operators::inputs::Inputs>::new
+    28288  0.88% <alloc::raw_vec::RawVec<(u64, yu_core::mono::Code)>>::grow_one
+    25952  0.81% <hashbrown::raw::RawTable<(alloc::string::String, script::attached::Method)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, script::attached::Method, st
+    22968  0.71% <hashbrown::raw::RawTable<(smol_str::SmolStr, script::bindings::dependencies::Visibility)>>::reserve_rehash::<hashbrown::map::make_hasher<smol_str::SmolStr, script::bindings::
+    21120  0.66% <alloc::raw_vec::RawVec<(usize, usize, script::Data)>>::grow_one
+    19968  0.62% <hashbrown::raw::RawTable<(usize, (usize, script::rows::graph::direct::CallTarget))>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (usize, script::rows::graph::direct:
+    19904  0.62% <script::rows::shape::Classes>::merge_roots
+    19888  0.62% <alloc::raw_vec::RawVec<(u32, alloc::vec::Vec<script::cps::program::compile::bindings::Param>, &rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, core::option::O
+    19200  0.60% <smallvec::SmallVec<[script::bindings::dependencies::walk::Frame; 8]>>::reserve_one_unchecked
+    19191  0.60% <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<script::rows::product::Field, usize, alloc::alloc::Global>
+    17920  0.56% <alloc::collections::btree::map::BTreeMap<script::rows::product::Field, script::rows::Ty> as core::iter::traits::collect::FromIterator<(script::rows::product::Field, script::r
+    17884  0.56% <script::rows::graph::Graph>::insert_list
+    17408  0.54% <smallvec::SmallVec<[(smol_str::SmolStr, script::Data); 4]>>::try_grow
+    17328  0.54% <script::rows::graph::ports::Ports<script::rows::graph::Port> as core::clone::Clone>::clone
+    16924  0.53% <hashbrown::raw::RawTable<(usize, (script::rows::Head, usize))>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (script::rows::Head, usize), rustc_hash::FxBuildHasher>::
+    16640  0.52% <script::flow::locals::Locals>::promote
+    16256  0.51% <alloc::raw_vec::RawVec<(u32, u32, script::bindings::dependencies::PendingNames, usize)>>::grow_one
+    16080  0.50% <hashbrown::map::HashMap<usize, script::arrays::Container, rustc_hash::FxBuildHasher>>::insert
+    16040  0.50% yu_core::recursive::graph::transpose::transpose_by::<script::rows::graph::representations::transpose::{closure#0}>
+    14096  0.44% <script::Driver>::supply_parameter
+    13160  0.41% <script::rows::graph::Graph>::route_successors
+
+paths
+      978  3.47% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNode>::child_or_token_at_range', '<script::bindings::dependencies::walk::Walk>::node', '<script::bindings::dependenci
+      750  2.66% ('<rowan::arc::ThinArc<rowan::green::node::GreenNodeHead, rowan::green::node::GreenChild>>::from_header_and_iter::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<rowa
+      632  2.24% ()
+      447  1.59% ('yu_core::recursive::branch::compile::solve', '<yu_core::recursive::branch::Program>::prepare_slots', '<yu_core::recursive::branch::Program>::prepare_script')
+      383  1.36% ('<rowan::cursor::NodeData>::new', 'surface::sparse::visit_written_sites::<<script::Driver>::check_written_sites::{closure#0}, <script::Driver>::check_written_sites::{closure#
+      359  1.27% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren as core::iter::traits::iterator::Iterator>::next', '<smallvec::SmallVec<[rowan::api::SyntaxNode<yu_synta
+      281  1.00% ('<rowan::cursor::NodeData>::new', 'surface::sparse::visit_selected::<<modules::Link>::collect::{closure#10}, <modules::Link>::collect::{closure#11}>')
+      227  0.80% ('<alloc::raw_vec::RawVec<(u64, rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, core::option::Option<usize>)>>::grow_one', '<script::rows::graph::Graph>::propa
+      216  0.77% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren as core::iter::traits::iterator::Iterator>::next')
+      212  0.75% ('<script::Driver>::binary', '<script::Driver>::source_binary', '<script::Driver>::infix_value', '<script::Driver>::group::<alloc::boxed::Box<[rowan::api::SyntaxNode<yu_syntax
+      207  0.73% ('<script::Driver>::declaration', '<script::Driver>::binding_syntax', '<script::Driver>::linked_headers')
+      205  0.73% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::NodeData>::next_sibling_or_token', '<rowan::cursor::PreorderWithTokens as core::iter::traits::iterator::Iterator>::next', '
+      203  0.72% ('<script::rows::graph::project::scalars::Reader>::read_open', '<script::rows::graph::project::scalars::Reader>::read', '<script::rows::graph::project::scalars::Reader>::read_
+      199  0.71% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNode>::first_child_or_token', '<rowan::cursor::SyntaxElementChildren>::new', '<script::bindings::dependencies::Scope>
+      198  0.70% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNode>::first_child_or_token', '<rowan::cursor::PreorderWithTokens as core::iter::traits::iterator::Iterator>::next',
+      185  0.66% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren>::new', '<script::Driver>::declaration', '<script::Driver>::binding_syntax')
+      179  0.63% ('<rowan::cursor::NodeData>::new',)
+      170  0.60% ('<script::rows::graph::Graph>::expand_shapes', '<script::rows::graph::Graph>::align_with_cut', '<script::rows::graph::Graph>::prepare_shapes', '<script::rows::graph::Graph>::
+      163  0.58% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::NodeData>::next_sibling_or_token', '<rowan::cursor::SyntaxElementChildren as core::iter::traits::iterator::Iterator>::next'
+      137  0.49% ('<script::rows::graph::Graph as core::clone::Clone>::clone', '<script::rows::graph::Graph>::snapshot', '<script::rows::graph::Graph>::decision_probe', 'script::rows::source::
+      135  0.48% ('<script::rows::graph::width::Width>::finish', '<script::rows::graph::Graph>::prepare_shapes', '<script::rows::graph::Graph>::solve_constraints', '<script::rows::graph::Graph
+      131  0.46% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren as core::iter::traits::iterator::Iterator>::next', '<script::rows::source::Source>::block_statements::<c
+      124  0.44% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren>::new', '<script::Driver>::check_binding_pattern', 'surface::sparse::visit_written_sites::<<script::Driv
+      116  0.41% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren>::new', '<script::Driver>::constructor_prefix', '<script::Driver>::first_refutation')
+      112  0.40% ('<rowan::arc::ThinArc<rowan::green::token::GreenTokenHead, u8>>::from_header_and_iter::<core::str::iter::Bytes>',)
+      111  0.39% ('<rowan::cursor::NodeData>::new', '<script::Driver>::sequence', '<script::Driver>::block', '<script::Driver>::scoped_expr')
+      108  0.38% ('<rowan::cursor::NodeData>::new', '<script::bindings::parameter_shape::ParameterShape>::open', 'script::rows::source::solve_component', 'script::rows::source::recollect::coll
+      107  0.38% ('<script::rows::graph::Graph as core::clone::Clone>::clone', '<script::rows::graph::Graph>::snapshot', '<script::rows::graph::Graph>::solve_defaults', '<script::rows::graph::
+      106  0.38% ('<script::rows::graph::width::Width>::finish', '<script::rows::graph::Graph>::solve_cut_from', '<script::rows::graph::Graph>::solve_defaults', '<script::rows::graph::Graph>::
+      105  0.37% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren as core::iter::traits::iterator::Iterator>::next', '<script::Driver>::check_binding_pattern', 'surface::
+      102  0.36% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren as core::iter::traits::iterator::Iterator>::next', '<script::Driver>::declaration', '<script::Driver>::b
+       99  0.35% ('<alloc::vec::Vec<(alloc::string::String, usize)> as alloc::vec::spec_from_iter::SpecFromIter<(alloc::string::String, usize), core::iter::adapters::map::Map<script::rows::lex
+       98  0.35% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren>::new', '<script::Driver>::first_refutation', '<script::Driver>::check_total_form')
+       97  0.34% ('<script::rows::graph::Graph>::mark_interface::<[usize; 1], <script::rows::graph::project::Boundary>::new::{closure#0}>', '<script::rows::graph::project::Boundary>::new', '<s
+       93  0.33% ('<rowan::cursor::NodeData>::new', 'script::single', '<script::rows::source::Source>::argument', '<script::rows::source::Source>::global_call::<core::iter::adapters::peekable:
+       91  0.32% ('<rowan::cursor::NodeData>::new', '<script::Driver>::check_binding_pattern', 'surface::sparse::visit_written_sites::<<script::Driver>::check_written_sites::{closure#0}, <scri
+       89  0.32% ('<script::Driver>::emit_arms', '<script::Driver>::finish_action', '<script::Driver>::install_with_parents::<<script::Driver>::catch::{closure#1}>', '<script::Driver>::emit_ex
+       88  0.31% ('<script::apply::dag::Input>::bind', '<script::Driver>::check_call', '<script::Driver>::supply_parameter', '<script::Driver>::supply_in')
+       87  0.31% ('<script::rows::graph::Graph>::mark_interface::<core::iter::adapters::copied::Copied<core::iter::adapters::chain::Chain<core::slice::iter::Iter<usize>, core::slice::iter::Ite
+       87  0.31% ('<alloc::vec::Vec<smallvec::SmallVec<[usize; 2]>>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<smallvec::SmallVec<[usize; 2]>>, script::rows::gra
+       86  0.30% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNode>::first_child_or_token', '<rowan::cursor::SyntaxElementChildren>::new')
+       86  0.30% ('<rowan::cursor::NodeData>::new', 'script::single', '<script::rows::source::Source>::block_statements::<core::iter::adapters::filter::Filter<rowan::api::SyntaxNodeChildren<yu
+       84  0.30% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren>::new', '<script::Driver>::uncached_chain', '<script::Driver>::emit_expression')
+       83  0.29% ('<rowan::cursor::NodeData>::new', '<rowan::cursor::SyntaxNodeChildren>::new', '<script::bindings::BindingShape>::read', '<script::bindings::BindingShape>::read_parameter')
+       82  0.29% ('<script::rows::graph::project::scalars::Reader>::read_open', '<script::rows::graph::project::scalars::Reader>::read', '<script::rows::graph::Graph>::generalize_slice', '<cor
+
+cursor call sites
+     1302 11.14% (other)
+      995  8.51% <script::bindings::dependencies::walk::Walk>::node
+      921  7.88% <script::rows::source::Source>::expr
+      568  4.86% script::single
+      459  3.93% <script::Driver>::declaration
+      456  3.90% <script::bindings::BindingShape>::read
+      383  3.28% surface::sparse::visit_written_sites::<<script::Driver>::check_written_sites::{closure#0}, <script::Driver>::check_written_sites::{closure#1}>
+      343  2.93% <script::bindings::BindingSyntax>::read
+      326  2.79% <script::Driver>::check_binding_pattern
+      302  2.58% surface::sparse::visit_selected::<<modules::Link>::collect::{closure#10}, <modules::Link>::collect::{closure#11}>
+      298  2.55% <script::bindings::dependencies::Scope>::visit
+      210  1.80% <script::Driver>::first_refutation
+      204  1.74% <script::Driver>::tuple_binding
+      194  1.66% script::rows::source::annotate_scoped
+      190  1.63% <script::rows::source::Source>::local_parts
+      180  1.54% script::lists::list_argument
+      174  1.49% <script::Driver>::constructor_prefix
+      167  1.43% <script::Driver>::sequence
+      166  1.42% <script::Driver>::uncached_chain
+      156  1.33% <script::Driver>::emit_expression
+      133  1.14% <script::bindings::parameter_shape::ParameterShape>::open
+      122  1.04% <script::Driver>::mixed_structure
+      117  1.00% <script::rows::source::Source>::actual_computation
+      104  0.89% script::kinds::check_value_arity
+       93  0.80% <script::effects::catalog::Catalog>::handler
+       83  0.71% <script::Driver>::check_local_written_type_names::{closure#0}
+       78  0.67% <script::kinds::written::WrittenKinds>::observe
+       76  0.65% <script::attached::universal::Defaults>::install
+       73  0.62% script::kinds::check_application
+       70  0.60% script::symbols::annotation
+       68  0.58% surface::project_tree::<false>
+       68  0.58% <script::Driver>::open_collection_with_site
+       63  0.54% script::lists::ungroup_element
+       60  0.51% <script::Driver>::check_type_paths
+       56  0.48% <script::attached::Shape>::quantified
+       55  0.47% <script::effects::catalog::Catalog>::error_binding
+       53  0.45% <script::bindings::values::Application>::read
+       51  0.44% binders::with_defaults::<<script::bindings::dependencies::Scope>::names::{closure#0}>
+       51  0.44% <script::Driver>::bind_pattern
+       50  0.43% <script::attached::Shape>::read_as
+       50  0.43% <script::rows::graph::Graph>::later_constraints
+       47  0.40% script::control::branches::<(usize, core::option::Option<(u64, u64)>), <script::rows::source::Source>::conditional::{closure#0}>::{closure#0}
+       46  0.39% script::rows::source::annotation
+       45  0.38% <script::Driver>::annotated_enum
+       44  0.38% script::kinds::written_arity

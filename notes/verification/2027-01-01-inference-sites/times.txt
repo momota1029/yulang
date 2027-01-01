@@ -1,0 +1,20 @@
+control.sampling
+real	0m1.345s
+user	0m1.270s
+sys	0m0.064s
+trial.sampling
+real	0m6.621s
+user	0m3.848s
+sys	0m0.976s
+trial.time
+real	1m13.083s
+user	1m0.751s
+sys	0m11.582s
+final.sampling
+real	0m6.457s
+user	0m3.868s
+sys	0m0.747s
+final.time
+real	1m26.368s
+user	1m17.051s
+sys	0m8.231s
