@@ -15,12 +15,17 @@ const FULL: u8 = 255;
 const _: () = assert!(Union::ALL.mask_index() == MASK as usize);
 
 impl Image {
-    pub(crate) fn save_print(&self, mut output: impl std::io::Write) -> Option<()> {
-        postcard::to_io(
-            &(self.initializers, &self.layouts, self.bodies.len()),
-            &mut output,
-        )
-        .ok()?;
+    pub(crate) fn save_print(&self, output: impl std::io::Write) -> Option<()> {
+        use postcard::ser_flavors::{Flavor, io::WriteFlavor};
+
+        // to_io flushes its writer after each value. Keep one serializer for
+        // the image so tiny initializer bodies share the same deflate blocks.
+        let mut writer = postcard::Serializer {
+            output: WriteFlavor::new(output),
+        };
+        (self.initializers, &self.layouts, self.bodies.len())
+            .serialize(&mut writer)
+            .ok()?;
         for body in self.bodies.iter() {
             if body.entries.only_boolean()
                 && let Some(entry) = &body.entries[Base::Bool as usize]
@@ -30,16 +35,16 @@ impl Image {
                 let bits = entry.returns.mask_index() as u8;
                 match &body.code[..] {
                     [Instruction::Capture(i), Instruction::Return] => {
-                        postcard::to_io(&(READ | bits, *i), &mut output).ok()?;
+                        (READ | bits, *i).serialize(&mut writer).ok()?;
                     }
                     [
                         Instruction::Push(super::super::Value::Num(n)),
                         Instruction::Return,
                     ] if let Ok(x) = i64::try_from(n) => {
-                        postcard::to_io(&(NUMBER | bits, x), &mut output).ok()?;
+                        (NUMBER | bits, x).serialize(&mut writer).ok()?;
                     }
                     code => {
-                        postcard::to_io(&(CODE | bits, code), &mut output).ok()?;
+                        (CODE | bits, code).serialize(&mut writer).ok()?;
                     }
                 }
                 continue;
@@ -49,8 +54,9 @@ impl Image {
                     .as_ref()
                     .map(|e| (e.returns, e.nominal.clone(), e.calls.as_slice()))
             });
-            postcard::to_io(&(FULL, &body.code, row), &mut output).ok()?;
+            (FULL, &body.code, row).serialize(&mut writer).ok()?;
         }
+        writer.output.finalize().ok()?;
         Some(())
     }
 
@@ -108,6 +114,37 @@ impl Image {
 mod tests {
     use super::*;
     use crate::recursive::branch::Value;
+
+    #[test]
+    fn initializer_count_does_not_multiply_stream_flushes() {
+        #[derive(Default)]
+        struct Sink(usize);
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.0 += 1;
+                Ok(())
+            }
+        }
+
+        let bodies = (0_i64..1024)
+            .map(|i| Body {
+                code: vec![Instruction::Push(Value::Num(i.into())), Instruction::Return],
+                entries: Entries::scalar(Union::ALL),
+            })
+            .collect::<Vec<_>>();
+        let image = Image {
+            initializers: bodies.len(),
+            layouts: Layouts::new(),
+            bodies: bodies.into(),
+        };
+        let mut sink = Sink::default();
+        image.save_print(&mut sink).unwrap();
+        assert_eq!(sink.0, 1);
+    }
 
     #[test]
     fn all_scalar_tags_and_general_rows_keep_every_operand() {
