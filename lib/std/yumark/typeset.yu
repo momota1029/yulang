@@ -1182,7 +1182,8 @@ my integral_count(s: str) = case s:
     "⨌" -> 4
     _ -> 0
 my tex_atom(s: str) =
-    if s.len == 1:
+    if s.len == 1 and "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".contains(s): "ord"
+    else if s.len == 1:
         my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳†‡" s
         my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉⇍⇏⇎↗↘↖↙⋐⋑⊨⊩⊬∵∴◀▶" s
         my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
@@ -1336,20 +1337,15 @@ my relation_parts(s: str) =
         "⟸" -> ("⇐","=")
         "⟺" -> ("⇐","⇒")
         _ -> ("","")
-my tex_relation(f: metrics, level: int, tag: str, s: str) =
-    my (left,right) = relation_parts s
-    if not (left == ""): joined_relation f level left right
-    else if (s == "≔" or s == "≕") and not (f.alphabet == "newtx"): definition_sign f level (s == "≕")
-    else if s == "↪" or s == "↩" or s == "↦" or s == "⟼": cm_arrow f level s
-    else: token f level tag s
+// Count row atoms so a one-atom macro expansion can carry the class
+// of its unwrapped contents. A new fenced row has no preceding glue.
+my first_child(p: frame, child: box, atom) =
+    my count = if p.tag == "mrow": 1 else: 0
+    frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:count,rows:0}
 my push(f: metrics, p: frame, child: box, kind) = {
     my a = p.a
     my atom = normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
-    if a.id < 0:
-        // For a row, count the atoms so a one-atom macro expansion
-        // can carry the same class as its unwrapped contents.
-        my count = if p.tag == "mrow": 1 else: 0
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:count,rows:0}
+    if a.id < 0: first_child p child atom
     else if p.tag == "mrow":
         my row = beside(a, math_gap f p.level p.atom atom, child)
         frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:p.cols+1,rows:0}
@@ -2094,10 +2090,11 @@ my operator_words(text: str) =
             if not (word_in word "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"): &ok = false
         if $ok: words else: []
 my operator_body(f: metrics, level, text: str) =
-    my words = operator_words text
-    if f.tex and tex_word text: token f level "mn" text
-    else if builtin::length words > 0:
-        my gap = std::int::div(math_quad f level + 3, 6)
+    // Both a single Roman name and a sequence of words use the same
+    // token builder. The single name needs no inter-word metrics.
+    my words = if f.tex and tex_word text: [text] else: operator_words text
+    if builtin::length words > 0:
+        my gap = if builtin::length words == 1: 0 else: std::int::div(math_quad f level + 3, 6)
         my $out = empty
         for word in words:
             my part = token f level "mn" word
@@ -2133,7 +2130,11 @@ my tex_dots(f: metrics, level, text: str) =
     my op = if text == "…": "ldots " else: "cdots "
     my id = drawing::store: op + xy f.slot slot + " " + xy size step
     box {id:id,width:advance+2*step,up:signed size data[f.offset+i+1],down:signed size data[f.offset+i+2],slot:(-1)}
-my ordinary_token(f: metrics, level, tag: str, text: str, slide) =
+// Handle the composed TeX relations before the general token. A
+// relation that uses its own glyph bypasses slide substitutions.
+my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, relation) =
+    my (left,right) = if relation: relation_parts text else: ("","")
+    my slide = in_slide and not relation
     my dots = slide and text == "…"
     my entry = if slide and not dots and tag == "mi" and text.len == 1 and
         not (f.alphabet == "stock-sans" or f.alphabet == "slide" or f.alphabet == "newtx"):
@@ -2142,7 +2143,10 @@ my ordinary_token(f: metrics, level, tag: str, text: str, slide) =
         my design = if serif: optical_design pt else if f.alphabet == "termes": "T" else: ""
         locate_text ("mi" + design + ":" + text) 0: builtin::length text_pool
     else: ""
-    if not (entry == ""):
+    if not (left == ""): joined_relation f level left right
+    else if relation and (text == "≔" or text == "≕") and not (f.alphabet == "newtx"): definition_sign f level (text == "≕")
+    else if relation and (text == "↪" or text == "↩" or text == "↦" or text == "⟼"): cm_arrow f level text
+    else if not (entry == ""):
         my lua = f.alphabet == "ja-latin-sansmath" or f.alphabet == "ja-latin-serifmath"
         variable_box (em_at f level) entry lua
     else:
@@ -2180,8 +2184,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             my slot = if level == 0: variant f em i large else: i
             tex_op f size level text: recenter(metric f size 0, glyph f em slot)
         else if dots: tex_dots f level text
-        else if f.tex and atom == "rel": tex_relation f level tag text
-        else: ordinary_token f level tag text slide
+        else: ordinary_token f level tag text slide: f.tex and atom == "rel"
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
         if text.len > 0: builtin::abort: "unexpected text in " + tag
@@ -2201,11 +2204,17 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             _ -> builtin::abort: "unsupported MathML element " + tag
 }
 my tally(p: frame, cols, rows, gaps) = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:gaps,mark:p.mark,cols:cols,rows:rows}
+my rule_parent(p: frame) = p.tag == "mrow" and p.mark == "infer"
 my add_script_or_atom(f: metrics, parent: frame, p: frame) =
     // The front end preserves upper-first evaluation by nesting msup.
     if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
+        // A rule takes a conclusion and at most one text label. Check
+        // the label before running any drawing code for its contents.
+        my rule = rule_parent parent
+        if rule and parent.a.id > (-1) and (not (p.tag == "mtext") or parent.b.id > (-1)):
+            builtin::abort "expected a rule name"
         my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
             // Both LaTeX braces are math operators, with or without a limit.
             else if f.tex and is_annotation p and (p.mark == "brace-note" or p.mark == "⏟" or p.mark == "⏞"): "op"
@@ -2221,8 +2230,9 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         // Finish the inner brace with the same code as an ordinary atom.
         // Its parent still needs the mark to place the note as a limit.
         my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
-        my child = if p.tag == "mpadded" and not brace: padded f p else: finish f p
-        if brace:
+        my child = if p.tag == "mpadded" and not brace and not rule: padded f p else: finish f p
+        if rule: reduce_rule f parent p child
+        else if brace:
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
         // TeX chooses the delimiters of a generalized fraction from
         // the style, including square brackets around q-binomials.
@@ -2236,10 +2246,11 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         // A scripted letter starts with its nucleus but ends in a
         // script box. The latter interrupts pTeX's inter-script glue
         // only on the right, so keep the normal class on entry.
-        else if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
+        else:
             my row = push f parent child kind
-            frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:after_space f row.atom,mark:row.mark,cols:row.cols,rows:row.rows}
-        else: push f parent child kind
+            if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
+                frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:after_space f row.atom,mark:row.mark,cols:row.cols,rows:row.rows}
+            else: row
 // Standard TeX classes keep ordinary brackets at the text size around
 // scripts and accents. Track structural height through nested groups, as
 // in the LaTeX writer. An inner fraction must enlarge both pairs, but a
@@ -2297,7 +2308,7 @@ my tall_atom(p: frame) = case p.tag:
     "menclose" -> true
     _ -> false
 my add_child(f: metrics, parent: frame, p: frame, tall) =
-    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed")
+    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed" or rule_parent parent)
     my opening = p.atom == "open" or (p.atom == "plain-fence" and atom_class(p.mark) == "open") or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
@@ -2313,7 +2324,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
             my id = drawing::store: "shift " + at body.id pad 0
             box {id:id,width:body.width+pad,up:body.up,down:body.down,slot:(-1)}
         else: body
-        push(f, start parent.tag parent.level parent.tight, full, "inner")
+        first_child(start parent.tag parent.level parent.tight, full, "inner")
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
         my binomial = parent.mark == "binom" or parent.mark == "brack"
         my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
@@ -2332,18 +2343,15 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
             else if f.tex and not plain: "auto-pair"
             else if f.tex and (atom_class(left) == "open" or left == "‖"): "paired"
             else: "close"
-        push(f, start parent.tag parent.level parent.tight, body, kind)
+        first_child(start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
-my reduce_rule(f: metrics, parent: frame, p: frame) =
+my reduce_rule(f: metrics, parent: frame, p: frame, child: box) =
     my first = parent.a.id < 0
-    if not first and (not (p.tag == "mtext") or parent.b.id > (-1)): builtin::abort "expected a rule name"
-    my child = finish f p
     my body = if not first: parent.a else if p.tag == "mrow": rule_strut f child else: child
     my label = if first: empty else: child
     frame {tag:"mrow",level:0,tight:false,a:body,b:label,c:empty,atom:"",mark:"infer",cols:0,rows:0}
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
-    if parent.tag == "mrow" and parent.mark == "infer": reduce_rule f parent p
-    else if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
+    if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
     else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -2370,7 +2378,7 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
         my gaps = if p.mark == "": parent.atom
             else: parent.atom + (if parent.atom == "": "" else: " ") + parent.rows.show + " " + p.mark
         tally(parent,p.cols,parent.rows+1,gaps)
-    else if p.tag == "mtable":
+    else if p.tag == "mtable" and not (rule_parent parent):
         my body = matrix f p.level cells p.cols p.rows p.mark p.atom
         if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
             my size = em_at f p.level
@@ -2381,10 +2389,10 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
             my full = if f.tex:
                 box {id:b.id,width:b.width + physical f 1200,up:b.up,down:b.down,slot:(-1)}
             else: b
-            push(f, start parent.tag parent.level parent.tight, full, "ord")
-        else if (p.mark == "aligned" or p.mark == "split" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == "":
-            push f parent body "table"
-        else: push f parent body "ord"
+            first_child(start parent.tag parent.level parent.tight, full, "ord")
+        else:
+            my table = (p.mark == "aligned" or p.mark == "split" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == ""
+            push f parent body: if table: "table" else: "ord"
     else: add_child f parent p tall
 }
 my closes(tag: str, word: str) =
@@ -2474,16 +2482,17 @@ my delimiter_size(tag: str) = case tag:
 // The strut also contributes to the final height if the chosen glyph
 // is shorter. In Latin Modern the extension font stays at 10pt.
 my fixed_delimiter(f: metrics, level, text, target: int) =
-    if f.tex and is_ams f.alphabet:
-        my axis = metric f 1000 0
+    my ams = f.tex and is_ams f.alphabet
+    my size = if ams: 1000 else: em_at f level
+    my axis = metric f size 0
+    my need = if ams: maximum (scaled target 901) (target - physical f 5000)
+        else: scaled size (target-10)
+    my b = fence_box f size text need axis true
+    if not ams: b
+    else:
         my above = half target + axis
         my below = half target - axis
-        my need = maximum (scaled target 901) (target - physical f 5000)
-        my b = fence_box f 1000 text need axis true
         box {id:b.id,width:b.width,up:maximum above b.up,down:maximum below b.down,slot:(-1)}
-    else:
-        my size = em_at f level
-        fence_box f size text (scaled size (target-10)) (metric f size 0) true
 // A numeric subscript in a literal equation tag is one script, including
 // its trailing space. It may occur before the first ordinary character.
 my reference_digit(c: str) =
@@ -2611,57 +2620,57 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
     else:
         my id = drawing::store: "mlink " + mark + " " + key
         box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+// Unadorned element names retain their spelling except for limit
+// placement. Only a tag with attributes needs the full table.
+my attributed_tag(raw: str) = case raw:
+    "mi class='normal'" -> "mi"
+    "mi mathvariant='script'" -> "mi"
+    "mi mathvariant='normal'" -> "mi"
+    "mtext data-number='ref'" -> "ref"
+    "mtext data-number='ref*'" -> "ref*"
+    "mtext data-number='eqref'" -> "eqref"
+    "mtext data-number='text-ref'" -> "text-ref"
+    "mtext data-number='text-ref*'" -> "text-ref*"
+    "mtext data-ref='link'" -> "link"
+    "mtext data-ref='link-page'" -> "link-page"
+    "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
+    "mo lspace='0.277778em' rspace='0.277778em'" -> "mo"
+    "mo lspace='0.555556em' rspace='0.555556em'" -> "mo"
+    "mo stretchy='false'" -> "mo"
+    "mrow class='sans'" -> "mrow"
+    "mrow class='bin'" -> "mrow"
+    "mrow class='infer'" -> "mrow"
+    "mo class='varnothing'" -> "mo"
+    "mo class='dots'" -> "mo"
+    "mtable class='premises'" -> "mtable"
+    "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
+    "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
+    "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
+    "mrow displaystyle='false' scriptlevel='2'" -> "mrow"
+    "menclose notation='updiagonalstrike'" -> "menclose"
+    "menclose notation='box'" -> "menclose"
+    "mfrac linethickness='0'" -> "mfrac"
+    "mtable columnalign='left'" -> "mtable"
+    "mtable columnalign='right left'" -> "mtable"
+    "mtable columnalign='right left' data-ams-split='true'" -> "mtable"
+    "mtable columnalign='center'" -> "mtable"
+    "mtable columnalign='center' scriptlevel='1'" -> "mtable"
+    "mtable columnalign='left' scriptlevel='1'" -> "mtable"
+    "mover accent='false'" -> "mover"
+    "munder accentunder='false'" -> "munder"
+    "mo form='prefix' movablelimits='true'" -> "mo"
+    "mo form='prefix' movablelimits='false'" -> "mo"
+    "mo fence='false'" -> "mo"
+    "mover accent='true'" -> "mover"
+    "munder accentunder='true'" -> "munder"
+    _ -> extra_tag raw
 my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split ">":
     [raw,text] -> {
-        my tag = case raw:
-            "mi" -> raw
-            "mi class='normal'" -> "mi"
-            "mi mathvariant='script'" -> "mi"
-            "mi mathvariant='normal'" -> "mi"
-            "mtext data-number='ref'" -> "ref"
-            "mtext data-number='ref*'" -> "ref*"
-            "mtext data-number='eqref'" -> "eqref"
-            "mtext data-number='text-ref'" -> "text-ref"
-            "mtext data-number='text-ref*'" -> "text-ref*"
-            "mtext data-ref='link'" -> "link"
-            "mtext data-ref='link-page'" -> "link-page"
-            "mn" -> raw
-            "mo" -> raw
-            "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
-            "mo lspace='0.277778em' rspace='0.277778em'" -> "mo"
-            "mo lspace='0.555556em' rspace='0.555556em'" -> "mo"
-            "mo stretchy='false'" -> "mo"
-            "mrow" -> raw
-            "mrow class='sans'" -> "mrow"
-            "mrow class='bin'" -> "mrow"
-            "mrow class='infer'" -> "mrow"
-            "mo class='varnothing'" -> "mo"
-            "mo class='dots'" -> "mo"
-            "mtable class='premises'" -> "mtable"
-            "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
-            "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
-            "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
-            "mrow displaystyle='false' scriptlevel='2'" -> "mrow"
-            "menclose notation='updiagonalstrike'" -> "menclose"
-            "menclose notation='box'" -> "menclose"
-            "mfrac linethickness='0'" -> "mfrac"
-            "mtable columnalign='left'" -> "mtable"
-            "mtable columnalign='right left'" -> "mtable"
-            "mtable columnalign='right left' data-ams-split='true'" -> "mtable"
-            "mtable columnalign='center'" -> "mtable"
-            "mtable columnalign='center' scriptlevel='1'" -> "mtable"
-            "mtable columnalign='left' scriptlevel='1'" -> "mtable"
-            "mover" -> "msup"
-            "munder" -> "msub"
-            "munderover" -> "msubsup"
-            "mover accent='false'" -> "mover"
-            "munder accentunder='false'" -> "munder"
-            "mo form='prefix' movablelimits='true'" -> "mo"
-            "mo form='prefix' movablelimits='false'" -> "mo"
-            "mo fence='false'" -> "mo"
-            "mover accent='true'" -> "mover"
-            "munder accentunder='true'" -> "munder"
-            _ -> extra_tag raw
+        my tag = if raw.contains(" "): attributed_tag raw
+            else if raw == "mover": "msup"
+            else if raw == "munder": "msub"
+            else if raw == "munderover": "msubsup"
+            else: raw
         if p.tag == "mtable" and not (tag == "mtr"): builtin::abort "expected matrix row"
         if p.tag == "mtr" and not (tag == "mtd"): builtin::abort "expected matrix cell"
         if tag == "mtd" and not (p.tag == "mtr"): builtin::abort "unexpected matrix cell"
@@ -2688,17 +2697,34 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             else: ""
         else: ""
         my fixed = delimiter_size raw
-        // A reference has its own text and script layout. Dispatch it
-        // before opening the chain of operator and delimiter handlers.
-        my q = if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*":
+        my modulus = raw == "mo lspace='0.277778em' rspace='0.277778em'"
+        // Choose the layout before constructing a frame. The usual tag
+        // can then return without passing 22 fields through every join.
+        my layout = if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*": "number"
+            else if tag == "link" or tag == "link-page": "link"
+            else if raw == "mo stretchy='false'": "plain"
+            else if raw == "mo class='varnothing'": "varnothing"
+            else if raw == "mo lspace='0.555556em' rspace='0.555556em'": "implication"
+            else if raw == "mo lspace='0.111111em' rspace='0.333333em'": "colon"
+            else if raw == "mo fence='false'": "bar"
+            else if fixed > 0: "fixed"
+            else if raw == "mi mathvariant='normal'": "upright"
+            else if raw == "mi mathvariant='script'": "script"
+            else if sans and raw == "mi" and f.tex and is_ams f.alphabet and text == any ["Γ","Δ","Θ","Λ","Ξ","Π","Σ","Υ","Φ","Ψ","Ω"]: "sans"
+            else if modulus or (prefix and not integral) or not (named == ""): "operator"
+            else if tag == "mtext" and p.mark == "infer": "label"
+            else if tag == "mpadded" or tag == "overprint": "highlight"
+            else: ""
+        my q = if layout == "": open_tag f level cramped(p) tag value
+        else if layout == "number":
             my b = numeric_reference f level text tag
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if tag == "link" or tag == "link-page":
+        else if layout == "link":
             my b = caption_reference f level text (tag == "link-page")
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if raw == "mo stretchy='false'":
+        else if layout == "plain":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
-        else if raw == "mo class='varnothing'":
+        else if layout == "varnothing":
             if not (text == "∅"): builtin::abort "expected an alternate empty set"
             my bank = stack_info f + 6 + 2*symbols.len
             my slot = data[f.offset+bank]
@@ -2721,11 +2747,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
                 my id = drawing::store: "shift " + at draw.id (half(width-draw.width)) offset
                 box {id:id,width:width,up:height,down:metric(f,size,index+2),slot:slot}
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:text,cols:0,rows:0}
-        else if raw == "mo lspace='0.277778em' rspace='0.277778em'":
-            if not (text == "mod"): builtin::abort "expected the binary modulus"
-            my b = operator_box f level text
-            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"bmod",mark:"",cols:0,rows:0}
-        else if raw == "mo lspace='0.555556em' rspace='0.555556em'":
+        else if layout == "implication":
             // \iff, \implies and \impliedby are relations with two
             // explicit \; skips. Only the implicit glue goes away in
             // scripts, or when the arrow touches a fence.
@@ -2738,7 +2760,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my id = drawing::store: "shift " + at arrow.id gap 0
             my b = box {id:id,width:arrow.width+2*gap,up:arrow.up,down:arrow.down,slot:(-1)}
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"rel",mark:text,cols:0,rows:0}
-        else if raw == "mo lspace='0.111111em' rspace='0.333333em'":
+        else if layout == "colon":
             // Unlike ordinary relation glue the skips in \colon survive
             // even in scripts, at the start, or next to a closing fence.
             if not (text == ":"): builtin::abort "expected a mapping colon"
@@ -2749,41 +2771,44 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my id = pair glyph.id left 0 (drawing::store "blank") 0 0
             my b = box {id:id,width:left+glyph.width+right,up:glyph.up,down:glyph.down,slot:(-1)}
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if raw == "mo fence='false'":
+        else if layout == "bar":
             if not (text == "|" or text == "‖"): builtin::abort "expected a vertical bar"
             my b = symbol_piece f level text
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if fixed > 0:
+        else if layout == "fixed":
             // \Bigm| and \Big| share a glyph. Only mid is a relation.
             my bar = text == "∣"
             my b = fixed_delimiter f level (if bar: "|" else: text) fixed
             my side = atom_class text
             my kind = if bar: "rel" else if f.tex and (side == "open" or side == "close"): side else: "ord"
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"fixed",cols:0,rows:0}
-        else if raw == "mi mathvariant='normal'":
+        else if layout == "upright":
             if not (tex_word text): builtin::abort "expected upright letters or digits"
             my b = token f level "upright" text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if raw == "mi mathvariant='script'":
+        else if layout == "script":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if sans and raw == "mi" and f.tex and is_ams f.alphabet and text == any ["Γ","Δ","Θ","Λ","Ξ","Π","Σ","Υ","Φ","Ψ","Ω"]:
+        else if layout == "sans":
             my b = sans_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if (prefix and not integral) or not (named == ""):
+        else if layout == "operator":
+            if modulus and not (text == "mod"): builtin::abort "expected the binary modulus"
             my b = operator_box f level text
-            my atom = if raw == "mo form='prefix' movablelimits='true'" or named == "limits": "limits" else: "op"
+            my atom = if modulus: "bmod"
+                else if raw == "mo form='prefix' movablelimits='true'" or named == "limits": "limits"
+                else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
-        else if tag == "mtext" and p.mark == "infer":
+        else if layout == "label":
             my pt = f.design
             my size = if not f.tex: 900 else: physical f (if pt < 10500: 9000 else if pt < 11500: 10000 else: 10950)
             my caps = locate_text ("sc:"+text) 0: builtin::length text_pool
             my label = if caps == "": literal_box f level text else: measured_text size caps
             frame {tag:"mtext",level:level,tight:false,a:label,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if tag == "mpadded" or tag == "overprint": highlight_frame p raw text
-        else: open_tag f level cramped(p) tag value
+        else: highlight_frame p raw text
         // A limits integral uses the ordinary glyph. Change only its atom class.
-        if integral:
+        if raw == tag and not (tag == "mtable" or (tag == "mfrac" and p.mark == "infer")): q
+        else if integral:
             frame {tag:tag,level:level,tight:q.tight,a:q.a,b:empty,c:empty,atom:"limits",mark:text,cols:0,rows:0}
         else if raw == "menclose notation='box'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"box",cols:0,rows:0}
@@ -2869,19 +2894,19 @@ my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > 
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
 my open_child(f: metrics, p: frame, word: str, heavy, sans) =
-    if word == "mo stretchy='true'>|" and p.tag == "mrow" and p.mark == "" and p.a.id > (-1):
-        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"evaluation",mark:"|",cols:0,rows:0}
+    my (kind,symbol) = if word == "mo stretchy='true'>|" and p.tag == "mrow" and p.mark == "" and p.a.id > (-1):
+        ("evaluation","|")
     else if word == "mo stretchy='true'>‖" and p.tag == "mrow":
-        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"stretch-norm",mark:"‖",cols:0,rows:0}
+        ("stretch-norm","‖")
     else if word == "mo separator='true' stretchy='true' lspace='0em' rspace='0em'>|" and p.tag == "mrow":
-        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"middle",mark:"|",cols:0,rows:0}
+        ("middle","|")
     else if word.starts_with "mo fence='true' stretchy='true'>" and p.tag == "mrow":
         my (_,_,mark) = builtin::str_partition word ">"
         my atom = if p.mark == "": "open" else: "middle-end"
-        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:atom,mark:mark,cols:0,rows:0}
+        (atom,mark)
     else if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
-        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
+        ("",mark)
     else if expects_accent p:
         my mark = case word:
             "mo class='brace' stretchy='true'>⏟" -> "⏟"
@@ -2906,8 +2931,10 @@ my open_child(f: metrics, p: frame, word: str, heavy, sans) =
             _ -> builtin::abort "unsupported math accent"
         my below = mark == "_" or mark == "⏟"
         if not (p.mark == "" and ((p.tag == "munder") == below)): builtin::abort "unexpected math accent"
-        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
-    else: open_element f p word heavy sans
+        ("",mark)
+    else: ("","")
+    if kind == "" and symbol == "": open_element f p word heavy sans
+    else: frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:kind,mark:symbol,cols:0,rows:0}
 my cell(p: frame) = {
     if p.a.id < 0: builtin::abort "empty mtd"
     if p.b.id > (-1): builtin::abort "extra child in mtd"
@@ -3680,7 +3707,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if p.atom == "middle-end":
             my (body,rest) = divided_pair f prev p.mark (builtin::length $parents) $divided
             &divided = rest
-            &top = push(f, start "mrow" prev.level prev.tight, body, "inner")
+            &top = first_child(start "mrow" prev.level prev.tight, body, "inner")
             next
         // A formula argument adds a row. Recover the original class of
         // a single placeholder such as dot in || \arg; ||_(K,E) before
