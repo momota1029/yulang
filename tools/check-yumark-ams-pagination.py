@@ -4016,6 +4016,10 @@ def check_dashes(root, yulang, *, forbid=False):
             "North--South projection. The projections of the last two points agree "
             "for every triangle in the family.")
     body = text + "\n\n" + text.replace("--", "---")
+    # A literal TeX hyphen allows a break before digits as well.
+    stem = "We study binary operations on a finite family of intervals and use the "
+    body += "\n\n" + stem + "key AB-12345 for this example."
+    body += "\n\n" + stem + "tag 12-34567 for this example."
     tex = r"""\documentclass{amsart}
 \pdfpagewidth=\paperwidth
 \pdfpageheight=\paperheight
@@ -4047,6 +4051,9 @@ BODY
     for name in ("ref.pdf", "article.pdf"):
         text = run(root, "mutool", "draw", "-q", "-F", "txt", "-o", "-", name).decode()
         lines = [line.strip() for line in text.splitlines() if line.strip()]
+        for prefix in ("AB-", "12-"):
+            if any(line.endswith(prefix) for line in lines) == forbid:
+                raise ValueError(("digit suffix", name, forbid, lines))
         ends = [line.split("North", 1)[1] for line in lines if "North" in line]
         if [s[0:1] for s in ends] != ["–", "—"] or any(
                 not s[1:].startswith("South") if forbid else len(s) != 1 for s in ends):

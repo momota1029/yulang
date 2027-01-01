@@ -62,6 +62,40 @@ pub(in super::super) fn ideographic(text: &str) -> bool {
     kind(text).japanese()
 }
 
+// Unicode suppresses the break between HY and NU. In roman TeX
+// prose the hyphen in AB-123 still inserts an empty discretionary.
+// Do not split a signed number, a boxed label, code, or a URL.
+fn numeric_suffix(p: &Paragraph, at: usize, run: &super::super::runs::Run) -> bool {
+    !run.typewriter()
+        && !run.boxed_reference()
+        && p.text[..at].ends_with(|c: char| c.is_ascii_alphanumeric())
+        && super::super::latin::metric_face(p, run.face)
+            .is_some_and(super::super::latin::expandable)
+        && !p
+            .references
+            .get(p.references.partition_point(|(range, _)| range.end <= at))
+            .is_some_and(|(range, _)| range.contains(&at))
+}
+
+#[test]
+fn digit_suffix_excludes_signed_values_and_link_or_code_spans() {
+    use crate::typeset::pdf::mixed::Hyperlink;
+    let mut p = Paragraph::default();
+    p.styled_text("AB-123", 2, None);
+    assert!(numeric_suffix(&p, 2, &p.runs[0]));
+    assert!(p.link_from(0, Hyperlink::Web("https://example.org/AB-123".into())));
+    assert!(!numeric_suffix(&p, 2, &p.runs[0]));
+    let mut code = Paragraph::default();
+    code.styled_text("AB-123", 2, None);
+    code.typewriter_from(0);
+    assert!(!numeric_suffix(&code, 2, &code.runs[0]));
+    let mut signed = Paragraph::default();
+    signed.styled_text("-123, -456, (-7)", 2, None);
+    for (at, _) in signed.text.match_indices('-') {
+        assert!(!numeric_suffix(&signed, at, &signed.runs[0]));
+    }
+}
+
 fn kind(s: &str) -> Kind {
     let Some(c) = s.chars().next() else {
         return Other;
@@ -1606,6 +1640,10 @@ pub(in super::super) fn layout(
     let js = js_prose(p);
     let dash_penalty = tex_paragraph || p.composition.ptex_article || js;
     let section_numbers = js && p.text.contains('§');
+    let numeric_hyphens = (tex_paragraph || article_prose)
+        && settings.explicit_hyphen < 10_000
+        && division_limit > 0
+        && p.text.contains('-');
     let mut piece_start = 0;
     let mut points = Vec::with_capacity(pieces.len() + 1);
     let math_margin = inline_margin.filter(|_| {
@@ -1621,25 +1659,38 @@ pub(in super::super) fn layout(
         // Unicode keeps §2 together, but pTeX inserts breakable
         // xkanjiskip after a Japanese section sign. The Latin \S
         // stays attached to its number, as do signs inside labels.
-        if section_numbers {
-            for (offset, _) in p.text[piece_start..piece.visible].match_indices('§') {
+        if section_numbers || numeric_hyphens {
+            for (offset, mark) in p.text[piece_start..piece.visible].match_indices(['§', '-']) {
                 let sign = piece_start + offset;
-                let byte = sign + '§'.len_utf8();
-                if byte >= label_end
-                    && p.text[byte..piece.visible].starts_with(|c: char| c.is_ascii_digit())
-                    && !p.script_mark_at(sign)
-                    && let Some(end) = g.boundary(byte)
-                    && end > 0
-                    && metrics[end - 1].class == Ja
+                let byte = sign + mark.len();
+                if byte < label_end
+                    || !p.text[byte..piece.visible].starts_with(|c: char| c.is_ascii_digit())
                 {
-                    points.push(Boundary {
-                        byte,
-                        visible_byte: byte,
-                        end,
-                        visible: end,
-                        ..Boundary::default()
-                    });
+                    continue;
                 }
+                let Some(end) = g.boundary(byte).filter(|&end| end > 0) else {
+                    continue;
+                };
+                let hyphenated = match mark {
+                    "§" if section_numbers
+                        && !p.script_mark_at(sign)
+                        && metrics[end - 1].class == Ja =>
+                    {
+                        false
+                    }
+                    "-" if numeric_hyphens && numeric_suffix(p, sign, &p.runs[owners[end - 1]]) => {
+                        true
+                    }
+                    _ => continue,
+                };
+                points.push(Boundary {
+                    byte,
+                    visible_byte: byte,
+                    end,
+                    visible: end,
+                    hyphenated,
+                    ..Boundary::default()
+                });
             }
             piece_start = piece.end;
         }
