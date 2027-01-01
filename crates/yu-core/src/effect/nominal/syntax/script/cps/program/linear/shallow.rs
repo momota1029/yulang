@@ -1,0 +1,83 @@
+//! A raw one-shot reply, without reinstalling the owner. The arm
+//! evaluates only strict, local inputs, then passes the result of
+//! calling its shot straight to the exit of the catch.
+use super::*;
+
+#[derive(Debug)]
+pub(in super::super) struct Shallow {
+    pub width: u32,
+    pub call: usize,
+    pub input: Src,
+    pub tail: bool,
+    pub after: usize,
+}
+
+impl Shallow {
+    pub(in super::super) fn select(
+        code: &[Instr],
+        operands: &[Src],
+        pc: usize,
+        width: u32,
+    ) -> Option<Self> {
+        let shot = width.checked_add(1)?;
+        let start = shot.checked_add(1)?;
+        let mut top = start;
+        // Bound work at link time, including for arms that share code.
+        for (offset, &op) in code.get(pc..)?.iter().take(17).enumerate() {
+            let safe = |x| match x {
+                Src::Local(i) | Src::Take(i) | Src::Shot(i) => i != shot && i < top,
+                _ => true,
+            };
+            let dst = match op {
+                Instr::Copy(d, x) | Instr::Not(d, x) if safe(x) => d,
+                Instr::Binary(d, _, x, y) if safe(x) && safe(y) => d,
+                Instr::Call {
+                    dest,
+                    function: Src::Shot(i) | Src::Take(i),
+                    args,
+                    tail,
+                    edge: Edge::Ordinary,
+                } if i == shot && args.count == 1 => {
+                    let input = *operands.get(args.first as usize)?;
+                    if !safe(input) {
+                        return None;
+                    }
+                    let call = pc + offset;
+                    // Exit propagation can turn both the copy and the
+                    // following jump into returns (or delimiter exits).
+                    let after = match code.get(call + 1..)? {
+                        _ if dest == width => call + 1,
+                        [Instr::Copy(w, Src::Local(x)), ..] if *w == width && *x == dest => {
+                            call + 2
+                        }
+                        [
+                            Instr::Return(Src::Local(x)),
+                            Instr::Return(Src::Local(w)),
+                            ..,
+                        ]
+                        | [Instr::Leave(Src::Local(x)), Instr::Leave(Src::Local(w)), ..]
+                            if *x == dest && *w == width =>
+                        {
+                            call + 2
+                        }
+                        _ => return None,
+                    };
+                    return Some(Self {
+                        width,
+                        call,
+                        input,
+                        tail,
+                        after,
+                    });
+                }
+                _ => return None,
+            };
+            // No writes below the shot, no escaping alias of the shot.
+            if dst < start || dst > top {
+                return None;
+            }
+            top = dst.checked_add(1)?;
+        }
+        None
+    }
+}

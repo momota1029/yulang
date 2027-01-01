@@ -5,6 +5,7 @@ use super::*;
 mod advance;
 mod guards;
 mod induction;
+mod shallow;
 
 impl Mark {
     fn rebase(mut self, from: Origin, to: Origin) -> Self {
@@ -98,14 +99,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn pop(&mut self) -> Option<Mark> {
         let mark = self.marks.pop()?;
         match mark {
-            Mark::Handler { table, .. } => {
-                for arm in &self.p.handlers[table].arms {
-                    let removed = self.columns[arm.operation].pop();
-                    debug_assert_eq!(removed, Some(self.positions.len() - 1));
-                }
-                let position = self.positions.pop();
-                debug_assert_eq!(position, Some(self.marks.len()));
-            }
+            Mark::Handler { table, .. } => self.remove_last_handler(self.marks.len(), table),
             Mark::Activate(_, n) => self.boundaries -= n,
             Mark::Cross(t, n, _) => {
                 self.boundaries -= n;
@@ -119,6 +113,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             _ => (),
         }
         Some(mark)
+    }
+
+    fn remove_last_handler(&mut self, i: usize, table: usize) {
+        for arm in &self.p.handlers[table].arms {
+            let removed = self.columns[arm.operation].pop();
+            debug_assert_eq!(removed, Some(self.positions.len() - 1));
+        }
+        let position = self.positions.pop();
+        debug_assert_eq!(position, Some(i));
     }
 
     fn scan(&self, key: usize, limit: usize) -> Option<usize> {
@@ -411,6 +414,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             } else {
                 0
             };
+            if !self.debugging
+                && boundaries == 0
+                && interrupted == 0
+                && let Some(reply) = &arm.shallow
+                && self.shallow_reply(i, skip, arm, reply, &payload)?
+            {
+                return Ok(());
+            }
             let fork = plan.filter(|t| t.retained);
             let marks = self.marks[i + 1..]
                 .iter()
@@ -476,7 +487,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // a later request when that arm resumes the computation.
     pub(super) fn forward(&mut self, width: u32, table: usize, key: usize) -> Run<()> {
         let payload = self.read(Src::Local(width))?;
-        let V::Resume(k) = self.read(Src::Local(width + 1))? else {
+        let V::Resume(mut k) = self.read(Src::Local(width + 1))? else {
             return Err(Invalid);
         };
         if k.cost > self.depth - self.used {
@@ -499,12 +510,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         self.calls.extend_from_slice(&k.calls);
         self.regs.truncate(at.base + width as usize);
-        self.regs
-            .extend_from_slice(&k.regs[width as usize - k.skip..]);
+        let dest = u32::try_from(k.skip + k.regs.len() - k.base).map_err(|_| Invalid)?;
+        let offset = width as usize - k.skip;
+        // The failed arm no longer holds k. Transfer only the suffix,
+        // keeping the live installer prefix and any other reader intact.
+        if let Some(packet) = Rc::get_mut(&mut k) {
+            self.regs.extend(packet.regs.drain(offset..));
+        } else {
+            self.regs.extend_from_slice(&k.regs[offset..]);
+        }
         self.used += k.cost;
         self.pc = k.pc;
         self.base += k.base;
-        let dest = u32::try_from(k.skip + k.regs.len() - k.base).map_err(|_| Invalid)?;
         match self.scan(key, limit) {
             Some(i) => self.cut(i, dest, key, payload, k.boundaries),
             None => self.terminal(dest, key, payload, k.boundaries),

@@ -298,6 +298,8 @@ pub struct Report {
     pub consumed: usize,
     pub saved_registers: usize,
     pub resumes: usize,
+    /// Direct one-shot replies that removed the selected shallow handler.
+    pub shallow_resumes: usize,
     pub restored_registers: usize,
     pub reused_lists: usize,
     pub copied_items: usize,
@@ -529,6 +531,8 @@ struct Arm {
     pc: usize,
     keep: bool,
     transfer: Option<u32>,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    shallow: Option<Box<linear::Shallow>>,
 }
 
 #[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]

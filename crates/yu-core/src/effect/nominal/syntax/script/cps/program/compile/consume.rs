@@ -74,7 +74,14 @@ pub(super) fn mark(p: &mut Program) {
                 // CallOperands.snapshot. A partial can itself hold the
                 // only copy of an accumulator. Read the callee first at
                 // execution time, hence last in this backward pass.
-                if !tail && matches!(function, Src::Local(_)) {
+                // A raw shot is already strict. A tail resumption can
+                // keep the arm alive behind a Join, so release that last
+                // reader too. Never take a capture from a shared closure.
+                let shot = matches!(function, Src::Shot(i) if i != 0 && !live.0.contains(&i));
+                if shot || (!tail && matches!(function, Src::Local(_))) {
+                    if let Src::Shot(i) = function {
+                        function = Src::Local(i);
+                    }
                     live.take(&mut function);
                     p.code[pc] = Call {
                         dest,

@@ -107,7 +107,25 @@ impl Program {
             self.code
                 .iter()
                 .enumerate()
-                .map(|(pc, &op)| Block::lower(op, self.code.get(pc + 1)))
+                .map(|(pc, &op)| {
+                    if let Instr::Enter(table, width) = op {
+                        let Some(handler) = self.handlers.get_mut(table) else {
+                            return Block::Invalid;
+                        };
+                        for arm in &mut handler.arms {
+                            if arm.keep && arm.transfer.is_none() {
+                                arm.shallow = linear::Shallow::select(
+                                    &self.code,
+                                    &self.operands,
+                                    arm.pc,
+                                    width,
+                                )
+                                .map(Box::new);
+                            }
+                        }
+                    }
+                    Block::lower(op, self.code.get(pc + 1))
+                })
                 .collect(),
         );
         self

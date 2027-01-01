@@ -168,6 +168,7 @@ impl Compiler<'_> {
                 pc,
                 keep: false,
                 transfer: None,
+                shallow: None,
             }],
         };
         self.top = dst + 1;

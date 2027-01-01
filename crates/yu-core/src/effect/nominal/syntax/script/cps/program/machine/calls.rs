@@ -227,6 +227,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
         let tail = mode.tail;
+        // The raw continuation has exactly one strict argument and
+        // introduces no crossing. A transported call still unwraps below.
+        if args.count == 1
+            && let V::Resume(k) = f
+        {
+            let v = self.consume(args.slice(self.p)[0])?;
+            return self.resume(dest, k, v, 0, tail);
+        }
         // A closed, transparent constructor consumes all its arguments
         // in the caller. Keep the ordinary entry when the caller charges
         // even non-recursive functions against the scalar depth budget.
