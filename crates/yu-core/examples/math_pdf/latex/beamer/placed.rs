@@ -285,6 +285,17 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
     // even if a UTF-8 run crosses a row or a makebox boundary.
     let mut rules = Vec::new();
     for part in parts {
+        if part.kind == "line-break" {
+            // print::newline measures a single LF. Its vertical movement
+            // is already in the row origins. Consume the byte only if it
+            // falls between two measured lines, never inside a text run.
+            let next = lines.partition_point(|line| line.end <= cursor);
+            if next == 0 || lines.get(next)?.start <= cursor {
+                return None;
+            }
+            cursor += 1;
+            continue;
+        }
         if part.kind == "inline-rule" {
             if part.name == "end" {
                 rules.pop()?;
@@ -611,19 +622,20 @@ pub(super) fn write(
         }
     } else if parts.is_empty()
         || parts.iter().any(|p| {
-            !matches!(
-                p.kind,
-                "text"
-                    | "inline-rule"
-                    | "glue"
-                    | "inline"
-                    | "ref"
-                    | "auto-ref"
-                    | "prefix-ref"
-                    | "page"
-                    | "citation"
-                    | "caption"
-            )
+            !(p.kind == "line-break" && p.text.is_empty())
+                && !matches!(
+                    p.kind,
+                    "text"
+                        | "inline-rule"
+                        | "glue"
+                        | "inline"
+                        | "ref"
+                        | "auto-ref"
+                        | "prefix-ref"
+                        | "page"
+                        | "citation"
+                        | "caption"
+                )
         })
     {
         return Ok(false);
@@ -637,7 +649,11 @@ pub(super) fn write(
         vec![vec![]]
     } else if let Some(rows) = wrapped(parts, lines) {
         rows
-    } else if lines.len() == 1 && !parts.iter().any(|p| p.kind == "inline-rule") {
+    } else if lines.len() == 1
+        && !parts
+            .iter()
+            .any(|p| matches!(p.kind, "inline-rule" | "line-break"))
+    {
         vec![
             parts
                 .iter()

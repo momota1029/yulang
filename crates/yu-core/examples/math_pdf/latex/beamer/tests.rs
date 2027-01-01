@@ -176,6 +176,32 @@ fn slide_figures_use_the_measured_row_and_validate_the_filename() {
 }
 
 #[test]
+fn measured_rows_consume_hard_breaks_only_in_the_gap_between_lines() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|春夏\nline-break 1 \n\n|\ntext 1 \n\n|秋冬\nslide-end 1 \n\n|\n"
+    );
+    let lines = [at(23.5, 88.2, 0, 6), at(23.5, 102.8, 7, 13)];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    assert!(tex.contains(r"\yuAt{23.500}{88.200}"), "{tex}");
+    assert!(tex.contains(r"\yuAt{23.500}{102.800}"));
+    for text in ["春夏", "秋冬"] {
+        assert_eq!(tex.matches(text).count(), 1);
+    }
+    let spaced = input.replace("line-break 1 \n\n|", "line-break 1 \n\n|2 pt");
+    let safe = placed(&spaced, &[(FLOW, &lines)]).unwrap();
+    assert!(!safe.contains(r"\yuAt{23.500}"));
+    assert!(safe.contains(r"\\[2pt]"), "{safe}");
+    for bad in [
+        vec![at(23.5, 88.2, 0, 13)],
+        vec![at(23.5, 88.2, 0, 6), at(23.5, 102.8, 6, 13)],
+    ] {
+        let safe = placed(&input, &[(FLOW, &bad)]).unwrap();
+        assert!(!safe.contains(r"\yuAt{23.500}"));
+        assert!(safe.contains(r"\newline"), "{safe}");
+    }
+}
+
+#[test]
 fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\nslide-style 11 \n\n|91 80 4\ntext 1 \n\n|春夏 秋冬\nslide-end 1 \n\n|\n"
