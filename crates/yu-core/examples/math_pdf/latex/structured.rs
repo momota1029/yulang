@@ -549,6 +549,16 @@ impl Structure {
             write!(out, "[{}]", options.join(",")).unwrap();
         }
         out.push_str("{cleveref}\n");
+        // cleveref supplies its language defaults at \begin{document}.
+        // Declare only the separators explicitly chosen by the author.
+        for (key, text) in &names.conjunctions {
+            writeln!(
+                out,
+                r"\newcommand{{\cref{key}conjunction}}{{{}}}",
+                escape(text)?
+            )
+            .unwrap();
+        }
         // Leaving a variant unspecified matters. cleveref will derive it
         // from the other form, grouping its initial token in the process.
         let mut declare = |env: &str, key: &str, synthesize: bool| -> Result<(), String> {
@@ -735,6 +745,25 @@ fn counter_aliases_keep_distinct_labels_and_share_one_section_reset() {
             .count(),
         2
     );
+}
+
+#[test]
+fn cleveref_conjunctions_export_only_literal_overrides() {
+    use super::super::scene::references::names::Names;
+    let mut names = Names::default();
+    names
+        .read("ref-style\tpair= & \tmiddle=，\trange=から")
+        .unwrap();
+    let mut tex = String::new();
+    Structure::default().cleveref(&mut tex, &names).unwrap();
+    assert!(
+        tex.contains(r"\newcommand{\crefpairconjunction}{ \& }"),
+        "{tex}"
+    );
+    assert!(tex.contains(r"\newcommand{\crefmiddleconjunction}{，}"));
+    assert!(tex.contains(r"\newcommand{\crefrangeconjunction}{から}"));
+    assert!(!tex.contains("creflastconjunction"));
+    assert!(!tex.contains("groupconjunction"));
 }
 
 #[test]

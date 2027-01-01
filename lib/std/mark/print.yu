@@ -365,13 +365,23 @@ pub ref_name({plural = "", capital = false}, family: str, name: str) =
     my form = if capital: "\tcapital" else: ""
     my tag = "ref-name "+family+"\t"+name+"\t"+many+form
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" tag}],}
-pub ref_style({linked = false, capitalize = false, full = false, sort = true, compress = true}) =
+// Conjunctions belong to a single counter family. Keep the caller's
+// spaces, including any nonbreaking space before a linked number.
+my ref_conjunction(key: str, value: str) =
+    if value == "": ""
+    else if value.contains("\t") or value.contains("\r") or value.contains("\n"):
+        builtin::abort "invalid reference conjunction"
+    else: "\t"+key+"="+value
+pub ref_style({linked = false, capitalize = false, full = false, sort = true, compress = true,
+    pair = "", middle = "", last = "", range = ""}) =
     my target = if linked: " linked" else: ""
     my capital = if capitalize: " capitalize" else: ""
     my length = if full: " full" else: ""
     my order = if sort: "" else: " unsorted"
     my ranges = if compress: "" else: " uncompressed"
-    my tag = "ref-style"+target+capital+length+order+ranges
+    my joins = ref_conjunction("pair",pair)+ref_conjunction("middle",middle)
+    my ends = ref_conjunction("last",last)+ref_conjunction("range",range)
+    my tag = "ref-style"+target+capital+length+order+ranges+joins+ends
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" tag}],}
 
 // Inline references to author-ordered, manually labelled bibliography entries.

@@ -9,6 +9,7 @@ pub(crate) struct Names {
     pub full: bool,
     pub unsorted: bool,
     pub uncompressed: bool,
+    pub conjunctions: BTreeMap<&'static str, String>,
     pub entries: BTreeMap<String, (String, String)>,
     pub capitals: BTreeMap<String, (String, String)>,
 }
@@ -53,7 +54,10 @@ impl Names {
             forms.insert(key.to_owned(), pair);
             return Ok(());
         }
-        let mut flags = command.split_ascii_whitespace();
+        // A tab separates the style switches from literal conjunctions.
+        // Spaces at either end of the value are part of the document.
+        let mut fields = command.split('\t');
+        let mut flags = fields.next().unwrap_or_default().split_ascii_whitespace();
         if flags.next() != Some("ref-style") {
             return Err("invalid reference settings");
         }
@@ -66,6 +70,22 @@ impl Names {
                 "uncompressed" => self.uncompressed = true,
                 _ => return Err("invalid reference option"),
             }
+        }
+        for field in fields {
+            let (key, value) = field
+                .split_once('=')
+                .ok_or("missing reference conjunction")?;
+            let key = ["pair", "middle", "last", "range"]
+                .into_iter()
+                .find(|&k| k == key)
+                .ok_or("unknown reference conjunction")?;
+            if value.is_empty()
+                || value.chars().any(char::is_control)
+                || self.conjunctions.contains_key(key)
+            {
+                return Err("empty, invalid or duplicate reference conjunction");
+            }
+            self.conjunctions.insert(key, value.into());
         }
         Ok(())
     }
@@ -171,15 +191,21 @@ fn consecutive(left: &str, right: &str) -> bool {
     matches!((split(left), split(right)), (Some((a,n)),Some((b,m))) if a == b && n.checked_add(1) == Some(m))
 }
 
-// English cleveref binds "and" and "to" to the following target.
-// Keep the break before the conjunction, outside the linked number.
-fn conjunction(index: usize, total: usize, groups: bool) -> &'static str {
-    match (index, total) {
-        (0, _) => "",
-        (_, 2) => " and\u{a0}",
-        (i, n) if i + 1 < n => ", ",
-        _ if groups => ", and\u{a0}",
-        _ => " and\u{a0}",
+impl Names {
+    // English cleveref binds "and" and "to" to the following target.
+    // Groups of different families have independent conjunctions.
+    fn conjunction(&self, index: usize, total: usize, groups: bool) -> &str {
+        let (key, default) = match (index, total) {
+            (_, 2) => ("pair", " and\u{a0}"),
+            (i, n) if i + 1 < n => ("middle", ", "),
+            _ if groups => return ", and\u{a0}",
+            _ => ("last", " and\u{a0}"),
+        };
+        if groups {
+            default
+        } else {
+            self.conjunctions.get(key).map_or(default, String::as_str)
+        }
     }
 }
 
@@ -294,11 +320,17 @@ impl Index<'_> {
             let plural = spans.len() > 1 || spans[0].0 != spans[0].1;
             let (name, separate_initial) = self.names.name(g == 0 && op == "Cref", kind, plural);
             if g != 0 {
-                parts.push(Part::new(conjunction(g, count, true).into(), None));
+                parts.push(Part::new(
+                    self.names.conjunction(g, count, true).into(),
+                    None,
+                ));
             }
             for (i, &(first, last)) in spans.iter().enumerate() {
                 if i != 0 {
-                    parts.push(Part::new(conjunction(i, spans.len(), false).into(), None));
+                    parts.push(Part::new(
+                        self.names.conjunction(i, spans.len(), false).into(),
+                        None,
+                    ));
                 }
                 // Without an enclosing division a starred theorem has
                 // only its caption. Never print the internal family.
@@ -312,7 +344,12 @@ impl Index<'_> {
                 append(&mut parts, &numbers[first], prefix, eq, self.names.linked);
                 parts[start].separate_initial = i == 0 && separate_initial;
                 if first != last {
-                    parts.push(Part::new(" to\u{a0}".into(), None));
+                    let range = self
+                        .names
+                        .conjunctions
+                        .get("range")
+                        .map_or(" to\u{a0}", String::as_str);
+                    parts.push(Part::new(range.into(), None));
                     append(
                         &mut parts,
                         &numbers[last],
@@ -353,6 +390,41 @@ fn reference_terms_follow_the_counter_in_both_cases() {
     assert_eq!(names.name(false, "figure", true), ("panels".into(), true));
     names.read("ref-style capitalize").unwrap();
     assert_eq!(names.name(false, "figure", false), ("Panel".into(), false));
+}
+
+#[test]
+fn literal_conjunctions_keep_live_ranges_and_family_boundaries() {
+    let source = concat!(
+        "layout ref-style linked\tpair=および\tmiddle=，\tlast=，および\trange=から\n",
+        "layout ref-name thm\t定理\t定理\n",
+        "paragraph\nanchor texsec-thm a\nheading Theorem 1.1\n",
+        "paragraph\nanchor texsec-thm b\nheading Theorem 1.2\n",
+        "paragraph\nanchor texsec-thm c\nheading Theorem 1.3\n",
+        "paragraph\nanchor texsec-thm d\nheading Theorem 2.1\n",
+        "paragraph\nanchor section s\nheading 4. Title\n",
+    );
+    let index = Index::read(source).unwrap();
+    let render = |keys| {
+        let parts = index.parts("Cref", keys).unwrap();
+        parts.into_iter().map(|p| p.text).collect::<String>()
+    };
+    assert_eq!(render("a,d"), "定理\u{a0}1.1および2.1");
+    assert_eq!(render("a,c,d"), "定理\u{a0}1.1，1.3，および2.1");
+    assert_eq!(render("a,b,c,d"), "定理\u{a0}1.1から1.3および2.1");
+    assert_eq!(
+        render("a,c,s"),
+        "定理\u{a0}1.1および1.3 and\u{a0}section\u{a0}4"
+    );
+    let parts = index.parts("Cref", "b,c,a").unwrap();
+    assert_eq!(parts.iter().filter(|p| p.target.is_some()).count(), 2);
+    assert!(parts.iter().any(|p| p.text == "から" && p.target.is_none()));
+    let mut names = Names::default();
+    names.read("ref-style\tpair= or ").unwrap();
+    assert_eq!(names.conjunction(1, 2, false), " or ");
+    assert_eq!(names.conjunction(2, 3, false), " and\u{a0}");
+    assert!(names.read("ref-style\tpair=again").is_err());
+    assert!(names.read("ref-style\texternal=bad").is_err());
+    assert!(names.read("ref-style\trange=text\nextra").is_err());
 }
 
 #[test]
