@@ -12,6 +12,15 @@ fn a_literal_reaches_an_unlabelled_successor() {
 }
 
 #[test]
+fn an_indexed_input_needs_transfers_even_without_a_family_tag() {
+    let mut g = Graph::default();
+    let input = g.port();
+    assert!(!g.needs_family_edges());
+    g.indexed_inputs.entry(input).or_default();
+    assert!(g.needs_family_edges());
+}
+
+#[test]
 fn stale_slots_are_not_membership_evidence() {
     let mut support = Support::new(vec![0, Id::MAX, 0, 1, 1, 3], 0);
     for (i, key) in [1, 3, 2, 5, 4096, 0].into_iter().enumerate() {
@@ -169,6 +178,10 @@ fn every_three_port_graph_and_assignment_of_seeds_with_rotating_domains_and_read
             } else {
                 expected(input, edge, domains, readers)
             };
+            assert_eq!(
+                g.needs_family_edges(),
+                input.iter().flatten().any(|k| *k != List)
+            );
             let actual = g
                 .resolve_families(edges, vec![1, Id::MAX, 0])
                 .then(|| Observations {

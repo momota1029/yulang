@@ -133,6 +133,11 @@ impl Width {
     // without an index read. Do not turn a sibling's shape into a demand.
     // Propagate all witnesses in one pass over product value edges.
     fn require_tuple_elements(&self, g: &mut Graph) {
+        // Only a path from a provided tuple can add a read. In its
+        // absence even nested list demands have no witness to meet.
+        if g.provided.is_empty() {
+            return;
+        }
         let tuple = |id: Id| {
             g.products
                 .get(&id)
@@ -346,23 +351,25 @@ impl Width {
         // Products.guaranteed. An input only guarantees the fields of
         // its public contract, even if another branch provides more.
         let mut inputs = PortSet::default();
-        g.mark_interface(g.members.iter().copied(), |id, pos| {
-            if !pos && let Some(fields) = g.products.get(&id) {
-                if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
-                    inputs.insert(id);
+        if !g.products.is_empty() {
+            g.mark_interface(g.members.iter().copied(), |id, pos| {
+                if !pos && let Some(fields) = g.products.get(&id) {
+                    if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
+                        inputs.insert(id);
+                    }
+                    let required = g.required.get(&id);
+                    if required.is_some_and(|r| r.shares_layout(fields)) {
+                        return;
+                    }
+                    self.absent.extend(
+                        fields
+                            .keys()
+                            .filter(|k| !required.is_some_and(|r| r.contains(k)))
+                            .map(|k| (id, k.clone())),
+                    );
                 }
-                let required = g.required.get(&id);
-                if required.is_some_and(|r| r.shares_layout(fields)) {
-                    return;
-                }
-                self.absent.extend(
-                    fields
-                        .keys()
-                        .filter(|k| !required.is_some_and(|r| r.contains(k)))
-                        .map(|k| (id, k.clone())),
-                );
-            }
-        });
+            });
+        }
 
         if !g.spreads.is_empty() {
             self.mark_open(g, &inputs);

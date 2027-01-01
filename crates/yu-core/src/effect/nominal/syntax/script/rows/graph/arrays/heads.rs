@@ -242,6 +242,12 @@ impl Support {
 }
 
 impl Graph {
+    // Shape expansion can add unlabelled list sites, but cannot add
+    // a container tag or an indexed input. Decide after classifying +.
+    pub(in super::super) fn needs_family_edges(&self) -> bool {
+        !self.indexed_inputs.is_empty() || self.containers.values().any(|k| *k != Container::List)
+    }
+
     pub(in super::super) fn resolve_families(
         &mut self,
         edges: Vec<(Id, Id)>,

@@ -1997,7 +1997,7 @@ impl Graph {
             self.before.prepare(self.ports.len());
         }
         let mut centers = lists::Centers::default();
-        let mut sequence_edges = Vec::new();
+        let mut sequence_edges = self.needs_family_edges().then(Vec::new);
         let mut enum_sources = PortMap::<smallvec::SmallVec<[Id; 2]>>::default();
         let mut reference_payloads = PortSet::default();
         while let Some((s, t)) = self.pending.pop_front() {
@@ -2036,7 +2036,9 @@ impl Graph {
                     self.forward(a.latent, b.latent);
                 }
                 Shape::List(element) => {
-                    sequence_edges.push((s, t));
+                    if let Some(edges) = &mut sequence_edges {
+                        edges.push((s, t));
+                    }
                     centers.align(self, s, t, element, &mut expanded)?;
                 }
                 Shape::Variant((head, item)) => {
@@ -2101,7 +2103,10 @@ impl Graph {
         } else {
             (incoming.into_scratch(), None)
         };
-        if !self.resolve_families(sequence_edges, scratch) {
+        debug_assert_eq!(sequence_edges.is_some(), self.needs_family_edges());
+        if let Some(edges) = sequence_edges
+            && !self.resolve_families(edges, scratch)
+        {
             return Some(false);
         }
         // An input is forced to be an enum only by a demand downstream.
