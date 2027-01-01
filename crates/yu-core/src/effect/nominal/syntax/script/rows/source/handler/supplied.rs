@@ -39,6 +39,7 @@ impl Attempt {
         }
         let mut methods = SmallVec::<[_; 4]>::new();
         let mut support = None;
+        let mut open = false;
         for dot in dots {
             let name = dot.read_name(g, schedule)?;
             let head = if let Some(head) = g.collection(dot.value) {
@@ -60,6 +61,7 @@ impl Attempt {
                 support.as_ref()?.collection(dot.value)?
             };
             let method = choose(d, head, name, &dot.node)?;
+            open |= head == Collection::Open;
             methods.push((head, method));
         }
         // An ordinary companion is applied immediately. Fold waits until
@@ -77,7 +79,9 @@ impl Attempt {
         self.tried = true;
         #[cfg(test)]
         let mut original = g.clone();
-        if trial.can_consume(d, schedule) {
+        // A sibling can supply an open receiver (e.g. chained folds).
+        // Keep the input in that case so a changed head costs no recollection.
+        if (!open || methods.len() == 1) && trial.can_consume(d, schedule) {
             #[cfg(test)]
             tests::CONSUMED.update(|n| n + 1);
             if apply(g, dots, &methods).is_none() {

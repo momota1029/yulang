@@ -124,3 +124,13 @@ fn a_missing_sibling_field_prevents_consumption() {
     assert_eq!(CONSUMED.take(), 0);
     assert_eq!(RESTARTED.take(), 0);
 }
+
+#[test]
+fn a_sibling_can_supply_a_previously_open_receiver_without_recollection() {
+    RESTARTED.take();
+    assert!(compare(
+        r#"pub both n = ((0..<n).fold [1] (\s x -> s)).fold 0 (\s x -> s+x)
+say: both 2"#
+    ));
+    assert_eq!(RESTARTED.take(), 0);
+}
