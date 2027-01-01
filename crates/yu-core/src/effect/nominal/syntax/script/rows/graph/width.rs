@@ -204,16 +204,23 @@ impl Width {
     }
 
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
-        if self.before.is_empty() && g.defaults.is_empty() {
+        // A projected demand used to contribute an edge to before.
+        // Even when it was the only product edge, retain its full width.
+        if self.before.is_empty() && g.defaults.is_empty() && !g.has_projected_demands() {
             return true;
         }
         self.require_tuple_elements(g);
         // An index projection requires the complete tuple. Its arity
         // may only become known through a recursive call. Keep it for
-        // the projection probe; the final solve gets an ordinary demand
-        // with the selected output connected by the dot resolver.
-        for id in std::mem::take(&mut g.tuple_reads) {
-            if let Some(items) = g.products.get(&id)
+        // the projection probe and for terminal projections which have
+        // already connected the selected outputs.
+        // Requirements are sets. The width and keys at this point are
+        // fixed for the wave. Install each receiver's keys on first use.
+        let reads = std::mem::take(&mut g.tuple_reads);
+        let mut seen = PortSet::default();
+        for &id in &reads {
+            if (reads.len() == 1 || seen.insert(id))
+                && let Some(items) = g.products.get(&id)
                 && product::tuple(items)
             {
                 g.required

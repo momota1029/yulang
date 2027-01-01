@@ -14,11 +14,7 @@ pub(in super::super) struct Key {
 
 impl Graph {
     pub(in super::super) fn join_key(&self, port: Id) -> Key {
-        let logical = if self.has_direct() {
-            self.logical_id(port)
-        } else {
-            port
-        };
+        let logical = self.logical_id(port);
         Key { port, logical }
     }
 }

@@ -8,6 +8,7 @@ mod receivers;
 mod roles;
 mod supplied;
 mod tagged;
+mod tuple_projection;
 
 enum Values {
     Catch,
@@ -1668,6 +1669,15 @@ pub(super) fn solve_body(
                 }
                 return None;
             }
+        }
+        if dots.len() > 1
+            && reads.is_empty()
+            && positions.is_empty()
+            && g.pending_infix.is_empty()
+            && tuple_projection::finish(g, &solved, &dots, schedule).is_some()
+        {
+            finished = true;
+            break;
         }
         let mut facts = solved.receiver_facts();
         let wave = receivers::Wave::new(

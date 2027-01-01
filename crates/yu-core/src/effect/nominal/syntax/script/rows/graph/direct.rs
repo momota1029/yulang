@@ -87,6 +87,8 @@ impl CallTarget {
 pub(super) struct Direct {
     // Number of real ports at the point of each omitted declaration.
     pub(super) stages: ports::Ports<(Id, Stage)>,
+    // A terminal wave omits one contiguous block of private tuple demands.
+    projection: (Id, usize),
 }
 
 impl Graph {
@@ -105,11 +107,26 @@ impl Graph {
     }
 
     pub(super) fn logical_id(&self, port: Id) -> Id {
+        let (start, count) = self.direct.projection;
         port + self.direct.stages.partition_point(|&(i, _)| i <= port)
+            + if port >= start { count } else { 0 }
+    }
+
+    pub(super) fn has_projected_demands(&self) -> bool {
+        self.direct.projection.1 != 0
+    }
+
+    pub(in super::super) fn reserve_projection_gap(&mut self, count: usize) {
+        debug_assert_eq!(self.direct.projection.1, 0);
+        self.direct.projection = (self.ports.len(), count);
     }
 
     pub(super) fn structural_budget(&self) -> usize {
-        let n = self.ports.len().saturating_add(self.direct.stages.len());
+        let n = self
+            .ports
+            .len()
+            .saturating_add(self.direct.stages.len())
+            .saturating_add(self.direct.projection.1);
         TREE_LIMIT.saturating_add(n.saturating_mul(4))
     }
 
