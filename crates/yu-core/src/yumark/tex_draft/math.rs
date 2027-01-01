@@ -7,6 +7,78 @@ pub(super) struct Delimited<'a> {
     pub kind: &'static str,
 }
 
+#[test]
+fn wide_aligned_displays_keep_one_unnumbered_group() {
+    let tex = r"\newcommand{\A}{a}
+\begin{document}
+\[
+  \begin{aligned}
+  x&=\A&&b\\
+  y&=c&z&=d
+  \end{aligned}
+\]
+\[\begin{aligned}a&=1\\b&=2\end{aligned}\]
+\begin{align*}
+a&=1&b&=2\\c&=3&d&=4
+\end{align*}
+\begin{equation}\label{eq:last}p=q\end{equation}
+\end{document}";
+    let result = super::render(tex, None, true).unwrap();
+    let yu = result["source"].as_str().unwrap();
+    let formulas = result["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 4, "{yu}");
+    let body = |i: usize| {
+        let f = &formulas[i];
+        &yu[f["yu_start"].as_u64().unwrap() as usize..f["yu_end"].as_u64().unwrap() as usize]
+    };
+    assert!(
+        body(0).starts_with("$$:\n") && !body(0).contains(r"\numbered"),
+        "{yu}"
+    );
+    assert_eq!(body(0).matches('&').count(), 6, "{yu}");
+    let site = &formulas[0]["uses"][0];
+    let start = site["start"].as_u64().unwrap() as usize;
+    let end = site["end"].as_u64().unwrap() as usize;
+    assert_eq!(&tex[start..end], r"\A");
+    assert_eq!(body(1), "$$ aligned(a & =1; b & =2) $$");
+    assert!(body(2).starts_with("$$\n"), "{yu}");
+    assert!(body(3).starts_with("$$:eq_last\n"), "{yu}");
+}
+
+#[test]
+fn wide_aligned_displays_keep_single_rows_and_trailing_cells() {
+    let tex = r"\begin{document}
+\[\begin{aligned}x&=a&&b\end{aligned}\]
+\[\begin{aligned}x&=a&y&\\z&=b&w&=c\\\end{aligned}\]
+\begin{equation}\begin{aligned}p&=1&q&\end{aligned}\end{equation}
+\begin{equation}\label{eq:test}\begin{aligned}r&=1&s&=2\end{aligned}\end{equation}
+\end{document}";
+    let result = super::render(tex, None, true).unwrap();
+    let yu = result["source"].as_str().unwrap();
+    assert_eq!(yu.matches("$$:\n").count(), 3, "{yu}");
+    assert_eq!(yu.matches("$$:eq_test\n").count(), 1, "{yu}");
+    assert_eq!(yu.matches(" &").count(), 15, "{yu}");
+    assert_eq!(yu.matches("\\\n").count(), 1, "{yu}");
+    assert_eq!(yu.matches(r"\numbered").count(), 1, "{yu}");
+}
+
+#[test]
+fn wide_aligned_displays_reject_empty_rows_and_missing_ends() {
+    for body in [
+        r"\begin{aligned}&&&\end{aligned}",
+        r"\begin{aligned}x&=a&&b\\&&&\end{aligned}",
+        r"\begin{aligned}x&=a&&b\end{array}",
+        r"\begin{aligned}x&=a&&b",
+    ] {
+        let tex = format!(r"\[{body}\]");
+        let result = super::render(&tex, None, true).unwrap();
+        assert!(
+            result["map"]["math"]["formulas"][0]["reason"].is_string(),
+            "{body}"
+        );
+    }
+}
+
 // Only recognize literal delimiters, skipping escaped symbols and comments.
 pub(super) fn delimited(s: &str) -> Option<Delimited<'_>> {
     let (open, close, kind) = [
@@ -69,7 +141,7 @@ impl Renderer<'_> {
         let (uses, reason) = match result {
             Ok(body) => {
                 let multiline = matches!(f.kind, "equation" | "subequations")
-                    || display && body.text.contains('\n');
+                    || display && (body.grouped_alignment || body.text.contains('\n'));
                 let suffix = match f.kind {
                     "subequations" => {
                         out.push_str("$$:");
@@ -80,9 +152,9 @@ impl Renderer<'_> {
                     "equation" => {
                         out.push_str("$$");
                         out.push_str(id);
-                        // A multiline aligned body still owns a single
-                        // equation counter. No synthetic label is needed.
-                        if id.is_empty() && body.text.contains("\\\n") {
+                        // Even one aligned row with several pairs belongs
+                        // to the enclosing equation's single counter.
+                        if id.is_empty() && (body.grouped_alignment || body.text.contains("\\\n")) {
                             out.push(':');
                         }
                         out.push_str("\n    ");
@@ -93,7 +165,13 @@ impl Renderer<'_> {
                         }
                     }
                     "display" if multiline => {
-                        out.push_str("$$\n    ");
+                        // Even without a label, aligned belongs to a single
+                        // equation. A bare multi-row display exports as align*.
+                        out.push_str(if body.grouped_alignment {
+                            "$$:\n    "
+                        } else {
+                            "$$\n    "
+                        });
                         "\n$$"
                     }
                     "display" => {

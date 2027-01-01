@@ -264,7 +264,14 @@ impl Renderer<'_> {
                     self.review.insert("unresolved label");
                     f.inner = body;
                 }
-                let result = if nested && self.presentation {
+                let aligned =
+                    f.kind == "display" && f.inner.trim_start().starts_with(r"\begin{aligned}");
+                if aligned {
+                    // Keep the subslice itself so macro usage offsets still
+                    // refer to the input after trimming display whitespace.
+                    f.inner = f.inner.trim();
+                }
+                let result = if aligned || nested && self.presentation {
                     self.catalog.equation(f.inner, &self.labels)
                 } else {
                     self.catalog.translate(f.inner, &self.labels)

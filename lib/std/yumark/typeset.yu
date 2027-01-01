@@ -5177,6 +5177,18 @@ my write_fields(raw: box, row: list aligned, columns: list int, separation:int, 
 
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
+// aligned has a trailing \tabskip after each right field. At the
+// first explicit row break \math@cr@@@aligned supplies a cancelling
+// kern. It occupies a separate column only if that row already has
+// the whole set of pairs. The final \crcr supplies no such kern.
+my trailing_alignsep(lines: list equation_row, columns:int) =
+    my complete(row: equation_row) = 2*((builtin::length (row.plain.split rhs)) - 1) == columns
+    if builtin::length lines > 1 and complete lines[0]: false
+    else:
+        my $last = false
+        for row in lines:
+            if complete row: &last = true
+        $last
 my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, automatic: bool, parent: str, spacing: math_spacing, sites: list str) =
     my $measured: list (box, list aligned) = []
     for row in lines:
@@ -5189,8 +5201,12 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     // In jsclasses only a top-level multi-pair align shares the
     // available display width. Leave aligned, split and slides boxed.
     my js = flow and f.tex and f.alphabet == "" and f.article_pitch == 0 and not grouped and spacing.lead == 0 and builtin::length sites > 0
-    my separation = if outer or js: physical f 10000 else: 2000
-    my (columns,width) = equation_columns items separation
+    // amsmath sets \alignsep@ to \minalignsep (10pt) inside aligned.
+    // Unlike align, these pairs never stretch to fill the display.
+    my separation = if outer or js or (grouped and f.tex): physical f 10000 else: 2000
+    my (columns,natural) = equation_columns items separation
+    my count = builtin::length columns
+    my width = if grouped and f.tex and count > 2 and trailing_alignsep lines count: natural + separation else: natural
     my spread = (outer or js) and builtin::length columns > 2
     if flow and not grouped and spacing.lead > 0:
         print_job::line: "slide-align " + spacing.slide_jot.show

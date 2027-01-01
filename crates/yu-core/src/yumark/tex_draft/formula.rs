@@ -18,6 +18,7 @@ pub(super) struct Translation {
     pub ams: std::collections::BTreeSet<&'static str>,
     pub highlight: bool,
     pub normalized_size: bool,
+    pub grouped_alignment: bool,
     pub needs_single_token: bool,
 }
 

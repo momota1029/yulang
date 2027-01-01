@@ -29,19 +29,37 @@ pub(in super::super) fn aligned(
         parameter: false,
         labels,
         lookup,
-        out: Translation::default(),
+        out: Translation {
+            grouped_alignment: env == "aligned",
+            ..Translation::default()
+        },
     };
     loop {
         p.space();
         if p.rest().starts_with(['[', '*']) {
             return Err("unsupported aligned row option".into());
         }
+        let start = p.out.text.len();
         p.row(End::Aligned, 0)?;
+        // A missing cell is valid. A row of tabs alone has no math
+        // and would fail only when exporting the generated manuscript.
+        if p.out.text[start..]
+            .chars()
+            .all(|c| c == '&' || c.is_whitespace())
+        {
+            return Err("empty equation row".into());
+        }
         if p.rest().is_empty() {
             return Ok(p.out);
         }
         if !p.consume(r"\\") {
             return Err("missing end of aligned".into());
+        }
+        if p.out.grouped_alignment {
+            p.space();
+            if p.rest().is_empty() {
+                return Ok(p.out);
+            }
         }
         p.emit(" \\\n");
     }
@@ -386,7 +404,12 @@ impl Formula<'_, '_> {
 
     pub(super) fn alignment_point(&mut self, start: usize) -> Result<(), String> {
         self.space();
-        if self.rest().is_empty() || self.rest().starts_with('&') || self.rest().starts_with(r"\\")
+        // Keep empty cells between pairs and at the end of an aligned
+        // row. The containing group validates the whole row separately.
+        if !self.out.grouped_alignment
+            && (self.rest().is_empty()
+                || self.rest().starts_with('&')
+                || self.rest().starts_with(r"\\"))
         {
             return Err(UNSUPPORTED.into());
         }

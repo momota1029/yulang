@@ -3875,6 +3875,17 @@ C &= D, & E &= F \label{y}
 
 従う。""")
         compare_math_anchors(root, tool, yu, tex, list("ABCDEF"), .25)
+        # In a boxed aligned the gutter is fixed at 10pt, independent
+        # of the available line width and of the class magnification.
+        boxed = tex.replace(r"\begin{align}", r"\[\begin{aligned}").replace(
+            r"\end{align}", r"\end{aligned}\]").replace(r"\label{x}", "").replace(r"\label{y}", "")
+        draft = yu[:yu.index(r"\align:")] + r"""$$:
+    A & =B \
+    C & =D, & E & =F
+$$
+
+従う。"""
+        compare_math_anchors(root, tool, draft, boxed, list("ABCDEF"), .25)
 
 
 def check_js_script_text(root, tool):

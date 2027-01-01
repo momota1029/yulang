@@ -3059,6 +3059,14 @@ x &= WIDE, & y &= RHS, \label{wide}\\
 u &= w, & z &= v. \label{last}
 \end{align}
 A long row can displace the number.
+
+The next two pairs stay together.
+\[
+ \begin{aligned}
+  P(x)&=x^2&&\text{for }x>0\\
+  Q(x)&=-x&&\text{for }x<0
+ \end{aligned}
+\]
 \end{document}
 """
     yu = r"""use std::mark::format::*
@@ -3114,6 +3122,13 @@ The separation still has a lower bound.
     $$
 
 A long row can displace the number.
+
+The next two pairs stay together.
+
+$$:
+    P(x) &=x^2 & &"for "x>0 \
+    Q(x) &=-x & &"for "x<0
+$$
 """.replace("SIZE", str(size))
     if size == 12:
         tex = tex.replace("12pt]", "12pt,reqno]")
@@ -3125,8 +3140,8 @@ A long row can displace the number.
         value = "+".join(["1"] * n)
         tex = tex.replace(key, value)
         yu = yu.replace(key, value)
-    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 263)
-    for env in (r"\begin{align*}", r"\begin{align}"):
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 300)
+    for env in (r"\begin{align*}", r"\begin{align}", r"\begin{aligned}"):
         if env not in source:
             raise ValueError(f"missing {env}")
 
