@@ -1,0 +1,32 @@
+# Total Lost Samples: 0
+#
+# Samples: 4K of event 'task-clock:u'
+# Event count (approx.): 2696279432
+#
+# Overhead  Symbol
+# ........  ..................................................................................................................................................................................
+#
+     6.96%  [.] _mi_page_malloc_zero
+     1.96%  [.] mi_free
+     1.63%  [.] __memmove_avx_unaligned_erms
+     1.36%  [.] <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+     1.24%  [.] mi_theap_malloc_aligned
+     1.21%  [.] rowan::cursor::free
+     1.19%  [.] <yu_core::effect::nominal::syntax::script::Driver>::apply
+     1.07%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::expand_shapes
+     0.84%  [.] yu_core::effect::nominal::syntax::surface::sparse::visit_written_sites::<<yu_core::effect::nominal::syntax::script::Driver>::check_written_sites::{closure#0}>
+     0.78%  [.] yu_core::effect::nominal::syntax::surface::project_tree::<false>
+     0.74%  [.] <yu_core::effect::nominal::syntax::modules::Link>::collect
+     0.74%  [.] __memcmp_avx2_movbe
+     0.70%  [.] <yu_core::effect::nominal::syntax::script::bindings::dependencies::walk::Walk>::next
+     0.68%  [.] <rowan::cursor::SyntaxNode>::next_sibling
+     0.68%  [.] yu_core::effect::nominal::syntax::script::rows::source::solve_component
+     0.66%  [.] <rowan::cursor::SyntaxNode>::first_child
+     0.64%  [.] <yu_core::effect::nominal::syntax::modules::At>::lookup
+     0.62%  [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+     0.62%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph as core::clone::Clone>::clone
+     0.60%  [.] <yu_core::effect::nominal::syntax::script::Driver>::emit_expression
+     0.60%  [.] mi_theap_umalloc
+     0.58%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::resolve_operators
+     0.58%  [.] <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::acyclic
+     0.56%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::envelope::Envelope>::build
