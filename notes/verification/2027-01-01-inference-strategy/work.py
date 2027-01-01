@@ -1,0 +1,44 @@
+"""Measure closures and calls in a disposable archive, with test replay disabled."""
+from pathlib import Path
+import runpy
+import sys
+
+tree = Path(sys.argv[1])
+base = runpy.run_path("notes/verification/2026-12-31-main-inference/work.py")
+
+
+def measure(script, insert, step):
+    wave.write_text(wave.read_text().replace(old, new))
+    rows = script / "rows"
+    graph = rows / "graph"
+    insert(rows / "graph.rs", "pub fn port(&mut self) -> Id {", step("ports"))
+    insert(script / "rows.rs", "let exposure = self.projection_witness(site);",
+           step("open", "direct"))
+    insert(rows / "opening_program.rs", "let mut stack = SmallVec::<[Id; 8]>::new();",
+           step("interpreter", "self.code.len()"))
+    insert(graph / "upper.rs", "while let Some(i) = work.pop() {",
+           step("ordered", "self.before[i].len()"))
+    insert(graph / "upper.rs", "self.ports[j].upper = merged;", step("write"))
+    if (rows / "matched.rs").exists():
+        insert(rows / "matched.rs", "pub(super) fn read(scheme: &Scheme) -> Option<Self> {",
+               step("consider"))
+        insert(rows / "matched.rs", "Some(Self {", step("definition", "inputs.len()"), True)
+        insert(rows / "matched.rs", "pub(super) fn link(&self, g: &mut Graph, frame: Frame<'_>) -> CallTarget {",
+               step("span", "self.inputs.len()") + step("span_links", "self.sources.len()"))
+        insert(rows / "matched.rs", "let mut entries = SmallVec::<[(Id, Id); 4]>::new();",
+               step("matched", "self.inputs.len()") + step("links", "self.sources.len()"))
+        insert(graph / "frontier.rs", "let mut raw = false;", step("queries", "self.ports.len()"))
+        insert(graph / "frontier.rs", "if raw {", step("raw"))
+        insert(graph / "frontier.rs", "while let Some(i) = pending.take() {",
+               step("set", "self.before[i].len()"))
+        insert(graph / "frontier.rs", "self.ports[j].upper = merged;", step("set_write"))
+
+
+if any((p / ".git").exists() for p in (tree.resolve(), *tree.resolve().parents)):
+    raise RuntimeError("use a disposable archive")
+wave = tree / "crates/yu-core/src/effect/nominal/syntax/script/rows/graph/lists/elements.rs"
+old = "!products && !self.ports.iter().any(|p| p.lower != Bound::NEVER)"
+new = "!products && !self.positive_ports().any(|(_, p)| p.lower != Bound::NEVER)"
+assert wave.read_text().count(new) == 1
+wave.write_text(wave.read_text().replace(new, old))
+base["prepare"](tree, measure)
