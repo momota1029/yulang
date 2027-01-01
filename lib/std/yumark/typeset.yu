@@ -3185,6 +3185,7 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
             // An explicit text space has no height. It cannot enlarge
             // the enclosing delimiters or freeze the surrounding list.
             if inline and (w == "mtext> " or w == "/mtext>"): next
+            if inline and close == "mo stretchy='false'>}" and w == "mspace width='0.166667em'/>": next
             if inline and w.starts_with "mo class='dots'>": next
             // Inline named limits set ordinary side scripts. In
             // {sup_{T_M} |g(T)-f(T)|, 1} the entire T_M stays in the
@@ -3229,6 +3230,10 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
+            // Sums and integrals in a fixed set use side scripts in
+            // text style. They cannot enlarge the braces, and the
+            // other operators still participate in justification.
+            if inline and close == "mo stretchy='false'>}" and (atom == "limits" or integral_count text > 0): next
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
             if not script and (atom == "bin" or (inline and atom == "rel")): &flatten = true
     ($right,$moves)

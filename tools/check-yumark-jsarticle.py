@@ -517,6 +517,28 @@ def check_binary_operator_spacing(root, tool):
     compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", ["Z"] * len(examples), .05)
 
 
+def check_fixed_set_operators(root, tool):
+    # A fixed brace must not freeze the glue around +, : or < simply
+    # because a sum has a subscript or an integral contains thin space.
+    for width in (58, 70):
+        yu, tex = inline_article(width)
+        yu += ("\n\\noindent()\n\nHere is $ A=fixed(brace.l x+sum_(i=1)^n z_i:x<X brace.r) $"
+               " and more words after the set.\n")
+        tex += (r"\noindent Here is $A=\{x+\sum_{i=1}^n z_i:x<X\}$"
+                r" and more words after the set.\end{document}")
+        compare_math_anchors(root, tool, yu, tex, ["A", "+", "X"], .08)
+    for width in (65, 70, 80):
+        yu, tex = inline_article(width)
+        # At 70mm TeX chooses an overfull first line ending at \le.
+        if width == 70:
+            yu = yu.replace("article(", 'article(overfull="tex", ')
+        yu += ('\n\\noindent()\n\nHere is $ A=fixed(brace.l u in C(X):integral u thin d x=0,'
+               '" "u(X)<=1 brace.r) $ and more words after the set.\n')
+        tex += (r"\noindent Here is $A=\{u\in C(X):\int u\,d x=0,\text{ }u(X)\le1\}$"
+                r" and more words after the set.\end{document}")
+        compare_math_anchors(root, tool, yu, tex, ["A", "X", "x", "X"], .08)
+
+
 def check_inline_set_macros(root, tool):
     # A quoted variable inside a set must leave the same breakpoints
     # as the written-out atom, including after a set-builder colon.
@@ -4261,6 +4283,8 @@ def main():
         check_article_proof_label(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_binary_operator_spacing(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_fixed_set_operators(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_set_macros(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
