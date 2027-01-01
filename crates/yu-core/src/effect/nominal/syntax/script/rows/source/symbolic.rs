@@ -190,14 +190,14 @@ pub(super) fn direct(
     schedule: &mut Schedule,
     g: &mut Graph,
 ) -> Option<Scheme> {
+    let arity = f.params.len() + usize::from(f.receiver.is_some());
     if f.body.kind() != K::OperatorChain
         || f.scheme.is_some()
         || f.result.is_some()
         || f.recursive.get()
-        || f.receiver.is_some()
         || f.local_loop.is_some()
         || !f.clauses.is_empty()
-        || !(1..128).contains(&f.params.len())
+        || !(1..128).contains(&arity)
         || d.selections.is_some()
         || g.has_casts()
         || !candidate(&f.body)
@@ -209,7 +209,21 @@ pub(super) fn direct(
         return None;
     }
     let mut params = LexicalPorts::new();
-    for (i, p) in f.params.iter().enumerate() {
+    // An unconditional universal method binds an unconstrained first
+    // argument. Nominal receivers and inherited premises require the
+    // ordinary header and its dictionary evidence.
+    if let Some(r) = &f.receiver {
+        if !r.owner.is_empty()
+            || !r.inherited.is_empty()
+            || d.attached.layouts.contains_key(&r.owner)
+            || r.name == "_"
+        {
+            return None;
+        }
+        params.insert(&r.name, 0);
+    }
+    for p in &f.params {
+        let i = params.len();
         let name = p.plain_binder()?;
         if name == "_" || params.insert(name, i).is_some() {
             return None;
@@ -632,6 +646,37 @@ mod tests {
         )
         .unwrap();
         assert!(CLOSED.get() > 0);
+    }
+
+    #[test]
+    fn universal_receiver_and_reordered_arguments_keep_their_own_demands() {
+        let lib = Prelude::standard().unwrap();
+        let defs = "our choose b x y = if b: x else: y
+pub role Test 's:
+    pub s.pick x b = choose b s x
+    pub s.same = s
+impl Test 's";
+        let source =
+            format!("{defs}\nsay: (2).pick 3 true\nsay: \"abc\".pick \"def\" false\nsay: (4).same");
+        let run = || {
+            let mut out = Vec::new();
+            lib.compile_script(source.clone().into())
+                .unwrap()
+                .run(&mut out, 65536)
+                .unwrap();
+            out
+        };
+        DIRECT.set(0);
+        let actual = run();
+        assert!(DIRECT.get() >= 3, "{}", DIRECT.get());
+        assert_eq!(actual, b"2\ndef\n4\n");
+        OFF.set(true);
+        assert_eq!(actual, run());
+        let bad = format!("{defs}\nsay: (2).pick 3 4");
+        let error = || lib.check_at(bad.clone().into(), None, true).unwrap_err();
+        let expected = error();
+        OFF.set(false);
+        assert_eq!(format!("{:?}", error()), format!("{expected:?}"));
     }
 
     #[test]
