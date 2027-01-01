@@ -1722,7 +1722,7 @@ pub(in super::super) fn layout(
         // The Unicode break after '/' is absent in TeX prose. In a
         // compound such as right/left, TeX inserts no discretionary
         // there. Keep explicit breaks and the path rules for mono runs.
-        if p.article_ink
+        if (p.article_ink || article_prose && p.composition.js_text)
             && !piece.hard
             && piece.end == piece.visible
             && visible > 0

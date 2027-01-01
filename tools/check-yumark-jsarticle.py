@@ -4377,6 +4377,19 @@ BODY
     check_export_rows(root, original)
 
 
+def check_js_slash_breaks(root, tool):
+    # The whole compound fits at one width. With one more ideograph
+    # the entire word moves to the next line, never just the suffix.
+    word = "Right/Left"
+    body = "\n\n".join("甲" * n + word + "を使う。" for n in (38, 39))
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + body + r"\end{document}"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + body + "\n"
+    original, _, _ = typeset(root, tool, yu, tex)
+    if [s.lstrip("甲") for _, _, s in original] != [word, "を使う。", "", word + "を使う。"]:
+        raise ValueError(original)
+    check_export_rows(root, original)
+
+
 def check_js_section_break(root, tool):
     # Literal § occupies a full Japanese cell. Only its xkanjiskip
     # before the number is breakable. The Latin \S stays with 2.1.
@@ -4983,6 +4996,7 @@ def main():
         check_js_text_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_dash_breaks(Path(folder), str(Path(tool).resolve()))
+        check_js_slash_breaks(Path(folder), str(Path(tool).resolve()))
         check_js_section_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))
