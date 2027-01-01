@@ -1577,9 +1577,8 @@ impl Graph {
     }
 
     fn solve_constraints(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
-        // A family may transfer a list from a producer to an as yet
-        // unshaped receiver. Only in this case can new value edges
-        // require another structural closure.
+        // FamilyChannels.snapshot_exact. Only a possible value link
+        // can require structural replay. Row routing still runs.
         let original = self.family_shapes().then(|| self.snapshot());
         if !self.prepare_shapes(prefix)? {
             return Some(false);
