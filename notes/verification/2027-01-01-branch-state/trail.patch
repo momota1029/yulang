@@ -1,0 +1,550 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+index 9d9fa18cae..964055b2a8 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -9,0 +10,2 @@ mod bound_support;
++mod branch;
++use branch::Writes;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/branch.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/branch.rs
+new file mode 100644
+index 0000000000..dd33706d21
+--- /dev/null
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/branch.rs
+@@ -0,0 +1,190 @@
++//! ValueCheckpoint.Trail.restore and nested. The aligned graph stays in
++//! place. One branch owns the writes made after the structural cut.
++use super::*;
++use smallvec::SmallVec;
++
++// Permanent solves use (). No journal pointer or mode bit on Graph.
++pub(super) trait Writes {
++    fn cap(&mut self, i: Id, old: Option<Bound>);
++    fn output(&mut self, g: &Graph, i: Id);
++
++    #[inline]
++    fn demand(&mut self, g: &mut Graph, i: Id, b: Bound) {
++        let old = g.ports[i].upper;
++        g.require(i, b);
++        if g.ports[i].upper != old {
++            self.cap(i, old);
++        }
++    }
++
++    #[inline]
++    fn request(&mut self, g: &mut Graph, i: Id, out: Id, op: Arithmetic) {
++        if op == Arithmetic::Div && !g.ports[out].dividing() {
++            self.output(g, out);
++        }
++        g.request(i, out, op);
++    }
++}
++
++impl Writes for () {
++    #[inline]
++    fn cap(&mut self, _: Id, _: Option<Bound>) {}
++    #[inline]
++    fn output(&mut self, _: &Graph, _: Id) {}
++}
++
++#[derive(Default)]
++pub(super) struct Branch {
++    pub(super) caps: Caps,
++    outputs: SmallVec<[(Id, Bound, bool, usize); 2]>,
++}
++
++impl Writes for Branch {
++    fn cap(&mut self, i: Id, old: Option<Bound>) {
++        self.caps.0.push((i, old));
++    }
++
++    fn output(&mut self, g: &Graph, i: Id) {
++        let p = &g.ports[i];
++        self.outputs
++            .push((i, p.lower, p.dividing(), g.before[i].len()));
++    }
++}
++
++impl Branch {
++    // During operator resolution only output floors, division flags
++    // and row tails can change independently of upper propagation.
++    pub(super) fn discard(self, g: &mut Graph) {
++        for (i, lower, dividing, n) in self.outputs.into_iter().rev() {
++            let p = &mut g.ports[i];
++            p.lower = lower;
++            p.set_dividing(dividing);
++            debug_assert!(g.before[i].len() >= n);
++            g.before.truncate(i, n);
++        }
++        for (i, old) in self.caps.0.into_iter().rev() {
++            g.ports[i].upper = old;
++        }
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Caps(SmallVec<[(Id, Option<Bound>); 4]>);
++
++impl Caps {
++    // Each exchange restores the previous value and saves its successor.
++    // Reading this same array forward now replays even repeated writes.
++    pub(super) fn detach(&mut self, g: &mut Graph) {
++        for (i, old) in self.0.iter_mut().rev() {
++            std::mem::swap(&mut g.ports[*i].upper, old);
++        }
++    }
++
++    pub(super) fn install(self, g: &mut Graph) {
++        for (i, upper) in self.0 {
++            g.ports[i].upper = upper;
++        }
++    }
++
++    #[cfg(test)]
++    pub(super) fn last(&self, i: Id) -> Option<Option<Bound>> {
++        self.0.iter().rev().find(|(id, _)| *id == i).map(|p| p.1)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn caps(g: &Graph) -> Vec<Option<Bound>> {
++        g.ports.iter().map(|p| p.upper).collect()
++    }
++
++    #[test]
++    fn nested_trials_restore_the_previous_cut_and_replay_in_order() {
++        let mut g = Graph::default();
++        let i = g.port();
++        let j = g.port();
++        g.before.push(i, j);
++        g.before.push(j, i);
++        let start = caps(&g);
++
++        let mut outer = Branch::default();
++        outer.demand(&mut g, i, Bound::scalar(Base::Float));
++        g.path_bounds_with::<false>(&mut outer);
++        let parent = caps(&g);
++        let mut inner = Branch::default();
++        inner.demand(&mut g, i, Bound::scalar(Base::Rat));
++        inner.demand(&mut g, i, Bound::scalar(Base::Int));
++        inner.demand(&mut g, i, Bound::scalar(Base::Int));
++        g.path_bounds_with::<false>(&mut inner);
++        let end = caps(&g);
++        assert_eq!(inner.caps.0.len(), 3);
++        assert_eq!(end, vec![Some(Bound::scalar(Base::Int)); 2]);
++        inner.caps.detach(&mut g);
++        assert_eq!(caps(&g), parent);
++        outer.caps.detach(&mut g);
++        assert_eq!(caps(&g), start);
++        outer.caps.install(&mut g);
++        assert_eq!(caps(&g), parent);
++        inner.caps.install(&mut g);
++        assert_eq!(caps(&g), end);
++    }
++
++    #[test]
++    fn only_strict_changes_enter_the_trail_across_sparse_and_raw_passes() {
++        for raw in [false, true] {
++            let mut g = Graph::default();
++            for _ in 0..4097 {
++                g.port();
++            }
++            let bound = if raw {
++                Bound {
++                    scalars: Union::atom(Base::Int).join(Union::atom(Base::Rat)),
++                    ..Bound::NEVER
++                }
++            } else {
++                Bound::scalar(Base::Int)
++            };
++            g.require(4096, bound);
++            g.before.push(4096, 0);
++            let mut trial = Branch::default();
++            let mut upper = g.path_bounds_with::<true>(&mut trial);
++            assert_eq!(upper.0.is_some(), !raw);
++            assert_eq!(trial.caps.0.as_slice(), [(0, None)]);
++            g.before.push(0, 63);
++            upper.changed(&g, 0);
++            upper.finish_with(&mut g, &mut trial);
++            assert!(g.ports[63].upper.is_some());
++            trial.discard(&mut g);
++            assert_eq!(g.ports[0].upper, None);
++            assert_eq!(g.ports[63].upper, None);
++            assert_eq!(g.ports[4096].upper, Some(bound));
++        }
++    }
++
++    #[test]
++    fn repeated_division_outputs_restore_the_exact_row_even_when_the_cap_is_fixed() {
++        let mut g = Graph::default();
++        let a = g.literal(Bound::scalar(Base::Int));
++        let b = g.literal(Bound::scalar(Base::Int));
++        let out = g.port();
++        g.before.push(out, a);
++        g.require(out, Bound::scalar(Base::Float));
++        g.request(a, out, Arithmetic::Div);
++        g.request(b, out, Arithmetic::Div);
++        let mut trial = Branch::default();
++        let mut upper = UpperDelta::default();
++        assert_eq!(g.resolve_operators_with(&mut upper, &mut trial), Some(true));
++        upper.finish_with(&mut g, &mut trial);
++        assert!(g.before[out].len() > 1);
++        assert_eq!(g.ports[out].lower, Bound::scalar(Base::Rat));
++        assert!(!g.ports[out].dividing());
++        trial.discard(&mut g);
++        assert_eq!(&g.before[out], &[a]);
++        assert_eq!(g.ports[out].upper, Some(Bound::scalar(Base::Float)));
++        assert!(g.ports[out].dividing());
++        assert_eq!(g.ports[out].lower, Bound::NEVER);
++        assert_eq!(g.ports[b].upper, None);
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
+index 14fc5434ea..46657493c3 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
+@@ -69 +69 @@ struct Closed {
+-    caps: Vec<Option<Bound>>,
++    caps: branch::Caps,
+@@ -77,4 +77 @@ impl Closed {
+-        debug_assert_eq!(self.caps.len(), g.ports.len());
+-        for (p, upper) in g.ports.iter_mut().zip(self.caps) {
+-            p.upper = upper;
+-        }
++        self.caps.install(g);
+@@ -244,4 +241,3 @@ impl Graph {
+-        // The open graph must expose its original caps to include_default.
+-        // Reuse the same buffer to save the propagated caps. Raw masks
+-        // may change representation on another meet, so restart them.
+-        let mut caps: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
++        // Observe senders while the branch is still active. An unchanged
++        // cap may acquire its first incoming edge at the continuation.
++        let mut trial = branch::Branch::default();
+@@ -250 +246 @@ impl Graph {
+-        let mut delta = self.path_bounds::<true>();
++        let mut delta = self.path_bounds_with::<true>(&mut trial);
+@@ -255,3 +250,0 @@ impl Graph {
+-        for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
+-            std::mem::swap(&mut port.upper, cap);
+-        }
+@@ -265,3 +258,2 @@ impl Graph {
+-                // A new edge may be the first predecessor of d.to. Test
+-                // its closed cap, never the old adjacency or original cap.
+-                if d.from != d.to && caps[d.to].is_some() && work.last() != Some(&d.to) {
++                if d.from != d.to && self.ports[d.to].upper.is_some() && work.last() != Some(&d.to)
++                {
+@@ -270,0 +263 @@ impl Graph {
++            trial.caps.detach(self);
+@@ -272 +265 @@ impl Graph {
+-                caps,
++                caps: trial.caps,
+@@ -276,0 +270,2 @@ impl Graph {
++        } else {
++            trial.discard(self);
+@@ -286,6 +281,3 @@ impl Graph {
+-        let saved: Vec<_> = self
+-            .ports
+-            .iter()
+-            .enumerate()
+-            .map(|(i, p)| (p.upper, p.lower, p.dividing(), self.before[i].len()))
+-            .collect();
++        let mut trial = branch::Branch::default();
++        #[cfg(test)]
++        let original = self.trial_values();
+@@ -306 +298 @@ impl Graph {
+-        let ok = self.resolve_operators(&mut upper) == Some(true) && {
++        let ok = self.resolve_operators_with(&mut upper, &mut trial) == Some(true) && {
+@@ -310 +302 @@ impl Graph {
+-            upper.finish(self);
++            upper.finish_with(self, &mut trial);
+@@ -316,8 +308,3 @@ impl Graph {
+-        debug_assert_eq!(self.ports.len(), saved.len());
+-        for (i, (p, (cap, lower, dividing, n))) in self.ports.iter_mut().zip(saved).enumerate() {
+-            p.upper = cap;
+-            p.lower = lower;
+-            p.set_dividing(dividing);
+-            debug_assert!(self.before[i].len() >= n);
+-            self.before.truncate(i, n);
+-        }
++        trial.discard(self);
++        #[cfg(test)]
++        assert_eq!(original, self.trial_values());
+@@ -335,0 +323,9 @@ impl Graph {
++    #[cfg(test)]
++    fn trial_values(&self) -> Vec<(Option<Bound>, Bound, bool, Vec<Id>)> {
++        self.ports
++            .iter()
++            .enumerate()
++            .map(|(i, p)| (p.upper, p.lower, p.dividing(), self.before[i].to_vec()))
++            .collect()
++    }
++
+@@ -1194 +1190 @@ mod tests {
+-        assert_eq!(closed.caps[arg], Some(cap));
++        assert_eq!(closed.caps.last(arg), Some(Some(cap)));
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+index c96b6fdf12..9df44904ef 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+@@ -58,0 +59,7 @@ impl Graph {
++        self.path_bounds_with::<RESUME>(&mut ())
++    }
++
++    pub(super) fn path_bounds_with<const RESUME: bool>(
++        &mut self,
++        writes: &mut impl Writes,
++    ) -> UpperDelta {
+@@ -60 +67 @@ impl Graph {
+-            self.discharge::<RESUME>(0u64)
++            self.discharge::<RESUME>(0u64, writes)
+@@ -62 +69 @@ impl Graph {
+-            self.discharge::<RESUME>(Blocks::default())
++            self.discharge::<RESUME>(Blocks::default(), writes)
+@@ -66 +73,5 @@ impl Graph {
+-    fn discharge<const RESUME: bool>(&mut self, mut pending: impl Frontier) -> UpperDelta {
++    fn discharge<const RESUME: bool>(
++        &mut self,
++        mut pending: impl Frontier,
++        writes: &mut impl Writes,
++    ) -> UpperDelta {
+@@ -84,5 +95 @@ impl Graph {
+-            if RESUME {
+-                return self.start_upper::<true>();
+-            }
+-            self.propagate_upper_bounds();
+-            return UpperDelta::default();
++            return self.start_upper_with::<RESUME>(|i, old| writes.cap(i, old));
+@@ -102,0 +110 @@ impl Graph {
++                writes.cap(j, old);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs
+index 8f18098572..69782a05af 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs
+@@ -128 +128 @@ impl Graph {
+-            || self.comparison_bound(a, b, lower).is_none()
++            || self.comparison_bound(a, b, lower, &mut ()).is_none()
+@@ -152 +152,7 @@ impl Graph {
+-    fn comparison_bound(&mut self, a: Id, b: Id, lower: Bound) -> Option<()> {
++    fn comparison_bound(
++        &mut self,
++        a: Id,
++        b: Id,
++        lower: Bound,
++        writes: &mut impl Writes,
++    ) -> Option<()> {
+@@ -164,2 +170,2 @@ impl Graph {
+-        self.require(a, domain);
+-        self.require(b, domain);
++        writes.demand(self, a, domain);
++        writes.demand(self, b, domain);
+@@ -291,0 +298,8 @@ impl Graph {
++        self.resolve_operators_with(upper, &mut ())
++    }
++
++    pub(super) fn resolve_operators_with(
++        &mut self,
++        upper: &mut UpperDelta,
++        writes: &mut impl Writes,
++    ) -> Option<bool> {
+@@ -300 +314 @@ impl Graph {
+-        let mut inputs = inputs::Inputs::new(self);
++        let mut inputs = inputs::Inputs::new(self, writes);
+@@ -331 +345 @@ impl Graph {
+-                if self.comparison_bound(a, b, lower).is_some() {
++                if self.comparison_bound(a, b, lower, writes).is_some() {
+@@ -352 +366 @@ impl Graph {
+-            *upper = self.path_bounds::<true>();
++            *upper = self.path_bounds_with::<true>(writes);
+@@ -387 +401 @@ impl Graph {
+-                self.request(receiver, out, op);
++                writes.request(self, receiver, out, op);
+@@ -391,0 +406 @@ impl Graph {
++                    writes.output(self, out);
+@@ -401 +416 @@ impl Graph {
+-                self.request(receiver, out, op);
++                writes.request(self, receiver, out, op);
+@@ -410 +425 @@ impl Graph {
+-            self.require(out, domain);
++            writes.demand(self, out, domain);
+@@ -416 +431 @@ impl Graph {
+-            self.group_operators(|i| inputs.get(i).live, upper);
++            self.group_operators(|i| inputs.get(i).live, upper, writes);
+@@ -424,3 +439,8 @@ impl Graph {
+-    fn group_operators(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
+-        if !sharing::group(self, &live, upper) {
+-            self.group_aliased(live, upper);
++    fn group_operators(
++        &mut self,
++        live: impl Fn(Id) -> bool,
++        upper: &mut UpperDelta,
++        writes: &mut impl Writes,
++    ) {
++        if !sharing::group(self, &live, upper, writes) {
++            self.group_aliased(live, upper, writes);
+@@ -432 +452,6 @@ impl Graph {
+-    fn group_aliased(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
++    fn group_aliased(
++        &mut self,
++        live: impl Fn(Id) -> bool,
++        upper: &mut UpperDelta,
++        writes: &mut impl Writes,
++    ) {
+@@ -477 +502 @@ impl Graph {
+-                    sharing::merge(self, upper, (a, b, op), old[n]);
++                    sharing::merge(self, upper, (a, b, op), old[n], writes);
+@@ -479 +504 @@ impl Graph {
+-                self.request(a, b, op);
++                writes.request(self, a, b, op);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
+index 31f9a5a345..e8935b56a5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
+@@ -67 +67 @@ impl Inputs {
+-    pub fn new(g: &mut Graph) -> Self {
++    pub fn new(g: &mut Graph, writes: &mut impl Writes) -> Self {
+@@ -80,0 +81 @@ impl Inputs {
++                    writes.output(g, out);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs
+index ed2509ceca..e278e89135 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs
+@@ -230 +230 @@ fn group_reaches_suppliers_through_newly_selected_divisions() {
+-    let mut inputs = Inputs::new(&mut g);
++    let mut inputs = Inputs::new(&mut g, &mut ());
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs
+index 552b84ae3c..86ef6cf9ab 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs
+@@ -137 +137,7 @@ impl Sharing {
+-    fn run(&mut self, g: &mut Graph, live: &impl Fn(Id) -> bool, upper: &mut UpperDelta) {
++    fn run(
++        &mut self,
++        g: &mut Graph,
++        live: &impl Fn(Id) -> bool,
++        upper: &mut UpperDelta,
++        writes: &mut impl Writes,
++    ) {
+@@ -157 +163 @@ impl Sharing {
+-                merge(g, upper, keep, drop);
++                merge(g, upper, keep, drop, writes);
+@@ -174 +180,4 @@ impl Sharing {
+-                            g.ports[out].set_dividing(true);
++                            if !g.ports[out].dividing() {
++                                writes.output(g, out);
++                                g.ports[out].set_dividing(true);
++                            }
+@@ -194 +203,6 @@ impl Sharing {
+-pub(super) fn group(g: &mut Graph, live: &impl Fn(Id) -> bool, upper: &mut UpperDelta) -> bool {
++pub(super) fn group(
++    g: &mut Graph,
++    live: &impl Fn(Id) -> bool,
++    upper: &mut UpperDelta,
++    writes: &mut impl Writes,
++) -> bool {
+@@ -198 +212 @@ pub(super) fn group(g: &mut Graph, live: &impl Fn(Id) -> bool, upper: &mut Upper
+-    state.run(g, live, upper);
++    state.run(g, live, upper, writes);
+@@ -206,0 +221 @@ pub(super) fn merge(
++    writes: &mut impl Writes,
+@@ -212,0 +228 @@ pub(super) fn merge(
++    writes.output(g, a);
+@@ -213,0 +230 @@ pub(super) fn merge(
++    writes.output(g, x);
+@@ -217,0 +235 @@ pub(super) fn merge(
++        writes.output(g, b);
+@@ -218,0 +237 @@ pub(super) fn merge(
++        writes.output(g, y);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing/tests.rs
+index 4f3bf19f36..f216018c4b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing/tests.rs
+@@ -7 +7 @@ fn compare(mut g: Graph, live: impl Fn(Id) -> bool) {
+-    old.group_aliased(&live, &mut upper);
++    old.group_aliased(&live, &mut upper, &mut ());
+@@ -9 +9 @@ fn compare(mut g: Graph, live: impl Fn(Id) -> bool) {
+-        g.group_operators(&live, &mut other);
++        g.group_operators(&live, &mut other, &mut ());
+@@ -94 +94 @@ fn a_new_division_output_restarts_only_the_affected_paths() {
+-        sharing.run(&mut g, &|_| true, &mut UpperDelta::default());
++        sharing.run(&mut g, &|_| true, &mut UpperDelta::default(), &mut ());
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper.rs
+index a87c7ad89a..b236f079a5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper.rs
+@@ -29,0 +30 @@ impl Graph {
++    #[cfg(test)]
+@@ -33,0 +35 @@ impl Graph {
++    #[cfg(test)]
+@@ -34,0 +37,7 @@ impl Graph {
++        self.start_upper_with::<RESUME>(|_, _| {})
++    }
++
++    pub(super) fn start_upper_with<const RESUME: bool>(
++        &mut self,
++        changed: impl FnMut(Id, Option<Bound>),
++    ) -> UpperDelta {
+@@ -55 +64 @@ impl Graph {
+-            |_| {},
++            changed,
+@@ -65 +74 @@ impl Graph {
+-        mut changed: impl FnMut(Id),
++        mut changed: impl FnMut(Id, Option<Bound>),
+@@ -82 +91 @@ impl Graph {
+-                    changed(j);
++                    changed(j, old);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_delta.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_delta.rs
+index b79938f1ec..52f0edf348 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_delta.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_delta.rs
+@@ -23 +23,5 @@ impl UpperDelta {
+-    pub(super) fn finish(mut self, g: &mut Graph) {
++    pub(super) fn finish(self, g: &mut Graph) {
++        self.finish_with(g, &mut ());
++    }
++
++    pub(super) fn finish_with(mut self, g: &mut Graph, writes: &mut impl Writes) {
+@@ -25 +29 @@ impl UpperDelta {
+-            g.path_bounds::<false>();
++            g.path_bounds_with::<false>(writes);
+@@ -27 +31 @@ impl UpperDelta {
+-            self.close(g);
++            self.resume(g, |i, old| writes.cap(i, old));
+@@ -46 +50 @@ impl UpperDelta {
+-            self.resume(g, |_| {});
++            self.resume(g, |_, _| {});
+@@ -52 +56 @@ impl UpperDelta {
+-    pub(super) fn resume(&mut self, g: &mut Graph, changed: impl FnMut(Id)) {
++    pub(super) fn resume(&mut self, g: &mut Graph, changed: impl FnMut(Id, Option<Bound>)) {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/write_wave.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/write_wave.rs
+index 8a817e603c..dafa8e647a 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/write_wave.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/write_wave.rs
+@@ -136 +136 @@ impl<'a> Wave<'a> {
+-            self.upper.resume(self.evidence, |i| q.wake(i, None));
++            self.upper.resume(self.evidence, |i, _| q.wake(i, None));
+diff --git a/lean/Yulang/RustUpper.lean b/lean/Yulang/RustUpper.lean
+index 04b167a41e..3170fd3642 100644
+--- a/lean/Yulang/RustUpper.lean
++++ b/lean/Yulang/RustUpper.lean
+@@ -190 +190 @@ private def Update.rust (pad : String) : Update → String
+-    pad ++ "changed(j);\n" ++
++    pad ++ "changed(j, old);\n" ++
+@@ -232,0 +233 @@ def source : String :=
++  "    #[cfg(test)]\n" ++
+@@ -235,0 +237 @@ def source : String :=
++  "    #[cfg(test)]\n" ++
+@@ -236,0 +239,6 @@ def source : String :=
++  "        self.start_upper_with::<RESUME>(|_, _| {})\n" ++
++  "    }\n\n" ++
++  "    pub(super) fn start_upper_with<const RESUME: bool>(\n" ++
++  "        &mut self,\n" ++
++  "        changed: impl FnMut(Id, Option<Bound>),\n" ++
++  "    ) -> UpperDelta {\n" ++
+@@ -257 +265 @@ def source : String :=
+-  "            |_| {},\n" ++
++  "            changed,\n" ++
+@@ -267 +275 @@ def source : String :=
+-  "        mut changed: impl FnMut(Id),\n" ++
++  "        mut changed: impl FnMut(Id, Option<Bound>),\n" ++
