@@ -11,7 +11,7 @@ pub(super) mod reference;
 pub(super) use infix::operator_bindings;
 mod sparse;
 pub(super) use edit::{Change, Update};
-pub(super) use sparse::{visit_selected, visit_written_sites};
+pub(super) use sparse::{visit_matching, visit_selected, visit_written_sites};
 
 #[derive(Clone)]
 pub(super) struct Surface {

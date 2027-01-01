@@ -10,11 +10,19 @@ pub(in super::super) fn visit_selected(
     want: impl Fn(K, bool) -> bool,
     visit: impl FnMut(Node, bool) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
+    visit_matching(root, |k, row, _| want(k, row), visit)
+}
+
+pub(in super::super) fn visit_matching(
+    root: &Node,
+    want: impl Fn(K, bool, &rowan::GreenNodeData) -> bool,
+    visit: impl FnMut(Node, bool) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
     walk(
         root,
         false,
         |row, kind| row || kind == K::BracketRow,
-        |k, row, _| want(k, row),
+        want,
         visit,
     )
 }

@@ -651,12 +651,23 @@ impl Link {
             || !link.structures.is_empty()
             || link.scopes.iter().any(|scope| !scope.children.is_empty())
         {
+            // A negative spelling test is conclusive only if the table
+            // includes ambiguous imports as well as all constructors.
+            let mut candidates = link.constructor_names.clone();
+            for alias in &link.type_alias_names {
+                candidates.include(alias);
+            }
+            let filter = !link.structures.is_empty() || link.imported_reference;
             let mut arms = Vec::new();
             for i in 0..link.items.len() {
                 let item = link.items[i].clone();
-                super::surface::visit_selected(
+                super::surface::visit_matching(
                     &item,
-                    |k, _| matches!(k, K::TypeExpression | K::CatchArm),
+                    |k, _, node| match k {
+                        K::CatchArm => true,
+                        K::TypeExpression => !filter || annotation_candidate(node, &candidates),
+                        _ => false,
+                    },
                     |ty, in_row| {
                         if ty.kind() == K::CatchArm {
                             if let Some((pattern, key)) = link
@@ -1710,6 +1721,22 @@ impl PathScope<'_> {
         }
         self.link.namespace(self.owner, &path, head)
     }
+}
+
+// Mirror the path prefix of resolve_annotation. A qualified lookup
+// can fail anywhere in its tail. Unqualified enum and error names can
+// only suppress a lookup. Children are visited even on a negative test.
+fn annotation_candidate(node: &rowan::GreenNodeData, names: &NameFilter) -> bool {
+    let mut parts = node.children().filter_map(|e| e.into_node());
+    let first = parts.next();
+    let head = if first.is_some_and(|p| p.kind() == K::BracketRow.into()) {
+        parts.next()
+    } else {
+        first
+    };
+    head.is_some_and(|p| p.kind() == K::TypePathTail.into())
+        || super::identifier_token(node, K::TypeExpression)
+            .is_some_and(|name| names.may_contain(name))
 }
 
 // Header classification needs only the kinds. Creating cursors for

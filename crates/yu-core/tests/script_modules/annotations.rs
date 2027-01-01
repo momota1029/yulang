@@ -798,3 +798,20 @@ fn a_missing_type_namespace_is_reported_before_cps_lowering() {
         assert_eq!((cps.cause, cps.range), (direct.cause, direct.range));
     }
 }
+
+#[test]
+fn an_unrelated_structure_cannot_hide_an_ambiguous_nested_annotation() {
+    let source = "mod one:
+    pub target x = x + 1
+mod two:
+    pub target x = x + 2
+struct unrelated {n: int}
+use one::*
+use two::*
+my unused (xs: list target) = 0
+say 1";
+    let error = refused(source, None);
+    assert_eq!(error.cause, Cause::Ambiguous("target".into()));
+    let start = source.rfind("target").unwrap();
+    assert_eq!(error.range, start..start + "target".len());
+}
