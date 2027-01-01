@@ -49,7 +49,28 @@ impl Candidate {
         }
         let mut leaves = Vec::new();
         let mut budget = MAX_SHAPE;
-        let shape = Shape::input(d, value, &mut leaves, &mut budget)?;
+        let shape = match Shape::input(d, value, &mut leaves, &mut budget) {
+            Some(shape) => shape,
+            None if budget == 0 && annotation.is_none() => {
+                leaves.clear();
+                let mut remaining = rows::TREE_LIMIT;
+                let shape = Shape::wide(
+                    d,
+                    value,
+                    &mut leaves,
+                    &mut FxHashMap::default(),
+                    MAX_SHAPE,
+                    &mut remaining,
+                )?;
+                // MixedProduct.compose indexes a tree of coordinates. A
+                // shared tuple number is not an additional scalar leaf.
+                if !shape.scalars() {
+                    return None;
+                }
+                shape
+            }
+            None => return None,
+        };
         if annotation.is_some_and(|ty| !shape.exact(d, ty)) {
             return None;
         }
@@ -151,7 +172,7 @@ impl Input {
         end: Position,
         numeric: Option<Rc<rows::arithmetic::Selection>>,
     ) -> Option<Rc<Summary>> {
-        if self.wide || !self.shape.scalars() {
+        if !self.shape.scalars() {
             return None;
         }
         let candidate = Candidate::inspect(d, result, f.result.as_ref(), start, end)?;
@@ -166,7 +187,7 @@ impl Input {
         };
         let mut frames = 1;
         for child in children {
-            if child.summary.wide || !child.summary.input.scalars() {
+            if !child.summary.input.scalars() {
                 return None;
             }
             code.until(d, child.start)?;
@@ -191,7 +212,6 @@ impl Input {
         let output = candidate.certify(&self.leaves, start, origin)?;
         Some(Rc::new(Summary {
             inferred: f.inferred.get().is_some(),
-            wide: false,
             _owner: f.clone(),
             input: self.shape,
             numeric,

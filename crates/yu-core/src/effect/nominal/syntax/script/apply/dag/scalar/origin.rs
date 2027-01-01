@@ -24,7 +24,7 @@ impl Origin {
         }
     }
 
-    // Both walks follow a certified Shape (MAX_SHAPE), never an
+    // Both walks follow a bounded tree without Shared nodes, never an
     // unbounded expansion of a possibly shared local origin.
     fn assemble(shape: &Shape, sources: &mut impl Iterator<Item = Self>) -> Self {
         match shape {

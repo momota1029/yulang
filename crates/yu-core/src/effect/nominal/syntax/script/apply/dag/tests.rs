@@ -406,6 +406,43 @@ fn an_equal_constant_does_not_certify_an_argument_coordinate() {
 }
 
 #[test]
+fn wide_mixed_products_compose_with_fresh_private_reads() {
+    let lib = Prelude::standard().unwrap();
+    let tuple = (0..72).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let seed = format!("(1+2,({tuple}))");
+    let body = "(builtin::int_mod x.0 17, x.1)";
+    for n in [2, 6, 10] {
+        let source = arithmetic(n, "x", body, &seed);
+        EXPANSIONS.set(0);
+        SCALARS.set(0);
+        lib.check_at(source.into(), None, true).unwrap();
+        assert_eq!(EXPANSIONS.get(), n + 1);
+        assert_eq!(SCALARS.get(), n);
+    }
+
+    let bad =
+        format!("my f x = {body}\nsay: ((f {seed}).0,(f (4+5,({tuple}))).1.71)\nmy bad:bool = 123");
+    let expected = lib.compile_script(bad.clone().into()).err().unwrap();
+    assert!(bad[expected.range.clone()].contains("123"), "{expected:?}");
+    SCALARS.set(0);
+    assert_eq!(lib.check_at(bad.into(), None, true).unwrap_err(), expected);
+    assert_eq!(SCALARS.get(), 1);
+}
+
+#[test]
+fn shared_wide_inputs_require_symbolic_alias_checks() {
+    let tuple = (0..36).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let source =
+        format!("my f x = (x.0.0 + 1, x.1)\nmy t = ({tuple})\nsay: ((f (t,t)).0,(f (t,t)).0)");
+    SCALARS.set(0);
+    Prelude::standard()
+        .unwrap()
+        .check_at(source.into(), None, true)
+        .unwrap();
+    assert_eq!(SCALARS.get(), 0);
+}
+
+#[test]
 fn wide_forwarding_observes_the_product_once_per_definition() {
     let lib = Prelude::standard().unwrap();
     let tuple = (0..72).map(|i| i.to_string()).collect::<Vec<_>>().join(",");

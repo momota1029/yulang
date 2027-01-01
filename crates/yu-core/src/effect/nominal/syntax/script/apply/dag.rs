@@ -9,8 +9,7 @@ mod project;
 use circuit::Projection;
 mod scalar;
 
-// Keep flat scalar certification bounded. Pure projections can also
-// read larger products using explicit references to shared subtuples.
+// Flat traversal budget and depth limit for the bounded wide traversal.
 const MAX_SHAPE: usize = 64;
 const MAX_TRACE: usize = 128;
 
@@ -171,7 +170,6 @@ impl Driver<'_> {
 
 struct Summary {
     inferred: bool,
-    wide: bool,
     _owner: Rc<Definition>,
     input: Rc<Shape>,
     numeric: Option<Rc<rows::arithmetic::Selection>>,
@@ -407,7 +405,6 @@ fn bare_scalar(ty: &Node) -> Option<Base> {
 
 struct Input {
     isolated: bool,
-    wide: bool,
     parameters: Rc<[Formal]>,
     shape: Rc<Shape>,
     leaves: Vec<Data>,
@@ -510,7 +507,6 @@ impl Input {
                     parameters,
                     shape: Rc::new(Shape::Tuple(shapes)),
                     leaves,
-                    wide: true,
                 });
             };
             match (&p.annotation, &shape) {
@@ -525,7 +521,6 @@ impl Input {
             isolated,
             parameters,
             shape: Rc::new(Shape::Tuple(params)),
-            wide: false,
             leaves,
         })
     }
@@ -556,7 +551,6 @@ impl Input {
         let frames = trace.nested + 1;
         Some(Rc::new(Summary {
             inferred: f.inferred.get().is_some(),
-            wide: self.wide,
             _owner: f.clone(),
             input: self.shape,
             numeric: None,
