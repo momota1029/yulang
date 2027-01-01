@@ -3,6 +3,7 @@
 //! the resumed suffix, without materializing the shot as a value.
 use super::*;
 mod cycle;
+mod range;
 mod routes;
 
 const RUN_LIMIT: usize = 32;
@@ -201,7 +202,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     .get(pass.shot)?
                     .get_or_init(|| linear::routes::Routes::build(self.p, id, pass.shot))
                     .as_ref()?;
-                return self.follow(pass, owner, callee, id, routes, read);
+                return self.follow::<false>(pass, owner, callee, id, routes, read);
             }
         };
         if helper.order.len() != pass.args.len() || helper.hops[0].1 != pass.shot {

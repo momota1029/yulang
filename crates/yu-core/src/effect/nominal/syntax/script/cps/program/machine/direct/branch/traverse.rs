@@ -6,6 +6,7 @@ use batch::Source;
 
 mod caught;
 mod fixed;
+mod resumed;
 
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod tail;
@@ -280,6 +281,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         acc: Word,
         dst: usize,
         exit: usize,
+        fresh_function: bool,
     ) -> Option<()> {
         if TRACE || self.debugging {
             return None;
@@ -315,7 +317,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let seq = self.read(sequence).ok()?;
         let (mut xs, len) = Source::from(&seq)?;
-        let min = if fold.as_ref().is_some_and(|f| f.operands.is_some()) {
+        let local = fresh_function
+            && f.lexical == 0
+            && f.lists.is_empty()
+            && match &fold {
+                Some(join) => {
+                    join.operands.is_none()
+                        && matches!(
+                            self.p.code[self.p.functions[join.callee as usize].pc],
+                            Instr::Enter(..)
+                        )
+                }
+                None => matches!(self.p.code[f.pc], Instr::Enter(..)),
+            };
+        let min = if local || fold.as_ref().is_some_and(|f| f.operands.is_some()) {
             64
         } else {
             128
@@ -359,6 +374,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             (id, root, budget)
         };
+        if local {
+            let input = resumed::Items {
+                xs: &xs,
+                offset,
+                len,
+                fold: fold.as_ref(),
+                acc,
+            };
+            let answer = self.local_replies(target, root, budget, len, || input.bounds())?;
+            let value = input.apply(|x| answer.at(x))?;
+            // A failed endpoint, element or prefix check publishes nothing.
+            self.serial = answer.serial;
+            self.activation = answer.activation;
+            #[cfg(test)]
+            {
+                self.report.grouped_steps += len;
+            }
+            self.regs[dst] = value;
+            self.pc = exit;
+            return Some(());
+        }
         if let Some(join) = &fold {
             let sum = matches!(join.op, Arithmetic::Add | Arithmetic::Sub)
                 && !join.reverse
@@ -371,19 +407,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             } else {
                 None
             };
-            if let Some(ref call) = call
-                && sum
+            if sum
                 && let Source::Range(first) = xs
                 && let Word::Int(seed) = acc
-                && let Some(value) = call.range_sum(first, len, seed, join.op == Arithmetic::Sub)
             {
-                #[cfg(test)]
-                {
-                    self.report.grouped_steps += len;
+                let span = series::RangeSum {
+                    first,
+                    len,
+                    seed,
+                    subtract: join.op == Arithmetic::Sub,
+                };
+                if let Some(value) = call.as_ref().and_then(|c| c.range_sum(span)) {
+                    #[cfg(test)]
+                    {
+                        self.report.grouped_steps += len;
+                    }
+                    self.regs[dst] = V::Small(value);
+                    self.pc = exit;
+                    return Some(());
                 }
-                self.regs[dst] = V::Small(value);
-                self.pc = exit;
-                return Some(());
             }
             if join.operands.is_some() {
                 let call = call.as_mut()?;

@@ -129,6 +129,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // A numeric unary callback may bind the fixed arguments of a tail loop.
         let recursive = || {
             if !f.numeric
+                || (MAP && matches!(self.p.code[f.pc], Instr::Enter(..)))
                 || (!MAP && matches!(self.p.code[f.pc], Instr::Closure(..) | Instr::Jump(_)))
             {
                 return true;
@@ -150,14 +151,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             matches!(
                 self.p.code.get(self.p.functions[g as usize].pc),
-                Some(Instr::Call { tail: true, .. })
+                Some(Instr::Call { tail: true, .. } | Instr::Enter(..))
             )
         };
         if !TRACE
             && recursive()
             && (!MAP || self.regs[dst].len().ok() == Some(0))
             && self
-                .recursive_items::<MAP>(id, up, sequence, value, dst, exit)
+                .recursive_items::<MAP>(
+                    id,
+                    up,
+                    sequence,
+                    value,
+                    dst,
+                    exit,
+                    matches!(callee, V::Function(_))
+                        && matches!(self.regs[self.base + position as usize], V::Small(0)),
+                )
                 .is_some()
         {
             return Ok(());

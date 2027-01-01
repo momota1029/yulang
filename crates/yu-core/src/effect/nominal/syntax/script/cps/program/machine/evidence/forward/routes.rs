@@ -13,7 +13,7 @@ fn scalar(v: &V) -> Option<Word> {
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn follow(
+    pub(super) fn follow<const ENDPOINT: bool>(
         &self,
         pass: &linear::Forward,
         owner: Option<Return>,
@@ -68,7 +68,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             // Check the depth and the guard budget on the private path
             // before potentially expensive integer powers. If they fail,
             // no arithmetic or handler state will have been published.
-            let preflight = !TRACE && series::Series::can_widen(initial, repeats);
+            let preflight = !ENDPOINT && !TRACE && series::Series::can_widen(initial, repeats);
             if preflight {
                 self.cycles(&mut path, &cycle.edges, repeats)?;
             }
@@ -94,7 +94,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     return self.finish_route(path, callee, routes, &mut wide, top);
                 }
-                None if preflight => return None,
+                None if preflight || ENDPOINT => return None,
                 None => {}
             }
         }

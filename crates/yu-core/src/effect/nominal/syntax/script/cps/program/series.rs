@@ -191,6 +191,40 @@ impl Series {
     }
 }
 
+/// The caller establishes that every intermediate is affine in the
+/// item and checks both endpoints. Bound all partial sums as well.
+pub(super) struct RangeSum {
+    pub first: i64,
+    pub len: usize,
+    pub seed: i64,
+    pub subtract: bool,
+}
+
+impl RangeSum {
+    pub fn checked(self, mut endpoint: impl FnMut(i64) -> Option<i64>) -> Option<i64> {
+        let Self {
+            first,
+            len,
+            seed,
+            subtract,
+        } = self;
+        let mut signed = |x| {
+            let value = i128::from(endpoint(x)?);
+            Some(if subtract { -value } else { value })
+        };
+        let n = u32::try_from(len).ok()?;
+        let a = signed(first)?;
+        let b = signed(first.checked_add(i64::from(n.checked_sub(1)?))?)?;
+        let n = i128::from(n);
+        let seed = i128::from(seed);
+        // Check every prefix of the outer fold too, including when the
+        // contributions change sign. No cancellation can hide overflow.
+        i64::try_from(seed + a.min(b).min(0) * n).ok()?;
+        i64::try_from(seed + a.max(b).max(0) * n).ok()?;
+        (seed + (a + b) * n / 2).try_into().ok()
+    }
+}
+
 // Both multipliers are bounded by u64::MAX. Even after adding an
 // arbitrary i64, the signed product fits in i128.
 fn add(base: i64, coefficient: i64, weight: i128) -> Option<i64> {

@@ -114,13 +114,7 @@ impl Iteration {
     /// The index must be fixed, so every item executes the same
     /// instructions the same number of times. Each intermediate value is
     /// affine in the item. Checking both endpoints bounds the whole range.
-    pub(in super::super) fn range_sum(
-        &self,
-        first: i64,
-        len: usize,
-        seed: i64,
-        subtract: bool,
-    ) -> Option<i64> {
+    pub(in super::super) fn range_sum(&self, sum: series::RangeSum) -> Option<i64> {
         let index = self.test.x as usize;
         let start = (*self.args.get(index)?)?;
         let (series, count) =
@@ -131,18 +125,8 @@ impl Iteration {
                 *dst = fixed.unwrap_or(x);
             }
             let result = series.run(&args[..self.args.len()], count)?;
-            let value = i128::from(result[self.result as usize]);
-            Some(if subtract { -value } else { value })
+            Some(result[self.result as usize])
         };
-        let n = u32::try_from(len).ok()?;
-        let a = endpoint(first)?;
-        let b = endpoint(first.checked_add(i64::from(n.checked_sub(1)?))?)?;
-        let n = i128::from(n);
-        let seed = i128::from(seed);
-        // Check every prefix of the outer fold too, including when the
-        // contributions change sign. No cancellation can hide overflow.
-        i64::try_from(seed + a.min(b).min(0) * n).ok()?;
-        i64::try_from(seed + a.max(b).max(0) * n).ok()?;
-        (seed + (a + b) * n / 2).try_into().ok()
+        sum.checked(endpoint)
     }
 }
