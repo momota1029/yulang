@@ -4,6 +4,10 @@ use super::*;
 
 impl Source<'_, '_> {
     pub(super) fn actual_computation(&mut self, node: &Node, now: Id) -> Option<(Id, Option<Id>)> {
+        #[cfg(test)]
+        if tests::EAGER.get() {
+            return self.computation(|source, row| source.actual(node, row));
+        }
         if node.kind() == K::OperatorChain {
             // An application plan belongs to the complete chain. Keep its
             // collection and editor selections on the ordinary path.
@@ -11,9 +15,23 @@ impl Source<'_, '_> {
                 && self.d.selections.is_none()
                 && node.green().children().len() == 1
                 && let Some(head) = node.first_child()
-                && let Some(read) = self.immediate(&head)
             {
-                return self.without_sink(&head, read, Some(node), now);
+                if let Some(read) = self.immediate(&head) {
+                    return self.without_sink(&head, read, Some(node), now);
+                }
+                // The head is the entire chain. Reuse its cursor when a
+                // row is needed too. Braces can be an argument record and
+                // a with-body installs its environment before chain_parts.
+                if !matches!(
+                    head.kind(),
+                    K::BracedStatementBlockExpression | K::WithBodyTail
+                ) {
+                    return self.computation(|s, row| {
+                        s.expr_with(node, |s| {
+                            s.chain_parts(node, std::slice::from_ref(&head), row, false)
+                        })
+                    });
+                }
             }
         } else if let Some(read) = self.immediate(node) {
             return self.without_sink(node, read, None, now);
