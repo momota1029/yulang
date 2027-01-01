@@ -513,6 +513,9 @@ pub(super) fn component(
             Err(e) => Some(Err(e)),
             Ok(Component::Exported(schemes)) => {
                 if schedule.preview.is_none() {
+                    if schedule.transferring && !graph.can_record(d) {
+                        schedule.transferring = false;
+                    }
                     #[cfg(not(target_family = "wasm"))]
                     if schedule
                         .delayed

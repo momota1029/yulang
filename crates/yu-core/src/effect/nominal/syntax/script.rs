@@ -1738,10 +1738,10 @@ impl Prelude {
             .collect();
         d.finish_stored(&root, &public)?;
         // A script that used every method needs no second pass.
-        if !d.sleeping.is_empty()
-            && let Some(run) = entry.run
+        if let Some(run) = entry.run
+            && !matches!(report, Some(Inspection::CellLayouts(..)))
         {
-            run.remaining.set(true);
+            run.finish_methods(&d, &root);
         }
         entry
             .warnings

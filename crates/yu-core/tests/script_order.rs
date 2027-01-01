@@ -948,3 +948,30 @@ my add n = n+1
         );
     }
 }
+
+#[test]
+fn an_expression_selected_method_cannot_hide_a_deferred_function() {
+    let source = "struct box {v:int} with:
+    our x.pick = x.v+1
+    our x.other = x.v+2
+say: (box {v:40}).pick
+my bad x = 1 2";
+    let out = run_cli(source);
+    assert_eq!(out.stdout, b"41\n");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"));
+}
+
+#[test]
+fn a_layout_query_does_not_consume_the_shared_providers_of_the_outer_run() {
+    let source = "my helper x = x+1
+my $p:list any=[..(1..3),(4,5),true]
+for i in 0..2: &p[i] = $p[i+1]
+say: helper 40
+my bad x = helper (1 2)";
+    let out = run_cli(source);
+    assert_eq!(out.stdout, b"41\n");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("InconsistentTypes"), "{stderr}");
+}

@@ -973,19 +973,32 @@ impl<'link> Driver<'link> {
         open.extend(methods);
         self.infer_impl_premises()?;
         let linked_waits = linked_waits.filter(|_| has_initializers);
+        // A nested layout query reads the whole surface using this
+        // entry, but has no part in either view of the running script.
+        let run = self
+            .entry
+            .and_then(|e| e.run)
+            .filter(|_| !matches!(pass, rows::HeaderPass::Collect(_)));
         if let Some((rev, _)) = revision.as_mut()
             && self.deferred.is_some()
         {
             rev.infer_added(self, &open)?;
-        } else if let Some(run) = self.entry.and_then(|e| e.run)
-            && run.remaining.get()
-            && run.resume(self, &open)
+        } else if let Some(run) = run
+            && run.checking.get()
+            && (run.restore_providers(self, &open) || run.resume(self, &open))
         {
             // The same header table includes all pending bodies. Only
             // install checked schemes, then finish the entire group.
             self.infer_linked_rows(&open, linked_waits)?;
-        } else if let Some(run) = self.entry.and_then(|e| e.run)
-            && !run.remaining.get()
+        } else if let Some(run) = run
+            && !run.checking.get()
+            && run.sharing()
+            && link.flat
+            && open.iter().all(|f| f.receiver.is_none())
+        {
+            run.solve_providers(self, &open, linked_waits)?;
+        } else if let Some(run) = run
+            && !run.checking.get()
             && link.flat
             && !self.stored.active()
             && self.casts.is_empty()

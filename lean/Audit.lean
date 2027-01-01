@@ -15998,6 +15998,17 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.RunPartition.late_failure
 #print axioms Yulang.UnifiedInference.RunPartition.run_iff
 #print axioms Yulang.UnifiedInference.RunPartition.run_cached_iff
+#print axioms Yulang.UnifiedInference.SharedProviders.shared_closed
+#print axioms Yulang.UnifiedInference.SharedProviders.boundary_shared
+#print axioms Yulang.UnifiedInference.SharedProviders.boundary_exact
+#print axioms Yulang.UnifiedInference.SharedProviders.overlap_exact
+#print axioms Yulang.UnifiedInference.SharedProviders.boundary_iff
+#print axioms Yulang.UnifiedInference.SharedProviders.check_iff
+#print axioms Yulang.UnifiedInference.SharedProviders.partition_iff
+#print axioms Yulang.UnifiedInference.SharedProviders.run_iff
+#print axioms Yulang.UnifiedInference.SharedProviders.once
+#print axioms Yulang.UnifiedInference.SharedProviders.work_le
+#print axioms Yulang.UnifiedInference.SharedProviders.work_exact
 #print axioms Yulang.UnifiedInference.MethodDemand.lookup_iff
 #print axioms Yulang.UnifiedInference.MethodDemand.selection_fixed
 #print axioms Yulang.UnifiedInference.MethodDemand.selected_unique

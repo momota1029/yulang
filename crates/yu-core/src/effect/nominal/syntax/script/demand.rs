@@ -291,7 +291,7 @@ impl<'a> RunInput<'a> {
         #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
         let capture = (print_cache && split.is_none() && literals.is_some())
             .then(cache::print::Capture::default);
-        let methods = rows::RunHeaders::default();
+        let methods = rows::RunHeaders::new(split.as_ref().map_or(&[], |p| p.shared.as_slice()));
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let reuse = items.map(Reuse::Items);
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
@@ -320,7 +320,9 @@ impl<'a> RunInput<'a> {
             let mut entry = Entry::new(file, Some(text));
             // The CLI also asks about rendering for regular files. Use
             // the actual document and link, not the caller's capability.
-            if (!matches!(inspection, Some(Inspection::Check(_))) || methods.remaining.get())
+            if (!matches!(inspection, Some(Inspection::Check(_)))
+                || methods.remaining.get()
+                || methods.sharing())
                 && !locking
                 && !surface.sites.infixes.active()
                 && link.is_none()
@@ -387,8 +389,12 @@ impl<'a> RunInput<'a> {
         // No fallback past the execution boundary, including on abort.
         // Check the remaining declarations without generating a second
         // executable. Only a successful check can authorize a future hit.
+        methods.checking.set(true);
         let check = (split.is_some() || methods.remaining.get())
-            .then(|| split.and_then(Partition::later))
+            .then(|| match split {
+                Some(p) => p.later,
+                None => methods.declarations.take(),
+            })
             .and_then(|later| {
                 let warnings = match compile(later.as_deref(), Some(Inspection::Check(None))) {
                     Ok((_, warnings)) => warnings,
@@ -430,14 +436,12 @@ impl<'a> RunInput<'a> {
     }
 }
 
-// RunPartition.Now and Later. Compute the second closure after execution.
-// A provider can occur in both views, at the same site.
+// SharedProviders.overlap_exact. Both environments contain every
+// provider reached across the cut. The executable keeps the first view.
 struct Partition {
     now: Vec<Node>,
-    items: Vec<Node>,
-    edges: Vec<Vec<usize>>,
-    deferred: Vec<bool>,
-    structures: bool,
+    shared: Vec<Node>,
+    later: Option<Vec<Node>>,
 }
 
 impl Partition {
@@ -515,36 +519,42 @@ impl Partition {
         if needed.iter().all(|&b| b) {
             return None;
         }
-        let now = items
-            .iter()
-            .zip(&needed)
-            .filter(|&(_, n)| *n)
-            .map(|(item, _)| item.clone())
-            .collect();
-        let deferred = needed.into_iter().map(|b| !b).collect();
-        Some(Self {
-            now,
-            items,
-            edges,
-            deferred,
-            structures,
-        })
-    }
-
-    fn later(mut self) -> Option<Vec<Node>> {
-        // A deferred function can use any method, including one with
-        // captures. Reopen the original scope for their joint check.
-        if self.structures {
-            return None;
+        // Walk only edges leaving the as yet unchecked functions,
+        // then close their boundary inside the already reached graph.
+        // No need to construct or walk a second graph after execution.
+        let mut overlap = vec![false; items.len()];
+        if structures {
+            // The late view needs the original type headers and captures.
+            for i in names.into_values() {
+                overlap[i] = needed[i];
+            }
+        } else {
+            for (i, targets) in edges.iter().enumerate() {
+                if !needed[i] {
+                    for &j in targets {
+                        overlap[j] = needed[j];
+                    }
+                }
+            }
+            close(&edges, &mut overlap);
         }
-        close(&self.edges, &mut self.deferred);
-        Some(
-            self.items
-                .into_iter()
-                .zip(self.deferred)
-                .filter_map(|(item, needed)| needed.then_some(item))
-                .collect(),
-        )
+        let mut now = Vec::new();
+        let mut shared = Vec::new();
+        let mut later = (!structures).then(Vec::new);
+        for (i, item) in items.into_iter().enumerate() {
+            if overlap[i] {
+                shared.push(item.clone());
+            }
+            if needed[i] {
+                now.push(item.clone());
+            }
+            if (!needed[i] || overlap[i])
+                && let Some(rest) = &mut later
+            {
+                rest.push(item);
+            }
+        }
+        Some(Self { now, shared, later })
     }
 }
 

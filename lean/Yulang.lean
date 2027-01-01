@@ -2444,4 +2444,5 @@ import Yulang.LocalPrefix
 import Yulang.SharedCaptures
 import Yulang.DemandCycles
 import Yulang.RunPartition
+import Yulang.SharedProviders
 import Yulang.MethodDemand

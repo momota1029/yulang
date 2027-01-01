@@ -2511,6 +2511,8 @@ struct Schedule {
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.
     shape_only: bool,
+    // A solved component may have written evidence outside Decisions.
+    transferring: bool,
     // Record only required, resolved reads outside the current group.
     discover: Option<Vec<*const Definition>>,
     members_only: bool,

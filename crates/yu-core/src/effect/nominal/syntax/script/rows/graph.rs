@@ -2864,7 +2864,6 @@ pub(in super::super) fn merge_float_cells(
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 impl Graph {
     // Only the decision tables are transportable. A register check, a
     // specialized result or a CPS selection must run in the new driver.
