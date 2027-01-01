@@ -48,7 +48,7 @@ done
 for side in control final; do
   dir="$tmp/source-$side"
   mkdir "$dir"
-  git archive "${!side}" | tar -x -C "$dir"
+  bash "$W/archive.sh" "${!side}" | tar -x -C "$dir"
   export CARGO_TARGET_DIR="$tmp/target-$side"
   (cd "$dir" && cargo build --locked -j3 --release -p yu-core --lib --features syntax)
   python3 -B "$tmp/main/compare.py" --link "$CARGO_TARGET_DIR/release" "$tmp/$side"

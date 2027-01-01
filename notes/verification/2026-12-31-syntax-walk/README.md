@@ -206,6 +206,12 @@ sed -n 's/^ *lake env lean --trust=0 --run \(Run[A-Za-z0-9]*\.lean\)$/\1/p' .git
 
 ## 比較の再現
 
+この比較と solve-sharing、bound-observations、expression-sharing の記録は
+統合前の計測時のコミット番号を使う。公開履歴ではその一部の親が変わった。
+[展開用スクリプト](archive.sh)は計測時の基点に公開した差分を一時インデックスで適用し、
+記録した Git ツリーの ID と一致した場合だけファイルを展開する。
+計測値は当時のままで、履歴の参照方法だけを更新した。
+
 リポジトリのルートで実行する。下記では両版を独立に展開する。
 計数用の変更が release の検査器へ入らないように、両方の release を先に作る。
 
@@ -256,7 +262,7 @@ done
 for side in control final; do
   dir="$tmp/source-$side"
   mkdir "$dir"
-  git archive "${!side}" | tar -x -C "$dir"
+  bash "$W/archive.sh" "${!side}" | tar -x -C "$dir"
   export CARGO_TARGET_DIR="$tmp/target-$side"
   (cd "$dir" && cargo build --locked -j3 --release -p yu-core --lib --features syntax)
   python3 -B "$tmp/main/compare.py" --link "$CARGO_TARGET_DIR/release" "$tmp/$side"
