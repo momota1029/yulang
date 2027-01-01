@@ -98,11 +98,23 @@ fn beamer_columns_do_not_share_display_paragraph_state() {
         "paragraph 0 \n\n|\ndisplay 1 \n\n|<mi>x</mi>\n",
         "column-ratio 0 \n\n|32768\nparagraph 0 \n\n|\ntext 0 \n\n|Heading\n",
         "skip 5978 skip\nmedskip\n|\nparagraph 0 \n\n|\ntext 0 \n\n|Body\n",
-        "columns-end 0 \n\n|\nslide-end 1 \n\n|\n"
+        "columns-end 0 \n\n|\nparagraph 0 \n\n|\ntext 0 \n\n|Outside\nslide-end 1 \n\n|\n"
     );
     let tex = export(input).unwrap();
     let lines = tex.lines().map(str::trim).collect::<Vec<_>>().join("\n");
     assert!(lines.contains("Heading\n\\medskip\n\nBody"), "{tex}");
+    assert!(lines.contains("\\end{columns}\nOutside"), "{tex}");
+    let explicit = export(&input.replace(
+        "columns-end 0 \n\n|\n",
+        "columns-end 0 \n\n|\nnew-par 0 \n\n|\n",
+    ))
+    .unwrap();
+    let lines = explicit
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(lines.contains("\\end{columns}\n\nOutside"), "{explicit}");
 }
 
 #[test]

@@ -251,7 +251,7 @@ pub(super) fn write(
     let mut current = base;
     let mut lists = Vec::new();
     let mut blocks = Vec::new();
-    let mut after_display = false;
+    let mut resume_paragraph = false;
     let mut item: Option<String> = None;
     let mut columns: Option<Columns> = None;
     let mut side = "l";
@@ -342,7 +342,7 @@ pub(super) fn write(
                 let state = columns.as_mut().ok_or("column outside columns")?;
                 // A display can resume its paragraph only in its own
                 // minipage. The next column consumes its opener below.
-                after_display = false;
+                resume_paragraph = false;
                 if state.active {
                     paper.body.push_str("\\end{column}\n");
                 }
@@ -361,7 +361,10 @@ pub(super) fn write(
                 }
             }
             "columns-end" => {
-                after_display = false;
+                // The first prose span after columns has a paragraph
+                // marker even without a blank line in the source. Only
+                // suppress that opener. Keep explicit new-par and skips.
+                resume_paragraph = tail.first().is_some_and(|s| s.kind == "paragraph");
                 let state = columns
                     .take()
                     .filter(|v| v.active)
@@ -423,7 +426,7 @@ pub(super) fn write(
             "justification" if p.text == "d" => {
                 let (line, rest) = split(tail, "justification")?;
                 display_line(paper, line)?;
-                after_display = true;
+                resume_paragraph = true;
                 body = rest;
                 continue;
             }
@@ -532,7 +535,7 @@ pub(super) fn write(
             }
             "paragraph" => {
                 if !(layout.stock_frames() && paper.body.len() == frame_start)
-                    && !after_display
+                    && !resume_paragraph
                     && !tail
                         .first()
                         .is_some_and(|s| matches!(s.kind, "list-label" | "bullet"))
@@ -540,7 +543,7 @@ pub(super) fn write(
                 {
                     paper.body.push('\n');
                 }
-                after_display = false;
+                resume_paragraph = false;
             }
             "drawing" | "sketch" => {
                 // The slide font is in TeX points. Use the same physical
@@ -553,7 +556,7 @@ pub(super) fn write(
             "display" => {
                 let text = super::super::display::render_as(&p.text, &mut paper.index, true)?;
                 writeln!(paper.body, "{}", text.trim()).unwrap();
-                after_display = true;
+                resume_paragraph = true;
             }
             _ => {
                 let mut rest = body;
