@@ -2,6 +2,7 @@
 //! graph is assembled later, from resolved calls. Retain the token at
 //! declaration time so scheduling never traverses another function body.
 use super::*;
+use smol_str::SmolStr;
 use std::collections::HashSet;
 use yu_syntax::SyntaxToken;
 
@@ -491,6 +492,20 @@ impl Scope<'_> {
                     }
                 }
                 K::BindingHeader => {
+                    if let Some(local) = walk.plain_local() {
+                        // Advancing straight to the pattern also opens
+                        // all preceding declarations ready at its header.
+                        scope.advance(local.pattern);
+                        scope.pending.push((
+                            local.ready,
+                            local.end,
+                            PendingNames::One(SmolStr::new(local.name)),
+                            scope.capture.depth(),
+                        ));
+                        next_function = false;
+                        walk.skip_subtree();
+                        continue;
+                    }
                     // The pattern visitor scans each default in its own
                     // environment, before introducing its bindings.
                     next_function = nested
@@ -602,9 +617,14 @@ struct Scope<'a> {
     bound: &'a dyn Fn(&str) -> bool,
     capture: &'a mut Capture,
     inherited: Option<&'a mut dyn FnMut(&str) -> usize>,
-    until: HashMap<String, Visibility>,
-    pending: Vec<(u32, u32, HashSet<String>, usize)>,
+    until: HashMap<SmolStr, Visibility>,
+    pending: Vec<(u32, u32, PendingNames, usize)>,
     records: Vec<u32>,
+}
+
+enum PendingNames {
+    One(SmolStr),
+    Group(HashSet<String>),
 }
 
 impl Scope<'_> {
@@ -676,7 +696,7 @@ impl Scope<'_> {
             self.pending.push((
                 tail.text_range().start().into(),
                 end,
-                private,
+                PendingNames::Group(private),
                 self.capture.depth(),
             ));
         }
@@ -684,7 +704,7 @@ impl Scope<'_> {
 
     fn hide(&mut self, name: String, end: u32) {
         self.until
-            .entry(name)
+            .entry(name.into())
             .or_default()
             .add(self.capture.depth(), end);
     }
@@ -724,7 +744,7 @@ impl Scope<'_> {
             self.pending.push((
                 n.text_range().end().into(),
                 block.text_range().end().into(),
-                names,
+                PendingNames::Group(names),
                 self.capture.depth(),
             ));
         }
@@ -757,7 +777,7 @@ impl Scope<'_> {
             self.pending.push((
                 pc,
                 arm.text_range().end().into(),
-                bound,
+                PendingNames::Group(bound),
                 self.capture.depth(),
             ));
         }
@@ -831,8 +851,13 @@ impl Scope<'_> {
         }
         while self.pending.last().is_some_and(|(start, ..)| *start <= pc) {
             let (_, end, names, depth) = self.pending.pop().unwrap();
-            for key in names {
-                self.until.entry(key).or_default().add(depth, end);
+            match names {
+                PendingNames::One(key) => self.until.entry(key).or_default().add(depth, end),
+                PendingNames::Group(keys) => {
+                    for key in keys {
+                        self.until.entry(key.into()).or_default().add(depth, end);
+                    }
+                }
             }
         }
     }

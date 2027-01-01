@@ -1,5 +1,6 @@
 //! A preorder walk of the immutable tree. Most nodes contribute only
 //! their kind. Build Rowan cursors lazily, once per requested path.
+use super::super::{single_child, single_name};
 use super::{K, Node};
 use crate::effect::nominal::syntax::trivia_kind;
 use rowan::{Children, GreenNodeData, Language, NodeOrToken, TextRange, TextSize};
@@ -16,6 +17,13 @@ struct Frame<'a> {
     start: TextSize,
     offset: TextSize,
     cursor: Option<Node>,
+}
+
+pub(super) struct Local<'a> {
+    pub name: &'a str,
+    pub pattern: u32,
+    pub ready: u32,
+    pub end: u32,
 }
 
 impl<'a> Walk<'a> {
@@ -93,6 +101,49 @@ impl<'a> Walk<'a> {
             .flat_map(|p| p.children())
             .filter_map(NodeOrToken::into_node)
             .map(|part| YulangLanguage::kind_from_raw(part.kind()))
+    }
+
+    // Scope::binding uses the first pattern of the declaration and
+    // the end of the enclosing block. A lone identifier has no defaults,
+    // aliases or parameters, so these offsets suffice for the whole visit.
+    pub(super) fn plain_local(&self) -> Option<Local<'a>> {
+        let [.., block, statement, binding, header] = self.path.as_slice() else {
+            return None;
+        };
+        if !matches!(
+            YulangLanguage::kind_from_raw(block.green.kind()),
+            K::IndentedStatementBlock | K::BracedStatementBlockExpression
+        ) || statement.green.kind() != K::Statement.into()
+            || binding.green.kind() != K::BindingStatement.into()
+            || !std::ptr::eq(
+                binding.green.children().find_map(NodeOrToken::into_node)?,
+                header.green,
+            )
+        {
+            return None;
+        }
+        let mut start = header.start;
+        let pattern = header.green.children().find_map(|part| match part {
+            NodeOrToken::Node(node) => Some(node),
+            NodeOrToken::Token(t) => {
+                start += t.text_len();
+                None
+            }
+        })?;
+        let head = single_child(pattern)?;
+        if pattern.kind() != K::Pattern.into()
+            || head.kind() != K::IdentifierPattern.into()
+            || head.children().any(|c| c.into_node().is_some())
+        {
+            return None;
+        }
+        let name = single_name(head)?;
+        (name != "_").then(|| Local {
+            name,
+            pattern: start.into(),
+            ready: (binding.start + binding.green.text_len()).into(),
+            end: (block.start + block.green.text_len()).into(),
+        })
     }
 
     pub(super) fn next_kind(&self) -> Option<K> {
@@ -214,6 +265,50 @@ mod tests {
             }
         }
         assert_eq!(actual.next(), None);
+    }
+
+    #[test]
+    fn plain_locals_use_the_same_scope_as_the_pattern_reader() {
+        let lib = Prelude::standard().unwrap();
+        let src =
+            "my outer z =\n    my x = x + z\n    my w:int = x\n    my f y = {my x = y; x}\n    f w";
+        let root = lib.surface(src.into()).unwrap().root;
+        let body = root
+            .descendants()
+            .find(|n| n.kind() == K::BindingBody)
+            .unwrap();
+        let green = body.green();
+        let mut walk = Walk::new(&body, &green);
+        let mut count = 0;
+        while let Some(kind) = walk.next() {
+            if kind != K::BindingHeader {
+                continue;
+            }
+            if let Some(local) = walk.plain_local() {
+                let header = walk.node();
+                let pat = header.first_child().unwrap();
+                let binding = header.parent().unwrap();
+                let block = binding.parent().unwrap().parent().unwrap();
+                let names = super::super::binders::names(&pat).unwrap();
+                assert_eq!(names.len(), 1);
+                assert!(names.contains(local.name));
+                assert_eq!(local.pattern, u32::from(pat.text_range().start()));
+                assert_eq!(local.ready, u32::from(binding.text_range().end()));
+                assert_eq!(local.end, u32::from(block.text_range().end()));
+                count += 1;
+            }
+        }
+        assert_eq!(count, 2);
+        let mut reads = super::super::Reads::default();
+        reads.scan(None, &body, "outer", &|name| name == "z");
+        assert_eq!(
+            reads
+                .references
+                .iter()
+                .map(|t| t.text())
+                .collect::<Vec<_>>(),
+            ["x"]
+        );
     }
 
     #[test]
