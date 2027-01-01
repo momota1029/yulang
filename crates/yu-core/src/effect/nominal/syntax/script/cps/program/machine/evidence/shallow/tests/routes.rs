@@ -323,8 +323,9 @@ fn forwarding_skips_the_offer_but_keeps_the_handler_in_both_resumptions() {
     our get: int -> int
 my inner i = catch (ask::get i * 10 + ask::get (0-1)):
     ask::get x, k if x < 0 -> k 3
-say: catch inner 1:
-    ask::get x, k -> k 4 + k 5"#,
+my outer (t: [ask] int) = catch t:
+    ask::get x, k -> outer(k 4) + outer(k 5)
+say: outer(inner 1)"#,
         b"96\n",
         2,
     );
