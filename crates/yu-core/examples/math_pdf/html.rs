@@ -1043,6 +1043,7 @@ fn validate(fragment: &str) -> Result<(), String> {
             tag,
             "mrow"
                 | "mrow class='sans'"
+                | "mrow class='bin'"
                 | "mrow class='infer'"
                 | "mo class='varnothing'"
                 | "mo class='dots'"
@@ -1252,6 +1253,13 @@ fn only_fixed_empty_math_spaces_cross_into_html() {
     ] {
         assert!(validate(fragment).is_err(), "{fragment}");
     }
+}
+
+#[test]
+fn binary_operator_accepts_only_its_own_attribute() {
+    let atom = "<mrow class='bin'><mo>△</mo></mrow>";
+    assert!(validate(atom).is_ok());
+    assert!(validate(&atom.replace("class=", "style=")).is_err());
 }
 
 #[test]

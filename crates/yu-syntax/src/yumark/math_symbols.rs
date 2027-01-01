@@ -16,6 +16,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "mathtt"
             | "cancel"
             | "boxed"
+            | "bin"
             | "hat"
             | "widehat"
             | "widetilde"

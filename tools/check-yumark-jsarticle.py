@@ -480,6 +480,32 @@ def check_article_abstract_wrapping(root, tool):
         raise ValueError(lines)
 
 
+def check_binary_operator_spacing(root, tool):
+    # The same triangle receives two medium spaces only in binary
+    # position. Check its width at both boundaries and before a relation.
+    examples = [
+        ("A triangle.t B", r"A\triangle B"),
+        ("A bin(triangle.t) B", r"A\mathbin{\triangle}B"),
+        ("A bin(+) B", r"A\mathbin{+}B"),
+        ("A bin(a+b) B", r"A\mathbin{a+b}B"),
+        (r"A \Triangle; B", r"A\mathbin{\triangle}B"),
+        (r"A \Triangle;_i B", r"A\mathbin{\triangle}_i B"),
+        (r"A \Pair; B", r"A\mathbin{a+b}B"),
+        (r"A (B \Triangle; C)", r"A(B\mathbin{\triangle}C)"),
+        ("A bin(negthin compose negthin) B", r"A\mathbin{\!\circ\!}B"),
+        ("bin(triangle.t) B", r"\mathbin{\triangle}B"),
+        ("A bin(triangle.t)", r"A\mathbin{\triangle}"),
+        ("A bin(triangle.t) =B", r"A\mathbin{\triangle}=B"),
+        ("A bin(triangle.t)_i B", r"A\mathbin{\triangle}_i B"),
+        ("A (B_l bin(triangle.t) q^(-1)(D_l))", r"A(B_l\mathbin\triangle q^{-1}(D_l))"),
+    ]
+    yu, tex = inline_article(130, "my Triangle = '$bin(triangle.t)$\nmy Pair = '$bin(a+b)$\n")
+    for atom, command in examples:
+        yu += "\n\\noindent()\n\n$ " + atom + " $ Z.\n"
+        tex += r"\noindent $" + command + "$ Z.\n\n"
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", ["Z"] * len(examples), .05)
+
+
 def check_inline_set_macros(root, tool):
     # A quoted variable inside a set must leave the same breakpoints
     # as the written-out atom, including after a set-builder colon.
@@ -4220,6 +4246,8 @@ def main():
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_abstract_wrapping(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_binary_operator_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_set_macros(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

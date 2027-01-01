@@ -2585,6 +2585,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
             "mrow class='sans'" -> "mrow"
+            "mrow class='bin'" -> "mrow"
             "mrow class='infer'" -> "mrow"
             "mo class='varnothing'" -> "mo"
             "mo class='dots'" -> "mo"
@@ -2781,7 +2782,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
 // A self-closing space consumes a child slot, even when it is the
 // entire numerator or script. In a row keep the actual preceding atom
 // for automatic spacing, unary classification and break opportunities.
-my add_space(f: metrics, p: frame, units: int, text: bool) =
+my add_space(f: metrics, p: frame, units: int, text: bool, binary: bool) =
     if p.tag == "mtable": builtin::abort "expected matrix row"
     if p.tag == "mtr": builtin::abort "expected matrix cell"
     // Math spaces are expressed in eighteenth-em units (mu). A bare
@@ -2791,7 +2792,11 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
         else if cm_symbols f.alphabet: text_quad f
         else: em_at f level
     my width = if units < 0:
-        if p.tag == "mrow": maximum(0 - p.a.width, 0 - std::int::div(3 * em + 9, 18))
+        // The nucleus of a binary operator can begin with a negative
+        // kern. Clamp only its finished box so the first glyph moves.
+        my kern = 0 - std::int::div(3 * em + 9, 18)
+        if binary: kern
+        else if p.tag == "mrow": maximum(0 - p.a.width, kern)
         else: 0
     else: std::int::div(units * em + 9, 18)
     my id = drawing::store "blank"
@@ -3046,6 +3051,7 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                     // a minus between two such rows can still stretch.
                     if w == "msqrt>" or w == "mroot>" or w == "mfrac>" or w.starts_with "mfrac "
                         or w == "mrow>" or w.starts_with "mrow ":
+                        if w == "mrow class='bin'>" and $boxes == 0 and $scripts == 0: &elastic = true
                         &boxes = $boxes+1
                         next
                     if w == "/msqrt>" or w == "/mroot>" or w == "/mfrac>" or (w == "/mrow>" and $boxes > 0):
@@ -3096,6 +3102,14 @@ my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='fa
 my prefix_limits(word: str) = word.starts_with "mo form='prefix' movablelimits='true'>"
 my operator_row(words: list str, i: int, count: int) =
     i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
+// A quoted operator has one plain wrapper. Its standalone nucleus was
+// ordinary inside that wrapper, so recover the class in the outer list.
+my binary_row(words: list str, start: int, end: int, cols: int) =
+    words[start] == "mrow class='bin'>" or (cols == 1 and start+1 < end and words[start] == "mrow>"
+        and words[start+1] == "mrow class='bin'>" and words[end-1] == "/mrow>")
+my binary_symbol(words: list str, i: int, count: int) =
+    i+3 < count and words[i] == "mrow class='bin'>" and words[i+3] == "/mrow>"
+        and (words[i+1].starts_with "mo>" or words[i+1].starts_with "mi>" or words[i+1].starts_with "mn>")
 // Scripts inherit the class of their base. A row inside a subscript
 // or superscript itself cannot determine the class of the outer atom.
 my operator_parent(p: frame) =
@@ -3128,12 +3142,19 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
         for j in (i+3)..<count:
             my w = words[j]
             my script = $scripts > 0
+            // A single binary symbol cannot enlarge the surrounding
+            // fences. Keep its own row intact when exposing the cut.
+            if w == "mrow class='bin'>" and binary_symbol words j count:
+                if not script: &flatten = true
+                &depth = $depth+1
+                next
             if w == "mrow>":
                 // A quoted math value adds a row even for a single atom.
                 // In {x in E_i : x <= y} this must not hide the cuts
                 // after the colon and relation. Keep compound values boxed.
                 my nested = (j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])
-                if not script and not nested and not (operator_row words j count):
+                my quoted_bin = j+5 < count and binary_symbol words (j+1) count and words[j+5] == "/mrow>"
+                if not script and not nested and not quoted_bin and not (operator_row words j count):
                     if not inline or not (j+3 < count): last
                     my base = if words[j+1] == any ["msub>","msup>","msubsup>"]: script_base words (j+1) count else: j+1
                     my name = words[base]
@@ -3391,7 +3412,10 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         &skip = false
         if skip or i < $ligature_end or word.len == 0: next
         my group_child = i < $group_end and builtin::length $parents == (if $implicit: 0 else: 1)
-        if group_child and (word == "mrow>" or word == "/mrow>"): next
+        // Keep the quoted wrapper of a binary operator. Its close
+        // would otherwise look like the end of the math list.
+        if group_child and (word == "mrow>" or word == "/mrow>"):
+            if not (word == "mrow>" and binary_symbol words (i+1) count): next
         if $right > 0:
             if i < $left or (not $bare_bars and i == $right+2) or ($outer_row and i == $right+3): next
             if $inner_rows > 0:
@@ -3486,7 +3510,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 &whole = prefix_box $whole $space parent
                 &space = two_quads
                 &top = resume_row level parent
-            else: &top = add_space f parent units (units == 36 or word == "mspace width='1em'/>")
+            else:
+                my binary = units < 0 and builtin::length $parents > 0 and words[$parents[0].start] == "mrow class='bin'>"
+                &top = add_space f parent units (units == 36 or word == "mspace width='1em'/>") binary
             next
         my closing = closes parent.tag word
         // A script removes the right bar from the row's siblings.
@@ -3495,7 +3521,14 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my ordinary_bar = f.tex and (word == "mo>|" or word == "mo>‖")
             and parent.tag == "mrow" and parent.mark == ""
             and (scripted_bar words i count or bar_before_operator words i count)
-        my atom = if closing: parent
+        // Finish the nucleus with normal internal spacing. Only its
+        // parent sees a binary operator, subject to the usual TeX
+        // demotion at a boundary and the same break rules as a plus.
+        my atom = if closing and word == "/mrow>" and builtin::length $parents > 0 and binary_row words $parents[0].start i parent.cols:
+                my body = finish f parent
+                my b = if body.width < 0: box {id:body.id,width:0,up:body.up,down:body.down,slot:body.slot} else: body
+                frame {tag:"mo",level:parent.level,tight:parent.tight,a:b,b:empty,c:empty,atom:"bin",mark:"",cols:0,rows:0}
+            else if closing: parent
             else if not ordinary_bar and (($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word)):
                 row_delimiter f level word
             else:

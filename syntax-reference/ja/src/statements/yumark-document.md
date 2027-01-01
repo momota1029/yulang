@@ -404,6 +404,10 @@ TeX の文書クラスでは、`lr(floor.l frac(x,p) floor.r)` は分数に合�
 TeXに戻すと、それぞれ `\operatorname{arg\,min}`、`\operatorname*{ess\,sup}` になる。
 単語は半角空白1個で区切る。数字や句読点を含む名前は文字列として組む。
 
+`bin` は式全体を一つの二項演算子として組む。
+`$ A bin(triangle.t) B $` は三角形の両側を空け、TeX には `A \mathbin{\triangle} B` と書き出す。
+`bin(negthin compose negthin)` のように、演算子の中にも空きを指定できる。
+
 余りを求める二項演算子は `$ x bmod n $` と書く。TeX には `x \bmod n` と書き出す。
 添字の中でも演算子の両側に 5mu ずつ空く。名前付きの演算子 `op("mod")` は
 `\operatorname{mod}` に対応する。

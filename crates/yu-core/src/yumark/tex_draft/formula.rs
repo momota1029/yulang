@@ -143,7 +143,7 @@ impl<'s> Formula<'s, '_> {
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
             || matches!(
                 text,
-                "colon" | "iff" | "implies" | "impliedby" | "comma" | "semicolon" | "bmod"
+                "colon" | "iff" | "implies" | "impliedby" | "comma" | "semicolon" | "bmod" | "bin"
             ) && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
@@ -639,6 +639,23 @@ impl<'s> Formula<'s, '_> {
         }
         if !single && name == "Vert" && self.matching_bar(name) {
             return self.fence(command, None, depth);
+        }
+        // fontmath.ltx gives both binary triangles the same symbol slot
+        // as \triangle. The ordinary triangle itself keeps its class.
+        if !single && name == "mathbin" || matches!(name, "bigtriangleup" | "varbigtriangleup") {
+            self.emit("bin");
+            if name == "mathbin" {
+                self.arguments(1, depth, command)?;
+            } else {
+                self.emit("(△)");
+            }
+            let right = self.rest().trim_start();
+            if !single
+                && (right.starts_with(char::is_alphanumeric) || right.starts_with(['(', '[']))
+            {
+                self.emit(" ");
+            }
+            return Ok(());
         }
         if let Some(value) = symbols::atom(name) {
             // Count large operators before converting the glyphs to

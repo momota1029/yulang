@@ -944,6 +944,14 @@ impl Output {
                             self.push("</msqrt></mrow>");
                         }
                     }
+                    "bin" => {
+                        if inner.is_empty() || inner.iter().any(|item| symbol(item) == ",") {
+                            return Err(error(g, Cause::Arity));
+                        }
+                        self.push("<mrow class='bin'>");
+                        self.row_body(g, &inner, false, false)?;
+                        self.push("</mrow>");
+                    }
                     "cancel" | "boxed" => {
                         if inner.is_empty() {
                             return Err(unsupported(g));
@@ -1207,12 +1215,12 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
-            | "cancel" | "boxed" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big" | "bigg"
-            | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array" | "cases"
-            | "infer" | "premises" | "rcases" | "aligned" | "stack" | "substack" | "subarray"
-            | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
-            | "normal" | "upright" | "widehat" | "widetilde" | "bar" | "hat" | "tilde"
-            | "arrow" | "overline" | "underline" => {
+            | "cancel" | "boxed" | "bin" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big"
+            | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array"
+            | "cases" | "infer" | "premises" | "rcases" | "aligned" | "stack" | "substack"
+            | "subarray" | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono"
+            | "sans" | "italic" | "normal" | "upright" | "widehat" | "widetilde" | "bar"
+            | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

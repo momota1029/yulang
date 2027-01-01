@@ -135,6 +135,8 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             ("mrow", "scriptlevel", "1" | "2") if n.attribute("displaystyle") == Some("false") => {
                 ()
             }
+            ("mrow", "class", "bin")
+                if n.attributes().len() == 1 && n.first_element_child().is_some() => {}
             ("mpadded", "data-yu", _) => (),
             ("mover", "data-yu", _) if !n.has_attribute("accent") => (),
             ("menclose", "notation", "updiagonalstrike" | "box") => (),
@@ -346,6 +348,10 @@ fn render(n: Element<'_>) -> Tex {
             }
         }
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
+        "mrow" if n.attribute("class") == Some("bin") => {
+            let body = row::typeset(n, &children(n))?;
+            Ok(format!(r"\mathbin{{{body}}}"))
+        }
         "mrow" if is_inference(n) => inference(n),
         "mtable" if n.attribute("class") == Some("premises") => premise_list(n, r" \qquad "),
         "mrow" if n.attribute("class") == Some("sans") => {

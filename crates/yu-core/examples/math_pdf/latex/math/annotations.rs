@@ -118,17 +118,22 @@ fn arrow(n: Element<'_>) -> Option<&'static str> {
     None
 }
 
-// A quoted op("...") adds a transparent row. Bracing that operator
-// would make it ordinary and remove the thin space in t\operatorname{Ent}_x.
+// Braces around an operator with scripts would turn it into an ordinary
+// atom. A quoted math value can add one transparent row around it.
 fn operator_row(base: Element<'_>) -> bool {
-    base.has_tag_name("mrow")
-        && base.attributes().len() == 0
-        && base.first_element_child().is_some_and(|op| {
-            op.next_sibling_element().is_none()
-                && op.has_tag_name("mo")
+    if !base.has_tag_name("mrow") {
+        return false;
+    }
+    if base.attributes().len() != 0 {
+        return base.attribute("class") == Some("bin");
+    }
+    base.first_element_child().is_some_and(|op| {
+        op.next_sibling_element().is_none()
+            && (op.has_tag_name("mo")
                 && op.attribute("form") == Some("prefix")
                 && op.attribute("movablelimits") == Some("false")
-        })
+                || op.has_tag_name("mrow") && op.attribute("class") == Some("bin"))
+    })
 }
 
 fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>) -> Tex {

@@ -26,6 +26,35 @@ fn amsmath_implications_are_distinct_from_long_relation_arrows() {
 }
 
 #[test]
+fn binary_operator_exports_as_mathbin_even_with_a_script() {
+    let atom = "<mrow class='bin'><mo>△</mo></mrow>";
+    assert_eq!(
+        formula(&format!("<mi>A</mi>{atom}<mi>B</mi>")).unwrap(),
+        r"A \mathbin{\triangle} B"
+    );
+    for base in [atom.to_owned(), format!("<mrow>{atom}</mrow>")] {
+        assert_eq!(
+            formula(&format!("<msub>{base}<mi>i</mi></msub>")).unwrap(),
+            r"\mathbin{\triangle}_{i}"
+        );
+    }
+    assert_eq!(
+        formula("<mrow class='bin'><mo>⌞</mo></mrow>").unwrap(),
+        r"\mathbin{\llcorner}"
+    );
+    let space = "<mspace width='-0.166667em'/>";
+    assert_eq!(
+        formula(&format!(
+            "<mrow class='bin'>{space}<mo>∘</mo>{space}</mrow>"
+        ))
+        .unwrap(),
+        r"\mathbin{\! \circ \!}"
+    );
+    assert!(formula("<mrow class='bin'></mrow>").is_err());
+    assert!(formula(&atom.replace("class=", "displaystyle='true' class=")).is_err());
+}
+
+#[test]
 fn binary_modulus_keeps_its_class_and_kerning() {
     let bin = "<mo lspace='0.277778em' rspace='0.277778em'>mod</mo>";
     let row = format!("<mrow><mi>x</mi>{bin}<mi>n</mi></mrow>");

@@ -401,6 +401,10 @@ They export as `\operatorname{arg\,min}` and `\operatorname*{ess\,sup}`.
 Separate words with a single ASCII space. Names containing digits or
 punctuation are set as text.
 
+`bin` sets an expression as a single binary operator.
+`$ A bin(triangle.t) B $` adds space on both sides of the triangle and exports as `A \mathbin{\triangle} B`.
+The expression can include its own spacing, as in `bin(negthin compose negthin)`.
+
 Write `$ x bmod n $` for the binary operator in `x \bmod n`.
 It has 5mu of space on each side, even in a subscript or superscript.
 The named operator `op("mod")` exports as `\operatorname{mod}`.

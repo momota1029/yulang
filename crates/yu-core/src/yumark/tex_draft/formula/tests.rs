@@ -690,6 +690,25 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
 }
 
 #[test]
+fn binary_operator_keeps_its_whole_argument_and_distinguishes_plain_triangle() {
+    for (tex, expected) in [
+        (r"A\mathbin\triangle B", "A bin(△) B"),
+        (r"A\mathbin{\triangle}B", "A bin(△) B"),
+        (r"\mu\mathbin{\llcorner}A", "μ bin(⌞) A"),
+        (r"f\mathbin{\!\circ\!}g", "f bin(negthin∘negthin) g"),
+        (r"A\bigtriangleup B", "A bin(△) B"),
+        (r"A\varbigtriangleup B", "A bin(△) B"),
+        (r"\mathbin{a+b}_k", "bin(a+b)_k"),
+        (r"A\triangle B", "A△B"),
+    ] {
+        assert_eq!(simple(tex).unwrap(), expected, "{tex}");
+    }
+    for tex in [r"\mathbin", r"\mathbin{}", r"\mathbin{\unknown}"] {
+        assert!(simple(tex).is_err(), "{tex}");
+    }
+}
+
+#[test]
 fn gaussian_coefficients_and_congruences_keep_their_arguments_and_imports() {
     for (tex, expected) in [
         (r"x\bmod n", "x bmod n"),

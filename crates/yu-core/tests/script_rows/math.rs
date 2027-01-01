@@ -228,6 +228,33 @@ fn amsmath_arrows_and_argument_punctuation_keep_their_math_roles() {
 }
 
 #[test]
+fn binary_operator_is_a_single_scriptable_row() {
+    let ml = output(
+        r#"say ('$A bin(triangle.t)_i B, f bin(negthin compose negthin) g, bin(x+y)$).mathml"#,
+    );
+    assert!(
+        ml.contains("<msub><mrow class='bin'><mo>△</mo></mrow><mi>i</mi></msub>"),
+        "{ml}"
+    );
+    let space = "<mspace width='-0.166667em'/>";
+    assert!(
+        ml.contains(&format!(
+            "<mrow class='bin'>{space}<mo>∘</mo>{space}</mrow>"
+        )),
+        "{ml}"
+    );
+    assert!(
+        ml.contains("<mrow class='bin'><mi>x</mi><mo>+</mo><mi>y</mi></mrow>"),
+        "{ml}"
+    );
+    let lib = Prelude::standard().unwrap();
+    for body in ["bin()", "bin(a,b)"] {
+        let src = format!("say ('$ {body} $).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}
+
+#[test]
 fn a_binary_modulus_is_distinct_from_a_named_operator() {
     let ml = output(r#"say ('$x bmod n, a_(k bmod p), op("mod")n$).mathml"#);
     let binary = "<mo lspace='0.277778em' rspace='0.277778em'>mod</mo>";
