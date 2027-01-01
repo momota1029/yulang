@@ -49,7 +49,7 @@ impl Graph {
     fn try_sequence_writes(&mut self, mut m: Envelope) -> Option<()> {
         let mut trial = self.snapshot();
         let writes = std::mem::take(&mut trial.indexed_writes);
-        let first = trial.ports.len();
+        let first = trial.logical_id(trial.ports.len());
         // Reserve slack for an independent alignment that can create
         // one extra open item per write before a list witness arrives.
         let slack = writes.len();
@@ -65,7 +65,7 @@ impl Graph {
         debug_assert_eq!(m.shapes.len(), trial.ports.len());
         if trial.may_meet_option_inputs()
             || !trial.solve_after_writes(Some(&mut ShapeWork::Closed(m)))?
-            || trial.ports.len().saturating_sub(first) + slack >= TREE_LIMIT
+            || trial.logical_id(trial.ports.len()).saturating_sub(first) + slack >= TREE_LIMIT
         {
             return None;
         }

@@ -2439,3 +2439,4 @@ import Yulang.ImmediateRows
 import Yulang.SymbolicCost
 import Yulang.DirectSignature
 import Yulang.SharedRequirements
+import Yulang.PrivateStructuralCut

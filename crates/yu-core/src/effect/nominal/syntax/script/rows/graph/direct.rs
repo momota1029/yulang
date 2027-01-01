@@ -89,6 +89,9 @@ pub(super) struct Direct {
     pub(super) stages: ports::Ports<(Id, Stage)>,
     // A terminal wave omits one contiguous block of private tuple demands.
     projection: (Id, usize),
+    // Multiple products can be elided at the same physical offset.
+    // The second entry is cumulative, in expansion order.
+    columns: Vec<(Id, usize)>,
 }
 
 impl Graph {
@@ -106,10 +109,26 @@ impl Graph {
         !self.direct.stages.is_empty()
     }
 
+    pub(super) fn omit_columns(&mut self, width: usize) {
+        let gaps = &mut self.direct.columns;
+        let at = self.ports.len();
+        let total = gaps.last().map_or(0, |&(_, n)| n) + width;
+        if let Some((last, n)) = gaps.last_mut()
+            && *last == at
+        {
+            *n = total;
+        } else {
+            gaps.push((at, total));
+        }
+    }
+
     pub(super) fn logical_id(&self, port: Id) -> Id {
+        let gaps = &self.direct.columns;
+        let skipped = gaps.partition_point(|&(i, _)| i <= port);
         let (start, count) = self.direct.projection;
         port + self.direct.stages.partition_point(|&(i, _)| i <= port)
             + if port >= start { count } else { 0 }
+            + if skipped == 0 { 0 } else { gaps[skipped - 1].1 }
     }
 
     pub(super) fn has_projected_demands(&self) -> bool {
@@ -126,7 +145,8 @@ impl Graph {
             .ports
             .len()
             .saturating_add(self.direct.stages.len())
-            .saturating_add(self.direct.projection.1);
+            .saturating_add(self.direct.projection.1)
+            .saturating_add(self.direct.columns.last().map_or(0, |&(_, n)| n));
         TREE_LIMIT.saturating_add(n.saturating_mul(4))
     }
 

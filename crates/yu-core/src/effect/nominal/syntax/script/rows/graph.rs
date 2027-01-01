@@ -1986,9 +1986,9 @@ impl Graph {
         // The original ports already index the closed skeleton. Only the
         // appended ports need a mapping to the child they materialize.
         debug_assert_eq!(self.ports.len(), shapes.len());
-        let mut expanded = ExpandedPorts::new();
+        let mut expanded = Expansion::new(self, shapes);
         if !self.spreads.is_empty() {
-            width.spreads(self, shapes, &mut expanded)?;
+            width.spreads(self, shapes, &mut expanded.ports)?;
         }
         let mut incoming = Incoming::new(self.ports.len());
         if !self.pending.is_empty() {
@@ -2005,7 +2005,7 @@ impl Graph {
             let source = if s < shapes.len() {
                 s
             } else {
-                expanded[s - shapes.len()]
+                expanded.ports[s - shapes.len()]
             };
             use shape::Shape;
             match shapes.head(source) {
@@ -2014,11 +2014,11 @@ impl Graph {
                         if self.ports[v].arrow.is_none() {
                             // A shared shape can expand exponentially. This is
                             // an optional finite-tree projection, like exports.
-                            if expanded.len() > TREE_LIMIT {
+                            if expanded.charged() > TREE_LIMIT {
                                 return None;
                             }
                             let fresh = self.materialize(v);
-                            expanded.extend([input, output]);
+                            expanded.ports.extend([input, output]);
                             // Keep the same invariant as variant() when an
                             // alias acquires its reference shape through flow.
                             if reference_payloads.remove(&v) {
@@ -2049,11 +2049,11 @@ impl Graph {
                         if let Some(&(_, child)) = self.variants.get(&i) {
                             return Some(child);
                         }
-                        if expanded.len() >= TREE_LIMIT {
+                        if expanded.charged() >= TREE_LIMIT {
                             return None;
                         }
                         let child = self.port();
-                        expanded.push(*item);
+                        expanded.ports.push(*item);
                         if head.owner == Nominal::Reference {
                             reference_payloads.insert(child);
                         }
@@ -2075,7 +2075,7 @@ impl Graph {
                 Shape::Conflict => return None,
             }
         }
-        debug_assert_eq!(self.ports.len(), shapes.len() + expanded.len());
+        debug_assert_eq!(self.ports.len(), shapes.len() + expanded.ports.len());
         if !centers.finish(self) {
             return Some(false);
         }
@@ -2128,7 +2128,7 @@ impl Graph {
                 let port = &self.ports[result];
                 port.upper.is_some() && port.arrow.is_some()
             }) || self.product_demands(Some(incoming)).conflict()
-                || self.collection_conflict(shapes, Some(&expanded)))
+                || self.collection_conflict(shapes, Some(&expanded.ports)))
             .then_some(false);
         }
         Some(true)
@@ -2381,6 +2381,7 @@ mod upper_probe;
 use upper_probe::weak as weak_probe;
 mod weak_displays;
 mod width;
+use width::Expansion;
 
 // SccProjection.Sweep.Bitset.mark_insert. Keep membership independent
 // of traversal order. High indices stay sparse in a module-wide graph.
@@ -2826,7 +2827,7 @@ mod alignment_tests {
                 shape.insert(Field::Name(format!("f{i}")), if i % 2 == 0 { a } else { b });
             }
             let original = shape.clone();
-            let mut expanded = ExpandedPorts::new();
+            let mut expanded = Expansion::default();
             let offset = g.ports.len();
             let mut width = width::Width::new(&mut g);
             width
@@ -2835,6 +2836,7 @@ mod alignment_tests {
             assert_eq!(shape, original);
             assert!(
                 expanded
+                    .ports
                     .iter()
                     .eq(original.values().chain(original.values()))
             );

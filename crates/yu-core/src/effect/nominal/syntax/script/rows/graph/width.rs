@@ -3,8 +3,10 @@
 //! towards users and rules out a projection on any path from there.
 use super::*;
 
+mod cut;
 #[cfg(test)]
 pub(super) mod disjoint;
+pub(super) use cut::Expansion;
 mod options;
 mod reads;
 mod required;
@@ -64,21 +66,23 @@ impl Width {
         from: Id,
         to: Id,
         shape: &Product<Id>,
-        expanded: &mut ExpandedPorts,
+        expanded: &mut Expansion,
     ) -> Option<()> {
         for id in [from, to] {
             if g.has_product(id) {
                 continue;
             }
-            if shape.len() > TREE_LIMIT.saturating_sub(expanded.len()) {
+            if shape.len() > TREE_LIMIT.saturating_sub(expanded.charged()) {
                 return None;
+            }
+            if expanded.reuse(g, id, shape) {
+                continue;
             }
             // The skeleton is already ordered. Preserve its tree and
             // remap only the children, in the same order as expanded.
-            // Each endpoint still owns independent directional ports.
             let mut items = shape.clone();
             for child in items.values_mut() {
-                expanded.push(*child);
+                expanded.ports.push(*child);
                 *child = g.port();
             }
             g.product(id, items, false);
@@ -94,6 +98,9 @@ impl Width {
         // Products.linked. Do not send effects from a sibling or from
         // a field hidden by a wider record to this requirement.
         let supplied = &g.products[&from];
+        if supplied.shares_table(target) {
+            return Some(());
+        }
         // Materialized children usually have the same ordered layout.
         // Consume matching positions without a tree search. A width
         // difference still requires matching by key, not by position.
@@ -1458,11 +1465,11 @@ fn field_alignment_matches_lookup_across_widths_and_writes() {
             g.product(from, left, true);
             g.product(to, right, false);
             let mut width = Width::new(&mut g);
-            let mut expanded = ExpandedPorts::new();
+            let mut expanded = Expansion::default();
             width
                 .align(&mut g, from, to, &Product::new(), &mut expanded)
                 .unwrap();
-            assert!(expanded.is_empty());
+            assert!(expanded.ports.is_empty());
             assert_eq!(g.pending, expected);
             assert_eq!(width.absent, absent);
         }

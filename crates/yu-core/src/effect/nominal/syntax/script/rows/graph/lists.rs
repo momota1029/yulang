@@ -1507,7 +1507,7 @@ impl Centers {
         from: Id,
         to: Id,
         element: Id,
-        expanded: &mut ExpandedPorts,
+        expanded: &mut Expansion,
     ) -> Option<()> {
         let item = match (g.list_center(from), g.list_center(to)) {
             (Some(a), Some(b)) => {
@@ -1535,10 +1535,10 @@ impl Centers {
             }
             (Some(a), None) | (None, Some(a)) => a,
             (None, None) => {
-                if expanded.len() >= TREE_LIMIT {
+                if expanded.charged() >= TREE_LIMIT {
                     return None;
                 }
-                expanded.push(element);
+                expanded.ports.push(element);
                 g.port()
             }
         };

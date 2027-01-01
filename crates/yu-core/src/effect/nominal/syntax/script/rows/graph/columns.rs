@@ -461,6 +461,14 @@ pub(in super::super) struct Site {
 }
 
 impl Site {
+    // Input names follow product children. Sharing children of two
+    // bindings can change which lexical source is selected.
+    pub(super) fn observed_ports(&self) -> impl Iterator<Item = Id> + '_ {
+        std::iter::once(self.input)
+            .chain(self.item)
+            .chain(self.bindings.iter().flat_map(|env| env.values().copied()))
+    }
+
     // A mapper supplies one result. A fold can instead have a list
     // accumulator. Neither an ordinary empty literal nor a cell is a step.
     fn step_item(&self, g: &Graph) -> Option<Id> {

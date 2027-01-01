@@ -182,7 +182,7 @@ fn aligned_owners_change_once_even_when_their_items_are_lists() {
     let saved = g.snapshot();
     let mut centers = lists::Centers::default();
     centers
-        .align(&mut g, one, two, low, &mut ExpandedPorts::new())
+        .align(&mut g, one, two, low, &mut Expansion::default())
         .unwrap();
     assert!(centers.finish(&mut g));
     assert_eq!(g.list_center(alias), Some(low));
