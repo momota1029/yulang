@@ -182,6 +182,19 @@ pub trait Page {
     }
     fn web_link(&mut self, _rect: Rect, _uri: &str) {}
     fn link(&mut self, _rect: Rect, _page: usize, _point: Point) {}
+    /// The same logical link can span lines. Keep its identity through painting
+    /// so a reader need not compare titles or rounded physical destinations.
+    fn internal_link(
+        &mut self,
+        rect: Rect,
+        page: usize,
+        point: Point,
+        _source: usize,
+        _glyph: Option<(usize, usize)>,
+        _target: usize,
+    ) {
+        self.link(rect, page, point);
+    }
 }
 
 pub(super) struct Pdf<F> {

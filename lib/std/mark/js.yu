@@ -371,11 +371,11 @@ my japanese family engine {
             else if p.kind == "runin-gap":
                 if xe: span {font:p.font,kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
                 else: span {font:p.font,kind:"text",content:"　",target:cite "runin-gap" ""}
-            else if p.target.family == "depth" and not editor_latex:
+            else if (p.target.family == "depth" or p.target.family.starts_with "within ") and not editor_latex:
                 my title = if not (p.target.name == ""): p.target.name else if english: "Contents" else: "目次"
                 my kind = if xe: "plain" else if family == "article": "article" else: "book"
                 my depth = if p.target.level > 0: p.target.level else if xe: 3 else if family == "article": 2 else: 1
-                span {font:p.font,kind:p.kind,content:p.content,target:cite_at "depth" (kind+" "+title) depth}
+                span {font:p.font,kind:p.kind,content:p.content,target:cite_at p.target.family (kind+" "+title) depth}
             else: front_matter line pt thm_gap proof_gap italic_em p
         rows {items:start+content,}
 

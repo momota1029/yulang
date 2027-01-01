@@ -49,8 +49,18 @@ pub struct Pages {
     pub slide_lines: std::collections::BTreeMap<usize, Vec<mixed::SlideLine>>,
     starts: Vec<(Settings, usize)>,
     commands: Vec<Draw>,
+    pub(super) references: Vec<Reference>,
     glyphs: Vec<KrillaGlyph>,
     source: String,
+}
+
+pub(super) struct Reference {
+    pub page: usize,
+    pub rect: Rect,
+    pub source: usize,
+    pub glyph: Option<(usize, usize)>,
+    pub target: usize,
+    pub destination: (usize, Point),
 }
 
 impl Pages {
@@ -193,6 +203,25 @@ impl Page for Pages {
     }
     fn link(&mut self, rect: Rect, page: usize, point: Point) {
         self.commands.push(Draw::Link(rect, page, point));
+    }
+    fn internal_link(
+        &mut self,
+        rect: Rect,
+        page: usize,
+        point: Point,
+        source: usize,
+        glyph: Option<(usize, usize)>,
+        target: usize,
+    ) {
+        self.references.push(Reference {
+            page: self.starts.len() - 1,
+            rect,
+            source,
+            glyph,
+            target,
+            destination: (page, point),
+        });
+        self.link(rect, page, point);
     }
 }
 

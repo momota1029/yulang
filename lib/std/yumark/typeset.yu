@@ -4186,20 +4186,47 @@ pub latex_statement family caption ref style title (body: rows) =
 pub latex_note (note: phrase) =
     phrase {items:[plain standard "note-start" ""] + note.items + [plain standard "note-end" ""],}
 
+// Preserve a single paragraph, including its source anchor, for each
+// statement. Only separate a name at an explicit ideographic space.
+my display_statement(face: style, s: style, definition: bool, parts: list span) =
+    my gap = plain s "text" "　\n　"
+    case parts:
+        [x,..rest] ->
+            my (found,term,tail) = builtin::str_partition x.content "　"
+            if definition and found and x.kind == "text" and x.target.family == "" and same_ink x.font.ink s.ink and not (term == "" or term.contains "。" or term.contains "、") and term.len < 37:
+                [plain face "text" ("　"+term),gap,plain x.font "text" tail] + rest
+            else: [gap] + parts
+        _ -> parts
+
 // Supply an ordinary, already rendered block. The heading has its own
 // style, independent of the body, and also supplies the reference text.
 pub statement(family: str, title: str, name: str, body: rows) = {
     my s = current()
-    my prefix = [span {font:s,kind:"heading",content:title,target:cite family name}]
+    // Only native Japanese math environments use the reading face.
+    // Preserve custom ink and the print class of imported environments.
+    my primary = family == "theorem" or family == "definition" or family == "lemma" or family == "proposition" or family == "corollary" or family == "exercise"
+    my native = not s.english and (primary or family == "example" or family == "remark")
+    my accent = if primary: rgb {red:0,green:102,blue:95} else: rgb {red:75,green:89,blue:98}
+    my face = if native and s.fonts.regular == 0:
+        change s {fonts:single 1,heavy:false,slanted:false,ink:(if same_ink s.ink black: accent else: s.ink)}
+    else: s
+    my prefix = [span {font:face,kind:"heading",content:title,target:cite family name}]
+    my reserve = if native and primary and print_flow:
+        [span {font:s,kind:"statement-end",content:"",target:cite "layout" "need-lines auto 3"}]
+    else: []
     my space = plain s "text": if s.english: " " else: "　"
     my end = [plain s "statement-end" ""]
     my first = body.items[0]
     if first.kind == "paragraph":
         case body.items:
-            [p,..rest] -> rows {items:[p] + prefix + [space] + rest + end,}
+            [p,..rest] ->
+                my lines = if native and primary and print_flow and not (family == "exercise"):
+                    display_statement face s (family == "definition") rest
+                else: [space] + rest
+                rows {items:reserve + [p] + prefix + lines + end,}
             _ -> builtin::abort "empty statement"
     else:
-        rows {items:[plain s "paragraph" ""] + prefix + body.items + end,}
+        rows {items:reserve + [plain s "paragraph" ""] + prefix + body.items + end,}
 }
 
 // Book template. The author supplies the reference width sample and
@@ -4270,11 +4297,12 @@ pub composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text
         _ -> head
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
-pub section_outline(depth: int, sample: str, name: str) =
+pub scoped_section_outline(depth: int, sample: str, name: str, within: str) =
     if depth < 0 or depth > 3: builtin::abort "contents depth must be 1, 2 or 3"
     my kind = if sample == "": "auto-outline" else: "outline"
     my text = if sample == "": "8" else: sample
-    rows {items:[span {font:current(),kind:kind,content:text,target:cite_at "depth" (field name) depth}],}
+    my group = if within == "": "depth" else: "within "+field within
+    rows {items:[span {font:current(),kind:kind,content:text,target:cite_at group (field name) depth}],}
 my panel kind data = rows {items:[plain current() kind data],}
 pub two_columns(gutter: int, before: int) = panel "columns": xy gutter before
 // Page dimensions in points. A template may emit one setup block anywhere
@@ -4431,6 +4459,9 @@ pub tabular name title body = captioned "numbered-caption" "table" name "表" ti
 pub bottom_text(size: int, mark, text) = phrase {items:[
     plain(current(), "bottom", size.show + " " + mark + " " + text)
 ],}
+
+pub section_outline(depth: int, sample: str, name: str) =
+    scoped_section_outline depth sample name ""
 
 // The work key names the publication, while the mark names its position.
 // These functions control how a catalogue is printed in both formats.
@@ -5468,7 +5499,7 @@ my opening(p: para, gap: int) =
 // destination. Neither introduces a label in the manuscript or LaTeX.
 my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division" or kind == "plain-division"
 my outline_depth(h: span) =
-    if not (h.target.family == "depth"): 0
+    if not (h.target.family == "depth" or h.target.family.starts_with "within "): 0
     else if h.target.level == 0: 2
     else: h.target.level
 my independent_entry(kind: str, target: citation) = kind == "statement-end" and target.family == "contents-entry"
@@ -5514,8 +5545,19 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         print_job::line "whole"
         print_job::line "keep"
         &before = 0
+    // Resolve by the stable heading label on each run, including after moves.
+    my (scoped,_,parent) = builtin::str_partition item.target.family " "
+    my $inside = not scoped
+    my $rank = 0
     for i in indexes:
         my head = sections[i]
+        if scoped:
+            if not $inside:
+                if is_heading head.kind and head.target.name == parent:
+                    &inside = true
+                    &rank = head.target.level
+                next
+            if is_heading head.kind and not (head.target.level > $rank): last
         my listed = head.kind == "listed-section" or independent_entry head.kind head.target or reference_head head.kind head.target
         if reference_head head.kind head.target and not ams: next
         if not english and head.kind == "section" and head.content == "": next
@@ -5564,6 +5606,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
                 print_job::line "text 　"
             outline_style item.font
             page_command kind:span {font:item.font,kind:kind,content:item.content,target:h.target}
+    if scoped and not $inside: builtin::abort "unknown contents parent"
 }
 // A paragraph opens before the source sites around its first item.
 // Only that item identifies a heading, statement or caption.
