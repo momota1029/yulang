@@ -204,7 +204,8 @@ pub(in super::super) fn position(
         } else if let Some(id) = latin {
             latin::natural_width(paragraph, id, cluster)?
         } else if cluster == "§" && !paragraph.script_mark_at(item.text_range.start)
-            || cluster == "–" && paragraph.script_mark_at(item.text_range.start)
+            || matches!(cluster, "–" | "¼" | "½" | "¾")
+                && paragraph.script_mark_at(item.text_range.start)
             || super::horizontal::ideographic(cluster)
                 && !matches!(cluster.chars().next(), Some('\u{ff61}'..='\u{ff9f}'))
         {

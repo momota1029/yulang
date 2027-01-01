@@ -530,6 +530,20 @@ def check_js_text_fractions(root, tool):
         raise ValueError(exported)
 
 
+def check_ja_fractions(root, tool):
+    # Both scripts occur in a single line. upTeX takes literals through
+    # the JFM, but the text commands through the Latin text font.
+    body = "一3½.1A二¼三¾X½四1¼a2½b3¾c"
+    commands = {"¼": r"\ja_quarter;", "½": r"\ja_half;", "¾": r"\ja_three_quarters;"}
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + body + r"と3\textonehalf{}Z。" + "\n\\end{document}\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + body.translate(str.maketrans(commands)) + "と3½Z。\n"
+    compare_math_anchors(root, tool, yu, tex, list("A二三X四abcZ"), .03)
+    run(root, tool, "article.yu", "-o", "export.tex")
+    exported = (root / "export.tex").read_text(encoding="utf8")
+    if body + r"と3\textonehalf{}Z。" not in exported:
+        raise ValueError(exported)
+
+
 def check_inline_atom_spacing(root, tool):
     # Check the line and position of the script in each example.
     # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
@@ -5044,6 +5058,7 @@ def main():
         check_article_title_and_optics(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_text_fractions(Path(folder), str(Path(tool).resolve()))
+        check_ja_fractions(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_math_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

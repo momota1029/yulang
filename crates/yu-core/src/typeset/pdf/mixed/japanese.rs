@@ -2809,7 +2809,7 @@ impl PageStyle {
                             && (self.ptex_article && matches!(c, '“' | '”' | '‘' | '’')
                                 || super::latin::western_mark(&p.text, byte, c))
                             && !p.script_mark_at(byte)
-                        || super::spacing::western(c))
+                        || super::spacing::western(c) && !p.script_mark_at(byte))
                     && (c != '\\' || mono.is_some());
                 let term = p.composition.term_end.is_some_and(|(end, _)| byte < end);
                 let bold =

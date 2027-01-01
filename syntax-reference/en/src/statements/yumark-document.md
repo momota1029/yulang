@@ -338,6 +338,10 @@ In prose, `¼`, `½` and `¾` use Latin text metrics even in Japanese paragraphs
 For example, `3½ hours` keeps the number together and exports as
 `3\textonehalf{} hours`. The other two fractions export as
 `\textonequarter{}` and `\textthreequarters{}`.
+To keep the Japanese metrics of literal fractions in upLaTeX, use
+`\ja_quarter;`, `\ja_half;` and `\ja_three_quarters;`.
+For example, `3\ja_half;.1` adds inter-script glue between the digit and
+the fraction and exports as `3½.1`.
 
 In jsclasses prose, the arrows `← ↑ → ↓ ↔ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇔` use the Japanese font.
 For example, `(a)⇒(b)` has inter-script spacing on each side of the full-width

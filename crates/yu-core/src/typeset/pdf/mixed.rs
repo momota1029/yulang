@@ -347,7 +347,7 @@ pub struct Paragraph {
     // Additional space after the line containing each UTF-8 boundary.
     slide_skips: Vec<(usize, u32)>,
     line_gaps: Vec<(usize, i32)>,
-    // Byte positions of explicitly Latin § and Japanese –. The same
+    // Byte positions of explicitly Latin § and Japanese – ¼ ½ ¾. The same
     // paragraph may contain their unmarked counterparts.
     script_signs: Vec<usize>,
     slide_format: Option<slides::Format>,
@@ -599,7 +599,7 @@ impl Paragraph {
         self.mark_script_sign();
     }
 
-    /// The next character is an explicit Latin § or Japanese en dash.
+    /// The next character is an explicit Latin § or Japanese dash or fraction.
     pub fn mark_script_sign(&mut self) {
         self.script_signs.push(self.text.len());
     }

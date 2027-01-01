@@ -5656,6 +5656,8 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
                 print_job::line "section-sign"
             else if not web and part.target.family == "ja-dash" and part.content == "–":
                 print_job::line "ja-dash"
+            else if not web and part.target.family == "ja-fraction":
+                print_job::line: "ja-fraction " + part.content
             else: write_text part.content
         "citation" ->
             // A trailing separator cannot occur in bib or bib_at. The

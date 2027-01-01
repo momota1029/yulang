@@ -129,6 +129,9 @@ pub chars = literal
 my struct script_sign {text:str, family:str}
 pub section_sign = script_sign {text:"§", family:"section-sign"}
 pub ja_dash = script_sign {text:"–", family:"ja-dash"}
+pub ja_quarter = script_sign {text:"¼", family:"ja-fraction"}
+pub ja_half = script_sign {text:"½", family:"ja-fraction"}
+pub ja_three_quarters = script_sign {text:"¾", family:"ja-fraction"}
 impl RenderInline paper script_sign:
     type effects = [typography]
     our f.render_inline sign =

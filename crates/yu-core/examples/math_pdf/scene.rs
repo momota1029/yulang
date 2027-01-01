@@ -1534,6 +1534,10 @@ impl Scene {
                 .or_else(|| line.strip_prefix("heading "))
                 .or_else(|| (line == "section-sign").then_some("§"))
                 .or_else(|| (line == "ja-dash").then_some("–"))
+                .or_else(|| {
+                    line.strip_prefix("ja-fraction ")
+                        .filter(|s| matches!(*s, "¼" | "½" | "¾"))
+                })
             {
                 let original = text;
                 let text = if let Some(caption) = captions.get(&i) {
@@ -1549,7 +1553,7 @@ impl Scene {
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
                 let start = p.byte_len();
-                if matches!(line, "section-sign" | "ja-dash") {
+                if matches!(line, "section-sign" | "ja-dash") || line.starts_with("ja-fraction ") {
                     p.mark_script_sign();
                 }
                 if let Some(class) = &article {

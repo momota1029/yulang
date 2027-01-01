@@ -944,7 +944,8 @@ pub(in super::super) fn layout(
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
-                } else if text == "–" && p.script_mark_at(item.text_range.start)
+                } else if matches!(text, "–" | "¼" | "½" | "¾")
+                    && p.script_mark_at(item.text_range.start)
                     || p.composition.js_text
                         && text.starts_with(super::super::spacing::is_japanese_arrow)
                 {
@@ -1698,8 +1699,15 @@ pub(in super::super) fn layout(
             let (left, right) = p.text.split_at(piece.end);
             let latin = |c: char| c.is_ascii_alphanumeric();
             let fraction = ['¼', '½', '¾'];
-            if left.ends_with(western) && right.starts_with(fraction)
-                || left.ends_with(fraction) && right.starts_with(western)
+            // Keep Latin fractions attached. A marked Japanese fraction
+            // can break at the surrounding inter-script glue.
+            if (left.ends_with(western) && right.starts_with(fraction)
+                || left.ends_with(fraction) && right.starts_with(western))
+                && !p.script_mark_at(piece.end)
+                && !left
+                    .char_indices()
+                    .next_back()
+                    .is_some_and(|(i, _)| p.script_mark_at(i))
             {
                 continue;
             }
