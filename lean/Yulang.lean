@@ -193,6 +193,7 @@ import Yulang.ProviderReplies
 import Yulang.Reinstallation
 import Yulang.SccSources
 import Yulang.SccMeasuredRead
+import Yulang.TupleLayout
 import Yulang.Correspondence
 import Yulang.AssuranceOptimization
 import Yulang.GeneralNominalSaturationEvidence

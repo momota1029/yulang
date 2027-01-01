@@ -1079,6 +1079,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.sparse
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.resume
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.unchanged
+#print axioms Yulang.UnifiedInference.PendingTuple.Layout.max_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.opened_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.independent
 #print axioms Yulang.UnifiedInference.PendingTuple.Allocation.independent
