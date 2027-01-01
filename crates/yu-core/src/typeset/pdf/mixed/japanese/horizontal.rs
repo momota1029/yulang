@@ -716,13 +716,18 @@ pub(in super::super) fn layout(
     // Keep the same search even for a purely English paragraph with an
     // explicit zero value of \emergencystretch. The first paragraph of
     // a proof or theorem has a heading but still hyphenates as prose.
+    // An abstract uses a different measure and often a smaller font,
+    // but its text still needs the paragraph-wide hyphenation pass.
     // Tables, listings and presentation frames keep their own rules.
     let article_prose = p.composition.enabled
         && p.slide.is_none()
         && (p.article_heading()
             || matches!(
                 p.composition.role,
-                super::Role::Body | super::Role::Statement
+                super::Role::Body
+                    | super::Role::Statement
+                    | super::Role::Summary
+                    | super::Role::SummaryColumn
             ))
         && p.composition.cell.is_none()
         && p.composition.listing_line.is_none()

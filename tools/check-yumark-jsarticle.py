@@ -464,6 +464,22 @@ def inline_article(width, definitions=""):
     return yu, tex
 
 
+def check_article_abstract_wrapping(root, tool):
+    # This all-ASCII abstract needs a discretionary break in the
+    # second line. A locally better fit changes the next two lines.
+    paragraph = ("A map of a small town is drawn twice, first on a square grid and then on a triangular grid. "
+                 "We compare the distance between two points on the map with the length of the shortest path "
+                 "along the streets. A change in the direction of a single street can affect many of these "
+                 "paths. We describe a procedure for finding the affected pairs without computing all of the "
+                 "distances again. The same construction also works for a network with several connected components.")
+    yu, tex = inline_article(110)
+    yu += '\n\\abstract(name="Abstract"):\n    ' + paragraph + '\n\nBody.\n'
+    tex += "\n\\begin{abstract}" + paragraph + "\\end{abstract}\nBody.\n\\end{document}\n"
+    lines, _, _ = typeset(root, tool, yu, tex)
+    if len(lines) != 10 or not lines[2][2].endswith("dis-"):
+        raise ValueError(lines)
+
+
 def check_inline_set_macros(root, tool):
     # A quoted variable inside a set must leave the same breakpoints
     # as the written-out atom, including after a set-builder colon.
@@ -4202,6 +4218,8 @@ def main():
         check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_abstract_wrapping(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_set_macros(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
