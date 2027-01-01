@@ -208,3 +208,25 @@ fn builtin_arguments_consume_only_the_outer_declaration() {
         assert!(ELIDED.get() > 0, "{expr}");
     }
 }
+
+#[test]
+fn projected_demands_and_column_gaps_share_physical_offsets() {
+    let mut g = Graph::default();
+    let a = g.port();
+    g.omit_columns(2);
+    let mut earlier = g.snapshot();
+    assert!(!g.has_projected_demands());
+    g.reserve_projection_gap(3);
+    g.omit_columns(4);
+    let b = g.port();
+    g.omit_columns(1);
+    let c = g.port();
+    g.omit_columns(3);
+    assert!(g.has_projected_demands());
+    assert_eq!([a, b, c].map(|i| g.logical_id(i)), [0, 10, 12]);
+    assert_eq!(g.structural_budget(), TREE_LIMIT + 4 * 16);
+    let d = earlier.port();
+    assert!(!earlier.has_projected_demands());
+    assert_eq!(earlier.logical_id(d), 3);
+    assert_eq!(earlier.structural_budget(), TREE_LIMIT + 4 * 4);
+}

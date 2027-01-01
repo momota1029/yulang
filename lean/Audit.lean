@@ -15953,3 +15953,8 @@ run_cmd do
 #print axioms Yulang.PrivateStructuralCut.Demand.greatest_iff
 #print axioms Yulang.PrivateStructuralCut.Demand.extra_producer
 #print axioms Yulang.PrivateStructuralCut.Demand.extra_consumer
+#print axioms Yulang.PrivateStructuralCut.Offsets.read_add
+#print axioms Yulang.PrivateStructuralCut.Offsets.accumulate
+#print axioms Yulang.PrivateStructuralCut.Offsets.budget
+#print axioms Yulang.PrivateStructuralCut.Offsets.monotone
+#print axioms Yulang.PrivateStructuralCut.Offsets.injective

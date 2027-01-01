@@ -1,3 +1,4 @@
+import Yulang.JoinOrder
 import Yulang.PathBounds
 import Yulang.StructuralForced
 
@@ -453,3 +454,81 @@ theorem extra_consumer :
 end Demand
 
 end Yulang.PrivateStructuralCut
+
+namespace Yulang.PrivateStructuralCut.Offsets
+
+/-!
+The cumulative table is written newest first here. Its interpretation
+is the last physical offset at or below the query, or zero before the
+first entry. Equal consecutive offsets overwrite the cumulative count.
+-/
+
+abbrev Table := List (Nat × Nat)
+
+def read (p : Nat) : Table → Nat
+  | [] => 0
+  | (k,n) :: xs => if k ≤ p then n else read p xs
+
+def add (k width : Nat) : Table → Table
+  | [] => [(k,width)]
+  | (j,n) :: xs =>
+    (k,n + width) :: if j = k then xs else (j,n) :: xs
+
+def ordered (k : Nat) : Table → Prop
+  | [] => True
+  | (j,_) :: _ => j ≤ k
+
+/-- A skip has exactly the same effect as adding its width to every
+query at this physical address and beyond. -/
+theorem read_add (k width p : Nat) (t : Table) (h : ordered k t) :
+    read p (add k width t) = read p t + if k ≤ p then width else 0 := by
+  cases t with
+  | nil => simp [add, read]
+  | cons head xs =>
+    obtain ⟨j,n⟩ := head
+    change j ≤ k at h
+    by_cases after : k ≤ p
+    · simp [add, read, after, Nat.le_trans h after]
+    · by_cases same : j = k
+      · subst j
+        simp [add, read, after]
+      · simp [add, read, after, same]
+
+/-- The projection block and column gaps can enter the same table,
+including when both start at one physical address. -/
+theorem accumulate (k v w : Nat) (t : Table) :
+    add k w (add k v t) = add k (v + w) t := by
+  cases t with
+  | nil => simp [add]
+  | cons head xs =>
+    obtain ⟨j,n⟩ := head
+    simp [add, Nat.add_assoc]
+
+/-- At the current end, the logical size increases even though no
+physical child has been appended. -/
+theorem budget (k width count stages : Nat) (t : Table)
+    (h : ordered k t) (endPos : k ≤ count) :
+    count + stages + read count (add k width t) =
+      count + stages + read count t + width := by
+  rw [read_add _ _ _ _ h, ite_eq_left endPos, ← Nat.add_assoc]
+
+inductive Valid : Table → Prop where
+  | empty : Valid []
+  | step {k w t} : Valid t → ordered k t → Valid (add k w t)
+
+theorem monotone {t : Table} (h : Valid t) (i j : Nat) (le : i ≤ j) :
+    read i t ≤ read j t := by
+  induction h with
+  | empty => exact Nat.le_refl 0
+  | @step k w xs _ ord ih =>
+    rw [read_add _ _ _ _ ord, read_add _ _ _ _ ord]
+    exact Nat.add_le_add ih (by split <;> split <;> omega)
+
+theorem injective {t : Table} (h : Valid t) (stages : Nat → Nat)
+    (mono : ∀ i j, i ≤ j → stages i ≤ stages j) :
+    Function.Injective (fun p => p + stages p + read p t) := by
+  simp only [Nat.add_assoc]
+  exact Yulang.JoinOrder.logical_injective _ fun i j le =>
+    Nat.add_le_add (mono i j le) (monotone h i j le)
+
+end Yulang.PrivateStructuralCut.Offsets

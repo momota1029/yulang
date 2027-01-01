@@ -18,6 +18,7 @@ struct Links {
     // A unique original product owner can supply a terminal demand.
     owner: Id,
     private: bool,
+    flat: Option<bool>,
 }
 
 impl Links {
@@ -26,6 +27,7 @@ impl Links {
         next: NONE,
         owner: NONE,
         private: false,
+        flat: None,
     };
 }
 
@@ -45,7 +47,6 @@ impl Expansion {
     }
 
     pub(in super::super) fn new(g: &Graph, shapes: &shape::Classes) -> Self {
-        let mut plan = Self::default();
         if g.products.is_empty()
             || g.pending.len() < 2
             || !g.read_only_positions()
@@ -63,12 +64,19 @@ impl Expansion {
             // even when the denoted set remains the same (UpperDelta).
             || g.capped_ports().any(|(_, p)| p.upper.is_some_and(|b| b.scalars != b.scalars.canonical()))
         {
-            return plan;
+            return Self::default();
         }
+        Self::discover(g, shapes)
+    }
+
+    // Only candidate waves need the inline incidence table.
+    #[inline(never)]
+    fn discover(g: &Graph, shapes: &shape::Classes) -> Self {
+        let mut plan = Self::default();
         // Count the pending multigraph conservatively. Repeated edges
         // may prevent a cut. A component of a pre-existing constructor
         // could still receive edges from its parent's decomposition.
-        let mut links = vec![Links::EMPTY; shapes.len()];
+        let mut links = smallvec::SmallVec::<[Links; 64]>::from_elem(Links::EMPTY, shapes.len());
         for &(s, t) in &g.pending {
             record(&mut links[s].next, t);
             record(&mut links[t].prev, s);
@@ -111,20 +119,22 @@ impl Expansion {
                 record(&mut links[child].owner, parent);
             }
         }
-        let mut flat = PortMap::default();
-        for (id, link) in links.iter_mut().enumerate() {
-            if link.owner != NONE {
+        for id in 0..links.len() {
+            let p = &g.ports[id];
+            if links[id].owner != NONE
+                || !g.free_leaf(id)
+                || p.lower != Bound::NEVER
+                || p.branch_join()
+            {
                 continue;
             }
-            let p = &g.ports[id];
-            link.private = g.free_leaf(id)
-                && p.lower == Bound::NEVER
-                && !p.branch_join()
-                && *flat.entry(shapes.representative(id)).or_insert_with(|| {
-                    shapes.product(id).is_some_and(|fields| {
-                        !fields.is_empty() && fields.values().all(|&c| shapes.unstructured(c))
-                    })
-                });
+            let root = shapes.representative(id);
+            let flat = *links[root].flat.get_or_insert_with(|| {
+                shapes.product(id).is_some_and(|fields| {
+                    !fields.is_empty() && fields.values().all(|&c| shapes.unstructured(c))
+                })
+            });
+            links[id].private = flat;
         }
         // A link must be the only exit from its source and the only
         // entrance to its target. The chain may start at a merge or end

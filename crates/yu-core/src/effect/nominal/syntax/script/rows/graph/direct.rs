@@ -87,11 +87,10 @@ impl CallTarget {
 pub(super) struct Direct {
     // Number of real ports at the point of each omitted declaration.
     pub(super) stages: ports::Ports<(Id, Stage)>,
-    // A terminal wave omits one contiguous block of private tuple demands.
-    projection: (Id, usize),
-    // Multiple products can be elided at the same physical offset.
-    // The second entry is cumulative, in expansion order.
-    columns: Vec<(Id, usize)>,
+    // Keep empty graphs small. Projected demands and omitted product
+    // columns contribute to the same cumulative offset.
+    projected: bool,
+    gaps: Option<Box<smallvec::SmallVec<[(Id, usize); 2]>>>,
 }
 
 impl Graph {
@@ -110,7 +109,7 @@ impl Graph {
     }
 
     pub(super) fn omit_columns(&mut self, width: usize) {
-        let gaps = &mut self.direct.columns;
+        let gaps = self.direct.gaps.get_or_insert_default();
         let at = self.ports.len();
         let total = gaps.last().map_or(0, |&(_, n)| n) + width;
         if let Some((last, n)) = gaps.last_mut()
@@ -123,30 +122,28 @@ impl Graph {
     }
 
     pub(super) fn logical_id(&self, port: Id) -> Id {
-        let gaps = &self.direct.columns;
+        let base = port + self.direct.stages.partition_point(|&(i, _)| i <= port);
+        let Some(gaps) = &self.direct.gaps else {
+            return base;
+        };
         let skipped = gaps.partition_point(|&(i, _)| i <= port);
-        let (start, count) = self.direct.projection;
-        port + self.direct.stages.partition_point(|&(i, _)| i <= port)
-            + if port >= start { count } else { 0 }
-            + if skipped == 0 { 0 } else { gaps[skipped - 1].1 }
+        base + if skipped == 0 { 0 } else { gaps[skipped - 1].1 }
     }
 
     pub(super) fn has_projected_demands(&self) -> bool {
-        self.direct.projection.1 != 0
+        self.direct.projected
     }
 
     pub(in super::super) fn reserve_projection_gap(&mut self, count: usize) {
-        debug_assert_eq!(self.direct.projection.1, 0);
-        self.direct.projection = (self.ports.len(), count);
+        debug_assert!(!self.direct.projected);
+        if count != 0 {
+            self.direct.projected = true;
+            self.omit_columns(count);
+        }
     }
 
     pub(super) fn structural_budget(&self) -> usize {
-        let n = self
-            .ports
-            .len()
-            .saturating_add(self.direct.stages.len())
-            .saturating_add(self.direct.projection.1)
-            .saturating_add(self.direct.columns.last().map_or(0, |&(_, n)| n));
+        let n = self.logical_id(self.ports.len());
         TREE_LIMIT.saturating_add(n.saturating_mul(4))
     }
 
