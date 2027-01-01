@@ -44,7 +44,7 @@ pub(super) fn record(lib: &Prelude, source: Arc<str>, run: bool) -> Result<Vec<u
     checked?;
     let (key, values) = INPUT.take().ok_or("no independent standard programs")?;
     let (context, saved) = LAST.take().ok_or("no closed standard headers")?;
-    let first = Stored::save(&context, saved).ok_or("unsupported standard plans")?;
+    let first = Stored::save(&context, saved.first).ok_or("unsupported standard plans")?;
     let external: Vec<_> = values.iter().map(|(_, s)| s).collect();
     // One owner graph preserves shared call targets across initializer cuts.
     let encode = |steps: &[delayed::Stage]| {

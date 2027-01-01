@@ -32,7 +32,7 @@ fn owners(d: &Driver<'_>) -> Owners {
     values
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq)]
 struct Key {
     preamble: Vec<usize>,
     roles: Vec<String>,
@@ -74,6 +74,28 @@ impl Key {
             render: key.render.map(|(a, b)| (a.to_owned(), b.to_owned())),
             owners: owners.iter().map(|(n, _)| n.clone()).collect(),
         })
+    }
+}
+
+// A cursor belongs to a single check. The shared steps carry the original
+// schemes, while syntax and local groups are rebound in the current driver.
+pub(super) struct Replay {
+    key: Key,
+    external: Vec<std::sync::Weak<Scheme>>,
+    steps: Vec<delayed::Stage>,
+}
+
+impl Replay {
+    pub(super) fn matches(&self, d: &Driver<'_>, key: &Context) -> bool {
+        let current = owners(d);
+        // A delayed call can name a prelude owner absent from the first
+        // publication. A matching name alone cannot validate that link.
+        Key::new(d, key, &current).as_ref() == Some(&self.key)
+            && self
+                .external
+                .iter()
+                .zip(&current)
+                .all(|(old, (_, s))| std::ptr::eq(old.as_ptr(), Arc::as_ptr(s)))
     }
 }
 
@@ -119,10 +141,10 @@ impl Stored {
         })
     }
 
-    fn read(self, d: &Driver<'_>, key: &Context) -> Option<Published> {
+    fn read(&self, d: &Driver<'_>, key: &Context, waits: retry::SavedWaits) -> Option<Published> {
         let headers = self
             .headers
-            .into_iter()
+            .iter()
             .map(|h| {
                 Some(Header {
                     body: h.body.read(key)?,
@@ -130,7 +152,7 @@ impl Stored {
                     entry: h.entry,
                     initial: h.initial,
                     recursive: h.recursive,
-                    scheme: h.scheme,
+                    scheme: h.scheme.clone(),
                 })
             })
             .collect::<Option<_>>()?;
@@ -138,16 +160,12 @@ impl Stored {
             headers,
             plans: self.plans.read(d, key)?,
             live_calls: self.live_calls,
-            waits: self.waits,
+            waits,
         })
     }
 }
 
-pub(super) fn read(
-    key: &Context,
-    d: &Driver<'_>,
-    later: &mut Delayed,
-) -> Option<(Published, Delayed)> {
+pub(super) fn read(key: &Context, d: &Driver<'_>, later: &mut Delayed) -> Option<Saved> {
     if generate::recording(d, key) {
         *later = Delayed::Recording { verified: 0 };
         return None;
@@ -159,12 +177,13 @@ pub(super) fn read(
     find(IMAGE, key, d)
 }
 
-fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<(Published, Delayed)> {
+fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<Saved> {
     if bytes.is_empty() {
         return None;
     }
     let owners = owners(d);
-    let wanted = postcard::to_stdvec(&Key::new(d, key, &owners)?).ok()?;
+    let environment = Key::new(d, key, &owners)?;
+    let wanted = postcard::to_stdvec(&environment).ok()?;
     // Borrow each payload, decoding only the matching program group.
     let mut rest = bytes;
     while !rest.is_empty() {
@@ -172,9 +191,19 @@ fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<(Published, Delay
             postcard::take_from_bytes::<(&[u8], &[u8])>(rest).ok()?;
         if candidate == wanted {
             let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
-            let (first, later): (Stored, Vec<delayed::Stage>) =
+            let (mut first, steps): (Stored, Vec<delayed::Stage>) =
                 dispatch::decode(&external, payload, |b| postcard::from_bytes(b).ok())?;
-            return Some((first.read(d, key)?, Delayed::from(later)));
+            let waits = std::mem::take(&mut first.waits);
+            return Some(Saved {
+                first: first.read(d, key, waits)?,
+                later: (!steps.is_empty()).then(|| {
+                    Rc::new(Replay {
+                        key: environment,
+                        external: external.into_iter().map(Arc::downgrade).collect(),
+                        steps,
+                    })
+                }),
+            });
         }
         rest = next;
     }

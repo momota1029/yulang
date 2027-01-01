@@ -12,7 +12,15 @@ pub(in super::super) use image::Pass;
 // Rowan cursors and plans are thread-local. Bound retention to the last
 // successful environment, even when a host opens many unrelated files.
 thread_local! {
-    static LAST: RefCell<Option<(Context, Published)>> = const { RefCell::new(None) };
+    static LAST: RefCell<Option<(Context, Saved)>> = const { RefCell::new(None) };
+}
+
+// Keep the prefix and its deferred steps together. The latter contain
+// weak calls into the *same* decoded dispatch graph.
+struct Saved {
+    first: Published,
+    #[cfg(not(target_family = "wasm"))]
+    later: Option<Rc<image::Replay>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -29,7 +37,7 @@ struct Context {
 
 pub(in super::super::super) struct ProgramPass {
     key: Context,
-    checked: Option<Published>,
+    checked: Option<Saved>,
     #[cfg(not(target_family = "wasm"))]
     delayed: image::Delayed,
 }
@@ -152,9 +160,16 @@ impl ProgramPass {
             if *key != self.key {
                 return None;
             }
-            saved.restore(d, &programs, waits.as_deref_mut())?;
+            // Inspect prelude ownership before installing any new headers.
+            #[cfg(not(target_family = "wasm"))]
+            let replay = saved.later.as_ref().filter(|r| r.matches(d, key));
+            saved.first.restore(d, &programs, waits.as_deref_mut())?;
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(replay) = replay {
+                self.delayed = image::Delayed::Replay(replay.clone(), 0);
+            }
             #[cfg(test)]
-            tests::restored(&saved.headers);
+            tests::restored(&saved.first.headers);
             Some(())
         });
         if installed.is_some() {
@@ -162,12 +177,17 @@ impl ProgramPass {
         }
 
         #[cfg(not(target_family = "wasm"))]
-        if let Some((saved, later)) = image::read(&self.key, d, &mut self.delayed)
-            && saved.restore(d, &programs, waits.as_deref_mut()).is_some()
+        if let Some(saved) = image::read(&self.key, d, &mut self.delayed)
+            && saved
+                .first
+                .restore(d, &programs, waits.as_deref_mut())
+                .is_some()
         {
             #[cfg(test)]
-            image::restored(&saved.headers);
-            self.delayed = later;
+            image::restored(&saved.first.headers);
+            if let Some(replay) = &saved.later {
+                self.delayed = image::Delayed::Replay(replay.clone(), 0);
+            }
             self.checked = Some(saved);
             return d.infer_linked_rows(&entry, waits);
         }
@@ -179,7 +199,13 @@ impl ProgramPass {
             && let Some(plans) = d.decisions.project(|site| link.in_bundled_program(site))
         {
             self.checked =
-                Published::freeze(&programs, inputs, waits, std::borrow::Cow::Owned(plans));
+                Published::freeze(&programs, inputs, waits, std::borrow::Cow::Owned(plans)).map(
+                    |first| Saved {
+                        first,
+                        #[cfg(not(target_family = "wasm"))]
+                        later: None,
+                    },
+                );
         }
         Ok(())
     }

@@ -68,20 +68,20 @@ impl Local {
         })
     }
 
-    fn read(self, d: &Driver<'_>, key: &Context) -> Option<(Node, Rc<bindings::Group>)> {
+    fn read(&self, d: &Driver<'_>, key: &Context) -> Option<(Node, Rc<bindings::Group>)> {
         let site = self.head.read(key)?;
         let group = bindings::Group::read(d, self.position, &site).ok()?;
         if group.functions.len() != self.functions.len() {
             return None;
         }
-        for ((_, value), saved) in group.functions.iter().zip(self.functions) {
+        for ((_, value), saved) in group.functions.iter().zip(&self.functions) {
             let f = value.row_definition()?;
             f.recursive.set(saved.recursive);
-            if let Some(s) = saved.inferred {
-                f.inferred.set(s).ok()?;
+            if let Some(s) = &saved.inferred {
+                f.inferred.set(s.clone()).ok()?;
             }
-            if let Some(s) = saved.lifted {
-                f.lifted.set(s).ok()?;
+            if let Some(s) = &saved.lifted {
+                f.lifted.set(s.clone()).ok()?;
             }
         }
         Some((site, group))
@@ -116,12 +116,12 @@ macro_rules! plans {
                 })
             }
 
-            pub(super) fn read(self, d: &Driver<'_>, key: &Context) -> Option<Decisions> {
+            pub(super) fn read(&self, d: &Driver<'_>, key: &Context) -> Option<Decisions> {
                 Some(Decisions {
-                    local_groups: self.groups.into_iter().map(|g|g.read(d, key)).collect::<Option<_>>()?,
-                    reference_keys: RefCell::new(self.references.into_iter().map(|(n,v)| Some((n.read(key)?, v))).collect::<Option<_>>()?),
-                    $($map: self.$map.into_iter().map(|(n,v)| Some((n.read(key)?,v))).collect::<Option<_>>()?,)*
-                    $($set: self.$set.into_iter().map(|n| n.read(key)).collect::<Option<_>>()?,)*
+                    local_groups: self.groups.iter().map(|g|g.read(d, key)).collect::<Option<_>>()?,
+                    reference_keys: RefCell::new(self.references.iter().map(|(n,v)| Some((n.read(key)?, *v))).collect::<Option<_>>()?),
+                    $($map: self.$map.iter().map(|(n,v)| Some((n.read(key)?,v.clone()))).collect::<Option<_>>()?,)*
+                    $($set: self.$set.iter().map(|n| n.read(key)).collect::<Option<_>>()?,)*
                     ..Decisions::default()
                 })
             }
