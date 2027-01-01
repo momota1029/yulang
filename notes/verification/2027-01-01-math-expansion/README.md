@@ -74,7 +74,8 @@ TeX Live と書体、Poppler、taskset を使用。CPU 2 に固定し、他の�
 bash notes/verification/2027-01-01-math-expansion/replay.sh /tmp/yuami-expansion
 ```
 
-基準は `5770ed73a7`。同じツリーで `lib/std/yumark/typeset.yu` だけを取り替えた。
+計測時の基準 `5770ed73a7` は、公開履歴の `2c2fa85481` に `556507c6e5` の命令保存の差分を
+適用して再現する。変更後はさらに `79c22e815d` の `lib/std/yumark/typeset.yu` の差分だけを適用する。
 両方とも `cargo build --locked --offline --release -p yu-core --features syntax,pdf --bin yuami`。
 JIT と配布用の検査済み標準ヘッダは使用しない。
 [命令数](../2027-01-01-print-startup/words.sh)は保存有効で

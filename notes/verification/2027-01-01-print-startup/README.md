@@ -103,7 +103,7 @@ YUMARK_FONTS="$fonts" yuami article.yu -o article.pdf
 Linux x86-64、WSL2、i7-12700 の論理 CPU 2、Rust 1.100.1、Typst 0.15.1、
 pdfTeX 1.40.28（TeX Live 2025/Debian）。Git、Python 3、Node.js、GNU time、
 taskset、perf、Poppler と TeX の書体を使用。基準は `6cd4d5d126`。
-`8513dc249e` の命令保存の差分だけを同じ基準に適用した。
+命令保存の差分（計測時 `8513dc249e`、公開時 `556507c6e5`）だけを同じ基準に適用した。
 同時進行の変更が入った `2c2fa85481` 上ではテストを別途行う。
 
 ```bash

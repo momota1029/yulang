@@ -14,7 +14,7 @@ trap 'rm -r -- "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export CARGO_TARGET_DIR="$work/target"
 base=6cd4d5d1267a7f674123ab7688bc44bd4ae04b55
-change=8513dc249e265f924a502c7ec23944a0be367f0e
+change=556507c6e5716a48af3a76ce0fb7f3cded2454c8
 node web/playground/scripts/yumark-fonts.mjs "$work/fonts"
 python3 - "$v/2026-12-30-typesetting-costs/pages.py" "$work/input" <<'PY'
 from pathlib import Path
