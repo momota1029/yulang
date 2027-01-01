@@ -6224,8 +6224,8 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
             my painted = slide_ink part.kind or (part.kind == "glue" and part.target.family == "rule")
-            if not(metadata == "") and painted:
-                my c: rgb = part.font.ink
+            if not(metadata == "") and (painted or part.kind == "glue"):
+                my c: rgb = if painted: part.font.ink else: black
                 print_job::line: "slide-style " + part.font.size.show + " "
                 print_job::line ""
                 print_job::line: "|" + at c.red c.green c.blue

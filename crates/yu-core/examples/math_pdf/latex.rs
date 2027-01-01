@@ -954,6 +954,7 @@ fn inline_run(
     first: &Span,
     tail: &mut &[Span],
     index: &mut Index,
+    slide: Option<(u16, u16)>,
 ) -> Result<Option<String>, String> {
     if first.kind == "citation" && first.family == "citation-note" {
         let end = tail
@@ -997,7 +998,11 @@ fn inline_run(
             })
             .collect::<Vec<_>>();
         let mut remaining = parts.as_slice();
-        let caption = take_text(&mut remaining, index)?;
+        let caption = if let Some((size, base)) = slide {
+            beamer::paragraph_text(&mut remaining, index, size, base)?
+        } else {
+            take_text(&mut remaining, index)?
+        };
         if !remaining.is_empty() {
             return Err("unexpected span in internal link".into());
         }
@@ -1224,7 +1229,7 @@ fn take_lines(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
             {
                 out.push_str("{}");
             }
-        } else if let Some(part) = inline_run(first, &mut tail, index)? {
+        } else if let Some(part) = inline_run(first, &mut tail, index, None)? {
             push_inline(&mut out, first, tail, &part, index);
         } else {
             break;
@@ -2511,7 +2516,7 @@ impl Paper {
                     }
                 }
                 _ => {
-                    let mut encoded = inline_run(part, &mut spans, index)?
+                    let mut encoded = inline_run(part, &mut spans, index, None)?
                         .ok_or_else(|| format!("unsupported manuscript element {kind}"))?;
                     if part.kind == "text"
                         && spans.first().is_none_or(|p| p.kind == "paragraph")

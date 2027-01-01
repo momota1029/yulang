@@ -456,6 +456,12 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 `\column(0.45){...}` 内で `\centering()` を行頭に独立して置くと、
 その後の図や本文はその段の中で中央に寄る。
 `slide_font(japanese="mincho")` は和文を明朝に、`slide_font(japanese="medium")` はゴシックの Medium に固定する。
+標準の Beamer で `slide_font(japanese="ptex")` を指定すると、TeX に書き出した原稿を
+upLaTeX で組み、dvipdfmx で PDF にできる。以前の版で作った `.yu` にも適用する。
+たとえば `main.tex` なら、`uplatex main.tex` の後に `dvipdfmx main.dvi` を実行する。
+図や本文の位置を絶対座標で指定したスライドを含む場合は、書き出したファイルの先頭で
+組版エンジンを確かめる。
+
 `beamer(classic=true, font=slide_font(math="sansmath"), manuscript::get())` は
 標準 Beamer に合わせ、数式の英字変数をサンセリフの斜体、数字と演算子名を
 サンセリフの立体で組む。`upright(Q)` はローマン体を保つ。

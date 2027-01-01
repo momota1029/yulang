@@ -1129,6 +1129,58 @@ beamer(theme="Boadilla", size=11, font=slide_font(japanese="ptex"), manuscript::
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_list_at_column_start_keeps_topsep_and_the_empty_first_line() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my small = size 10
+beamer(size=11,manuscript::get())
+
+...
+
+\frame[Columns]:
+    \columns(align = "ALIGN", size = 10, text_only = true):
+        \column(0.48):
+            \itemize(spacing = small_list):
+                \small:
+                    \item()West
+
+        \column(0.48):
+            \small:
+                East
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let fonts = PathBuf::from(env::var_os("YUMARK_FONTS").unwrap());
+            let mut session = Session::from_font_directory("main.yu", &fonts, "").unwrap();
+            // size11.clo gives \small a 6pt list separation and a
+            // 12pt baseline. Only [T] cancels the latter.
+            for (rev, align, expected) in [(1, "T", 6.), (2, "t", 18.)] {
+                let source = SOURCE.replace("ALIGN", align);
+                let inputs = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(source)))];
+                session.build(rev, inputs, false, None).unwrap();
+                let tex = session.latex(rev).unwrap();
+                let [west, east] = ["West", "East"].map(|word| {
+                    let row = tex.lines().find(|line| line.contains(word)).unwrap();
+                    row.split("}{").nth(1).unwrap().parse::<f32>().unwrap()
+                });
+                let pt = (west - east) * 72.27 / 72.;
+                assert!((pt - expected).abs() < 0.01, "{align}: {pt}");
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_space_before_columns_moves_both_cells_and_the_next_paragraph_once() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

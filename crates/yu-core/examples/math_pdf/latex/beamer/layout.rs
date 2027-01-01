@@ -193,6 +193,15 @@ impl Layout {
         self.frames.only_flow && self.stock_sans()
     }
 
+    pub(super) fn ptex_frames(self) -> bool {
+        self.frames.only_flow
+            && self.frames.japanese == Japanese::Ptex
+            && matches!(
+                self.math,
+                None | Some(MathFace::StockSans | MathFace::Serif)
+            )
+    }
+
     pub(super) fn termes(self) -> bool {
         self.math == Some(MathFace::Termes)
     }
@@ -230,11 +239,13 @@ impl Layout {
         body.clamp(if self.frames.only_flow { 8 } else { 10 }, 12)
     }
 
-    pub(super) fn paper_setup(self) -> String {
+    pub(super) fn paper_setup(self, dvipdfmx: bool) -> String {
+        let driver = if dvipdfmx { "dvipdfmx," } else { "" };
         let Some((body, _)) = self.beamer else {
-            return r"\documentclass[aspectratio=169]{beamer}
-\geometry{paperwidth=720bp,paperheight=405bp}"
-                .into();
+            return format!(
+                r"\documentclass[{driver}aspectratio=169]{{beamer}}
+\geometry{{paperwidth=720bp,paperheight=405bp}}"
+            );
         };
         let class_size = self.class_size(body);
         // Beamer already centres ordinary frames. The positioned
@@ -259,7 +270,9 @@ impl Layout {
         if self.stock_sans()
             && let Some((ratio, _, _)) = stock
         {
-            return format!(r"\documentclass[aspectratio={ratio},{class_size}pt{align}]{{beamer}}");
+            return format!(
+                r"\documentclass[{driver}aspectratio={ratio},{class_size}pt{align}]{{beamer}}"
+            );
         }
         let sheet = if matches(160., w) && matches(90., h) {
             String::from("paperwidth=160mm,paperheight=90mm")
@@ -267,13 +280,13 @@ impl Layout {
             format!("paperwidth={w:.6}bp,paperheight={h:.6}bp")
         };
         format!(
-            r"\documentclass[aspectratio=169,{class_size}pt{align}]{{beamer}}
+            r"\documentclass[{driver}aspectratio=169,{class_size}pt{align}]{{beamer}}
 \geometry{{{sheet}}}"
         )
     }
 
     pub(super) fn setup(self) -> String {
-        let paper = self.paper_setup();
+        let paper = self.paper_setup(false);
         let style = if let Some((body, title)) = self.beamer {
             let size = if title == 14 {
                 "14.4pt".to_string()

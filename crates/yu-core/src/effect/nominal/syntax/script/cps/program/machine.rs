@@ -335,8 +335,11 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             }
             let op = self.p.code[self.pc];
             self.pc += 1;
-            match op {
-                Copy(dst, x) => self.write(dst, self.read(x)?),
+            // Share one inlined register write across single-result instructions.
+            // Operations that manage their own window or transfer control continue
+            // directly, after completing any additional work on their registers.
+            let (dst, value) = match op {
+                Copy(dst, x) => (dst, self.read(x)?),
                 Publish(i, x) => {
                     let mut v = self.read(x)?;
                     if let Some(Some(target)) = self.p.initial.get(i as usize) {
@@ -349,19 +352,31 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         }
                     }
                     self.globals[i as usize] = Some(v);
+                    continue;
                 }
                 Unless(test, to) => {
                     if !self.read_bit(test)? {
                         self.pc = to
                     }
+                    continue;
                 }
-                Case(src, arm, miss) => self.case(src, &self.p.cases[arm as usize], miss)?,
-                ListCase(dst, src, test, miss) => self.list_case(dst, src, test, miss)?,
-                Jump(to) => self.pc = to,
+                Case(src, arm, miss) => {
+                    self.case(src, &self.p.cases[arm as usize], miss)?;
+                    continue;
+                }
+                ListCase(dst, src, test, miss) => {
+                    self.list_case(dst, src, test, miss)?;
+                    continue;
+                }
+                Jump(to) => {
+                    self.pc = to;
+                    continue;
+                }
                 Gather(dst, args) => {
                     let values = self.gather::<[V; 4]>(args)?;
                     self.regs.truncate(self.base + dst as usize);
                     self.regs.extend(values);
+                    continue;
                 }
                 Recognize(dst, x, rule) => {
                     let text = self.read(x)?;
@@ -371,8 +386,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     } else {
                         self.write(dst, V::Bit(false))
                     }
+                    continue;
                 }
-                Not(dst, x) => self.write(dst, V::Bit(!self.read_bit(x)?)),
+                Not(dst, x) => (dst, V::Bit(!self.read_bit(x)?)),
                 Binary(dst, op, x, y) => {
                     if let Some(v) = self.scalar_binary(x, op, y) {
                         match v {
@@ -420,7 +436,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                             continue;
                         }
                     }
-                    self.write(dst, value::binary(op, left, right)?);
+                    (dst, value::binary(op, left, right)?)
                 }
                 Closure(dst, function, up) => {
                     if matches!(self.p.functions[function as usize].entry, Entry::Reply(_))
@@ -442,7 +458,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         self.report.closures += 1
                     }
                     let captures = self.gather(up)?;
-                    self.write(
+                    (
                         dst,
                         V::Closure(
                             function,
@@ -452,7 +468,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                                 guard: None,
                             }),
                         ),
-                    );
+                    )
                 }
                 SelectWidths(dst, source, slots) => {
                     let mut callee = self.read(source)?;
@@ -460,11 +476,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     if TRACE {
                         self.report.closures += 1;
                     }
-                    self.write(dst, callee);
+                    (dst, callee)
                 }
-                Sibling(dst, leader, id) => {
-                    self.write(dst, self.read(leader)?.sibling(id)?);
-                }
+                Sibling(dst, leader, id) => (dst, self.read(leader)?.sibling(id)?),
                 Argument(dst, f, x, ready) => {
                     let callee = self.read(f)?;
                     let value = self.consume(x)?;
@@ -491,6 +505,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         }
                         _ => self.write(dst, value),
                     }
+                    continue;
                 }
                 Primitive(dst, op, args, depth) => {
                     // A closed scalar activation counts every dependency,
@@ -509,7 +524,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         continue;
                     }
                     let result = self.primitive(op, args)?;
-                    self.write(dst, result);
+                    (dst, result)
                 }
                 Call {
                     dest,
@@ -563,6 +578,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         continue;
                     }
                     self.call(dest, callee, args, CallMode { tail, edge })?;
+                    continue;
                 }
                 Return(x) => {
                     // This window ends now. Removing a local changes
@@ -572,25 +588,40 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         _ => self.read(x)?,
                     };
                     self.returned(value)?;
+                    continue;
                 }
-                Enter(table, width) => self.install(table, width, 0),
+                Enter(table, width) => {
+                    self.install(table, width, 0);
+                    continue;
+                }
                 Label(dst) => {
                     let Some(Mark::Handler { installation, .. }) = self.marks.last() else {
                         return Err(Invalid);
                     };
-                    self.write(dst, V::Label(*installation));
+                    (dst, V::Label(*installation))
                 }
                 Addressed(dst, key, target, x) => {
                     let V::Label(label) = self.read(target)? else {
                         return Err(Invalid);
                     };
                     self.addressed(dst, key, label, self.read(x)?)?;
+                    continue;
                 }
                 Leave(Src::Unit) if !TRACE && !self.debugging && self.advance_range().is_some() => {
+                    continue;
                 }
-                Leave(x) => self.leave(self.read(x)?)?,
-                Forward(width, table, key) => self.forward(width, table, key)?,
-                Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,
+                Leave(x) => {
+                    self.leave(self.read(x)?)?;
+                    continue;
+                }
+                Forward(width, table, key) => {
+                    self.forward(width, table, key)?;
+                    continue;
+                }
+                Send(dst, key, x) => {
+                    self.send(dst, key, self.read(x)?, 0)?;
+                    continue;
+                }
                 Throw(dst, x) => {
                     let V::Variant(data, _) = self.read(x)? else {
                         return Err(Invalid);
@@ -602,6 +633,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         payload.unwrap_or(V::Unit),
                         0,
                     )?;
+                    continue;
                 }
                 Write(x, newline) => {
                     self.read(x)?.show(&mut self.output)?;
@@ -612,14 +644,15 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         host.write(&self.output)?;
                         self.output.clear();
                     }
+                    continue;
                 }
                 Format(dst, x, fmt) => {
                     let v = self
                         .read(x)?
                         .display(fmt.map(|i| &self.p.formats[i as usize]))?;
-                    self.write(dst, v);
+                    (dst, v)
                 }
-                Width(dst, id) => self.write(dst, self.width(&self.p.widths[id as usize])?),
+                Width(dst, id) => (dst, self.width(&self.p.widths[id as usize])?),
                 Widen(dst, x, source, comparison) => {
                     let tag = match self.read(source)? {
                         V::Minimum(Base::Int) => None,
@@ -639,17 +672,18 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         ) if comparison => V::CompareReal(Rc::new(value)),
                         _ => value,
                     };
-                    self.write(dst, widened);
+                    (dst, widened)
                 }
                 Cast(dst, x, ty) => {
                     let x = self
                         .consume(x)?
                         .widen(Some(&self.p.conversions[ty as usize]))?;
-                    self.write(dst, x);
+                    (dst, x)
                 }
                 Tag(dst, key, x) => {
                     let v = x.map(|src| self.read(src)).transpose()?;
                     self.tag_result(dst, key, results::Payload::Value(v))?;
+                    continue;
                 }
                 Build(dst, shape) => {
                     let shape = &self.p.products[shape as usize];
@@ -659,9 +693,12 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         continue;
                     }
                     let v = self.build(dst, shape)?;
-                    self.write(dst, v);
+                    (dst, v)
                 }
-                Unpack(dst, x, n) => self.unpack(dst, x, n)?,
+                Unpack(dst, x, n) => {
+                    self.unpack(dst, x, n)?;
+                    continue;
+                }
                 Project(dst, x, projection) => {
                     let key = &self.p.projections[projection as usize];
                     let v = if let Src::Local(i) = x {
@@ -669,7 +706,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     } else {
                         self.read(x)?.project(key)?
                     };
-                    self.write(dst, v);
+                    (dst, v)
                 }
                 Index(dst, x, i) => {
                     if self.receives(self.pc, dst, 2)
@@ -695,17 +732,20 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                             .read(x)?
                             .index(&self.read(i)?, &mut self.text_state.positions)?,
                     };
-                    self.write(dst, value);
+                    (dst, value)
                 }
                 Range(dst, x, y, inclusive) => {
                     let range = self.read(x)?.range(&self.read(y)?, inclusive)?;
-                    self.write(dst, range);
+                    (dst, range)
                 }
                 OpenRange(dst, x, exclude) => {
                     let range = self.read(x)?.open_range(exclude)?;
-                    self.write(dst, range);
+                    (dst, range)
                 }
-                Replace(dst, x) => self.regs[self.base + dst as usize] = self.read(x)?,
+                Replace(dst, x) => {
+                    self.regs[self.base + dst as usize] = self.read(x)?;
+                    continue;
+                }
                 Push(dst, x) => {
                     let v = self.read(x)?;
                     let (items, has) = self.regs[self.base + dst as usize]
@@ -713,13 +753,27 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         .ok_or(Invalid)?;
                     has.add(&v, items.is_empty());
                     items.push_back(v);
+                    continue;
                 }
-                Reduce(fun, acc) => self.traverse_numeric::<false>(fun, acc)?,
-                Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
-                Batch(id) => self.batch(&self.p.plans[id as usize])?,
-                Bounds => self.skip_silent_loop()?,
+                Reduce(fun, acc) => {
+                    self.traverse_numeric::<false>(fun, acc)?;
+                    continue;
+                }
+                Map(fun, acc) => {
+                    self.traverse_numeric::<true>(fun, acc)?;
+                    continue;
+                }
+                Batch(id) => {
+                    self.batch(&self.p.plans[id as usize])?;
+                    continue;
+                }
+                Bounds => {
+                    self.skip_silent_loop()?;
+                    continue;
+                }
                 StepFields(position, fields, width, end) => {
                     self.step_fields(position, fields, width, end)?;
+                    continue;
                 }
                 Step(dst, seq, i, end) => {
                     let V::Small(i) = self.read(i)? else {
@@ -739,6 +793,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     } else {
                         self.pc = end;
                     }
+                    continue;
                 }
                 Open(dst, x) => {
                     self.serial += 1;
@@ -748,6 +803,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         position: self.base + dst as usize,
                         identity: self.serial,
                     });
+                    continue;
                 }
                 Close(n) => {
                     for _ in 0..n {
@@ -755,6 +811,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                             return Err(Invalid);
                         }
                     }
+                    continue;
                 }
                 Load(dst, r) => {
                     let i = self.cell(r)?;
@@ -775,23 +832,27 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                             &mut self.text_state.positions,
                         )?;
                         self.pc += 1;
-                        self.write(dst, v);
                         #[cfg(test)]
                         {
                             self.report.indexed_loads += 1;
                         }
+                        (dst, v)
                     } else {
-                        self.write(dst, self.regs[i].clone());
+                        (dst, self.regs[i].clone())
                     }
                 }
-                Store(r, x, path) => self.store(r, x, path)?,
+                Store(r, x, path) => {
+                    self.store(r, x, path)?;
+                    continue;
+                }
                 Patch(dst, old, x, path) => {
                     let patched = self.patch(self.read(old)?, self.read(x)?, path)?;
-                    self.write(dst, patched);
+                    (dst, patched)
                 }
                 Missing => return Err(Invalid),
                 End => return Ok(()),
-            }
+            };
+            self.write(dst, value);
         }
     }
 }

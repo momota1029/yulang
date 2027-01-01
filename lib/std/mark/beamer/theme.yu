@@ -206,9 +206,9 @@ my body_bottom(t:design,s:frame_state) =
     if s.plain: height
     else if t.foot.mode == "frame" or t.foot.mode == "appendix":
         height-(if t.page.size < 11: 11.4 else: 12.4)*pt_unit
-    else if t.head.rule > 0.0: height-(4.0+4.6*6.0*0.5283)*pt_unit
     else if t.steps.depth > 0.0: height-4.0*pt_unit-t.steps.depth
     else if t.foot.height > 0.0: height-4.0*pt_unit-t.foot.height
+    else if t.head.rule > 0.0: height-(4.0+4.6*6.0*0.5283)*pt_unit
     else if t.foot.mode == "end": height-t.foot.bottom-(4.0+0.88*0.962216*tiny)*pt_unit
     else: height-4.0*pt_unit
 my line_spec(t:design,size:float,lead:float,x:float,y:float,bold:bool) =
@@ -754,7 +754,7 @@ pub overlay({x,y,width,height,wrap=false},d: _ -> [typography] rows) =
 pub framesubtitle(title: _ -> [typography] phrase) =
     rows {items:[deck_event "subtitle-start" ""]+(fragment title).items+[deck_event "subtitle-end" ""],}
 my foot_rule_base(t:design) =
-    my lead = if t.page.size == 11: 7.0 else: 6.0
+    my lead = if t.page.size > 10: 7.0 else: 6.0
     t.page.height-t.foot.bottom-lead*pt_unit-t.foot.divider.gap
 my flow_tag(t:design,s:frame_state,titled:bool,sub:bool,trailing:int) =
     my page = t.page
@@ -892,7 +892,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
 }
 
 
-my script_size(t:design) = if t.page.size == 11: 8 else: 7
+my script_size(t:design) = if t.page.size > 10: 8 else: t.page.size-3
 my serial(s:frame_state) =
     if s.appendix: "付録 "+(s.n-s.main).show
     else: s.n.show+"/"+s.main.show
@@ -929,7 +929,7 @@ my foot_strip(t:design,s:frame_state) =
     if s.plain or footer.mode == "none" or footer.mode == "drawing" or footer.mode == "corner": []
     else:
         my right = footer.mode == "end" or footer.mode == "number"
-        my tiny = if t.page.size == 11: 6 else: 5
+        my tiny = if t.page.size > 10: 6 else: 5
         my size = if footer.mode == "section": script_size t else: tiny
         my x = if right: 0.0 else: t.page.left
         my measure = if right: t.page.width-footer.right else: t.page.measure

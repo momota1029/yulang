@@ -1,0 +1,5 @@
+build	loop	drop_sites	publish	recognize	select_widths	raise	write_output	format_value	widen_value	general_binary	make_closure	send_to	sum
+before	83577	399	0	0	0	0	0	0	0	0	0	0	83577
+latest	67868	317	737	1229	674	729	435	559	1314	1695	1652	700	77592
+after	82259	399	0	0	0	0	0	0	0	0	0	0	82259
+normal	66950	315	737	1213	674	729	435	559	1314	1743	1652	700	76706

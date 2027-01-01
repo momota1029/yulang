@@ -671,6 +671,77 @@ fn boadilla_keeps_the_opentype_family_and_uses_its_own_quad() {
 }
 
 #[test]
+fn inline_slide_size_groups_text_and_math_and_ends_before_the_paragraph() {
+    let input = concat!(
+        "slide-format 1 \n\n|beamer-169\n|11 14 28 28\n",
+        "slide-start 3000 screen\n28 28 51 51 179 normal roman default default default ptex\n|\n",
+        "slide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "slide-size 0 \n\n|11\nparagraph 1 \n\n|\n",
+        "slide-style 11 \n\n|0 0 0\ntext 1 \n\n|Main\n",
+        "slide-style 8 \n\n|0 0 0\ntext 1 \n\n|Source \n",
+        "slide-style 8 \n\n|0 0 0\ninline 1 \n\n|<mi>x</mi>\n",
+        "slide-style 11 \n\n|0 0 0\ntext 1 \n\n|End\n",
+        "slide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    assert!(tex.contains(r"Main{\scriptsize Source $ x $}End"), "{tex}");
+    assert!(export(&input.replace("slide-style 8", "slide-style 73")).is_err());
+    let link = input
+        .replace("text 1 \n\n|Source ", "text 1 text-link\nsec:key\n|Source ")
+        .replace(
+            "slide-style 8 \n\n|0 0 0\ninline 1 \n\n",
+            "slide-style 11 \n\n|0 0 0\ninline 1 text-link\nsec:key\n",
+        );
+    let tex = export(&link).unwrap();
+    assert_eq!(tex.matches(r"\hyperref[").count(), 1, "{tex}");
+    assert!(tex.contains(r"]{Source {\normalsize $ x $}}"), "{tex}");
+    let glue = input.replace(
+        "inline 1 \n\n",
+        "glue 1 \n\n|1000 0 0 1 0 0 1\nslide-style 8 \n\n|0 0 0\ninline 1 \n\n",
+    );
+    let tex = export(&glue).unwrap();
+    assert!(
+        tex.contains(r"Main{\scriptsize Source \quad $ x $}End"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn slide_sizes_follow_the_document_class() {
+    use super::size_command;
+    assert_eq!(size_command(17, 12), r"\Large");
+    assert_eq!(size_command(17, 11), r"\LARGE");
+    assert_eq!(size_command(17, 9), r"\Huge");
+    assert_eq!(size_command(14, 8), r"\huge");
+    assert!(size_command(6, 10).starts_with(r"\fontsize{6pt}"));
+    assert!(size_command(9, 8).starts_with(r"\fontsize{9pt}"));
+}
+
+#[test]
+fn flowing_ptex_uses_the_dvi_driver_without_replacing_other_japanese_faces() {
+    let input = concat!(
+        "slide-format 1 \n\n|beamer-169\n|11 14 28 28\n",
+        "slide-start 3000 screen\n28.346457 28.346457 51 51 179 normal roman default default default ptex\n|\n",
+        "text 1 \n\n|測度\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|標準の Beamer\nslide-end 1 \n\n|\n",
+    );
+    for face in ["ptex", "ptex sansmath"] {
+        let tex = export(&input.replace("ptex", face)).unwrap();
+        assert!(tex.starts_with("% !TeX program = uplatex\n"), "{tex}");
+        assert!(tex.lines().nth(1).unwrap().contains("dvipdfmx"), "{tex}");
+        assert!(tex.contains(r"\usepackage{pxjahyper}"));
+        assert!(!tex.contains("xeCJK") && !tex.contains("lmodern"), "{tex}");
+        assert!(tex.contains(r"\begin{frame}"));
+    }
+    for face in ["mincho", "medium"] {
+        let tex = export(&input.replace("ptex", face)).unwrap();
+        assert!(tex.starts_with("% !TeX program = xelatex\n"), "{tex}");
+        assert!(tex.contains(r"\usepackage{xeCJK}"));
+        assert!(!tex.contains("dvipdfmx") && !tex.contains("pxjahyper"));
+    }
+}
+
+#[test]
 fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     let input = concat!(
         "slide-format 1 \n\n|beamer-169\n|9 11 28 28\n",
