@@ -464,6 +464,17 @@ def inline_article(width, definitions=""):
     return yu, tex
 
 
+def check_article_proof_label(root, tool):
+    # The proof begins after the class labelsep (.5em in article).
+    # Its value coincides with amsthm's standard 5pt headsep only at 10pt.
+    for size in (10, 11, 12):
+        yu, tex = inline_article(130, 'my proof = newproof "Proof"\n')
+        yu = yu.replace("size=11", f"size={size}") + "\n\\proof:\n    Zero.\n"
+        tex = tex.replace("11pt", f"{size}pt").replace("amssymb", "amssymb,amsthm")
+        tex += r"\begin{proof}Zero.\end{proof}\end{document}"
+        compare_math_anchors(root, tool, yu, tex, ["P", "Z"], .06)
+
+
 def check_article_abstract_wrapping(root, tool):
     # This all-ASCII abstract needs a discretionary break in the
     # second line. A locally better fit changes the next two lines.
@@ -4246,6 +4257,8 @@ def main():
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_abstract_wrapping(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_proof_label(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_binary_operator_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
