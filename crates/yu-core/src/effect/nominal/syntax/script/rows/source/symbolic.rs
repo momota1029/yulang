@@ -66,13 +66,18 @@ impl Scheme {
 }
 
 // Reject a non-call or an unsupported actual before creating syntax
-// cursors or allocating the substitution. Only inspect the first layer.
+// cursors or allocating the substitution. Look through at most one
+// pair of parentheses so a callback argument also fails here.
 // The expression reader remains responsible for the full check.
 fn argument_head(tail: &rowan::GreenNodeData) -> Option<&rowan::GreenNodeData> {
     if tail.kind() != K::MlArgument.into() && tail.kind() != K::ColonApplicationTail.into() {
         return None;
     }
-    let value = tail.children().find_map(|c| c.into_node())?;
+    value_head(tail)
+}
+
+fn value_head(group: &rowan::GreenNodeData) -> Option<&rowan::GreenNodeData> {
+    let value = group.children().find_map(|c| c.into_node())?;
     if value.kind() == K::OperatorChain.into() {
         value.children().find_map(|c| c.into_node())
     } else {
@@ -104,13 +109,21 @@ fn candidate(body: &Node) -> bool {
         .is_some_and(|h| h.kind() == K::IdentifierExpression.into())
         && parts.peek().is_some()
         && parts.all(|p| {
-            argument_head(p).is_some_and(|h| {
-                let k = h.kind();
-                k == K::IdentifierExpression.into()
-                    || k == K::ParenthesizedExpression.into()
-                    || k == K::IfExpression.into()
-                    || literal(h)
-            })
+            argument_head(p)
+                .and_then(|h| {
+                    if h.kind() == K::ParenthesizedExpression.into() {
+                        value_head(h)
+                    } else {
+                        Some(h)
+                    }
+                })
+                .is_some_and(|h| {
+                    let k = h.kind();
+                    k == K::IdentifierExpression.into()
+                        || k == K::ParenthesizedExpression.into()
+                        || k == K::IfExpression.into()
+                        || literal(h)
+                })
         })
 }
 
