@@ -625,7 +625,8 @@ fn ams_inline_titles_counters_and_math_stay_semantic() {
     for piece in [
         "ref-text Section 1.1\nanchor section space\n",
         "heading Claim 1.1",
-        "heading Note 1.2",
+        // AMS remarks use an italic label with the shared counter in upright type.
+        "style 2 10\nheading Note \nstyle 0 10\ntext 1.2\n",
         "number-ref space",
         "paren-ref rule",
         "tag (1.1)",
