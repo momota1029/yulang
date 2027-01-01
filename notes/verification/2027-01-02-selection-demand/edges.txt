@@ -1,0 +1,54 @@
+math
+all 909773 64371
+direct 569464 37474
+input_contiguous_false 122163 7609
+input_contiguous_true 487045 33193
+later 39744 3328
+next_assign 9806 1154
+next_eval 148 37
+next_feeds 609208 40802
+next_guard 105060 7102
+next_handler 370 46
+next_misc 134047 8940
+next_other 37840 5062
+next_set 13294 1228
+pending_false 609208 40802
+single 609208 40802
+single_direct 569464 37474
+single_later 39744 3328
+paper
+all 102552 8012
+direct 47859 3399
+input_contiguous_false 14757 849
+input_contiguous_true 33102 2550
+next_assign 15097 849
+next_eval 668 167
+next_feeds 47859 3399
+next_guard 1190 170
+next_handler 178 14
+next_misc 23760 2041
+next_other 8595 1025
+next_set 5205 347
+pending_false 47859 3399
+single 47859 3399
+single_direct 47859 3399
+rows
+fit
+all 303 47
+direct 168 28
+input_contiguous_false 48 8
+input_contiguous_true 144 24
+later 24 4
+next_assign 6 1
+next_feeds 192 32
+next_misc 57 6
+next_set 48 8
+pending_false 192 32
+single 192 32
+single_direct 168 28
+single_later 24 4
+effects
+moments
+tasks
+pair
+search

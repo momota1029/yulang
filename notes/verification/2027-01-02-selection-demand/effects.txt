@@ -1,0 +1,10 @@
+10_effect_handler
+run roots [(9, "3\n6\n")]
+playground/record-choice
+[2]
+[4, 6]
+run roots [(), ()]
+playground/step-search
+[11, 12]
+[21, 22]
+run roots [(), ()]

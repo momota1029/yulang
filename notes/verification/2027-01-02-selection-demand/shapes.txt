@@ -1,0 +1,28 @@
+math
+335104 ('if', 'record.Some("frame").10', 22) ('if', 'record.Some("frame").10', 22)
+103680 ('if', 'record.Some("frame").10', 12) ('if', 'record.Some("frame").10', 12)
+68544 ('if', 'record.Some("frame").10', 17) ('if', 'record.Some("frame").10', 17)
+39955 ('if', 'record.Some("box").5', 5) ('if', 'record.Some("box").5', 5)
+15000 ('if', 'record.Some("span").4', 20) ('if', 'record.Some("span").4', 20)
+4576 ('symbol', 'tuple.13', 13) ('symbol', 'tuple.13', 13)
+1250 ('if', 'record.Some("span").4', 5) ('if', 'record.Some("span").4', 5)
+994 ('if', 'record.Some("span").4', 7) ('if', 'record.Some("span").4', 7)
+156 None ('if', 'tuple.4', 4)
+156 ('if', 'tuple.4', 4) ('if', 'tuple.4', 4)
+49 ('pattern', 'tuple.7', 7) ('pattern', 'tuple.7', 7)
+paper
+40680 ('if', 'record.Some("span").4', 20) ('if', 'record.Some("span").4', 20)
+3390 ('if', 'record.Some("span").4', 5) ('if', 'record.Some("span").4', 5)
+2380 ('if', 'record.Some("span").4', 7) ('if', 'record.Some("span").4', 7)
+680 None ('if', 'tuple.4', 4)
+680 ('if', 'tuple.4', 4) ('if', 'tuple.4', 4)
+49 ('pattern', 'tuple.7', 7) ('pattern', 'tuple.7', 7)
+rows
+fit
+120 ('if', 'tuple.6', 6) ('if', 'tuple.6', 6)
+48 ('if', 'tuple.6', 6) None
+effects
+moments
+tasks
+pair
+search

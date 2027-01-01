@@ -1,0 +1,12 @@
+before
+desc: I1 cache:         32768 B, 64 B, 8-way associative
+desc: D1 cache:         49152 B, 64 B, 12-way associative
+desc: LL cache:         27262976 B, 64 B, 13-way associative
+events: Ir I1mr ILmr Dr D1mr DLmr Dw D1mw DLmw
+summary: 843037925 2603060 24319 222778337 8331582 839547 132505700 1874430 793051
+final
+desc: I1 cache:         32768 B, 64 B, 8-way associative
+desc: D1 cache:         49152 B, 64 B, 12-way associative
+desc: LL cache:         27262976 B, 64 B, 13-way associative
+events: Ir I1mr ILmr Dr D1mr DLmr Dw D1mw DLmw
+summary: 804151215 2685213 24201 210838928 7876372 827291 125936701 1751104 786024

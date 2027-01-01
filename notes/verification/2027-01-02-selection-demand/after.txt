@@ -1,0 +1,13 @@
+math
+counts [21190, 213272, 167, 2924, 15423, 254504]
+paper
+counts [3094, 36602, 365, 7300, 1018, 15430]
+rows
+counts [0, 0, 0, 0, 0, 0]
+fit
+counts [47, 303, 118, 538, 0, 0]
+effects
+moments
+tasks
+pair
+search
