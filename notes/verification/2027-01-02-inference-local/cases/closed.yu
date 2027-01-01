@@ -1,0 +1,5 @@
+our outer x =
+    my id y = y
+    my k y = id y
+    (k x, k true)
+say (outer 1)

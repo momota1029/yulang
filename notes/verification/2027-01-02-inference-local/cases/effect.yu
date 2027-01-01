@@ -1,0 +1,5 @@
+act relay:
+    our echo: 'x -> 'x
+our outer (x:[relay] _) y =
+    my id v = v
+    (id y, id x)

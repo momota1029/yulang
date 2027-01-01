@@ -54,8 +54,9 @@ impl Graph {
         mut each: impl FnMut(Id, bool),
     ) {
         let skip = self.product_bounds.is_empty();
-        let mut seen = HashSet::new();
-        let mut stack: Vec<_> = roots.into_iter().map(|i| (i, 0)).collect();
+        let mut seen = PortSet::default();
+        let mut stack: smallvec::SmallVec<[(Id, usize); 8]> =
+            roots.into_iter().map(|i| (i, 0)).collect();
         const { assert!(size_of::<Port>() >= 3) }
         let slots = 3 * self.ports.len();
         let cutoff = slots / 64;

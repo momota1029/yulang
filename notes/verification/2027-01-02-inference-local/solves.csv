@@ -1,0 +1,11 @@
+previous,current,same_size,count
+decision,normal,0,1279
+decision,decision,0,496
+probe,decision,0,82
+decision,normal,1,68
+decision,decision,1,64
+decision,probe,0,58
+probe,normal,0,34
+normal,normal,1,4
+probe,probe,0,4
+probe,normal,1,3

@@ -1,0 +1,4 @@
+our outer a b c d e f x =
+    my k y = (a,b,c,d,e,f,a,y)
+    k x
+say (outer 1 2 3 4 5 6 7)

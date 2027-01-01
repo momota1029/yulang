@@ -1,0 +1,4 @@
+our outer x =
+    my bump y = y + 1
+    bump x
+say (outer true)

@@ -1,0 +1,5 @@
+our outer x =
+    my even i = if i == 0: true else: odd (i-1)
+    my odd i = if i == 0: false else: even (i-1)
+    even x
+say (outer 6)

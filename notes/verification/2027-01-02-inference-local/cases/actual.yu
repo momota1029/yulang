@@ -1,0 +1,4 @@
+our outer x =
+    my id y = y
+    id(x)
+say (outer 1)

@@ -76,8 +76,9 @@ private def walk :=
   "        mut each: impl FnMut(Id, bool),\n" ++
   "    ) {\n" ++
   "        let skip = self.product_bounds.is_empty();\n" ++
-  "        let mut seen = HashSet::new();\n" ++
-  "        let mut stack: Vec<_> = roots.into_iter().map(|i| (i, " ++ lane .pos ++ ")).collect();\n" ++
+  "        let mut seen = PortSet::default();\n" ++
+  "        let mut stack: smallvec::SmallVec<[(Id, usize); 8]> =\n" ++
+  "            roots.into_iter().map(|i| (i, " ++ lane .pos ++ ")).collect();\n" ++
   "        const { assert!(size_of::<Port>() >= 3) }\n" ++
   "        let slots = 3 * self.ports.len();\n" ++
   "        let cutoff = slots / " ++ toString Region.Switch.ratio ++ ";\n" ++

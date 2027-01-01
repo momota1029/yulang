@@ -106,6 +106,9 @@ fn fixture() -> Trace {
         },
     );
     g.product_bounds.insert(6, vec![1, 8]);
+    // The first arrow pushes two children while seven roots are still
+    // pending. Replay the transition across the inline stack boundary.
+    g.mark_interface([0; 8], |_, _| {});
     g.mark_interface([0, 5, 0, 4], |_, _| {});
     let t = SAMPLES.with_borrow_mut(|s| s.as_mut().unwrap().pop().unwrap());
     for p in [(1, true), (1, false), (2, false), (3, true), (8, true)] {

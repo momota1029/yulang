@@ -1,0 +1,5 @@
+our outer x =
+    my alias = x
+    my k z = (x, alias, z)
+    k x
+say (outer 1)

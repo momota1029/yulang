@@ -1,0 +1,16 @@
+from,flags,trial,to,next_flags,next_trial,same_bodies,count
+outer,0,consume,outer,0,consume,1,3697
+outer,0,consume,outer,1,preserve,1,3011
+local,0,preserve,local,0,preserve,1,2937
+outside,,,outside,,,1,1890
+local,0,preserve,outer,0,consume,1,883
+local,0,preserve,local,1,preserve,1,704
+local,1,preserve,local,1,preserve,1,388
+outer,0,consume,local,0,preserve,1,317
+outer,1,preserve,outer,1,preserve,1,196
+outer,0,consume,local,1,preserve,1,65
+outer,1,preserve,outer,0,consume,1,50
+local,0,preserve,outer,1,preserve,1,12
+local,1,preserve,local,0,preserve,1,12
+outer,0,consume,outside,,,0,8
+local,0,preserve,outside,,,0,3

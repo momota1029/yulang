@@ -1,0 +1,5 @@
+our outer x =
+    my empty = []
+    my id y = y
+    (id empty, id x)
+say (outer 1)

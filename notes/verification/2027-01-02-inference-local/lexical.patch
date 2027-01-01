@@ -1,0 +1,73 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+index e6a1be2126..d49465bac4 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -1206,2 +1206,6 @@ impl Graph {
+-    pub(super) fn immediate_locals(&self) -> bool {
+-        self.locals.is_empty() && self.signatures.is_empty() && self.computations.is_empty()
++    // Only the resolved port matters. An unrelated local function
++    // or effectful parameter cannot change what this read opens.
++    pub(super) fn immediate_local(&self, port: Id) -> bool {
++        !self.locals.contains_key(&port)
++            && !self.signatures.contains_key(&port)
++            && !self.computations.contains_key(&port)
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/immediate_rows.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/immediate_rows.rs
+index 616ad4af37..0d54a5b580 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/immediate_rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/immediate_rows.rs
+@@ -52 +52 @@ impl Source<'_, '_> {
+-        if head.kind() != K::IdentifierExpression.into() || !self.g.immediate_locals() {
++        if head.kind() != K::IdentifierExpression.into() {
+@@ -59 +59,4 @@ impl Source<'_, '_> {
+-        Some(Singleton::Local(name, *self.params.get(name)?))
++        let port = *self.params.get(name)?;
++        self.g
++            .immediate_local(port)
++            .then_some(Singleton::Local(name, port))
+@@ -184 +187 @@ impl Source<'_, '_> {
+-                if !self.g.immediate_locals() || self.marker.is_some() {
++                if self.marker.is_some() {
+@@ -188 +191,4 @@ impl Source<'_, '_> {
+-                Some(Read::Local(name, *self.params.get(name)?))
++                let port = *self.params.get(name)?;
++                self.g
++                    .immediate_local(port)
++                    .then_some(Read::Local(name, port))
+@@ -254,0 +261,16 @@ mod tests {
++            // Only a bare parameter is passed. The stored local function
++            // at another port does not force this argument to allocate a row.
++            ("our f x =\n    my id y = y\n    id x", true),
++            ("our f x =\n    my id y = y\n    id(x)", true),
++            (
++                "our f x =\n    my inc y = y + 1\n    inc x\nsay (f true)",
++                false,
++            ),
++            (
++                "our f a b c d e x =\n    my k y = (a,b,c,d,e,a,y)\n    k x",
++                true,
++            ),
++            (
++                "act relay:\n    our echo: 'x -> 'x\nour f (x:[relay] _) y =\n    my id v = v\n    (id y, id x)",
++                true,
++            ),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs
+index 3e8312b713..1330d54905 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/local.rs
+@@ -336 +336 @@ impl Source<'_, '_> {
+-                    scope.capture(self.g, g, name.to_owned(), port)?;
++                    scope.capture(self.g, g, name, port)?;
+@@ -361 +361 @@ impl Source<'_, '_> {
+-            let mut members = Vec::new();
++            let mut members = smallvec::SmallVec::<[&Definition; 1]>::new();
+@@ -433 +433 @@ pub(super) struct Scope {
+-    ports: HashMap<Id, Id>,
++    ports: opening::Names<4>,
+@@ -445 +445 @@ impl Scope {
+-            ports: HashMap::new(),
++            ports: opening::Names::default(),
+@@ -465,2 +465,2 @@ impl Scope {
+-    fn capture(&mut self, outer: &Graph, g: &mut Graph, name: String, value: Id) -> Option<()> {
+-        if self.params.contains_key(&name) {
++    fn capture(&mut self, outer: &Graph, g: &mut Graph, name: &str, value: Id) -> Option<()> {
++        if self.params.contains_key(name) {
