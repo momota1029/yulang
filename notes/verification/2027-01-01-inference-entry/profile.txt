@@ -1,0 +1,73 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 2K of event 'task-clock:u'
+# Event count (approx.): 1178789381
+#
+# Overhead  Symbol
+# ........  ............................................................................................................................................................................................
+#
+     3.34%  [.] _mi_page_malloc_zero
+     2.17%  [.] mi_free
+     1.55%  [.] __memmove_avx_unaligned_erms
+     1.32%  [.] <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+     1.27%  [.] mi_theap_malloc_aligned
+     1.22%  [.] rowan::cursor::free
+     1.13%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::expand_shapes
+     1.04%  [.] <rowan::cursor::SyntaxNode>::next_sibling
+     1.04%  [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+     0.99%  [.] <rowan::cursor::SyntaxNode>::first_child
+     0.99%  [.] __memcmp_avx2_movbe
+     0.85%  [.] <yu_core::effect::nominal::syntax::script::bindings::dependencies::walk::Walk>::next
+     0.85%  [.] yu_core::effect::nominal::syntax::surface::sparse::visit_selected::<<yu_core::effect::nominal::syntax::modules::Link>::collect::{closure#10}, <yu_core::effect::nominal::syntax::modules
+     0.80%  [.] yu_core::effect::nominal::syntax::script::bindings::local_binding
+     0.80%  [.] yu_core::effect::nominal::syntax::script::rows::source::solve_component
+     0.75%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::envelope::Envelope>::build
+     0.75%  [.] yu_core::effect::nominal::syntax::script::rows::source::handler::solve_in
+     0.71%  [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&usize>
+     0.71%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::resolve_operators
+     0.71%  [.] yu_core::effect::nominal::syntax::surface::project_tree::<false>
+     0.66%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Buffers>::use_for::<core::option::Option<core::result::Result<alloc::vec::Vec<yu_core::effect::nominal::syntax::script::rows::Sc
+     0.66%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::width::Width>::finish
+     0.66%  [.] <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::acyclic
+     0.57%  [.] <hashbrown::raw::RawIterRange<(rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>, yu_core::interval::Base)>>::fold_impl::<<hashbrown::map::Iter<rowan::api::SyntaxNode<yu_s
+     0.57%  [.] <yu_core::effect::nominal::syntax::script::rows::Scheme>::open_target
+     0.57%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph as core::clone::Clone>::clone
+     0.57%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::joined_literals
+     0.52%  [.] <hashbrown::map::HashMap<usize, usize, rustc_hash::FxBuildHasher>>::insert
+     0.52%  [.] <hashbrown::raw::RawTable<(usize, alloc::sync::Arc<alloc::collections::btree::map::BTreeMap<yu_core::effect::nominal::syntax::script::rows::product::Field, yu_core::effect::nominal::sy
+     0.52%  [.] <yu_core::effect::nominal::syntax::script::Driver>::apply
+     0.52%  [.] <yu_core::effect::nominal::syntax::script::rows::Instance>::open
+     0.52%  [.] yu_core::recursive::graph::transpose::transpose_by::<yu_core::effect::nominal::syntax::script::rows::graph::representations::transpose::{closure#0}>
+     0.47%  [.] <yu_core::effect::nominal::syntax::modules::imports::Imports>::lookup
+     0.47%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::path_bounds::<true>
+     0.47%  [.] yu_core::effect::nominal::syntax::modules::function
+     0.42%  [.] <hashbrown::map::HashMap<usize, (), rustc_hash::FxBuildHasher>>::insert
+     0.42%  [.] <hashbrown::raw::RawTable<(usize, ())>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (), rustc_hash::FxBuildHasher>::{closure#0}>
+     0.42%  [.] <hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+     0.42%  [.] <rowan::cursor::NodeData>::new
+     0.42%  [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>>
+     0.42%  [.] <yu_core::effect::nominal::syntax::script::flow::locals::Locals>::get
+     0.42%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::literal_alternatives
+     0.42%  [.] <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::merge_roots
+     0.42%  [.] <yu_core::effect::nominal::syntax::script::rows::source::Source>::expr
+     0.42%  [.] yu_core::effect::nominal::syntax::surface::sparse::visit_written_sites::<<yu_core::effect::nominal::syntax::script::Driver>::check_written_sites::{closure#0}, <yu_core::effect::nominal
+     0.38%  [.] <core::iter::sources::successors::Successors<rowan::cursor::SyntaxNode, <rowan::cursor::SyntaxNode>::parent> as core::iter::traits::iterator::Iterator>::fold::<core::option::Option<row
+     0.38%  [.] <rowan::cursor::SyntaxNodeChildren as core::iter::traits::iterator::Iterator>::next
+     0.38%  [.] <yu_core::effect::nominal::syntax::modules::At>::lookup
+     0.38%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::path_bounds::<false>
+     0.38%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::prepare_dispatch
+     0.38%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::resolve_column_plans
+     0.38%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::arrays::heads::Support>::positive
+     0.38%  [.] <yu_core::effect::nominal::syntax::script::rows::graph::cones::Cones<(u64, yu_core::effect::nominal::syntax::script::rows::graph::project::scalars::Terms, yu_core::effect::nominal::syn
+     0.38%  [.] <yu_core::effect::nominal::syntax::script::rows::source::Source>::block_statements::<core::iter::adapters::filter::Filter<rowan::api::SyntaxNodeChildren<yu_syntax::syntax_kind::YulangL
+     0.38%  [.] __rustc::__rust_dealloc
+     0.38%  [.] _mi_theap_realloc_zero
+     0.38%  [.] yu_core::effect::nominal::syntax::identifier_text
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

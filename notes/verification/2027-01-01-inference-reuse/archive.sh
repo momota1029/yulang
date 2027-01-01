@@ -22,6 +22,12 @@ case ${1:?measured revision} in
     99bf51d41b07d6499254e215e9dadbe80dd5e11e)
         base=f66e8337b1c70e481597a7f162920d154a6d04a2 published=b5df0ad6f9cfc3390c3e8f1b2321f8deca840c86
         mapped=841f15a7ecd4fe7d6390825c49815749b5403fa1 expected=d21259dc972c035c2f646eabbe80d45ac1fd34ed ;;
+    8c3354c55434c09084d6807021f7eced30e8fc18)
+        base=602fdfc4890ad5b59e8fb05200d11f98e3bc6e80 published=7838b563f224422eea8e387f7c59868044c55e95
+        mapped=004877c16bd1f83f144015b6facb4128731dbd90 expected=009945383ffc4903eb8c3e46ffef34f01e956687 ;;
+    386ace353322e19f36da07f7f4ccb1aa14d436a4)
+        base=602fdfc4890ad5b59e8fb05200d11f98e3bc6e80 published=7838b563f224422eea8e387f7c59868044c55e95
+        mapped=4dca47a2084200cd905d8f84455202ea5b453672 expected=2566de049436356c38ac9db979ca252a2d96fa48 ;;
     *) exec git archive --format=tar "$1" ;;
 esac
 tmp=$(mktemp -d)

@@ -1,0 +1,9 @@
+mod one:
+    pub target x = x + 1
+mod two:
+    pub target x = x + 2
+struct unrelated {n: int}
+use one::*
+use two::*
+my unused (xs: list target) = 0
+say 1

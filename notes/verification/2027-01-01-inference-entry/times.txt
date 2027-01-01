@@ -1,0 +1,28 @@
+initial-failure
+real	0m0.070s
+user	0m0.009s
+sys	0m0.011s
+second-failure
+real	0m0.044s
+user	0m0.001s
+sys	0m0.013s
+control.profile
+real	0m1.287s
+user	0m1.186s
+sys	0m0.060s
+control.alloc
+real	0m2.507s
+user	0m2.448s
+sys	0m0.059s
+final.alloc
+real	0m1.925s
+user	0m1.889s
+sys	0m0.034s
+pair.time
+real	0m57.838s
+user	0m51.950s
+sys	0m5.507s
+compact.alloc
+real	0m2.900s
+user	0m2.597s
+sys	0m0.289s
