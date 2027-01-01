@@ -1,0 +1,16 @@
+first pair
+real	0m40.587s
+user	0m38.345s
+sys	0m1.972s
+final pair
+real	0m31.225s
+user	0m30.335s
+sys	0m0.592s
+allocation baseline
+real	0m1.992s
+user	0m1.932s
+sys	0m0.030s
+allocation final
+real	0m1.618s
+user	0m1.595s
+sys	0m0.012s

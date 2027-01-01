@@ -1,0 +1,17 @@
+# Total Lost Samples: 0
+# Samples: 1K of event 'task-clock:u'
+# Event count (approx.): 938922677
+     4.26%  base     base                  [.] _mi_page_malloc_zero
+     2.54%  base     base                  [.] mi_free
+     2.42%  base     base                  [.] mi_theap_malloc_aligned
+     2.01%  base     base                  [.] <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+     1.89%  base     libc.so.6             [.] __memmove_avx_unaligned_erms
+     1.77%  base     base                  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::expand_shapes
+     1.42%  base     base                  [.] <rowan::cursor::SyntaxNode>::first_child
+     1.30%  base     base                  [.] <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::resolve_operators
+     1.24%  base     base                  [.] <yu_core::effect::nominal::syntax::script::bindings::dependencies::walk::Walk>::next
+     1.12%  base     base                  [.] <rowan::cursor::SyntaxNode>::next_sibling
+     1.12%  base     base                  [.] rowan::cursor::free
+     1.01%  base     base                  [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+     1.01%  base     base                  [.] yu_core::effect::nominal::syntax::surface::project_tree::<false>
+     1.01%  base     libc.so.6             [.] __memcmp_avx2_movbe
