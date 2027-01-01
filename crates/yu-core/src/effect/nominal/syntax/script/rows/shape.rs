@@ -1110,12 +1110,16 @@ mod slot_tests {
 
     #[test]
     fn ascending_chains_detect_back_edges_across_both_walk_buffers() {
-        for n in [4, 5, 127, 128, 129, 1024] {
-            let lists = (0..n).map(|i| (i, i + 1)).collect();
-            let mut graph = Classes::new(
-                std::iter::repeat_n(None, n + 1),
+        for n in [4, 5, 6, 127, 128, 129, 1024] {
+            // Seed in ascending order so the very first walk suspends
+            // exactly n - 1 frames before unwinding along the whole chain.
+            let mut graph = Classes::seeded(
+                Arrows {
+                    len: n + 1,
+                    entries: &[],
+                },
                 &PortMap::default(),
-                &lists,
+                (0..n).map(|i| (i, i + 1)),
                 &PortMap::default(),
             );
             assert!(graph.acyclic().is_some());
