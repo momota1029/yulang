@@ -52,6 +52,53 @@ fn capture_owner(g: &mut Graph, input: Id, owner: &graph::CaptureOwner) {
     }
 }
 
+// For a direct chain, strip leaves the head in place and Application
+// reads exactly these siblings. A zero-width head can compare equal to
+// a later occurrence during the reverse application walk. Keep that
+// walk for recovery, as well as for parentheses around partial calls.
+pub(super) fn direct_chain(rhs: &Node) -> Option<smallvec::SmallVec<[Node; 3]>> {
+    if rhs.kind() != K::OperatorChain {
+        return None;
+    }
+    let mut children = rhs.children();
+    let head = children.next()?;
+    if head.kind() == K::ParenthesizedExpression || head.text_range().is_empty() {
+        return None;
+    }
+    let nodes: smallvec::SmallVec<[Node; 3]> = std::iter::once(head).chain(children).collect();
+    // A with-body establishes its own environment before chain_parts.
+    (nodes.last()?.kind() != K::WithBodyTail).then_some(nodes)
+}
+
+#[test]
+fn direct_initializers_match_both_independent_readers() {
+    use super::super::super::super::expressions::strip;
+    let lib = Prelude::standard().unwrap();
+    let src = "my a = 2\nmy b = f a 3\nmy c = (f a) b\nmy d = a + b\nmy e = []";
+    let root = lib.surface(src.into()).unwrap().root;
+    let mut count = 0;
+    for rhs in root
+        .children()
+        .filter(|n| n.kind() == K::BindingStatement)
+        .map(|n| n.last_child().unwrap().first_child().unwrap())
+    {
+        let Some(nodes) = direct_chain(&rhs) else {
+            assert_eq!(
+                rhs.first_child().unwrap().kind(),
+                K::ParenthesizedExpression
+            );
+            continue;
+        };
+        count += 1;
+        let bare = single(&strip(&rhs).unwrap()).ok();
+        assert_eq!(bare.as_ref(), (nodes.len() == 1).then(|| &nodes[0]));
+        let call = bindings::values::Application::read(&rhs).unwrap();
+        assert_eq!(call.head, nodes[0]);
+        assert_eq!(call.arguments.as_slice(), &nodes[1..]);
+    }
+    assert_eq!(count, 4);
+}
+
 impl Source<'_, '_> {
     // Preserve the existing definition's quantifiers across a local
     // alias or a value prefix. Members of the current SCC have no
@@ -59,9 +106,20 @@ impl Source<'_, '_> {
     pub(super) fn local_template(
         &mut self,
         rhs: &Node,
+        direct: Option<&[Node]>,
     ) -> Option<(Rc<stored::Local>, std::vec::IntoIter<Node>)> {
         use bindings::values::{Application, Qualified, Values, lambda_prefix, value_prefix};
-        let mut call = Application::read(rhs)?;
+        let mut call = if let Some([head, tails @ ..]) = direct {
+            if !matches!(head.kind(), K::IdentifierExpression | K::LambdaExpression) {
+                return None;
+            }
+            Application {
+                head: head.clone(),
+                arguments: tails.to_vec(),
+            }
+        } else {
+            Application::read(rhs)?
+        };
         if !self.d.attached.results.is_empty()
             && let Some(local) = self.member_template(&call)
         {
@@ -99,7 +157,7 @@ impl Source<'_, '_> {
                 Rc::new(self.lambda_template(&name, prefix)?)
             }
             K::IdentifierExpression => {
-                let key = identifier(&name).ok()?;
+                let key = identifier_text(&name).ok()?;
                 if path.is_empty()
                     && let Some(i) = self.params.get(&key)
                 {

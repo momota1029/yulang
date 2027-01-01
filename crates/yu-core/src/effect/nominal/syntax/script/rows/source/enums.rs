@@ -159,12 +159,25 @@ impl Source<'_, '_> {
         rhs: &Node,
         now: Id,
     ) -> Option<Id> {
+        self.initializer_with_chain(pattern, rhs, now, None)
+    }
+
+    pub(super) fn initializer_with_chain(
+        &mut self,
+        pattern: Option<&Node>,
+        rhs: &Node,
+        now: Id,
+        direct: Option<&[Node]>,
+    ) -> Option<Id> {
         let expected = pattern
             .and_then(|p| p.children().find(|c| c.kind() == K::PatternTypeAnnotation))
             .and_then(|a| a.first_child());
         let catalog = &self.d.effects.catalog;
         let Some((id, parts)) = catalog.error_binding(rhs, expected.as_ref()).ok()? else {
-            return self.expr(rhs, now);
+            return match direct {
+                Some(nodes) => self.expr_with(rhs, |s| s.chain_parts(rhs, nodes, now, false)),
+                None => self.expr(rhs, now),
+            };
         };
         self.error_value(id, &parts, now, rhs)
     }

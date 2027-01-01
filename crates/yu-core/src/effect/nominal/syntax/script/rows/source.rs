@@ -2443,22 +2443,34 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .as_ref()
             .and_then(|h| bindings::plain_local(&pattern, h));
         let cell = plain.is_none() && head.as_ref().is_some_and(references::cell_identifier);
-        let bare = strip(&rhs).ok().and_then(|chain| single(&chain).ok());
+        // Reuse the direct operand cursors for both value restriction and
+        // ordinary inference. CPS owns a separate retained application plan.
+        let direct = if cell || self.d.retain_operands() {
+            None
+        } else {
+            local::direct_chain(&rhs)
+        };
+        let bare = match direct.as_deref() {
+            Some([head]) => Some(head.clone()),
+            Some(_) => None,
+            None => strip(&rhs).ok().and_then(|chain| single(&chain).ok()),
+        };
         let id = self.scoped(env).ordered(*now, |s, r| {
             // A fresh cell stores the actual value. Its reads go through
             // the reference's center, not through a scheme on a name.
             if cell {
                 return s.initializer(Some(&pattern), &rhs, r);
             }
-            if let Some(head) = &bare
+            if !s.g.field_uses.is_empty()
+                && let Some(head) = &bare
                 && head.kind() == K::IdentifierExpression
-                && let Ok(name) = identifier(head)
+                && let Ok(name) = identifier_text(head)
                 && let Some(&field) = s.params.get(&name)
                 && s.g.field_uses.contains_key(&field)
             {
                 return Some(field);
             }
-            if let Some((template, args)) = s.local_template(&rhs) {
+            if let Some((template, args)) = s.local_template(&rhs, direct.as_deref()) {
                 let f = if args.len() == 0
                     && (plain.is_some()
                         || pattern
@@ -2485,7 +2497,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 s.g.locals.insert(f, template);
                 s.arguments(f, args, r)
             } else {
-                s.initializer(Some(&pattern), &rhs, r)
+                // plain_local already ruled out a type annotation.
+                s.initializer_with_chain(
+                    plain.is_none().then_some(&pattern),
+                    &rhs,
+                    r,
+                    direct.as_deref(),
+                )
             }
         })?;
         // A dot is resolved after the body has emitted its calls. Keep
@@ -2541,7 +2559,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if let Some(head) = bare
             && (head.kind() == K::ListExpression && head.first_child().is_none()
                 || head.kind() == K::IdentifierExpression
-                    && identifier(&head)
+                    && !self.g.general_empty.is_empty()
+                    && identifier_text(&head)
                         .ok()
                         .and_then(|key| env.get(&key))
                         .is_some_and(|p| self.g.general_empty.contains(p)))
