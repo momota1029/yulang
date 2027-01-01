@@ -1,0 +1,3 @@
+our pick a b x y z = if a: (x,x,x) else: if b: (y,y,y) else: (z,z,z)
+say: pick true false 1 2 3
+say: pick false true 1 2 3

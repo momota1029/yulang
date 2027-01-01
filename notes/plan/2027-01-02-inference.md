@@ -5,24 +5,32 @@
 
 ## 再開する場所
 
-**次は [stationarity](../../examples/stats/stationarity.yu) で開く 5 個のスキームを追う。**
-[43 入力での計数](../verification/2027-01-02-inference-cooccurrence/README.md)で、
-20,183 回の具体化のうち、正の出現位置が一致する引数を含むものが 496 回あった。
-既存の直接代入の付帯条件で絞ると 28 回。うち 17 回がこの入力の 5 個に集中した。
-単純な `α → β → (α | β)` など、平坦な形に条件を絞った候補は固定集合で 0 回だった。
+**次は、グラフ構築中に届いた要求が、同じ辺を何度通るかを測る。**
+現状の上限伝播を比較元にする。軽い判定を先に返せる量と、全体の検査に残る仕事を切り分けたい。
 
-1. [計数器](../verification/2027-01-02-inference-cooccurrence/probe.rs)の
-   `shared()` と `probe_guard()` を通る場合に、引数の名前から結果の位置と
-   [表現の対応付け](../../crates/yu-core/src/effect/nominal/syntax/script/rows.rs#L1550-L1582)
-   までを辿る。引数ごとに保つ必要がある情報と、内部で共有できそうな辺を分ける。
-   [組の正例](../verification/2027-01-02-inference-cooccurrence/together.yu)と
-   [片方が単独でも現れる反例](../verification/2027-01-02-inference-cooccurrence/apart.yu)を使う。
-2. 簡約できそうな名前があれば、スキームの確定時に一度だけ簡約した場合に、具体化ごとに
-   省ける頂点と辺を数える。既に実引数を直接代入する呼び出しには仮引数用の頂点がない。
-   付帯条件を通った 28 回で増えたポートは合計 388 個で、残すべきポートも含む。
-3. 削減が小さければ、全スキームに共起分析の費用をかけず、下の中継点除去や差分伝播を優先する。
-   496 回のうち 256 回は生成例 `records` と `choices` に由来する。
-   これらで算術や省略引数を扱うには別の検証が要る。
+1. [最初の走査](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs)
+   と[差分の再開](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_delta.rs)
+   について、処理を始めた頂点、調べた辺、実際に変わった上限を、同じ成分の中で追う。
+   読み取った上限が前回と同じでも、供給元の辺が増えた場合は分ける。
+2. [演算子の選択](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs)
+   で同じ上限をもう一度要求する場合から調べる。除算の選択と辞書の共有で新しい辺が増える。
+   正規化前の表現も再走査で変わり得る。変化のない再送が少なければ、構築と判定を重ねる実験に移る。
+3. 最適化を試す前に、[上限の記録](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_probe.rs)
+   を使い、差分と全体の再計算が同じになる条件を確認する。効果と辞書は全体検査に残す。
+
+## 共起分析を再開するとき
+
+[最初の計数](../verification/2027-01-02-inference-cooccurrence/README.md)で
+20,183 回の具体化を調べ、正の出現位置が一致する引数がある 496 回から、
+直接代入の付帯条件で 28 回に絞った。[辺と引数の追跡](../verification/2027-01-02-inference-joins/README.md)
+では、うち 24 回で二つの引数が別々に記録された。28 回すべてが 2 入力から 1 または 2 出力。
+この範囲では中継点を一つ足しても辺は減らない。
+[組の正例](../verification/2027-01-02-inference-cooccurrence/together.yu)と
+[片方が単独でも現れる反例](../verification/2027-01-02-inference-cooccurrence/apart.yu)を残した。
+
+広い合流が多い入力なら、スキーム確定時に一度だけ簡約し、具体化ごとに省ける頂点と辺を数える。
+生成例 `records` と `choices` に由来する 256 回では算術や省略引数を別に扱う必要がある。
+既に実引数を直接代入する経路には仮引数用の頂点がない。
 
 [前の比較](../verification/2027-01-02-inference-visits/README.md)では、添字の試行と
 中置演算を軽くすると確保回数が減った一方で、再検査 43 入力は 5 組とも遅くなった。

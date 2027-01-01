@@ -351,4 +351,51 @@ theorem resume_kept (h : Valid live roots e old) (s : Extension live roots e d o
     Eqv (plus p (Added old next e d)) x y ↔ Eqv (Overlap live kept (plus e d)) x y :=
   (resume h s done m x y).trans (forget_prior survivor collapse fixed left right)
 
+namespace Replay
+
+/-- Selection removes requests without changing the role of a survivor. -/
+theorem unique (before after : List R) (kept : after.Sublist before)
+    (distinct : before.Nodup) : after.Nodup :=
+  distinct.sublist kept
+
+variable [DecidableEq V]
+
+/-- The second pass sets a component live if a supplier is live. The
+supplier lists here are the final ones, including selected divisions. -/
+def step (root : V → V) (suppliers : V → List V) (live : V → Bool) (i : V) : V → Bool :=
+  if live (root i) || !(suppliers i).any (fun j => live (root j)) then live
+  else fun j => if j = root i then true else live j
+
+/-- A saved schedule may omit already live components and final leaves.
+The initial marks can grow between collecting the schedule and replaying
+it. In particular, a pending division cannot be treated as a final leaf. -/
+theorem prune (root : V → V) (suppliers : V → List V) (order : List V)
+    (keep : V → Bool) (initial : V → Bool)
+    (skip : ∀ i, keep i = false → initial (root i) = true ∨ suppliers i = [])
+    (live : V → Bool) (grown : ∀ i, initial i = true → live i = true) :
+    (order.filter keep).foldl (step root suppliers) live =
+      order.foldl (step root suppliers) live := by
+  induction order generalizing live with
+  | nil => rfl
+  | cons i rest ih =>
+    cases h : keep i with
+    | false =>
+      have same : step root suppliers live i = live := by
+        rcases skip i h with marked | empty
+        · simp [step, grown _ marked]
+        · simp [step, empty]
+      simpa only [List.filter_cons, h, Bool.false_eq_true, ite_false, List.foldl_cons, same]
+        using ih live grown
+    | true =>
+      simp only [List.filter_cons, h, ite_true, List.foldl_cons]
+      apply ih
+      intro j marked
+      have now := grown j marked
+      unfold step
+      split
+      · exact now
+      · simp [now]
+
+end Replay
+
 end Yulang.UnifiedInference.OperatorSharing

@@ -1,0 +1,118 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs
+index 8f18098572b03075607221a1c8b89625b2a07bc6..e55dfddf224d16ded2b8bbdc0ddff389beb06cf5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators.rs
+@@ -300 +300,4 @@ impl Graph {
+-        let mut inputs = inputs::Inputs::new(self);
++        // OperatorSharing.Replay.unique. After equality expansion, selection
++        // only drops requests. Distinct roles cannot start sharing later.
++        let can_group = self.operators.len() > 1 && sharing::repeated(&self.operators);
++        let mut inputs = inputs::Inputs::new(self, can_group);
+@@ -414 +417 @@ impl Graph {
+-        if sharing::repeated(&self.operators) {
++        if can_group && sharing::repeated(&self.operators) {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
+index b543dcff10885945ec319058034028663c524751..393e1f78007dbca2c8c9d72d6785e38f06e4bee0 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
+@@ -52,2 +52,2 @@ pub(super) struct Inputs {
+-    // Drained components, suppliers first. Only needed when more
+-    // than one dictionary could survive selection.
++    // Supplier-first replay for dictionary sharing. Components that
++    // are already live and terminal suppliers need no second visit.
+@@ -86 +86 @@ impl Inputs {
+-    pub fn new(g: &mut Graph) -> Self {
++    pub fn new(g: &mut Graph, keep_order: bool) -> Self {
+@@ -105 +105 @@ impl Inputs {
+-        inputs.collect(g, roots, g.operators.len() > 1);
++        inputs.collect(g, roots, keep_order);
+@@ -175,2 +175,3 @@ impl Inputs {
+-            // A terminal supplier is a singleton component. Publish it
+-            // in the same order without pushing either stack.
++            // OperatorSharing.Replay.prune. Only a selected division
++            // can gain a supplier before grouping. Its virtual edge
++            // prevents this shortcut even when before is empty.
+@@ -181,3 +181,0 @@ impl Inputs {
+-                if keep_order {
+-                    inputs.order.push(i);
+-                }
+@@ -243 +241,2 @@ impl Inputs {
+-                    if keep_order {
++                    // Grouping can only set more components live.
++                    if keep_order && !done.total.live {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs
+index af0e3d433868b6f2c8e1e7f4bc42ecbd7e041c8c..5ce60c4c8b2cc430a6583cf9893f43152a50a9e9 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs/tests.rs
+@@ -21 +21,3 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
+-            let mut order = [Id::MAX; 3];
++            // In this seed-free graph only terminal suppliers may
++            // be omitted. Give them rank zero before the replay.
++            let mut order = [0; 3];
+@@ -23 +25 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
+-                order[inputs.entries[i].mark] = j;
++                order[inputs.entries[i].mark] = j + 1;
+@@ -50,0 +53 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
++                assert_eq!(order[group] == 0, edges[i].is_empty());
+@@ -236 +239 @@ fn only_the_last_division_at_an_output_transfers_conditionally() {
+-    let inputs = Inputs::new(&mut g);
++    let inputs = Inputs::new(&mut g, true);
+@@ -254 +257 @@ fn group_reaches_suppliers_through_newly_selected_divisions() {
+-    let mut inputs = Inputs::new(&mut g);
++    let mut inputs = Inputs::new(&mut g, true);
+@@ -282,0 +286,47 @@ fn stack_and_edge_visits_are_linear_on_a_deep_cycle() {
++
++#[test]
++fn pruned_replay_matches_full_liveness_closure() {
++    for bits in 0..512 {
++        let mut g = Graph::default();
++        for i in 0..3 {
++            g.port();
++            g.before
++                .extend(i, (0..3).filter(|j| bits & (1 << (3 * i + j)) != 0));
++        }
++        for initial in 0..8 {
++            for added in 0..8 {
++                g.operators.clear();
++                let mut inputs = Inputs::empty(&g);
++                for i in 0..3 {
++                    inputs.entries[i].evidence.live = initial & (1 << i) != 0;
++                    if added & (1 << i) != 0 {
++                        g.request(i, i, Arithmetic::Add);
++                    }
++                }
++                inputs.collect(&g, 0..3, true);
++                for i in 0..3 {
++                    assert_eq!(
++                        inputs.order.contains(&i),
++                        !g.before[i].is_empty() && !inputs.get(i).live
++                    );
++                }
++                inputs.group(&g);
++                let mut expected = initial | added;
++                for _ in 0..3 {
++                    for i in 0..3 {
++                        if g.before[i].iter().any(|&j| expected & (1 << j) != 0) {
++                            expected |= 1 << i;
++                        }
++                    }
++                }
++                for i in 0..3 {
++                    assert_eq!(
++                        inputs.get(i).live,
++                        expected & (1 << i) != 0,
++                        "edges {bits}, initial {initial}, added {added}, port {i}"
++                    );
++                }
++            }
++        }
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs
+index 552b84ae3c944232d3b902cbff2e62d7e2fe90de..60d7b288db195b4d1a27ad13f134f56c29562e2b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/sharing.rs
+@@ -19,0 +20,3 @@ pub(super) fn repeated(requests: &[Request]) -> bool {
++    if requests.len() > ROLES {
++        return true;
++    }

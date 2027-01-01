@@ -1406,6 +1406,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.OperatorSharing.round
 #print axioms Yulang.UnifiedInference.OperatorSharing.forget_prior
 #print axioms Yulang.UnifiedInference.OperatorSharing.resume_kept
+#print axioms Yulang.UnifiedInference.OperatorSharing.Replay.unique
+#print axioms Yulang.UnifiedInference.OperatorSharing.Replay.prune
 #print axioms Yulang.UnifiedInference.SharedLeaves.leaves_eq
 #print axioms Yulang.UnifiedInference.SiteContext.Agrees.push
 #print axioms Yulang.UnifiedInference.SiteContext.Agrees.descend
