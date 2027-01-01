@@ -1,4 +1,5 @@
 import Yulang.WeakExecution
+import Yulang.MatchedFrontier
 
 /-!
 # Weak displays in the module solver
@@ -8,9 +9,29 @@ The Rust spelling of the word state uses `Bound` directly. `union_eq`
 allows OR on the unnormalized value and the two flags. `Command.rust`
 renders the same change test, store and fan-out as numeric dispatch.
 The printer, indexing and collection of exposed ports are checked
-separately from the mathematical program.
+separately from the mathematical program. The final cap pass may select
+the matched frontier on canonical seeds. Only the resulting table, not
+the ordered trace of the reference program, is exported by this call.
 -/
 namespace Yulang.UnifiedInference.SccProjection.WeakDisplays.Rust
+
+open Region (Lower)
+open Upper (Cap)
+open Upper.History (get)
+
+theorem frontier_result {g : Graph} (ok : Bounded g)
+    {low : Nat → Lower} {c : Array Cap} {d : Demands}
+    {p : Nat} {w : Packed.Buffer 10} {r : Upper.State}
+    (first : First g low p w) (good : problem w.table c d = none)
+    (normal : ∀ i, i < g.size →
+      Upper.History.Normal (get (d.ids.foldl (install w.table) c) i))
+    (run : Upper.MatchedFrontier.Run g
+      (Upper.initial g (get (d.ids.foldl (install w.table) c))) r) :
+    resolve g low c d = .ok r.table := by
+  have eq := Upper.MatchedFrontier.solve_eq ok normal run
+  rw [install_eq] at eq
+  rw [resolve, ← first_eq ok first]
+  simp [good,eq,publish,stage]
 
 private def checkRole (r : Role) :=
   let (name,tag) := match r with
@@ -67,7 +88,7 @@ impl Graph {
                 self.require(i, supply(i));
             }
         }
-        self.propagate_upper_bounds();
+        self.path_bounds::<false>();
         Ok(())
     }
 }

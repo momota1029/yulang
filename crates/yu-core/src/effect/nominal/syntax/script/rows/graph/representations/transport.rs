@@ -179,18 +179,24 @@ impl Graph {
         root: CallTarget,
         bindings: &Bindings,
         values: &Values,
+        offsets: Option<super::super::super::matched::Frame<'_>>,
     ) {
-        if values.is_empty() {
-            return;
-        }
         let cache = &bindings.cache;
-        let mut names: Box<[_]> = values
-            .iter()
-            .filter_map(|(&dst, &src)| (dst < cache.after.len()).then_some((src, dst)))
-            .collect();
-        // The map keys are distinct formal ports. Send flags in that
-        // order so equivalent openings compare equal across call sites.
-        names.sort_unstable_by_key(|&(_, formal)| formal);
+        // Frames share the formal order, including across probes with
+        // different caller port numbers. Only the absolute IDs escape.
+        let names: Box<[_]> = if let Some(frame) = offsets {
+            frame.bindings(cache.after.len())
+        } else {
+            if values.is_empty() {
+                return;
+            }
+            let mut names: Box<[_]> = values
+                .iter()
+                .filter_map(|(&dst, &src)| (dst < cache.after.len()).then_some((src, dst)))
+                .collect();
+            names.sort_unstable_by_key(|&(_, formal)| formal);
+            names
+        };
         if !names.is_empty() {
             self.dispatch.edit().links.push((
                 site.clone(),

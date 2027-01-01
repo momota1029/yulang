@@ -22,7 +22,7 @@ impl UpperDelta {
 
     pub(super) fn finish(mut self, g: &mut Graph) {
         if self.0.is_none() {
-            g.propagate_upper_bounds();
+            g.path_bounds::<false>();
         } else {
             self.close(g);
         }
@@ -41,7 +41,7 @@ impl UpperDelta {
 
     pub(super) fn close(&mut self, g: &mut Graph) {
         if self.0.is_none() {
-            *self = g.start_upper::<true>();
+            *self = g.path_bounds::<true>();
         } else {
             self.resume(g, |_| {});
         }

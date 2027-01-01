@@ -15846,3 +15846,36 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.FamilyChannels.possible_iff
 #print axioms Yulang.UnifiedInference.FamilyChannels.no_links
 #print axioms Yulang.UnifiedInference.FamilyChannels.snapshot_exact
+
+#print axioms Yulang.PathBounds.closed_iff
+#print axioms Yulang.PathBounds.compatible_iff
+#print axioms Yulang.PathBounds.local_conflict
+
+#print axioms Yulang.MatchedPaths.resume
+#print axioms Yulang.MatchedPaths.exact_iff
+#print axioms Yulang.MatchedPaths.least
+#print axioms Yulang.MatchedPaths.certificate
+#print axioms Yulang.MatchedPaths.erased_counterexample
+
+#print axioms Yulang.MatchedCalls.path_iff
+#print axioms Yulang.MatchedCalls.compatible_iff
+
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.bitset
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.Schedule.correct
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.Run.correct
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.Run.normal
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.result
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.solve_eq
+
+#print axioms Yulang.FrameOffsets.offset_eq_iff
+#print axioms Yulang.FrameOffsets.single_iff
+#print axioms Yulang.FrameOffsets.composed_iff
+#print axioms Yulang.FrameOffsets.path_iff
+
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.Segment.cost
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.prefix_bound
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedFrontier.length_bound
+
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedSolver.reverse_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.MatchedSolver.allows_iff
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Rust.frontier_result

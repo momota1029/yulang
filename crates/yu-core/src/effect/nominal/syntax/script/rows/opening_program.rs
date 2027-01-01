@@ -14,6 +14,7 @@ use std::sync::{
 pub(super) struct Cache {
     seen: AtomicBool,
     ready: OnceLock<Box<Program>>,
+    relation: OnceLock<Option<Box<matched::Relation>>>,
 }
 
 impl std::fmt::Debug for Cache {
@@ -23,6 +24,17 @@ impl std::fmt::Debug for Cache {
 }
 
 impl Cache {
+    pub(super) fn relation(&self, scheme: &Scheme, direct: usize) -> Option<&matched::Relation> {
+        #[cfg(test)]
+        if !matches!(tests::MODE.get(), tests::Mode::Normal) {
+            return None;
+        }
+        self.relation
+            .get_or_init(|| matched::Relation::read(scheme).map(Box::new))
+            .as_deref()
+            .filter(|r| r.arity() <= direct)
+    }
+
     pub(super) fn get(
         &self,
         dom: &Arc<Ty>,
@@ -363,7 +375,7 @@ impl Builder<'_> {
 
 // The name step, if any, was emitted before the codomain. This is
 // precisely the case where finish_stage only allocates a fresh row.
-fn plain(row: &ArrowRows) -> bool {
+pub(super) fn plain(row: &ArrowRows) -> bool {
     let ArrowRows {
         block_document: false,
         output_record_presence: None,

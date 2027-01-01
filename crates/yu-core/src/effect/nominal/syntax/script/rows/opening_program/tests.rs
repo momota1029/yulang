@@ -150,6 +150,8 @@ fn compiled_and_recursive_signatures_preserve_reports() {
         };
         let (old, report, cold) = check(Mode::Recursive);
         let (new, replay, hot) = check(Mode::Compile);
+        let (accepted, matched, _) = check(Mode::Normal);
+        assert_eq!((accepted, &matched), (old, &report), "{src}");
         assert_eq!(cold, 0);
         assert!(hot > 0, "{src} {replay}");
         assert_eq!(old, ok, "{src} {report}");

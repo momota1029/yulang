@@ -2427,3 +2427,10 @@ import Yulang.WeakProducts
 import Yulang.SequenceSlots
 import Yulang.SequenceProbe
 import Yulang.DenseArithmetic
+import Yulang.PathBounds
+import Yulang.MatchedPaths
+import Yulang.MatchedCalls
+import Yulang.MatchedFrontier
+import Yulang.FrameOffsets
+import Yulang.MatchedCost
+import Yulang.MatchedSolver

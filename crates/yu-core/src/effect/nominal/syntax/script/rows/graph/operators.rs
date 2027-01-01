@@ -349,7 +349,7 @@ impl Graph {
             return None;
         }
         if !self.product_bounds.is_empty() || inputs.open {
-            *upper = self.start_upper::<true>();
+            *upper = self.path_bounds::<true>();
         }
         let text = Bound::scalar(Base::Str);
         for (receiver, out, op) in std::mem::take(&mut self.operators) {

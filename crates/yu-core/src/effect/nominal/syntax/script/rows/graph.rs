@@ -2346,6 +2346,7 @@ mod signature;
 pub(super) mod source_probe;
 mod stages;
 pub(super) use shots::ClausePath;
+mod frontier;
 mod upper;
 mod upper_delta;
 mod write_bounds;

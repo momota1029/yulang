@@ -56,7 +56,7 @@ impl Graph {
                 self.require(i, supply(i));
             }
         }
-        self.propagate_upper_bounds();
+        self.path_bounds::<false>();
         Ok(())
     }
 }

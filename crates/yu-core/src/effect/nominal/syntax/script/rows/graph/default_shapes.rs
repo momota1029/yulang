@@ -247,7 +247,7 @@ impl Graph {
         let mut caps: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
         #[cfg(test)]
         let mut history = self.upper_uses.clone();
-        let mut delta = self.start_upper::<true>();
+        let mut delta = self.path_bounds::<true>();
         let ok = self
             .opposed_ports()
             .all(|(_, p)| !p.top() && p.accepts_lower())

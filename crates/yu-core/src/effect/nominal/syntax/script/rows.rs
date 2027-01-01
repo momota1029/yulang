@@ -43,6 +43,7 @@ pub(super) use incremental::{Deferred, Evidence, Revision};
 pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
+mod matched;
 mod nominal;
 mod opening;
 mod opening_program;
@@ -1482,6 +1483,7 @@ impl Scheme {
             && self.higher.is_none()
             && self.value_record_presence.is_none()
             && exposure.is_none();
+        let mut offsets = None;
         let target = match (&self.template, &self.ty) {
             (Some(t), ty) => CallTarget::Value(t.instantiate(g, &mut instance, ty)),
             (None, Ty::Arrow(dom, row, cod)) => {
@@ -1490,7 +1492,22 @@ impl Scheme {
                 } else {
                     0
                 };
-                if let Some(program) = self.program.get(dom, row, cod, &self.arithmetic) {
+                if direct != 0
+                    && site.is_some()
+                    && matches!(dom.as_ref(), Ty::Input(..))
+                    && (direct > 1 || !matches!(cod.as_ref(), Ty::Arrow(..)))
+                    && let Some(relation) = self.program.relation(self, direct)
+                {
+                    if instance.values.is_empty()
+                        && self.forwarding.is_none()
+                        && let Some(frame) = relation.frame(g)
+                    {
+                        offsets = Some(frame);
+                        relation.link(g, frame)
+                    } else {
+                        relation.compose(g, &mut instance)
+                    }
+                } else if let Some(program) = self.program.get(dom, row, cod, &self.arithmetic) {
                     program.execute(g, &mut instance, row, direct)
                 } else if direct != 0 {
                     instance.open_consumed(g, dom, row, cod, direct)
@@ -1531,7 +1548,7 @@ impl Scheme {
             }
         }
         if let (Some(bindings), Some(at)) = (&self.dispatch, site) {
-            g.bind_arguments(at, target, bindings, &instance.values);
+            g.bind_arguments(at, target, bindings, &instance.values, offsets);
         } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
             g.rebind_arguments(at, target, links, &instance.values);
         }
@@ -1554,13 +1571,17 @@ impl Scheme {
                 g.result_record_views.insert(root, view.clone());
             }
         }
+        let value = |key: &Id| match offsets {
+            Some(frame) => frame.lookup(*key),
+            None => instance.values.get(key).copied(),
+        };
         for (key, site) in &self.demands {
-            if let Some(&id) = instance.values.get(key) {
+            if let Some(id) = value(key) {
                 g.record_demand(id, site.clone());
             }
         }
         for id in &self.weak_names {
-            if let Some(&value) = instance.values.get(id) {
+            if let Some(value) = value(id) {
                 g.weak_names.insert(value);
             }
         }
