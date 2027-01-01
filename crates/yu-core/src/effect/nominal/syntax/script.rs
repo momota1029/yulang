@@ -2021,14 +2021,22 @@ enum Data {
     Symbol(Tag, Option<Rc<Data>>),
 }
 
+// The native print record needs the register kinds and publications.
+// Pending slots cannot be persisted. Writer and element metadata have
+// finished their work during compilation and restore as None.
+#[cfg_attr(
+    all(feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 enum Event {
     Private,
-    Pending(usize),
     Opaque(Kind),
     // Keep compile-time metadata in the register's existing layout slot.
     // Only the list kind is visible to the executor.
     List {
+        #[cfg_attr(all(feature = "pdf", not(target_family = "wasm")), serde(skip))]
         writer: Option<lists::Writer>,
+        #[cfg_attr(all(feature = "pdf", not(target_family = "wasm")), serde(skip))]
         tag: Option<Base>,
     },
     Root,
@@ -2036,6 +2044,8 @@ enum Event {
     Write,
     Destination,
     Command,
+    #[cfg_attr(all(feature = "pdf", not(target_family = "wasm")), serde(skip))]
+    Pending(usize),
 }
 
 // Register publication once the program has been checked. A long

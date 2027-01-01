@@ -1,6 +1,6 @@
 //! The print CLI may reuse checked code, never output. The ordinary
 //! renderer receives the current arguments, resources, fonts and host.
-use super::super::{Event, Kind, Program, Script, Step};
+use super::super::{Event, Program, Script, Step};
 use super::super::{
     HashMap, Prelude,
     document::{Inputs, print::Window},
@@ -14,56 +14,12 @@ mod bundled;
 pub(in super::super) use bundled::restore;
 mod tape;
 
-const VERSION: &[u8] = concat!("YUPRINT7", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUPRINT8", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
 
-type Instructions = (Vec<Step>, Vec<Action>, Vec<(usize, host::Labels)>);
-
-#[derive(serde::Serialize, serde::Deserialize)]
-enum Action {
-    Private,
-    List,
-    Opaque(Kind),
-    Root,
-    ScalarRoot,
-    Write,
-    Destination,
-    Command,
-}
-
-impl Action {
-    fn save(event: &Event) -> Option<Self> {
-        Some(match event {
-            Event::Private => Self::Private,
-            Event::Pending(_) => return None,
-            Event::List { .. } => Self::List,
-            Event::Opaque(kind) => Self::Opaque(*kind),
-            Event::Root => Self::Root,
-            Event::ScalarRoot => Self::ScalarRoot,
-            Event::Write => Self::Write,
-            Event::Destination => Self::Destination,
-            Event::Command => Self::Command,
-        })
-    }
-
-    fn restore(self) -> Event {
-        match self {
-            Self::Private => Event::Private,
-            Self::List => Event::List {
-                writer: None,
-                tag: None,
-            },
-            Self::Opaque(kind) => Event::Opaque(kind),
-            Self::Root => Event::Root,
-            Self::ScalarRoot => Event::ScalarRoot,
-            Self::Write => Event::Write,
-            Self::Destination => Event::Destination,
-            Self::Command => Event::Command,
-        }
-    }
-}
+type Instructions = (Vec<Step>, Vec<Event>, Vec<(usize, host::Labels)>);
 
 impl Capture {
     // Run before the VM prepares sums, assignments and selections.
@@ -76,10 +32,6 @@ impl Capture {
         window: Option<Window>,
     ) -> Option<()> {
         let mut out = Buffer(Vec::new());
-        let slots = events
-            .iter()
-            .map(Action::save)
-            .collect::<Option<Vec<_>>>()?;
         let mut labels = sites
             .iter()
             .map(|(&pc, site)| (pc, site.labels()))
@@ -87,7 +39,7 @@ impl Capture {
         labels.sort_unstable_by_key(|&(pc, _)| pc);
         postcard::to_io(&window, &mut out).ok()?;
         tape::encode(&mut out, |writer| {
-            postcard::to_io(&(steps, &slots, &labels), &mut *writer).ok()?;
+            postcard::to_io(&(steps, events, &labels), &mut *writer).ok()?;
             code.image().save_print(writer)
         })?;
         self.0.set(out).ok()
@@ -193,11 +145,10 @@ impl Request<'_> {
 
 fn decode(code: &[u8]) -> Option<Script> {
     let code = tape::decode(code)?;
-    let ((mut steps, actions, sites), image): (Instructions, _) =
+    let ((mut steps, events, sites), image): (Instructions, _) =
         postcard::take_from_bytes(&code).ok()?;
-    let program = Program::from_print_image(image, actions.len())?;
+    let program = Program::from_print_image(image, events.len())?;
     drop(code);
-    let events = actions.into_iter().map(Action::restore).collect::<Vec<_>>();
     if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
         return None;
     }
@@ -207,4 +158,46 @@ fn decode(code: &[u8]) -> Option<Script> {
         .map(|(pc, labels)| (pc, host::Location::Printed(Box::new(labels))))
         .collect();
     Some(script)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Event;
+    use crate::{interval::Base, recursive::branch::handlers::Kind};
+
+    #[test]
+    fn print_events_drop_only_compiler_metadata() {
+        let events = [
+            Event::Private,
+            Event::List {
+                writer: None,
+                tag: Some(Base::Int),
+            },
+            Event::Opaque(Kind::Queue(3, 7)),
+            Event::Root,
+            Event::ScalarRoot,
+            Event::Write,
+            Event::Destination,
+            Event::Command,
+        ];
+        let bytes = postcard::to_stdvec(&events).unwrap();
+        let restored: [Event; 8] = postcard::from_bytes(&bytes).unwrap();
+        assert!(matches!(
+            restored,
+            [
+                Event::Private,
+                Event::List {
+                    writer: None,
+                    tag: None
+                },
+                Event::Opaque(Kind::Queue(3, 7)),
+                Event::Root,
+                Event::ScalarRoot,
+                Event::Write,
+                Event::Destination,
+                Event::Command,
+            ]
+        ));
+        assert!(postcard::to_stdvec(&Event::Pending(0)).is_err());
+    }
 }

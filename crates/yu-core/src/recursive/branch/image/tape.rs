@@ -1,5 +1,6 @@
 //! Portable images can omit fields. The private print stream always
 //! records each field, with a short form for scalar initializer bodies.
+use super::super::{Op, Value, short::Short};
 use super::*;
 
 type Field<T> = Option<(Union, Option<Nominal>, T)>;
@@ -11,6 +12,9 @@ const MASK: u8 = 31;
 const CODE: u8 = 0;
 const READ: u8 = 32;
 const NUMBER: u8 = 64;
+const ATOM: u8 = 96;
+const BINARY: u8 = 128;
+const SELECT: u8 = 160;
 const FULL: u8 = 255;
 const _: () = assert!(Union::ALL.mask_index() == MASK as usize);
 
@@ -26,27 +30,29 @@ impl Image {
         (self.initializers, &self.layouts, self.bodies.len())
             .serialize(&mut writer)
             .ok()?;
-        for body in self.bodies.iter() {
+        for (index, body) in self.bodies.iter().enumerate() {
             if body.entries.only_boolean()
                 && let Some(entry) = &body.entries[Base::Bool as usize]
                 && entry.nominal.is_none()
                 && entry.calls.is_empty()
             {
                 let bits = entry.returns.mask_index() as u8;
-                match &body.code[..] {
-                    [Instruction::Capture(i), Instruction::Return] => {
-                        (READ | bits, *i).serialize(&mut writer).ok()?;
+                let base = index.saturating_sub(self.public());
+                match Short::read(&body.code, |i, _| Operand::save(i, base)) {
+                    Some(Short::Atom(Operand::Read(n))) => (READ | bits, n).serialize(&mut writer),
+                    Some(Short::Atom(Operand::Number(n))) => {
+                        (NUMBER | bits, n).serialize(&mut writer)
                     }
-                    [
-                        Instruction::Push(super::super::Value::Num(n)),
-                        Instruction::Return,
-                    ] if let Ok(x) = i64::try_from(n) => {
-                        (NUMBER | bits, x).serialize(&mut writer).ok()?;
+                    Some(Short::Atom(x)) => (ATOM | bits, x).serialize(&mut writer),
+                    Some(Short::Binary(a, op, b)) => {
+                        (BINARY | bits, a, op, b).serialize(&mut writer)
                     }
-                    code => {
-                        (CODE | bits, code).serialize(&mut writer).ok()?;
+                    Some(Short::Select(test, yes, no)) => {
+                        (SELECT | bits, test, yes, no).serialize(&mut writer)
                     }
+                    None => (CODE | bits, &body.code).serialize(&mut writer),
                 }
+                .ok()?;
                 continue;
             }
             let row: Row<_> = std::array::from_fn(|i| {
@@ -67,7 +73,7 @@ impl Image {
             return None;
         }
         let mut bodies = Vec::with_capacity(len.min(1 << 17));
-        for _ in 0..len {
+        for index in 0..len {
             let (&tag, source) = rest.split_first()?;
             let (body, tail) = if tag == FULL {
                 let ((code, row), tail): ((Vec<Instruction>, Row<Vec<usize>>), _) =
@@ -84,15 +90,51 @@ impl Image {
                 (Body { code, entries }, tail)
             } else {
                 let entries = Entries::scalar(Union::from_mask_index((tag & MASK) as usize));
+                let base = index.saturating_sub(len - initializers);
                 let (code, tail) = match tag & !MASK {
                     READ => {
-                        let (i, tail) = postcard::take_from_bytes(source).ok()?;
-                        (vec![Instruction::Capture(i), Instruction::Return], tail)
+                        let (n, tail) = postcard::take_from_bytes(source).ok()?;
+                        (vec![Operand::Read(n).load(base), Instruction::Return], tail)
                     }
                     NUMBER => {
-                        let (x, tail) = postcard::take_from_bytes::<i64>(source).ok()?;
-                        let v = super::super::Value::Num(x.into());
-                        (vec![Instruction::Push(v), Instruction::Return], tail)
+                        let (n, tail) = postcard::take_from_bytes(source).ok()?;
+                        (
+                            vec![Operand::Number(n).load(base), Instruction::Return],
+                            tail,
+                        )
+                    }
+                    ATOM => {
+                        let (x, tail) = postcard::take_from_bytes::<Operand>(source).ok()?;
+                        (vec![x.load(base), Instruction::Return], tail)
+                    }
+                    BINARY => {
+                        let ((a, op, b), tail) =
+                            postcard::take_from_bytes::<(Operand, Op, Operand)>(source).ok()?;
+                        (
+                            vec![
+                                a.load(base),
+                                b.load(base),
+                                Instruction::Op(op),
+                                Instruction::Return,
+                            ],
+                            tail,
+                        )
+                    }
+                    SELECT => {
+                        let ((test, yes, no), tail) =
+                            postcard::take_from_bytes::<(Operand, Operand, Operand)>(source)
+                                .ok()?;
+                        (
+                            vec![
+                                test.load(base),
+                                Instruction::JumpUnless(4),
+                                yes.load(base),
+                                Instruction::Jump(5),
+                                no.load(base),
+                                Instruction::Return,
+                            ],
+                            tail,
+                        )
                     }
                     CODE => postcard::take_from_bytes(source).ok()?,
                     _ => return None,
@@ -106,6 +148,42 @@ impl Image {
             initializers,
             layouts,
             bodies: bodies.into(),
+        })
+    }
+}
+
+// Repeated expansions refer mostly to nearby preceding initializer
+// slots. A relative read survives translation of the whole block and
+// gives deflate the same bytes at each expansion. Wrapping subtraction
+// is its own inverse for every usize, even before link checks readiness.
+#[derive(Serialize, Deserialize)]
+enum Operand<'a> {
+    Read(usize),
+    Number(i64),
+    Bit(bool),
+    Text(&'a str),
+    Float(u64),
+}
+
+impl<'a> Operand<'a> {
+    fn save(i: &'a Instruction, base: usize) -> Option<Self> {
+        Some(match i {
+            Instruction::Capture(slot) => Self::Read(base.wrapping_sub(*slot)),
+            Instruction::Push(Value::Num(n)) => Self::Number(i64::try_from(n).ok()?),
+            Instruction::Push(Value::Bit(b)) => Self::Bit(*b),
+            Instruction::Push(Value::Text(s)) => Self::Text(s),
+            Instruction::Push(Value::Float(bits)) => Self::Float(*bits),
+            _ => return None,
+        })
+    }
+
+    fn load(self, base: usize) -> Instruction {
+        Instruction::Push(match self {
+            Self::Read(distance) => return Instruction::Capture(base.wrapping_sub(distance)),
+            Self::Number(n) => Value::Num(n.into()),
+            Self::Bit(b) => Value::Bit(b),
+            Self::Text(s) => Value::Text(s.into()),
+            Self::Float(bits) => Value::Float(bits),
         })
     }
 }
@@ -213,6 +291,110 @@ mod tests {
         assert!(Image::load_print(&bytes[..bytes.len() - 1]).is_none());
         bytes.push(0);
         assert!(Image::load_print(&bytes).is_none());
+    }
+
+    #[test]
+    fn compact_expressions_keep_their_bytes_and_generic_fallbacks() {
+        use Instruction::*;
+        let body = |code| Body {
+            entries: Entries::scalar(Union::ALL),
+            code,
+        };
+        let cases = [
+            (ATOM, vec![Push(Value::Text("茶".into())), Return]),
+            (ATOM, vec![Push(Value::Bit(false)), Return]),
+            (
+                ATOM,
+                vec![Push(Value::Float(0xfff8_0000_0000_0123)), Return],
+            ),
+            (
+                BINARY,
+                vec![
+                    Capture(0),
+                    Push(Value::Num(i64::MIN.into())),
+                    Instruction::Op(super::Op::Sub),
+                    Return,
+                ],
+            ),
+            (
+                BINARY,
+                vec![
+                    Capture(usize::MAX),
+                    Capture(5),
+                    Instruction::Op(super::Op::TextLess),
+                    Return,
+                ],
+            ),
+            (
+                SELECT,
+                vec![
+                    Capture(1),
+                    JumpUnless(4),
+                    Push(Value::Text("été".into())),
+                    Jump(5),
+                    Capture(0),
+                    Return,
+                ],
+            ),
+            (
+                SELECT,
+                vec![
+                    Push(Value::Bit(true)),
+                    JumpUnless(4),
+                    Capture(2),
+                    Jump(5),
+                    Push(Value::Float((-0.0_f64).to_bits())),
+                    Return,
+                ],
+            ),
+            (
+                CODE,
+                vec![
+                    Capture(1),
+                    JumpUnless(3),
+                    Capture(2),
+                    Jump(5),
+                    Capture(0),
+                    Return,
+                ],
+            ),
+            (
+                CODE,
+                vec![
+                    Capture(2),
+                    Push(Value::Num((i64::MAX as i128 + 1).into())),
+                    Instruction::Op(super::Op::Add),
+                    Return,
+                ],
+            ),
+        ];
+        for (tag, code) in cases {
+            let original = Image {
+                initializers: 2,
+                layouts: Layouts::new(),
+                bodies: vec![
+                    body(vec![Load(0), Return]),
+                    body(vec![Capture(0), Return]),
+                    body(code),
+                ]
+                .into(),
+            };
+            let mut bytes = vec![];
+            original.save_print(&mut bytes).unwrap();
+            let mut prefix = postcard::to_stdvec(&(2usize, Layouts::new(), 3usize)).unwrap();
+            prefix.extend(postcard::to_stdvec(&(CODE | MASK, &original.bodies[0].code)).unwrap());
+            prefix.extend([READ | MASK, 0]);
+            let tail = bytes.strip_prefix(prefix.as_slice()).unwrap();
+            assert_eq!(tail[0], tag | MASK);
+            let loaded = Image::load_print(&bytes).unwrap();
+            assert_eq!(
+                postcard::to_stdvec(&original.bodies[2].code).unwrap(),
+                postcard::to_stdvec(&loaded.bodies[2].code).unwrap()
+            );
+            for end in prefix.len()..bytes.len() {
+                assert!(Image::load_print(&bytes[..end]).is_none());
+            }
+        }
     }
 
     #[test]
