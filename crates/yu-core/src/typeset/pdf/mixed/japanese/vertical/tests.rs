@@ -59,6 +59,39 @@ fn ends(columns: usize, lines: &[usize], markers: &[(usize, &str)]) -> Vec<usize
 }
 
 #[test]
+fn abstract_keeps_its_topsep_after_title_notes() {
+    use super::{Author, Body, Date, SummaryTitle, Title};
+    let distance = |columns, last, next, insertions: [u64; 3]| {
+        let style = article(columns).style.unwrap();
+        let ps = [Title, Author, last, next].map(|role| {
+            let mut p = Paragraph {
+                line_pitch: NonZeroU32::new(16_000),
+                ..Paragraph::default()
+            };
+            p.composition.role = role;
+            p
+        });
+        let shaped = [(); 4].map(|_| Shaped::default());
+        let mut rows = [(); 4].map(|_| row(8000, 2000));
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+            r.extra = insertions.get(i).copied().unwrap_or(0);
+        }
+        style.chain(&mut rows, &ps, &shaped, 200_000, true).unwrap();
+        rows[3].baseline - rows[2].baseline
+    };
+    for last in [Author, Date] {
+        for (columns, next, extra) in [(1, SummaryTitle, 8000), (2, SummaryTitle, 0), (1, Body, 0)]
+        {
+            let plain = distance(columns, last, next, [0; 3]);
+            for notes in [[9000, 0, 0], [0, 9000, 0], [9000, 9000, 0]] {
+                assert_eq!(distance(columns, last, next, notes), plain + extra);
+            }
+        }
+    }
+}
+
+#[test]
 fn opening_display_keeps_its_own_below_skip() {
     let mut style = article(1).style.unwrap();
     style.xe = 10;

@@ -2313,6 +2313,43 @@ Next.
             raise ValueError((name, ref, actual))
 
 
+def check_js_title_note_before_abstract(root, tool):
+    # A title footnote separates the title's final skip from the opening
+    # center of the abstract in jsclasses. Compare baselines independently
+    # of the glyph used for the note mark.
+    original = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\title{見本の題\thanks{Sample text.}}
+\author{Sample Name}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+概要の本文
+\end{abstract}
+本文の行
+\end{document}
+"""
+    manuscript = HEAD_LIST_YU.split("上の結果")[0] + r"""\title: 見本の題\thanks[Sample text.]
+
+\author: Sample Name
+
+\abstract(name="概要"):
+    概要の本文
+
+本文の行
+"""
+    (root / "original.tex").write_text(original, encoding="utf8")
+    (root / "article.yu").write_text(manuscript, encoding="utf8")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, "dvipdfmx", "-q", "original.dvi")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    tex, yu = rows(root, "original.pdf"), rows(root, "native.pdf")
+    for text in ("概要の本文", "本文の行"):
+        a, b = [[y for page, y, s in lines if page == 0 and s == text] for lines in (tex, yu)]
+        if len(a) != 1 or len(b) != 1 or abs(a[0] - b[0]) > 0.12:
+            raise ValueError((tex, yu))
+
+
 def check_article_title_and_optics(root, tool):
     if not shutil.which("pdflatex"):
         return
@@ -4733,6 +4770,8 @@ def main():
         check_article_fonts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_title_and_optics(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_title_note_before_abstract(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_display_tag(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

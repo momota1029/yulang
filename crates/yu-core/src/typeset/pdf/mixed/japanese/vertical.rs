@@ -609,15 +609,21 @@ impl PageStyle {
         let mut pre_float_depth = 0;
         let mut outer_depth = None;
         let mut in_title = false;
+        let mut title_note = false;
         for i in 0..rows.len() {
             let (rest, t) = rows.split_at_mut(i);
             let (r, tail) = t.split_first_mut().unwrap();
+            // Keep insertions on the title, authors and date together.
+            // Below, r.extra becomes cumulative across the entire document.
+            let role = ps[r.paragraph].composition.role;
+            let after_title_note = title_note;
+            title_note =
+                matches!(role, Title | Subtitle | Author | Date) && (title_note || r.extra != 0);
             notes = notes.checked_add(r.extra).ok_or(Error::Overflow)?;
             if page {
                 r.extra = notes;
             }
             let p = &ps[r.paragraph];
-            let role = p.composition.role;
             if role != Center {
                 in_title = role == Headline;
             }
@@ -1070,10 +1076,15 @@ impl PageStyle {
                     }
                 }
                 if role == SummaryTitle && matches!(before, Title | Subtitle | Author | Date) {
+                    v = 2.3 * em;
                     if self.columns {
                         step = extent + mp(0.1 * em);
+                    } else if self.xe == 0 && !self.cover && after_title_note {
+                        // jsclasses inserts \@thanks after the final title
+                        // skip. The abstract's opening center can no longer
+                        // merge its topsep with that skip via \addvspace.
+                        v += 0.5 * self.cv;
                     }
-                    v = 2.3 * em;
                 }
                 if before == SummaryTitle && role == Summary {
                     // center terminates with half a Cvs. The heading
