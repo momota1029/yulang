@@ -122,9 +122,19 @@ pub(super) fn method_rows(
     rows
 }
 
+// DirectArrow.consume_iff. Selection fixes the first actual argument,
+// even if the result is a function that will escape. Instantiate the
+// domain, result and row separately at each use. Preserve the value
+// boundary for casts, open recursion and non-projectable schemes.
+impl Scheme {
+    fn receiver_target(&self, g: &mut Graph) -> CallTarget {
+        self.instantiate_target(g, None, usize::from(!g.has_casts()))
+    }
+}
+
 impl Graph {
-    fn apply_method(&mut self, method: Id, value: Id, result: Id, now: Id) {
-        let output = self.call(method, value, None, now);
+    fn apply_method(&mut self, method: CallTarget, value: Id, result: Id, now: Id) {
+        let output = self.apply_argument(method, value, None, now, None);
         self.select_method(result, output);
         self.flow(output, result);
     }
@@ -147,7 +157,7 @@ impl Dot {
         g.include(self.action, self.now);
     }
 
-    fn apply_method(&self, g: &mut Graph, method: Id) {
+    fn apply_method(&self, g: &mut Graph, method: CallTarget) {
         g.apply_method(method, self.value, self.result, self.now);
         g.include(self.action, self.now);
     }
@@ -1781,8 +1791,8 @@ fn solve_in(
                     projected = true;
                     continue;
                 }
-                let method = schedule.reference(g, locals, call.owner, method, None)?;
-                let fun = g.call(method, call.left, None, call.now);
+                let method = schedule.receiver_target(g, locals, call.owner, method)?;
+                let fun = g.apply_argument(method, call.left, None, call.now, None);
                 let output = g.call(fun, call.right, None, call.now);
                 g.flow(output, call.result);
                 projected = true;
@@ -1995,7 +2005,7 @@ fn solve_in(
                     projected = true;
                     continue;
                 }
-                let method = schedule.reference(g, locals, dot.owner, method, None)?;
+                let method = schedule.receiver_target(g, locals, dot.owner, method)?;
                 dot.apply_method(g, method);
                 projected = true;
                 continue;
@@ -2007,7 +2017,7 @@ fn solve_in(
             {
                 let scheme = scheme.as_deref()?;
                 companions.push((dot.result, scheme));
-                let method = scheme.instantiate(g);
+                let method = scheme.receiver_target(g);
                 dot.apply_method(g, method);
                 projected = true;
                 continue;
@@ -2101,7 +2111,7 @@ fn solve_in(
                         continue;
                     }
                     if let Some(scheme) = schedule.published(f) {
-                        let method = scheme.instantiate(g);
+                        let method = scheme.receiver_target(g);
                         dot.apply_method(g, method);
                         g.display_sites.push(dot.node);
                         projected = true;
@@ -2180,8 +2190,8 @@ fn solve_in(
                         let (module, name) = default.rsplit_once("::")?;
                         d.interfaces.as_ref()?.get(module)?.functions.get(name)?
                     };
-                    let callee = scheme.instantiate(g);
-                    let output = g.call(callee, dot.value, None, dot.now);
+                    let callee = scheme.receiver_target(g);
+                    let output = g.apply_argument(callee, dot.value, None, dot.now, None);
                     g.flow(output, dot.result);
                     g.include(dot.action, dot.now);
                 } else {
@@ -2386,14 +2396,14 @@ fn solve_in(
             }
             for (method, call) in infix {
                 g.enter_module(&call.node);
-                let method = schedule.reference(g, locals, call.owner, &method, None)?;
-                let fun = g.call(method, call.left, None, call.now);
+                let method = schedule.receiver_target(g, locals, call.owner, &method)?;
+                let fun = g.apply_argument(method, call.left, None, call.now, None);
                 let output = g.call(fun, call.right, None, call.now);
                 g.flow(output, call.result);
             }
             for (method, dot, display) in methods {
                 g.enter_module(&dot.node);
-                let method = schedule.reference(g, locals, dot.owner, &method, None)?;
+                let method = schedule.receiver_target(g, locals, dot.owner, &method)?;
                 dot.apply_method(g, method);
                 if display {
                     g.display_sites.push(dot.node);

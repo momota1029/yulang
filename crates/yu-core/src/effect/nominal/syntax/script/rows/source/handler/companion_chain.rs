@@ -73,7 +73,7 @@ impl Attempt {
             while let Some(i) = head {
                 let dot = &dots[i];
                 candidate.enter_module(&dot.node);
-                let f = steps[i].method.instantiate(&mut candidate);
+                let f = steps[i].method.receiver_target(&mut candidate);
                 dot.apply_method(&mut candidate, f);
                 head = steps[i].next;
             }

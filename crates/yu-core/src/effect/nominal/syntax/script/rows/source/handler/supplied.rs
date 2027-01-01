@@ -76,12 +76,12 @@ impl Attempt {
             proposed.enter_module(&dot.node);
             match method {
                 Method::Companion(scheme) => {
-                    let method = scheme.instantiate(&mut proposed);
+                    let method = scheme.receiver_target(&mut proposed);
                     dot.apply_method(&mut proposed, method);
                 }
                 Method::Default(scheme) => {
-                    let f = scheme.instantiate(&mut proposed);
-                    let out = proposed.call(f, dot.value, None, dot.now);
+                    let f = scheme.receiver_target(&mut proposed);
+                    let out = proposed.apply_argument(f, dot.value, None, dot.now, None);
                     proposed.flow(out, dot.result);
                     proposed.include(dot.action, dot.now);
                 }

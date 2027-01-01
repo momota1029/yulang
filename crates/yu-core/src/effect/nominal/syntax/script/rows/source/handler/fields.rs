@@ -208,7 +208,7 @@ fn methods(
             g.flow(source, row);
             break;
         };
-        let method = scheme.instantiate(g);
+        let method = scheme.receiver_target(g);
         let now = g.row();
         g.apply_method(method, source, result, now);
     }

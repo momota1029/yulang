@@ -282,3 +282,39 @@ fn saved_and_immediate_arguments_leave_only_the_escaping_arrows() {
         }
     }
 }
+
+#[test]
+fn selected_receiver_consumes_the_first_arrow_with_fresh_type_parameters() {
+    let lib = Prelude::standard().unwrap();
+    let source = "struct box 'a {value:'a} with:
+    our b.getter = b.value
+my a = (box {value:3}).getter
+my b = (box {value:true}).getter";
+    ELIDED.set(0);
+    lib.check_at(source.into(), None, true).unwrap();
+    assert!(ELIDED.get() >= 2);
+    let partial = "struct box 'a {value:'a} with:
+    our b.pair x = (b.value,x)
+my hold = (box {value:5}).pair
+say: (hold 9,(box {value:true}).pair 7)";
+    let mut output = Vec::new();
+    lib.compile_script(partial.into())
+        .unwrap()
+        .run(&mut output, 4096)
+        .unwrap();
+    assert_eq!(output, b"((5, 9), (true, 7))\n");
+}
+
+#[test]
+fn selected_receiver_includes_the_latent_effect_at_the_dot() {
+    let lib = Prelude::standard().unwrap();
+    let source = "act ask:
+    our get: int -> int
+struct cell {v:int} with:
+    our c.read = ask::get c.v
+say: (cell {v:1}).read";
+    let error = lib.check_at(source.into(), None, false).err().unwrap();
+    assert!(matches!(error.cause, Cause::Unhandled(_)));
+    assert_eq!(error.operation.as_deref(), Some("ask::get"));
+    assert_eq!(&source[error.range], "ask");
+}

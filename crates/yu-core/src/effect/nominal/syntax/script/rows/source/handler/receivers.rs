@@ -117,7 +117,7 @@ pub(super) fn select_supplied_lists(
         if let Some(scheme) = list.and_then(|ts| ts.methods.get(name)) {
             let Some(scheme) = scheme else { return true };
             g.enter_module(&dot.node);
-            let method = scheme.instantiate(g);
+            let method = scheme.receiver_target(g);
             dot.apply_method(g, method);
         } else if d.attached.fold_method(name, &dot.node)
             && d.open_method(name, &dot.node).is_none()

@@ -2544,15 +2544,14 @@ impl Schedule {
     }
 
     // A direct call and a selected method have the same SCC dependency.
-    fn reference(
+    fn receiver_target(
         &mut self,
         g: &mut Graph,
         locals: &HashMap<*const Definition, Id>,
         owner: usize,
-        f: &Rc<Definition>,
-        at: Option<&Node>,
-    ) -> Option<Id> {
-        self.reference_target(g, locals, owner, f, at, 0)?.value()
+        method: &Rc<Definition>,
+    ) -> Option<CallTarget> {
+        self.reference_target(g, locals, owner, method, None, usize::from(!g.has_casts()))
     }
 
     fn reference_target(
