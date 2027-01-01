@@ -989,11 +989,8 @@ my arrow_label(b: box, pad: int, left: bool) =
         my id = if left: drawing::store("shift " + at b.id pad 0)
             else: b.id
         box {id:id,width:b.width+pad,up:b.up,down:b.down,slot:(-1)}
-my tex_arrow(f: metrics, mark, top: box, bottom: box) =
-    my script = scaled (em_at f 2): tex_quad: level_points f 1
-    my pad = std::int::div(script+3,6)
-    my text = maximum top.width bottom.width + std::int::div(14*script+9,18)
-    my quad = tex_quad f.design
+my arrow_fill(f: metrics, mark, text: int) =
+    my quad = if f.tex: tex_quad f.design else: 1000
     my join = std::int::div(7*quad+9,18)
     my inset = std::int::div(quad+4,9)
     my bar = symbol_piece f 0 "−"
@@ -1011,7 +1008,13 @@ my tex_arrow(f: metrics, mark, top: box, bottom: box) =
     for i in 0..<count:
         &id = pair $id 0 0 bar.id (start+i*step) 0
     my full = pair $id 0 0 last_mark.id (w-last_mark.width) 0
-    my arrow = box {id:full,width:w,up:head.up,down:maximum 0 head.down,slot:(-1)}
+    box {id:full,width:w,up:head.up,down:maximum 0 head.down,slot:(-1)}
+my tex_arrow(f: metrics, mark, top: box, bottom: box) =
+    my script = scaled (em_at f 2): tex_quad: level_points f 1
+    my pad = std::int::div(script+3,6)
+    my text = maximum top.width bottom.width + std::int::div(14*script+9,18)
+    my arrow = arrow_fill f mark text
+    my left = mark == "←"
     limits f 1000 0 arrow (arrow_label bottom pad left) (arrow_label top pad left)
 my wide_arrow(f: metrics, size, mark, top: box, bottom: box) = {
     if f.tex and size == 1000 and (mark == "→" or mark == "←"): tex_arrow f mark top bottom
@@ -1757,17 +1760,20 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: st
 }
 // amsgen's \compute@ex@ scales a point by .97 for each half point
 // away from 10pt, allowing 1000sp of rounding error in the doubled
-// difference. Keep scaled points until converting both skips.
-my smallmatrix_skips(f: metrics) = {
+// difference. Keep scaled points until converting the requested skip.
+my ams_ex(f: metrics) =
     my pt = if f.tex: f.pt else: f.pt*1000
-    my unit = if pt > 20000: 98304 else:
+    if pt > 20000: 98304 else:
         my delta = if pt < 10000: 10000-pt else: pt-10000
         my steps = std::int::div(2*delta+984,1000)
         my $v = 65536
         for i in 0..<steps:
             &v = std::int::div($v*63570,65536)
         if pt < 10000: $v else: 131072-$v
-    (physical f (std::int::div(unit*6000+32768,65536)),physical f (std::int::div(unit*1500+32768,65536)))
+my ams_skip(f: metrics, unit, scale) = physical f (std::int::div(unit*scale+32768,65536))
+my smallmatrix_skips(f: metrics) = {
+    my unit = ams_ex f
+    (ams_skip f unit 6000, ams_skip f unit 1500)
 }
 // article.cls sets lineskiplimit to zero. After \openup\jot, TeX
 // switches from the baseline skip to lineskip only for a tall pair.
@@ -2170,6 +2176,22 @@ my operator_box(f: metrics, level, text: str) =
         my id = drawing::store: "shift " + at b.id 0 0
         box {id:id,width:b.width,up:b.up,down:b.down,slot:b.slot}
     else: b
+// amsopn.sty keeps the lim baseline in all four variants. The arrow
+// row uses text style even inside a script. Its final negative kern
+// affects the subscript position, not the location of the ink.
+my limit_variant(f: metrics, level, raw: str, a: box) =
+    my unit = ams_ex f
+    if raw.ends_with "class='varlimsup'": decorate f (em_at f level) level a "‾"
+    else if raw.ends_with "class='varliminf'":
+        my depth = maximum a.down (ams_skip f unit 200)
+        my b = box {id:a.id,width:a.width,up:a.up,down:depth,slot:(-1)}
+        decorate f (em_at f level) level b "_"
+    else:
+        my mark = if raw.ends_with "class='varprojlim'": "←" else: "→"
+        my arrow = arrow_fill f mark a.width
+        my drop = a.down + ams_skip(f, unit, 1500) + arrow.up
+        my id = pair(a.id, half(arrow.width-a.width), 0, arrow.id, 0, drop)
+        box {id:id,width:arrow.width,up:a.up,down:drop+arrow.down-ams_skip(f,unit,1000),slot:(-1)}
 // TeX sets \ldots and \cdots as inner groups of three punctuation atoms.
 // A single drawing command preserves the searchable ellipsis even when
 // the face or the script style changes the positions of the three dots.
@@ -2713,6 +2735,10 @@ my attributed_tag(raw: str) = case raw:
     "mover accent='false'" -> "mover"
     "munder accentunder='false'" -> "munder"
     "mo form='prefix' movablelimits='true'" -> "mo"
+    "mo form='prefix' movablelimits='true' class='varprojlim'" -> "mo"
+    "mo form='prefix' movablelimits='true' class='varinjlim'" -> "mo"
+    "mo form='prefix' movablelimits='true' class='varlimsup'" -> "mo"
+    "mo form='prefix' movablelimits='true' class='varliminf'" -> "mo"
     "mo form='prefix' movablelimits='false'" -> "mo"
     "mo fence='false'" -> "mo"
     "mover accent='true'" -> "mover"
@@ -2741,7 +2767,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mrow displaystyle='false' scriptlevel='2'" -> 3
             "menclose notation='box'" -> 0
             _ -> next_level p
-        my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
+        my prefix = tag == "mo" and raw.starts_with "mo form='prefix'"
         my integral = raw == "mo form='prefix' movablelimits='true'" and text == "∫"
         // Bare named functions have the same TeX spelling as op and
         // limits. Their argument still needs the operator's thin space.
@@ -2849,9 +2875,12 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if layout == "operator":
             if modulus and not (text == "mod"): builtin::abort "expected the binary modulus"
-            my b = operator_box f level text
+            my variant = prefix and raw.contains " class="
+            if variant and not (text == "lim"): builtin::abort "expected a limit operator"
+            my base = operator_box f level text
+            my b = if variant: limit_variant f level raw base else: base
             my atom = if modulus: "bmod"
-                else if raw == "mo form='prefix' movablelimits='true'" or named == "limits": "limits"
+                else if variant or raw == "mo form='prefix' movablelimits='true'" or named == "limits": "limits"
                 else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
         else if layout == "label":
@@ -3242,7 +3271,7 @@ my set_delimiter(word: str) =
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
-my prefix_limits(word: str) = word.starts_with "mo form='prefix' movablelimits='true'>"
+my prefix_limits(word: str) = word.starts_with "mo form='prefix' movablelimits='true'"
 my operator_row(words: list str, i: int, count: int) =
     i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
 // A quoted operator has one plain wrapper. Its standalone nucleus was

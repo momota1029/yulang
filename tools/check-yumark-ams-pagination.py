@@ -1000,6 +1000,58 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_variant_limits(root, yulang):
+    # Check the height and depth of the entire operator in text, displays and scripts.
+    tex = r"""\documentclass[10pt]{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Four decorated limits: $\varprojlim_i A_i$, $\varinjlim_i B_i$, $\varlimsup_n x_n$ and $\varliminf_n y_n$.
+\[
+\varprojlim_i A_i \quad \varinjlim_i B_i \quad \varlimsup_n x_n \quad \varliminf_n y_n
+\]
+Compare the two families of maps.
+\[
+\varprojlim_{n\to\infty} X_n = \varinjlim_m Y_m
+\]
+The same marks also appear in scripts.
+\[
+a_{\varprojlim_i X_i}\quad b_{\varinjlim_i Y_i}\quad c_{\varlimsup_i P_i}\quad d_{\varliminf_i Q_i}
+\]
+This ends the comparison.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=10, manuscript::get())
+
+...
+
+Four decorated limits: $ varprojlim_i A_i $, $ varinjlim_i B_i $, $ varlimsup_n x_n $ and $ varliminf_n y_n $.
+
+$$ varprojlim_i A_i quad varinjlim_i B_i quad varlimsup_n x_n quad varliminf_n y_n $$
+
+Compare the two families of maps.
+
+$$ varprojlim_(n -> infinity) X_n = varinjlim_m Y_m $$
+
+The same marks also appear in scripts.
+
+$$ a_(varprojlim_i X_i) quad b_(varinjlim_i Y_i) quad c_(varlimsup_i P_i) quad d_(varliminf_i Q_i) $$
+
+This ends the comparison.
+"""
+    for size in (10, 11, 12):
+        returned, _, _ = roundtrip_positions(
+            root, yulang, tex.replace("10pt", f"{size}pt"),
+            yu.replace("size=10", f"size={size}"), 180)
+        for name in ("varprojlim", "varinjlim", "varlimsup", "varliminf"):
+            if "\\" + name not in returned:
+                raise ValueError((size, name, returned))
+
+
 def check_long_arrow_limits(root, yulang):
     # \relbar uses a smashed minus. Its taller plus-sign metrics must not
     # lift an overscript or add lineskip after the preceding text line.
@@ -4462,6 +4514,7 @@ if __name__ == "__main__":
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_power_fences, check_tall_pairs,
                      check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
+                     check_variant_limits,
                      check_paragraph_table, check_narrow_table, check_table_row_alignment,
                      check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,

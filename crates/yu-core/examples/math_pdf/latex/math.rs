@@ -71,6 +71,24 @@ fn space(n: Element<'_>) -> Result<&'static str, String> {
     }
 }
 
+fn variant_limit(n: Element<'_>) -> Option<&'static str> {
+    if !n.has_tag_name("mo")
+        || n.attributes().len() != 3
+        || n.attribute("form") != Some("prefix")
+        || n.attribute("movablelimits") != Some("true")
+        || n.text() != Some("lim")
+    {
+        return None;
+    }
+    Some(match n.attribute("class")? {
+        "varprojlim" => r"\varprojlim",
+        "varinjlim" => r"\varinjlim",
+        "varlimsup" => r"\varlimsup",
+        "varliminf" => r"\varliminf",
+        _ => return None,
+    })
+}
+
 fn validate(n: Element<'_>) -> Result<(), String> {
     let tag = n.tag_name().name();
     let arity = match tag {
@@ -92,6 +110,9 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     }
     if tag == "mo" && (n.has_attribute("separator") || n.attribute("fence") == Some("true")) {
         return row::validate_divider(n);
+    }
+    if variant_limit(n).is_some() {
+        return Ok(());
     }
     if tag == "mo" && n.attributes().len() == 2 {
         let spacing = match n.text() {
@@ -290,6 +311,9 @@ fn inference(n: Element<'_>) -> Tex {
 }
 
 fn render(n: Element<'_>) -> Tex {
+    if let Some(operator) = variant_limit(n) {
+        return Ok(operator.into());
+    }
     let tag = n.tag_name().name();
     let text = n.text().unwrap_or("");
     match tag {

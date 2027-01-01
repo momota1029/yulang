@@ -1093,6 +1093,13 @@ LaTeX に書き出すと `\mathsf{x_{i} + \mathcal{P}}` のようにまとまっ
 
 出典　2026-12-17 のユーザー決定（省略可能な注記、矢印の引数、演算子名と添字）。
 
+`varprojlim_i X_i` と `varinjlim_i X_i` は `lim` の下にそれぞれ左向き、右向きの
+矢印を置く。`varlimsup` は上に、`varliminf` は下に横線を引く。行内では右に、
+別行では矢印や横線を含む演算子全体の上下に添字を置く。TeX 出力ではそれぞれ
+`\varprojlim`、`\varinjlim`、`\varlimsup`、`\varliminf` を使う。
+
+出典　2027-01-02 のユーザー決定、`amsopn.sty` の `\varlim@` と各演算子の定義。
+
 ## PDF 用の標準数式組版〔確定〕
 
 - `sum_(i=1)^n` と `product` の上下限は別行では記号の上と下、行内では右側に置く。

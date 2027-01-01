@@ -942,9 +942,37 @@ fn formula_html(out: &mut String, cell: svg::Formula<'_>, attrs: &str, image: Op
     }
 }
 
-// The screen reader and the no-SVG fallback receive standard MathML.
-// Only numeric values from the validated attribute enter the markup.
+// A plain "lim" would hide the direction of the limit from both
+// assistive technology and the native MathML fallback. Keep the
+// movable scripts outside the arrow or rule on the operator itself.
 fn accessible_math(fragment: &str) -> std::borrow::Cow<'_, str> {
+    const START: &str = "<mo form='prefix' movablelimits='true' class='var";
+    let fragment = highlighted_math(fragment);
+    if !fragment.contains(START) {
+        return fragment;
+    }
+    let mut out = String::new();
+    let mut rest = fragment.as_ref();
+    while let Some((before, tail)) = rest.split_once(START) {
+        let Some((variant, next)) = tail.split_once("'>lim</mo>") else {
+            return fragment;
+        };
+        let (open, mark, close) = match variant {
+            "projlim" => ("<munder accentunder='true'>", "←", "</munder>"),
+            "injlim" => ("<munder accentunder='true'>", "→", "</munder>"),
+            "liminf" => ("<munder accentunder='true'>", "_", "</munder>"),
+            "limsup" => ("<mover accent='true'>", "¯", "</mover>"),
+            _ => return fragment,
+        };
+        write!(out, "{before}{open}<mo form='prefix' movablelimits='true'>lim</mo><mo stretchy='true'>{mark}</mo>{close}").unwrap();
+        rest = next;
+    }
+    out.push_str(rest);
+    out.into()
+}
+
+// Only numeric values from the validated attribute enter the markup.
+fn highlighted_math(fragment: &str) -> std::borrow::Cow<'_, str> {
     const OPEN: &str = "<mpadded data-yu='";
     if !fragment.contains(OPEN) {
         return fragment.into();
@@ -1074,6 +1102,10 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mover accent='false'"
                 | "munder accentunder='false'"
                 | "mo form='prefix' movablelimits='true'"
+                | "mo form='prefix' movablelimits='true' class='varprojlim'"
+                | "mo form='prefix' movablelimits='true' class='varinjlim'"
+                | "mo form='prefix' movablelimits='true' class='varliminf'"
+                | "mo form='prefix' movablelimits='true' class='varlimsup'"
                 | "mo form='prefix' movablelimits='false'"
                 | "munder"
                 | "mover"
@@ -1354,6 +1386,29 @@ fn smallmatrix_accepts_only_the_generated_marker() {
     assert!(validate(table).is_ok());
     assert!(validate(&table.replace("true", "false")).is_err());
     assert!(validate(&table.replace("true", "true' scriptlevel='1")).is_err());
+}
+
+#[test]
+fn variant_limits_have_standard_mathml_accents() {
+    for (name, mark) in [
+        ("varprojlim", "←"),
+        ("varinjlim", "→"),
+        ("varliminf", "_"),
+        ("varlimsup", "¯"),
+    ] {
+        let input = format!(
+            "<munder><mo form='prefix' movablelimits='true' class='{name}'>lim</mo><mi>n</mi></munder>"
+        );
+        validate(&input).unwrap();
+        let html = accessible_math(&input);
+        assert!(
+            html.contains(&format!("<mo stretchy='true'>{mark}</mo>")),
+            "{html}"
+        );
+        assert!(html.ends_with("<mi>n</mi></munder>"));
+        assert!(!html.contains("class="));
+        assert!(validate(&input.replace(name, "unsupported")).is_err());
+    }
 }
 
 #[test]

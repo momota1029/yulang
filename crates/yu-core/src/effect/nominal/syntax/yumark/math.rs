@@ -6,6 +6,10 @@ use yu_syntax::{yumark_array, yumark_math_symbol};
 
 const RIGHT_CELL: &str = "<mtd style='text-align:left;padding-inline:0'>";
 
+fn variant_limit(name: &str) -> bool {
+    matches!(name, "varprojlim" | "varinjlim" | "varlimsup" | "varliminf")
+}
+
 // Only these relations are automatic alignment points in multiline displays.
 fn relation(s: &str) -> Option<&str> {
     Some(match s {
@@ -700,7 +704,8 @@ impl Output {
         // Keep superscript-first syntax in its original evaluation order
         // by nesting the two script operators in that case.
 
-        let limits = matches!(f.base, Primary::Group("limits", _));
+        let limits = matches!(f.base, Primary::Group("limits", _))
+            || matches!(f.base, Primary::Symbol(name) if variant_limit(name));
         let (lower, upper, both, upper_first) = if limits {
             (
                 ("<munder>", "</munder>"),
@@ -1192,6 +1197,12 @@ impl Output {
             }
             "emptyset.alt" => {
                 self.push("<mo class='varnothing'>∅</mo>");
+                return Ok(());
+            }
+            name if variant_limit(name) => {
+                self.push("<mo form='prefix' movablelimits='true' class='");
+                self.push(name);
+                self.push("'>lim</mo>");
                 return Ok(());
             }
             "infinity" | "oo" => ("mi", "∞"),

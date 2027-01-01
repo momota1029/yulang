@@ -607,6 +607,23 @@ say ('$xleftarrow(f) arrow(v)$).mathml"#,
 }
 
 #[test]
+fn variant_limits_accept_movable_scripts_without_text_arguments() {
+    for name in ["varprojlim", "varinjlim", "varlimsup", "varliminf"] {
+        let ml = output(&format!("say ('$ {name}_i^n X $).mathml"));
+        assert!(
+            ml.contains(&format!(
+                "<munderover><mo form='prefix' movablelimits='true' class='{name}'>lim</mo>"
+            )),
+            "{ml}"
+        );
+        assert!(
+            ml.contains("<mi>i</mi><mi>n</mi></munderover><mi>X</mi>"),
+            "{ml}"
+        );
+    }
+}
+
+#[test]
 fn operator_names_are_escaped_and_limits_are_movable() {
     let printed = output(r#"say ('$op("r<&>")_n limits("arg min")_(x>0)^n$).mathml"#);
     assert!(printed.contains("<msub><mo form='prefix' movablelimits='false'>r&lt;&amp;&gt;</mo>"));

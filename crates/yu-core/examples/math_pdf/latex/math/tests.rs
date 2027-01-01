@@ -1,6 +1,18 @@
 use super::formula;
 
 #[test]
+fn variant_limits_export_their_own_ams_operators() {
+    for name in ["varprojlim", "varinjlim", "varlimsup", "varliminf"] {
+        let op = format!("<mo form='prefix' movablelimits='true' class='{name}'>lim</mo>");
+        let marked = format!("<munder>{op}<mi>n</mi></munder>");
+        assert_eq!(formula(&marked).unwrap(), format!("\\{name}_{{n}}"));
+        assert!(formula(&op.replace(">lim<", ">sup<")).is_err());
+        assert!(formula(&op.replace("true", "false")).is_err());
+        assert!(formula(&op.replace(name, "other")).is_err());
+    }
+}
+
+#[test]
 fn only_automatic_ellipses_follow_the_next_operator() {
     for (glyph, explicit) in [("…", r"\ldots"), ("⋯", r"\cdots")] {
         let marked = format!("<mo class='dots'>{glyph}</mo>");

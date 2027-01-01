@@ -686,6 +686,10 @@ impl<'s> Formula<'s, '_> {
                     | "⨆"
             ) || value == "integral"
                 || value.starts_with("integral.")
+                || matches!(
+                    value,
+                    "varprojlim" | "varinjlim" | "varlimsup" | "varliminf"
+                )
                 || value.starts_with("limits(") && self.rest().trim_start().starts_with(['_', '^'])
             {
                 self.tall_operators += 1;
