@@ -48,6 +48,7 @@ Status: Draft、2026-12-19。ネイティブの `yumark_canvas` とエディタ�
 | --- | --- |
 | `build` | `changes` と `english`。任意の `reveal` に `file`、`start`、`end` を指定すると、その埋め込みの綴りを表示できる。応答は `features` と、紙面寸法・ページ数等の JSON 文字列 `info`。 |
 | `view` | `first` から `end` の直前までを要求する。`view` は描画と対応表の JSON 文字列。`paths` は新しい字形、`selection` は選択用の文字列と位置、`links` はリンク。 |
+| `navigation` | `first..end` の見出し、参照先と利用箇所、目次、段落の領域を `navigation` に返す。描画や字形辞書の更新は行わない。 |
 | `locate` | `file` と `offset` に最も近い紙面上の項目を `hit` に返す。候補がなければ `null`。 |
 | `draft` | 親原稿で開いたコマンドを `text` 全体で置き換え、`page` の一時表示を返す。ページ数を超えたら末尾に合わせる。入力した式は実行せず、捕捉済みの組版用の計算だけを再評価できる。 |
 | `place` | `info.area.panels` 中の `panel` 番目を整数の `x`、`y` に動かし、そのページの一時表示を返す。直接編集できる座標のある配置に限る。 |
@@ -65,6 +66,25 @@ Status: Draft、2026-12-19。ネイティブの `yumark_canvas` とエディタ�
 一時表示と `reveal` による綴りは PDF や LaTeX に混入しない。
 `build` 失敗後の直前の成功版は `view` と `locate` で読めるが、
 一時表示と出力は次の成功まで `outdated preview` になる。
+
+## 目次と相互参照
+
+`hello` の `features` に `navigation` があるとき、`view` の応答にも同じ範囲の
+`navigation` が含まれる。描画を取り直さずに先頭ページだけを調べるには、次のように送る。
+
+```json
+{"op":"navigation","revision":7,"request_id":42,"first":0,"end":1}
+```
+
+`navigation.version` が 1 のとき、`targets` には指定範囲の参照先が入る。
+各 `uses` には範囲外からの参照も含む。同じ段落で同じ定理を二度参照すると、
+`source` は同じでも `site` が異なる。`rows` は目次の行と本文の位置を結び、
+`peers` は同じ行き先を持つ目次の項目をまとめる。`passages` は範囲内で始まる段落を収め、
+`bounds` はその段落が占める領域をページごとに示す。
+
+段落の番号は表示中の版の中だけで有効である。`view` と同じく、最後に組版に成功した版を指定する。
+異なる版は `outdated preview`、範囲の逆転やページ数を超える指定は `invalid page range` になる。
+位置情報は組版結果から作る。言語の評価規則や Lean の核には変更を加えない。
 
 ## 位置の単位
 
