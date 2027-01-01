@@ -29,16 +29,24 @@ pub(super) fn collect(
                     index.pattern(&p, &node, "parameter", true);
                 }
             }
+            K::DeclarationTypeParameterList | K::ForallTypeBinder => {
+                if let Some(owner) = node.parent() {
+                    for t in tokens(&node).filter(is_name) {
+                        index.add(t, "typeParameter", &owner, true, None);
+                    }
+                }
+            }
             K::StructDeclaration
             | K::TypeDeclaration
             | K::EnumDeclaration
             | K::RoleDeclaration
             | K::ActDeclaration
             | K::ModDeclaration => {
-                let kind = if node.kind() == K::ModDeclaration {
-                    "namespace"
-                } else {
-                    "type"
+                let kind = match node.kind() {
+                    K::ModDeclaration => "namespace",
+                    K::EnumDeclaration => "enum",
+                    K::ActDeclaration => "event",
+                    _ => "type",
                 };
                 if let Some(name) = tokens(&node).find(is_name).or_else(|| {
                     let ty = node
@@ -93,7 +101,7 @@ impl Bindings<'_> {
         }
         let range = span(token.text_range());
         let mut scope = span(owner.text_range());
-        if local || kind == "variable" {
+        if (local && kind != "event") || kind == "variable" {
             scope.start = range.start;
         }
         self.out.push(Symbol {
@@ -115,7 +123,14 @@ impl Bindings<'_> {
             return;
         };
         let owner = block(&statement);
-        let mut function = false;
+        let body = statement.children().find(|n| n.kind() == K::BindingBody);
+        let mut function = body
+            .as_ref()
+            .and_then(Node::first_child)
+            .and_then(|chain| chain.first_child())
+            .is_some_and(|expr| {
+                expr.kind() == K::LambdaExpression && expr.next_sibling().is_none()
+            });
         for tail in pattern
             .children()
             .filter(|n| matches!(n.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
@@ -125,19 +140,52 @@ impl Bindings<'_> {
                 self.pattern(&arg, &statement, "parameter", true);
             }
         }
-        let kind = if function { "function" } else { "variable" };
+        if pattern.children().any(|n| n.kind() == K::PatternFieldTail) {
+            self.pattern(&pattern, &statement, "parameter", true);
+            return;
+        }
+        let kind = if function {
+            "function"
+        } else if body.is_none()
+            && let Some(act) = statement
+                .ancestors()
+                .find(|n| n.kind() == K::ActDeclaration)
+        {
+            self.pattern(&pattern, &act, "event", true);
+            return;
+        } else {
+            "variable"
+        };
         let local = !matches!(owner.kind(), K::Root | K::ModDeclaration);
         self.pattern(&pattern, &owner, kind, local);
     }
 
     fn pattern(&mut self, pattern: &Node, scope: &Node, kind: &'static str, local: bool) {
-        let Ok(mut names) = syntax::binders::names(pattern) else {
-            return;
+        let mut names = HashSet::new();
+        let arm = matches!(scope.kind(), K::CaseArm | K::CatchArm);
+        let bound = if arm {
+            syntax::binders::arm_names(pattern, &mut names)
+        } else {
+            syntax::binders::extend(pattern, &mut names)
         };
+        if bound.is_err() {
+            return;
+        }
         for node in pattern
             .descendants()
             .filter(|n| matches!(n.kind(), K::IdentifierPattern | K::PatternAliasTail))
         {
+            // In an arm like tone::red tone, the first tone is a qualifier.
+            if arm
+                && node.next_sibling().is_some_and(|n| {
+                    matches!(
+                        n.kind(),
+                        K::PatternPathTail | K::PatternCallTail | K::PatternMlApplicationTail
+                    )
+                })
+            {
+                continue;
+            }
             let Some(token) = tokens(&node).find(is_name) else {
                 continue;
             };

@@ -1,3 +1,4 @@
+import { commandHighlight } from "./assist";
 import { highlight } from "./highlight";
 import type { Reply } from "./repl-worker";
 
@@ -147,13 +148,14 @@ export function setupOutput(source: HTMLTextAreaElement) {
         clearInput();
     }
 
-    function append(code: string, text: string, error = false) {
+    function append(code: string, text: string, error = false, tokens?: Reply["tokens"]) {
         const entry = document.createElement("div");
         entry.className = "repl-entry";
         if (code) {
             const command = document.createElement("pre");
             command.className = "repl-command";
-            highlight(command, code.trimEnd());
+            if (tokens) command.append(commandHighlight(code.trimEnd(), tokens));
+            else highlight(command, code.trimEnd());
             entry.append(command);
         }
         if (text) {
@@ -179,7 +181,7 @@ export function setupOutput(source: HTMLTextAreaElement) {
             return;
         }
         const code = input.value;
-        append(code, reply.text, reply.kind === "error");
+        append(code, reply.text, reply.kind === "error", reply.tokens);
         if (code !== history.at(-1)) history.push(code);
         clearInput();
     }

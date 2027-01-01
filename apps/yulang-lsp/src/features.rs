@@ -17,6 +17,12 @@ pub const LEGEND: &[&str] = &[
     "regexp",
     "operator",
     "label",
+    "method",
+    "typeParameter",
+    "enum",
+    "enumMember",
+    "event",
+    "escape",
 ];
 
 pub fn query(
@@ -40,7 +46,7 @@ pub fn query(
         let end = file
             .token_at(offset)
             .filter(|token| token.range.start == start && token.range.end > offset)
-            .filter(|token| !matches!(token.kind, "string" | "comment" | "number"))
+            .filter(|token| !matches!(token.kind, "string" | "escape" | "comment" | "number"))
             .filter(|token| {
                 file.text[token.range.clone()]
                     .chars()
@@ -118,6 +124,9 @@ pub fn query(
                 let kind = match s.kind {
                     "function" => 3,
                     "type" => 7,
+                    "enum" => 13,
+                    "event" => 23,
+                    "typeParameter" => 25,
                     "namespace" => 9,
                     "label" => 18,
                     _ => 6,
@@ -215,4 +224,38 @@ pub fn semantic_tokens(file: &File, lines: &Lines<'_>) -> Value {
         }
     }
     json!({"data":data})
+}
+
+#[test]
+fn semantic_colors_keep_utf16_columns_and_declaration_bits() {
+    let source = "struct box 'a {value: 'a}\nmy 名前 = \"🦋\"\nsay: [名前].map(\\.show)";
+    let lib = yu_core::effect::nominal::syntax::Prelude::standard().unwrap();
+    let index = lib.analyze("main.yu".as_ref(), source.into(), Some(&Default::default()));
+    let file = &index.files[0];
+    let lines = Lines::new(source);
+    let result = semantic_tokens(file, &lines);
+    let data = result["data"].as_array().unwrap();
+    assert_eq!(data.len(), file.tokens.len() * 5);
+    let mut pos = Position::default();
+    for (item, token) in data.chunks_exact(5).zip(&file.tokens) {
+        let word = |i: usize| item[i].as_u64().unwrap() as u32;
+        if word(0) != 0 {
+            pos.character = 0;
+        }
+        pos.line += word(0);
+        pos.character += word(1);
+        assert_eq!(pos, lines.position(token.range.start));
+        assert_eq!(
+            word(2) as usize,
+            source[token.range.clone()].encode_utf16().count()
+        );
+        assert_eq!(LEGEND[word(3) as usize], token.kind);
+        assert_eq!(word(4) == 1, token.declaration);
+    }
+    assert!(file.tokens.iter().any(|t| t.kind == "method"));
+    assert!(
+        file.tokens
+            .iter()
+            .any(|t| t.kind == "typeParameter" && t.declaration)
+    );
 }

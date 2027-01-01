@@ -1,11 +1,21 @@
 //! Line editing and REPL commands belong to the native CLI. A pipe is a
 //! stream of submissions only when the caller explicitly selects `repl`.
 
-use rustyline::{Config, DefaultEditor, error::ReadlineError};
+use rustyline::{
+    Config, Editor, Helper,
+    completion::Completer,
+    error::ReadlineError,
+    highlight::{CmdKind, Highlighter},
+    hint::Hinter,
+    history::DefaultHistory,
+    validate::Validator,
+};
 use std::{
+    borrow::Cow,
     io::{self, IsTerminal, Write},
     process::ExitCode,
 };
+use yu_core::effect::nominal::syntax::Prelude;
 use yu_core::repl::{Error, Reply, Session};
 
 pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
@@ -20,7 +30,11 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
     let mut editor = if interactive {
         let config = Config::builder().auto_add_history(true).build();
-        let editor = DefaultEditor::with_config(config).map_err(|e| e.to_string())?;
+        let mut editor = Editor::<InputColors, DefaultHistory>::with_config(config)
+            .map_err(|e| e.to_string())?;
+        if std::env::var_os("NO_COLOR").is_none() {
+            editor.set_helper(Some(InputColors));
+        }
         output("Yuami REPL  ·  :help for commands  ·  :quit to exit\n")?;
         Some(editor)
     } else {
@@ -116,6 +130,60 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     Ok(status)
+}
+
+struct InputColors;
+
+impl Helper for InputColors {}
+impl Validator for InputColors {}
+impl Hinter for InputColors {
+    type Hint = String;
+}
+impl Completer for InputColors {
+    type Candidate = String;
+}
+
+impl Highlighter for InputColors {
+    fn highlight_char(&self, _: &str, _: usize, kind: CmdKind) -> bool {
+        kind != CmdKind::MoveCursor
+    }
+
+    fn highlight<'l>(&self, line: &'l str, _: usize) -> Cow<'l, str> {
+        if line.trim_start().starts_with(':') {
+            return Cow::Borrowed(line);
+        }
+        let Ok(lib) = Prelude::standard() else {
+            return Cow::Borrowed(line);
+        };
+        let mut painted = String::new();
+        let mut cursor = 0;
+        for t in lib.editor_fragment(line) {
+            let color = match t.kind {
+                "keyword" | "operator" => "95",
+                "function" | "method" => "32",
+                "type" | "enum" | "enumMember" | "regexp" => "36",
+                "typeParameter" => "35",
+                "parameter" | "label" => "33",
+                "property" | "number" => "94",
+                "event" | "escape" => "91",
+                "string" => "92",
+                "comment" | "namespace" => "90",
+                _ => continue,
+            };
+            painted.push_str(&line[cursor..t.range.start]);
+            painted.push_str("\x1b[");
+            painted.push_str(color);
+            painted.push('m');
+            painted.push_str(&line[t.range.clone()]);
+            painted.push_str("\x1b[0m");
+            cursor = t.range.end;
+        }
+        if cursor == 0 {
+            return Cow::Borrowed(line);
+        }
+        painted.push_str(&line[cursor..]);
+        Cow::Owned(painted)
+    }
 }
 
 fn output(text: &str) -> Result<(), String> {

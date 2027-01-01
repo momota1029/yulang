@@ -11,13 +11,19 @@ pub struct Member {
     pub field: bool,
 }
 
+#[derive(Clone)]
+pub(in super::super) struct Selected {
+    pub ty: String,
+    pub kind: &'static str,
+}
+
 pub(in super::super) enum Members {
     Inspect {
         root: Node,
         // A failed solve can still have published a local type.
         // Retrying it must reproduce that write, even on replacement.
         observed: Cell<bool>,
-        types: RefCell<HashMap<(usize, usize), String>>,
+        types: RefCell<HashMap<(usize, usize), Selected>>,
         locals: RefCell<HashMap<(usize, usize), String>>,
     },
     Argument {
@@ -77,7 +83,13 @@ impl Members {
                 continue;
             };
             if let Some(site) = self.location(scope, &member) {
-                types.borrow_mut().insert(site, signature.to_string());
+                types.borrow_mut().insert(
+                    site,
+                    Selected {
+                        ty: signature.to_string(),
+                        kind: "method",
+                    },
+                );
             }
         }
     }
@@ -93,8 +105,12 @@ impl Members {
                     analysis.symbols[id].ty.get_or_insert(ty);
                 }
             }
-            for ((file, start), ty) in types.into_inner() {
-                analysis.files[file].selections.insert(start, ty);
+            for ((file, start), selected) in types.into_inner() {
+                let file = &mut analysis.files[file];
+                if let Ok(i) = file.tokens.binary_search_by_key(&start, |t| t.range.start) {
+                    file.tokens[i].kind = selected.kind;
+                }
+                file.selections.insert(start, selected.ty);
             }
         }
     }

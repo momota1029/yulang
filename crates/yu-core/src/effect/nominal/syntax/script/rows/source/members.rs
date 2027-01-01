@@ -3,12 +3,12 @@
 //! Each candidate is then checked with the ordinary dot resolver against
 //! a fresh instance of the receiver. No candidate can constrain another.
 use super::*;
-use editor::{Member, Members};
+use editor::{Member, Members, Selected};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Default)]
 pub(in super::super) struct Hovers {
-    fields: Vec<((usize, usize), Id, Id)>,
+    fields: Vec<((usize, usize), Id, Id, Field)>,
     bindings: Vec<((usize, usize), Id)>,
 }
 
@@ -119,12 +119,12 @@ impl Source<'_, '_> {
             }));
             return Some(self.g.port());
         }
-        let result = self.read_field(field, key, action, value, now)?;
+        let result = self.read_field(field, key.clone(), action, value, now)?;
         if let Some(link) = self.d.link
             && let Some(site) = query.location(link, field)
             && let Some(hover) = hovers(self.g)
         {
-            hover.fields.push((site, value, result));
+            hover.fields.push((site, value, result, key));
         }
         Some(result)
     }
@@ -163,14 +163,30 @@ pub(super) fn observe(d: &Driver<'_>, g: &Graph, selection: &Selection) {
             }
             let ports = sites
                 .iter()
-                .flat_map(|&(_, receiver, result)| [receiver, result])
+                .flat_map(|&(_, receiver, result, _)| [receiver, result])
                 .collect::<Vec<_>>();
             let Some(selected) = g.selection_types(&ports) else {
                 return;
             };
             let mut types = types.borrow_mut();
-            for (&(site, _, _), pair) in sites.iter().zip(selected.chunks_exact(2)) {
-                types.insert(site, display::selected(&pair[0], &pair[1]));
+            for (&(site, receiver, _, ref key), pair) in sites.iter().zip(selected.chunks_exact(2))
+            {
+                // A field may itself contain a function. Classify the receiver's
+                // member, independently of its result type or a following call.
+                let field = matches!(&pair[0], Ty::Product(fields, _) if fields.contains_key(key))
+                    || g.products
+                        .get(&receiver)
+                        .is_some_and(|fields| fields.contains_key(key))
+                    || matches!(key, Field::Name(name) if
+                        g.declared_owner(receiver).and_then(|owner| d.shapes.get(owner))
+                            .is_some_and(|s| !s.positional && s.types.contains_key(name)));
+                types.insert(
+                    site,
+                    Selected {
+                        ty: display::selected(&pair[0], &pair[1]),
+                        kind: if field { "property" } else { "method" },
+                    },
+                );
             }
         }
         (
@@ -354,7 +370,13 @@ pub(super) fn implementation(d: &Driver<'_>, g: &Graph, body: &Node, receiver: I
         && let Some(detail) = check(d, &pattern, &ty[0], &[], &name)
     {
         observed.set(true);
-        types.borrow_mut().insert(site, detail);
+        types.borrow_mut().insert(
+            site,
+            Selected {
+                ty: detail,
+                kind: "method",
+            },
+        );
     }
 }
 

@@ -14,6 +14,19 @@
   "activationEvents": ["onLanguage:latex", "onLanguage:tex", "onLanguage:yulang-yumark", "onDebugResolve:yulang-yumark"],
   "contributes": {
     "languages": [{ "id": "yulang-yumark", "aliases": ["Yuami and Yumark", "Yuami", "Yumark", "Yulang"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
+    "semanticTokenTypes": [
+      { "id": "escape", "superType": "string", "description": "String escape or interpolation format" }
+    ],
+    "semanticTokenScopes": [{
+      "language": "yulang-yumark",
+      "scopes": {
+        "escape": ["constant.character.escape"],
+        "event": ["support.function", "entity.name.function"],
+        "method": ["entity.name.function.member", "entity.name.function"],
+        "typeParameter": ["entity.name.type.parameter", "entity.name.type"],
+        "enumMember": ["variable.other.enummember", "constant.other.enum"]
+      }
+    }],
     "breakpoints": [{ "language": "yulang-yumark" }],
     "debuggers": [{
       "type": "yulang-yumark",

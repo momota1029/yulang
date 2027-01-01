@@ -31,6 +31,8 @@ export async function checkRepl(page, ready) {
     assert.ok(await input.evaluate(e => e === document.activeElement));
     await expectValue("x + 1", "42");
     await expectValue("twice (\\x -> x + 1) 40", "42");
+    await expectValue("[1,2].map(\\.add(1))", "[2, 3]");
+    assert.deepEqual(await last.locator(".tok-method").allTextContents(), ["map","add"]);
     await enter("my y = 10");
     await page.locator("#result-tab").click();
     assert.equal(await page.locator("#result").textContent(), result);

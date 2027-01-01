@@ -7,7 +7,7 @@ type Binding = {name:string; ty:string|null; kind:string; scope:Span; range:Span
 type Problem = {range:Span; message:string};
 export type Analysis = {files:{tokens:Token[]; problems:Problem[]; selections?:Record<number,string>}[]; symbols:Binding[]};
 
-function coordinates(text:string, result:Analysis) {
+function offsets(text:string) {
     const table = new Uint32Array(text.length * 3 + 1);
     let bytes = 0, units = 0;
     for (const c of text) {
@@ -16,7 +16,11 @@ function coordinates(text:string, result:Analysis) {
         units += c.length;
         table[bytes] = units;
     }
-    const convert = (s:Span) => { s.start = table[s.start]; s.end = table[s.end]; };
+    return (s:Span) => { s.start = table[s.start]; s.end = table[s.end]; };
+}
+
+function coordinates(text:string, result:Analysis) {
+    const convert = offsets(text);
     const {tokens, problems, selections} = result.files[0];
     for (const t of tokens) {
         t.selected = selections?.[t.range.start];
@@ -63,6 +67,12 @@ function highlight(source:string, file:Analysis["files"][number]) {
     if (next < file.problems.length) span(cursor,"missing");
     if (source.endsWith("\n")) fragment.append(" ");
     return fragment;
+}
+
+export function commandHighlight(source:string, tokens:Token[]) {
+    const convert = offsets(source);
+    for (const t of tokens) convert(t.range);
+    return highlight(source, {tokens, problems:[]});
 }
 
 export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:()=>void,

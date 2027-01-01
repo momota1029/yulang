@@ -315,7 +315,7 @@ struct Checked {
     declarations: Rc<Declarations>,
     literals: Vec<(usize, Node)>,
     published: Published,
-    types: HashMap<(usize, usize), String>,
+    types: HashMap<(usize, usize), editor::Selected>,
     locals: HashMap<(usize, usize), String>,
 }
 

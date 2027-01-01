@@ -20,6 +20,14 @@ impl Repl {
         Self::default()
     }
 
+    /// Only color the submitted command. The editor buffer may be a
+    /// large program, and highlighting must never run it a second time.
+    pub fn highlight(&self, input: &str) -> String {
+        let lib = yu_core::effect::nominal::syntax::Prelude::standard().expect("standard prelude");
+        let analysis = lib.analyze("repl.yu".as_ref(), input.into(), Some(&Default::default()));
+        serde_json::to_string(&analysis.files[0].tokens).unwrap()
+    }
+
     pub fn submit(&mut self, source: &str, input: &str) -> String {
         let response = match self.evaluate(source, input) {
             Ok(Reply::More) => Response::More(String::new()),

@@ -67,7 +67,10 @@ impl Analysis {
                     continue;
                 };
                 let token = &mut file.tokens[t];
-                if token.declaration || token.symbol.is_some_and(|s| self.symbols[s].local) {
+                if token.declaration
+                    || token.kind == "property"
+                    || token.symbol.is_some_and(|s| self.symbols[s].local)
+                {
                     continue;
                 }
                 let key = if tails.is_empty() {

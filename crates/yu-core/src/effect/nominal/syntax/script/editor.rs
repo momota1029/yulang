@@ -20,7 +20,7 @@ mod colors;
 mod completion;
 mod members;
 pub use members::Member;
-pub(super) use members::Members;
+pub(super) use members::{Members, Selected};
 mod problems;
 mod resolve;
 mod session;
@@ -120,6 +120,12 @@ impl Prelude {
         let mut index = Analysis::default();
         let _ = index.parse(self, Path::new(""), text, None, None);
         index.files.remove(0).tokens
+    }
+
+    /// Highlight a fragment without opening files or resolving imports.
+    /// Use this for incomplete input in the line editor.
+    pub fn editor_fragment(&self, source: &str) -> impl Iterator<Item = Token> {
+        colors::example(self, source, 0)
     }
 
     /// Build a name index on request in the typesetter. The supplied
@@ -340,8 +346,14 @@ impl Analysis {
         let start = self.symbols.len();
         bindings::collect(&mut self.symbols, id, &root, surface.as_ref().ok());
         let mut citations = Vec::new();
-        let (tokens, headings) =
-            colors::tokens(&root, start, &self.symbols[start..], &text, &mut citations);
+        let (tokens, headings) = colors::tokens(
+            Some(lib),
+            &root,
+            start,
+            &self.symbols[start..],
+            &text,
+            &mut citations,
+        );
         self.files.push(File {
             path: path.into(),
             text,

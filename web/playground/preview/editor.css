@@ -26,19 +26,20 @@
   --code-bg: #ecebe5;
   --scrollbar-thumb: rgba(26, 28, 30, 0.18);
   --scrollbar-thumb-hover: rgba(26, 28, 30, 0.34);
-  --tok-comment: #8a8e8e;
-  --tok-function: #2e7d5f;
-  --tok-type: #205c6d;
-  --tok-type-parameter: #6b5fb4;
+  --tok-comment: #626a70;
+  --tok-function: #126841;
+  --tok-type: #00636c;
+  --tok-type-parameter: #7147a3;
   --tok-namespace: #6f6960;
-  --tok-parameter: #5d4b8f;
+  --tok-parameter: #815606;
   --tok-keyword: #993053;
-  --tok-string: #7a5489;
+  --tok-string: #885074;
   --tok-number: #4f61b6;
   --tok-operator: #993053;
-  --tok-delimiter: #8b8579;
+  --tok-delimiter: #6c675e;
   --tok-colon: #993053;
-  --tok-property: #205c6d;
+  --tok-property: #23599c;
+  --tok-event: #a4420e;
   --tok-pattern: #5d4b8f;
 
   color: var(--text);
@@ -76,20 +77,21 @@
   --code-bg: #1d1f27;
   --scrollbar-thumb: rgba(232, 233, 236, 0.18);
   --scrollbar-thumb-hover: rgba(232, 233, 236, 0.34);
-  --tok-comment: #6e7076;
+  --tok-comment: #98a0ad;
   --tok-function: #88c5a3;
   --tok-type: #6ab5c8;
-  --tok-type-parameter: #b294c8;
+  --tok-type-parameter: #d3a1f8;
   --tok-namespace: #c8c9d0;
-  --tok-parameter: #d8a878;
+  --tok-parameter: #e2c272;
   --tok-keyword: #d18b9e;
   --tok-string: #d4c585;
-  --tok-number: #b294c8;
+  --tok-number: #afaaff;
   --tok-operator: #d18b9e;
   --tok-colon: #d18b9e;
-  --tok-property: #6ab5c8;
+  --tok-property: #91baff;
+  --tok-event: #ffa26d;
   --tok-pattern: #d8a878;
-  --tok-delimiter: #6e7076;
+  --tok-delimiter: #92969f;
 
   color-scheme: dark;
 }
@@ -167,14 +169,18 @@
   color: var(--tok-comment);
 }
 
+.tok-method,
 .tok-function {
   color: var(--tok-function);
 }
 
+.tok-enum,
+.tok-enumMember,
 .tok-type {
   color: var(--tok-type);
 }
 
+.tok-typeParameter,
 .tok-type-parameter {
   color: var(--tok-type-parameter);
 }
@@ -197,6 +203,11 @@
 
 .tok-number {
   color: var(--tok-number);
+}
+
+.tok-event,
+.tok-escape {
+  color: var(--tok-event);
 }
 
 .tok-operator {
