@@ -1,5 +1,9 @@
 use super::{End, Formula};
 
+fn grouped_powers(value: &str) -> bool {
+    value.contains("^(") && value.matches('^').nth(1).is_some()
+}
+
 impl Formula<'_, '_> {
     /// A single \| between two terms (e.g. D(P\|Q)) is a double bar.
     /// The next norm outside these parentheses is not its closing fence.
@@ -255,10 +259,14 @@ impl Formula<'_, '_> {
         // In \left(x\right)^2 the whole pair is the script nucleus.
         // This matters even for a single letter. A plain (x)^2 keeps
         // the script on the closing character.
+        // Grouped superscripts can reduce to single MathML glyphs
+        // (e.g. a blackboard letter). The automatic height heuristic
+        // cannot distinguish those from a sum of simple squares. Keep
+        // the explicit counterpart of fixed() for such products.
         let scripted_pair = prefix == Some("right")
             && open == "("
             && self.s[..self.at].ends_with(')')
-            && self.rest().trim_start().starts_with(['_', '^']);
+            && (self.rest().trim_start().starts_with(['_', '^']) || grouped_powers(value));
         // Intervals may use a closing bracket different from the opener.
         if matches!(close, ")" | "]") {
             self.emit(if self.s[..self.at].ends_with(']') {
@@ -307,7 +315,7 @@ impl Formula<'_, '_> {
             .iter()
             .any(|s| value.contains(s))
             || self.tall_operators != operators
-            || (value.contains("^(") && value.matches('^').count() > 1)
+            || grouped_powers(value)
     }
 
     // Shift only the nested macro sites. A direct alias has its own

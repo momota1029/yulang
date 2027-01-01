@@ -120,6 +120,14 @@ fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
         (r"\left(\int x\right)^2", "lr((integral x))^2"),
         (r"\left(x\right)^{1/2}", "lr((x))^(1 slash 2)"),
         (r"f\left(x\right)_i", "f lr((x))_i"),
+        (
+            r"\left((a_i^{\mathbb K})(b_j^{\mathbb K})\right)",
+            "lr(((a_i^(bb(K)))(b_j^(bb(K)))))",
+        ),
+        (
+            r"((a_i^{\mathbb K})(b_j^{\mathbb K}))",
+            "fixed(((a_i^(bb(K)))(b_j^(bb(K)))))",
+        ),
         (r"(x)^2", "(x)^2"),
         (r"\int(f(x))", "integral (f(x))"),
         (r"[\sqrt{x},y)", "fixed([sqrt(x),y))"),
