@@ -1,0 +1,20 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+index e369365fdd..b611a8d0df 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+@@ -60 +60 @@ impl Graph {
+-            self.discharge::<RESUME>(0u64)
++            self.discharge::<RESUME, false>(0u64)
+@@ -62 +62 @@ impl Graph {
+-            self.discharge::<RESUME>(Blocks::default())
++            self.discharge::<RESUME, true>(Blocks::default())
+@@ -66 +66,4 @@ impl Graph {
+-    fn discharge<const RESUME: bool>(&mut self, mut pending: impl Frontier) -> UpperDelta {
++    fn discharge<const RESUME: bool, const DIRECT: bool>(
++        &mut self,
++        mut pending: impl Frontier,
++    ) -> UpperDelta {
+@@ -97 +100,2 @@ impl Graph {
+-            while let &[j] = suppliers
++            while DIRECT
++                && let &[j] = suppliers

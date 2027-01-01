@@ -1,0 +1,67 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+index c96b6fdf12..e369365fdd 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/frontier.rs
+@@ -94 +94,11 @@ impl Graph {
+-            for &j in &self.before[i] {
++            let mut suppliers = &self.before[i];
++            // MatchedFrontier.Run.immediate. The only edge finishes this
++            // sender. Its uncapped supplier cannot already be pending.
++            while let &[j] = suppliers
++                && self.ports[j].upper.is_none()
++            {
++                self.bound_support.cap(j);
++                self.ports[j].upper = sent;
++                suppliers = &self.before[j];
++            }
++            for &j in suppliers {
+@@ -123,0 +134,49 @@ mod tests {
++    #[test]
++    fn a_stricter_demand_reaches_a_cycle_after_its_first_visit() {
++        for high in [3, 63, 64, 127, 256] {
++            let mut g = Graph::default();
++            for _ in 0..=high {
++                g.port();
++            }
++            // The high sender can visit 1 and 0 before 2 narrows 1.
++            // Their first visit must not prevent another send.
++            g.before.push(high, 1);
++            g.before.push(1, 0);
++            g.before.push(0, high);
++            g.before.push(2, 1);
++            g.require(high, Bound::scalar(Base::Rat));
++            g.require(2, Bound::scalar(Base::Int));
++            g.supply(0, Bound::scalar(Base::Rat));
++            assert!(g.path_bounds::<true>().0.is_some());
++            for i in [0, 1, 2, high] {
++                assert_eq!(g.ports[i].upper, Some(Bound::scalar(Base::Int)));
++            }
++            assert_eq!(g.check_bounds(), Some(false));
++        }
++    }
++
++    #[test]
++    fn a_chain_stops_at_a_pending_port_and_sends_its_current_cap() {
++        let mut g = Graph::default();
++        for _ in 0..=256 {
++            g.port();
++        }
++        for i in 1..=256 {
++            g.before.push(i, i - 1);
++        }
++        // A truncated join is a singleton, regardless of its storage.
++        g.before.push(128, 255);
++        g.before.truncate(128, 1);
++        g.require(256, Bound::scalar(Base::Rat));
++        g.require(63, Bound::scalar(Base::Bool));
++        g.path_bounds::<false>();
++        for i in 0..=256 {
++            let expected = if i <= 63 {
++                Bound::NEVER
++            } else {
++                Bound::scalar(Base::Rat)
++            };
++            assert_eq!(g.ports[i].upper, Some(expected));
++        }
++    }
++
