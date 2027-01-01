@@ -400,6 +400,25 @@ def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
         raise ValueError((ref, actual))
 
 
+def check_js_math_arrows(root, tool):
+    # In TeX each relation combines several glyphs. Check the following
+    # letter at both sizes and preserve a single searchable arrow.
+    tex = HEAD_LIST_TEX.split("上の結果")[0]
+    yu = HEAD_LIST_YU.split("上の結果")[0]
+    arrows = [("mapsto", "mapsto"), ("longmapsto", "arrow.r.bar.long"),
+              ("hookrightarrow", "arrow.r.hook"), ("hookleftarrow", "arrow.l.hook")]
+    for command, symbol in arrows:
+        tex += rf"写像 $X\{command} Y$ と添字 $Z_{{X\{command} Y}}$。" + "\n\n"
+        yu += f"写像 $ X {symbol} Y $ と添字 $ Z_(X {symbol} Y) $。\n\n"
+    tex += r"条件 $P\text{和Borelあいうえお，}Q$。" + "\n\\end{document}\n"
+    yu += '条件 $ P "和Borelあいうえお，" Q $。\n'
+    compare_math_anchors(root, tool, yu, tex, ["Y"] * 8 + ["Q"], .05)
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf")
+    signs = "".join(c.get("c") for c in ET.fromstring(xml).iter("char") if c.get("c") in "↦⟼↪↩")
+    if signs != "↦↦⟼⟼↪↪↩↩":
+        raise ValueError(signs)
+
+
 def check_inline_atom_spacing(root, tool):
     # Check the line and position of the script in each example.
     # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
@@ -4841,6 +4860,8 @@ def main():
         check_article_fonts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_title_and_optics(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_math_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_flush(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

@@ -385,6 +385,17 @@ impl Texts {
                 } else if scale != 1000 && slot < 2 && text.chars().all(japanese) {
                     entry.push(' ');
                     entry.push_str(&scale.to_string());
+                    // In a pTeX text box the JFM gives the terminal mark
+                    // half a zw, with no following inter-character glue.
+                    // Reuse its full-size glyph and change only the advance.
+                    if tex_metrics && slot == 0 && text.strip_suffix(JFM_STOPS) == Some("") {
+                        entries.push(format!(
+                            "js-stop:{key}<{} 500 {} {} {scale}",
+                            result.runs.len(),
+                            run.up,
+                            run.down
+                        ));
+                    }
                 }
                 entries.push(entry);
                 result.runs.push((slot, text.clone(), run));
@@ -568,6 +579,8 @@ fn mixed_text(text: &str) -> bool {
     text.chars().any(japanese) && text.bytes().any(|c| c.is_ascii_alphanumeric() || c == b' ')
 }
 
+const JFM_STOPS: [char; 4] = ['、', '，', '。', '．'];
+
 // Split simple Japanese/Roman math text once per distinct literal. The
 // regular pool supplies the glyphs for each part, including optical Roman
 // sizes. Each descriptor records the inter-script gap and the face key.
@@ -579,8 +592,10 @@ fn mixed_literals(strings: &mut BTreeSet<String>, latin: &mut BTreeSet<String>) 
             entries.push(format!("js:{text}<kanji"));
             continue;
         }
-        if !mixed_text(text)
-            || !text.chars().all(|c| {
+        let body = text.strip_suffix(JFM_STOPS).unwrap_or(text);
+        let stop = &text[body.len()..];
+        if (stop.is_empty() && !mixed_text(text))
+            || !body.chars().all(|c| {
                 c.is_ascii_alphanumeric()
                     || matches!(c, ' ' | '-')
                     || japanese(c) && c.is_alphabetic()
@@ -589,7 +604,7 @@ fn mixed_literals(strings: &mut BTreeSet<String>, latin: &mut BTreeSet<String>) 
             continue;
         }
         let mut runs = Vec::new();
-        let mut rest = text.as_str();
+        let mut rest = body;
         let mut previous_blank = true;
         while let Some(first) = rest.chars().next() {
             let east = japanese(first);
@@ -609,6 +624,11 @@ fn mixed_literals(strings: &mut BTreeSet<String>, latin: &mut BTreeSet<String>) 
             }
             previous_blank = run.ends_with(' ');
             rest = tail;
+        }
+        if !stop.is_empty() {
+            // The mark does not trigger xkanjiskip on either side.
+            runs.push(format!("0:js-stop:{stop}"));
+            parts.insert(stop.to_owned());
         }
         entries.push(format!("js:{text}<{}", runs.join("\t")));
     }
@@ -1120,6 +1140,45 @@ mod tests {
             ]
         );
         assert!(strings.contains("Borel") && strings.contains("は") && strings.contains(" A"));
+    }
+
+    #[test]
+    fn japanese_terminal_marks_end_inter_script_spacing() {
+        for stop in super::JFM_STOPS {
+            let mut strings = [format!("和ABCあ{stop}"), format!("あ{stop}い")].into();
+            let mut latin = Default::default();
+            let runs = super::mixed_literals(&mut strings, &mut latin);
+            assert_eq!(
+                runs,
+                [format!(
+                    "js:和ABCあ{stop}<0:0:和\t250:rm:ABC\t250:0:あ\t0:js-stop:{stop}"
+                )]
+            );
+            assert!(strings.contains(&stop.to_string()) && latin.contains("ABC"));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS with a Japanese text face"]
+    fn terminal_punctuation_keeps_the_full_glyph_at_half_zw() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let face = std::fs::read(dir.join("HaranoAjiMincho-Regular.otf")).unwrap();
+        let mut args = vec!["--flow".to_owned()];
+        let texts = super::Texts::measure(
+            [("0".to_owned(), 0, face.as_slice())].into_iter(),
+            &mut args,
+            ["和語，".to_owned()].into(),
+            925,
+            true,
+        );
+        let comma = texts
+            .runs
+            .iter()
+            .position(|(_, text, _)| text == "，")
+            .unwrap();
+        assert!(args[2].contains(&format!("0:，<{comma} 1000 ")));
+        assert!(args[2].contains(&format!("js-stop:，<{comma} 500 ")));
+        assert!(args[2].contains("js:和語，<0:0:和語\t0:js-stop:，"));
     }
 
     #[test]

@@ -1299,7 +1299,7 @@ my joined_relation(f: metrics, level: int, a: str, b: str) =
 // additional space. Center a single searchable outline on that width.
 my cm_arrow(f: metrics, level, s: str) =
     my b = symbol_piece f level s
-    if not (is_ams f.alphabet): b
+    if not (tex_math_spacing f.alphabet (f.article_pitch > 0)): b
     else:
         my size = em_at f level
         my pt = level_points f: maximum 0: level-1
