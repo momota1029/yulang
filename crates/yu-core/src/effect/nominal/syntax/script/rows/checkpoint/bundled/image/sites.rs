@@ -17,7 +17,20 @@ impl Site {
             range: node.text_range(),
             kind: node.kind() as u16,
         };
-        (site.read(key)? == *node).then_some(site)
+        // A nonempty range overlaps exactly one child of every
+        // strict ancestor. The decoder can only stop too soon at an
+        // ancestor of the same range and kind. Empty sites can also
+        // coincide with siblings, so keep the actual lookup for them.
+        if site.range.is_empty() {
+            return (site.read(key)? == *node).then_some(site);
+        }
+        let unique = !node
+            .ancestors()
+            .skip(1)
+            .take_while(|n| n.text_range() == site.range)
+            .any(|n| n.kind() == node.kind());
+        debug_assert_eq!(unique, site.read(key).as_ref() == Some(node));
+        unique.then_some(site)
     }
 
     pub(super) fn read(&self, key: &Context) -> Option<Node> {
