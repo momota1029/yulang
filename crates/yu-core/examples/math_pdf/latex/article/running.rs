@@ -56,6 +56,9 @@ pub(super) fn headers(
         .iter()
         .any(|k| fields.contains_key(k))
     {
+        if fields.get("folio") == Some(&"none") {
+            out.push_str("\\pagestyle{empty}\n");
+        }
         return Some(());
     }
     let size = |name: &str, default: f64, max: f64| {

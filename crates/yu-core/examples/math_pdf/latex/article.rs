@@ -573,6 +573,7 @@ pub(super) struct ArticlePage {
     pub(super) english: bool,
     pub(super) emergency: Option<f64>,
     pub(super) article_font: Option<bool>,
+    pub(super) ptex_article: bool,
     pub(super) microtype: yu_core::typeset::pdf::mixed::book::Microtype,
     xe: Option<u8>,
     parskip: Option<f32>,
@@ -919,6 +920,13 @@ impl ArticlePage {
                 writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
             }
         }
+        let ptex_article = article
+            && class == Class::Article
+            && fields.contains_key("xe")
+            && fields.get("article_japanese") == Some(&"ptex");
+        if ptex_article {
+            options.push_str(",dvipdfmx");
+        }
         running::write(&mut geometry, &fields, leading)?;
         let native = native::Native::read(&fields, class, pw, ph);
         let mag = native.as_ref().map_or(1., |js| js.mag);
@@ -941,6 +949,7 @@ impl ArticlePage {
             document_equations: fields.get("equations") == Some(&"document"),
             english: fields.get("english") == Some(&"true"),
             emergency: length("emergency"),
+            ptex_article,
             article_font: match fields.get("article_font").copied() {
                 Some("cm") => Some(false),
                 Some("lmodern") => Some(true),
@@ -1032,6 +1041,31 @@ mod tests {
             assert!(tex.contains(r"\usepackage{caption}"), "{tex}");
             assert!(!tex.contains(r"\captionsetup{font=small"), "{tex}");
         }
+    }
+
+    #[test]
+    fn standard_article_keeps_explicit_ptex_even_with_only_latin_text() {
+        let page = BOOK.replace("class=book", "class=article xe=10 article_font=cm");
+        let source = |page: &str, text: &str| {
+            export(&format!("{page}paragraph 1 \n\n|\ntext 0 \n\n|{text}\n")).unwrap()
+        };
+        let old = source(&page, "日本語");
+        assert!(old.starts_with("% !TeX program = xelatex\n"), "{old}");
+        let page = page.replace("article_font=cm", "article_font=cm article_japanese=ptex");
+        for text in ["日本語", "Café"] {
+            let tex = source(&page, text);
+            assert!(tex.starts_with("% !TeX program = uplatex\n"), "{tex}");
+            assert!(tex.contains(",dvipdfmx]{article}"), "{tex}");
+            assert!(tex.contains("\\usepackage[hidelinks]{hyperref}\n\\usepackage{pxjahyper}"));
+            assert!(
+                !tex.contains("xeCJK") && !tex.contains("fontspec") && !tex.contains("lmodern")
+            );
+        }
+        let latin = source(
+            &page.replace("article_font=cm", "article_font=lmodern"),
+            "日本語",
+        );
+        assert!(latin.contains(r"\usepackage{lmodern}"));
     }
 
     #[test]

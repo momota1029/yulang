@@ -385,6 +385,7 @@ pub struct BlockStyle {
     pub(super) xe: bool,
     lua: bool,
     js_text: bool,
+    ptex_article: bool,
     emergency_stretch: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
@@ -2275,6 +2276,7 @@ impl PageStyle {
         use Role::*;
         p.composition.lua = self.lua;
         p.composition.js_text = self.xe == 0 && !self.bx_xe && self.article_font.is_none();
+        p.composition.ptex_article = self.ptex_article;
         let role = p.composition.role;
         let body = matches!(
             role,

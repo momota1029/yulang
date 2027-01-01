@@ -749,10 +749,12 @@ pub(in super::super) fn layout(
     let ptex_slide = p.slide_format.is_some_and(|s| s.ptex);
     let ptex_cell = ptex_slide && p.slide_cell.as_ref().is_some_and(|c| c.natural());
     let format_skip = p.article_japanese.is_some() || ptex_slide;
+    // The format fixes \xkanjiskip at the initial 10pt size. Standard
+    // article retains this glue, even for 11pt and 12pt. Its other em
+    // lengths (such as author columns) still follow the actual size.
+    let format_quad = 9.6222 * pt;
     let quad = if format_skip {
-        // The format fixes \xkanjiskip at the initial 10pt size,
-        // before amsart or Beamer selects the actual type size.
-        9.6222 * pt
+        format_quad
     } else {
         f64::from(p.composition.quad / scale)
     };
@@ -1269,11 +1271,11 @@ pub(in super::super) fn layout(
                 )
             {
                 boundary
-            } else if format_skip {
+            } else if format_skip || p.composition.ptex_article {
                 match (left, right) {
                     (Ja | Half | Dash, Latin | Object) | (Latin | Object, Ja | Half | Dash) => {
                         SpaceBox {
-                            width: quad * 0.25,
+                            width: format_quad * 0.25,
                             stretch: pt,
                             shrink: pt,
                         }

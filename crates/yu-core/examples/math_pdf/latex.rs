@@ -2643,14 +2643,15 @@ impl Paper {
         let js = self.page.as_ref().is_some_and(ArticlePage::jsclasses);
         let xe = self.page.as_ref().is_some_and(ArticlePage::xearticle);
         let ptex = self.structure.ams.as_ref().and_then(|a| a.japanese);
-        let fonts = if let Some(ams) = self
+        let ptex_article = self.page.as_ref().is_some_and(|p| p.ptex_article);
+        let mut fonts = if let Some(ams) = self
             .structure
             .ams
             .as_ref()
             .filter(|_| ptex.is_some() || !ja)
         {
             ams.pdftex_fonts(text(), self.index.t1_literal)
-        } else if ja {
+        } else if ja && !ptex_article {
             let mut face = format!(
                 r"\setCJKmainfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiMincho-Regular.otf}}"
             );
@@ -2668,20 +2669,7 @@ impl Paper {
                     write!(face,"\n\\setCJKsansfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiGothic-Medium.otf}}").unwrap();
                 }
             }
-            let names =
-                if self.structure.ams.is_some() || self.page.as_ref().is_some_and(|p| p.english) {
-                    ""
-                } else {
-                    r"
-\providecommand{\abstractname}{}
-\renewcommand{\abstractname}{概要}
-\renewcommand{\contentsname}{目次}
-\renewcommand{\figurename}{図}
-\renewcommand{\tablename}{表}
-\providecommand{\refname}{}
-\renewcommand{\refname}{参考文献}"
-                };
-            format!("\\usepackage{{xeCJK}}\n{face}{names}")
+            format!("\\usepackage{{xeCJK}}\n{face}")
         } else if xe {
             r"\usepackage{fontspec}".to_owned()
         } else if let Some(lmodern) = self.page.as_ref().and_then(|p| p.article_font) {
@@ -2696,8 +2684,22 @@ impl Paper {
 \usepackage{lmodern}"
                 .to_owned()
         };
+        if ja && self.structure.ams.is_none() && self.page.as_ref().is_none_or(|p| !p.english) {
+            fonts.push_str(
+                r"
+\providecommand{\abstractname}{}
+\renewcommand{\abstractname}{概要}
+\renewcommand{\contentsname}{目次}
+\renewcommand{\figurename}{図}
+\renewcommand{\tablename}{表}
+\providecommand{\refname}{}
+\renewcommand{\refname}{参考文献}",
+            );
+        }
         let engine = if let Some(mode) = ptex {
             mode.engine()
+        } else if ptex_article {
+            "uplatex"
         } else if ja || xe {
             "xelatex"
         } else {
@@ -2725,8 +2727,13 @@ impl Paper {
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
 {optics}{page_fonts}\usepackage[hidelinks]{{hyperref}}
-{counters}\emergencystretch={emergency}
+{bookmarks}{counters}\emergencystretch={emergency}
 ",
+                bookmarks = if ptex_article {
+                    "\\usepackage{pxjahyper}\n"
+                } else {
+                    ""
+                },
                 stock = self.page.as_ref().map_or("a4paper,", |p| p.stock),
                 optics = self
                     .page
