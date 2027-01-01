@@ -252,6 +252,13 @@ impl Formula<'_, '_> {
             self.emit(" ||");
             return Ok(());
         }
+        // In \left(x\right)^2 the whole pair is the script nucleus.
+        // This matters even for a single letter. A plain (x)^2 keeps
+        // the script on the closing character.
+        let scripted_pair = prefix == Some("right")
+            && open == "("
+            && self.s[..self.at].ends_with(')')
+            && self.rest().trim_start().starts_with(['_', '^']);
         // Intervals may use a closing bracket different from the opener.
         if matches!(close, ")" | "]") {
             self.emit(if self.s[..self.at].ends_with(']') {
@@ -267,7 +274,7 @@ impl Formula<'_, '_> {
         // that need a wrapper for commas or nested bars stay short too.
         if fixed || prefix.is_none() && left == "lr(|| " {
             self.fix_pair(start, first_use, left);
-        } else if parts.middle && !left.starts_with("lr(") {
+        } else if scripted_pair || parts.middle && !left.starts_with("lr(") {
             self.wrap_pair(start, first_use, left, "lr");
         }
         Ok(())

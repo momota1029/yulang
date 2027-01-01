@@ -13,6 +13,16 @@ fn output(src: &str) -> String {
 }
 
 #[test]
+fn control_space_is_not_a_quoted_text_atom() {
+    let ml = output(r#"say ('$a space b " " c$).mathml"#);
+    assert!(
+        ml.contains("<mspace width='0.333333em' class='word'/>"),
+        "{ml}"
+    );
+    assert!(ml.contains("<mtext> </mtext>"), "{ml}");
+}
+
+#[test]
 fn evaluation_bar_is_scoped_to_lr_and_never_reinterprets_a_pair() {
     let out = output(&format!(
         "{}{DRAW}...\n$lr(frac(d,d t) f(t) |)_(t=0) + x|_0 + abs(y) + lr(|z|) + lr(||w||)$",
@@ -33,6 +43,16 @@ fn evaluation_bar_is_scoped_to_lr_and_never_reinterprets_a_pair() {
         2,
         "{out}"
     );
+}
+
+#[test]
+fn explicit_parentheses_keep_their_script_nucleus_without_a_middle_bar() {
+    let ml = output(r#"say ('$lr((x))^2 + (x)^2 + lr(a+b)^2$).mathml"#);
+    assert!(
+        ml.contains("<msup><mrow><mo fence='true' stretchy='true'>(</mo>"),
+        "{ml}"
+    );
+    assert_eq!(ml.matches("fence='true'").count(), 2, "{ml}");
 }
 
 #[test]

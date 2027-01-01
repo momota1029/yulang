@@ -1227,6 +1227,12 @@ pub(in super::super) fn layout(
                 Relation(_) => (w, 0., settings.relation),
                 Binary(_) => (w * 0.5, w, settings.binary),
                 Modulo(_) => (0., 0., 900),
+                // Only the word space stretches, not a thin skip
+                // contributed by preceding math punctuation.
+                Word { italic, .. } => {
+                    let stretch = unit * if italic { 0.153333 } else { 1. / 6. };
+                    (stretch, stretch * 2. / 3., 10000)
+                }
                 Wide(_) => (0., 0., 0),
             };
             penalty = break_cost(cost);

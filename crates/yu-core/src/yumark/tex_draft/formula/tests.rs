@@ -94,7 +94,7 @@ fn plain_tex_fences_around_large_operators_keep_their_size() {
 }
 
 #[test]
-fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
+fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
     for (tex, yu) in [
         (r"f(x)", "f(x)"),
         (r"f(\frac{1}{x})", "f fixed((frac(1,x)))"),
@@ -117,7 +117,10 @@ fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
         (r"(\boxed{x})", "fixed((boxed(x)))"),
         (r"(\cancel{x})", "fixed((cancel(x)))"),
         (r"(\int x)^2", "fixed((integral x))^2"),
-        (r"\left(\int x\right)^2", "(integral x)^2"),
+        (r"\left(\int x\right)^2", "lr((integral x))^2"),
+        (r"\left(x\right)^{1/2}", "lr((x))^(1 slash 2)"),
+        (r"f\left(x\right)_i", "f lr((x))_i"),
+        (r"(x)^2", "(x)^2"),
         (r"\int(f(x))", "integral (f(x))"),
         (r"[\sqrt{x},y)", "fixed([sqrt(x),y))"),
         (r"\|\frac12\|", "fixed(|| frac(1,2) ||)"),
@@ -280,7 +283,8 @@ fn translates_math_tokens_without_accidental_names() {
             r"\left\{x\mid\begin{array}{l}x>0,\\x\in A\end{array}\right\}",
             "lr(brace.l x mid stack(x>0,; x∈A) brace.r)",
         ),
-        ("x\\ \\mid\\\r\ny", r#"x" "mid" "y"#),
+        ("x\\ \\mid\\\r\ny", "x space mid space y"),
+        (r"a\ b\ \ c", "a space b space space c"),
     ] {
         assert_eq!(simple(tex).as_deref(), Ok(yu), "{tex}");
     }

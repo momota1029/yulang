@@ -994,6 +994,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mspace width='0.222222em'/>"
                 | "mspace width='0.277778em'/>"
                 | "mspace width='0.333333em'/>"
+                | "mspace width='0.333333em' class='word'/>"
                 | "mspace width='0.444444em'/>"
                 | "mspace width='0.666667em'/>"
                 | "mspace width='-0.166667em'/>"
@@ -1234,6 +1235,8 @@ fn formula_links_point_at_independent_forward_labels_without_copying_markup() {
 
 #[test]
 fn only_fixed_empty_math_spaces_cross_into_html() {
+    validate("<mspace width='0.333333em' class='word'/>").unwrap();
+    assert!(validate("<mspace width='0.333333em' class='other'/>").is_err());
     let content = "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi><mspace width='0.222222em'/><mspace width='0.277778em'/><mspace width='-0.166667em'/></mrow>";
     let mut cells = Formulas::default();
     let mut page = String::new();

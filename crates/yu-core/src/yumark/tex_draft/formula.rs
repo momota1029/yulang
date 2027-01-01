@@ -143,7 +143,15 @@ impl<'s> Formula<'s, '_> {
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
             || matches!(
                 text,
-                "colon" | "iff" | "implies" | "impliedby" | "comma" | "semicolon" | "bmod" | "bin"
+                "colon"
+                    | "iff"
+                    | "implies"
+                    | "impliedby"
+                    | "comma"
+                    | "semicolon"
+                    | "bmod"
+                    | "bin"
+                    | "space"
             ) && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
@@ -548,8 +556,8 @@ impl<'s> Formula<'s, '_> {
                 '!' => self.emit("negthin"),
                 '#' => self.emit("hash"),
                 '&' | '_' | '$' => self.emit(&format!(r#""{c}""#)),
-                ' ' | '\n' => self.emit("\" \""),
-                '\r' if self.consume("\n") => self.emit("\" \""),
+                ' ' | '\n' => self.emit("space"),
+                '\r' if self.consume("\n") => self.emit("space"),
                 _ => return Err(format!("unsupported control symbol: \\{c}")),
             }
             return Ok(());

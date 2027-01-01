@@ -537,6 +537,10 @@ def check_fixed_set_operators(root, tool):
         tex += (r"\noindent Here is $A=\{u\in C(X):\int u\,d x=0,\text{ }u(X)\le1\}$"
                 r" and more words after the set.\end{document}")
         compare_math_anchors(root, tool, yu, tex, ["A", "X", "x", "X"], .08)
+        # A control space after the comma must also leave all four
+        # relations of the enclosing set available for justification.
+        compare_math_anchors(root, tool, yu.replace('" "u(X)', 'space u(X)'),
+                             tex.replace(r"\text{ }u(X)", r"\ u(X)"), ["A", "X", "x", "X"], .08)
 
 
 def check_inline_set_macros(root, tool):
@@ -3500,6 +3504,31 @@ def check_parenthesized_distance(root, tool):
     check_export_rows(root, rows_tex)
 
 
+def check_word_space_and_parenthesis_scripts(root, tool):
+    # A control space keeps the classes of its neighbors. Scripts on
+    # \left(...\right) use the height of the entire inner formula.
+    yu, tex = inline_article(145)
+    yu += r"""Test $ A space B, space C space = space D $
+
+Test $ lr((x))^(1 slash 2) + (x)^2 + lr((y_i))_j $
+
+Test $ lr((B_(i,j) || X_k ||_p^2))^(1 slash 2) $
+"""
+    tex += r"""Test $A\ B,\ C\ =\ D$
+
+Test $\left(x\right)^{1/2} + (x)^2 + \left(y_i\right)_j$
+
+Test $\left(B_{i,j}\|X_k\|_p^2\right)^{1/2}$
+\end{document}
+"""
+    compare_math_anchors(root, tool, yu, tex, list("ABCDx12x2yijBijXk2p12"), .08)
+    run(root, tool, "article.yu", "-o", "export.tex")
+    out = (root / "export.tex").read_text(encoding="utf8")
+    for pattern in (r"A \ B", r"\left(x\right)^{", r"\left(y_{i}\right)_{j}"):
+        if pattern not in out:
+            raise ValueError((pattern, out))
+
+
 def check_norm_spacing(root, tool):
     # The three TeX spellings have different atom classes. Check the
     # original class as well as the positions after both print paths.
@@ -4354,6 +4383,7 @@ def main():
         check_emphasis_break(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
+        check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))

@@ -384,6 +384,13 @@ Inside a paired `lr` expression, `middle(bar)` scales with the outer delimiters.
 Use `thin` or another explicit space for padding. A pair can contain several
 separators, as in `lr((a middle(bar) b middle(bar) c))`.
 
+`lr((x))^(1 slash 2)` corresponds to `\left(x\right)^{1/2}`.
+Scripts attach to the entire parenthesized expression even when the parentheses
+fit at their natural height. In `(x)^2` the script attaches to the closing parenthesis.
+
+In math, `a space b` leaves a word space in the text font, corresponding to
+TeX's `a\ b`. The quoted space in `a " " b` is a text fragment and exports as `\text{ }`.
+
 For norms, `|| x ||` corresponds to the ordinary symbols in `\|x\|`.
 Use `fixed(|| x ||)` for the opening and closing delimiters in `\lVert x\rVert`.
 Use `lr(|| x ||)` to scale both bars with the contents, as in `\left\|x\right\|`.

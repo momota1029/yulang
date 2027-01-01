@@ -524,8 +524,8 @@ impl Output {
         Ok(())
     }
 
-    // Fixed pairs and lr groups with explicit separators need both
-    // endpoints. Leave other lr expressions to the ordinary row parser.
+    // Explicit lr((...)) binds scripts to the pair even when the
+    // delimiters have their natural height. Bare lr(x+y) just groups.
     fn explicit_pair(&mut self, n: &Node, xs: &[Item], fixed: bool) -> Check<bool> {
         let group;
         let grouped = match xs {
@@ -536,6 +536,7 @@ impl Output {
             _ => None,
         };
         if !fixed
+            && !grouped.is_some_and(|(g, body)| arguments(g) && !body.is_empty())
             && !grouped
                 .map_or(xs, |(_, part)| part)
                 .iter()
@@ -1102,6 +1103,12 @@ impl Output {
             return Ok(());
         }
         let (tag, value) = match s {
+            "space" => {
+                // A control space uses the text font's word space even
+                // in a script. Distinguish this from a six-mu kern.
+                self.push("<mspace width='0.333333em' class='word'/>");
+                return Ok(());
+            }
             "thin" | "med" | "thick" | "negthin" => {
                 self.push(match s {
                     "thin" => "<mspace width='0.166667em'/>",

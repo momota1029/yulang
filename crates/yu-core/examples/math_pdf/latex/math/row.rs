@@ -169,7 +169,12 @@ pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
             && item.has_tag_name("mn")
             && (items[i - 1].has_tag_name("mn")
                 || i >= 2 && fence(items[i - 1]) == "." && items[i - 2].has_tag_name("mn"));
-        if !out.is_empty() && !punctuation && !digits && !(argument && value.starts_with('(')) {
+        if !out.is_empty()
+            && !out.ends_with(' ')
+            && !punctuation
+            && !digits
+            && !(argument && value.starts_with('('))
+        {
             out.push(' ');
         }
         // A \left ... \right pair is Inner. At a function call this
@@ -482,6 +487,12 @@ fn fenced(items: &[Element<'_>]) -> Tex {
         return sequence(items);
     };
     if explicit_fence(*left) && explicit_fence(*right) {
+        if let [body] = middle
+            && body.has_tag_name("mrow")
+            && (l, r) == ("(", ")")
+        {
+            return Ok(format!(r"\left({}\right)", render(*body)?));
+        }
         // Only emit \middle inside its own \left...\right group.
         // Nested rows own any further separators and their scripts.
         let mut parts = Vec::new();

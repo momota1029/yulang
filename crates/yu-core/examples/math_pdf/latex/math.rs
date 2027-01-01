@@ -61,6 +61,7 @@ fn space(n: Element<'_>) -> Result<&'static str, String> {
         (Some("0.222222em"), 1, false) => Ok(r"\:"),
         (Some("0.277778em"), 1, false) => Ok(r"\;"),
         (Some("0.333333em"), 1, false) => Ok(r"\mkern6mu"),
+        (Some("0.333333em"), 2, false) if n.attribute("class") == Some("word") => Ok(r"\ "),
         (Some("0.444444em"), 1, false) => Ok(r"\allowbreak\mkern8mu"),
         (Some("0.666667em"), 1, false) => Ok(r"\allowbreak\mkern12mu"),
         (Some("-0.166667em"), 1, false) => Ok(r"\!"),

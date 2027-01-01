@@ -1577,7 +1577,9 @@ impl Scene {
                         .and_then(|s| s.parse().ok())
                         .ok_or_else(|| fail("invalid operator space"))?;
                     let kind = match kind {
-                        "pre-rel" | "pre-bin" if line.starts_with("inline ") => {
+                        "pre-rel" | "pre-bin" | "pre-word" | "pre-word-it"
+                            if line.starts_with("inline ") =>
+                        {
                             joined.push(rest.len());
                             &kind[4..]
                         }
@@ -1592,6 +1594,10 @@ impl Scene {
                         "rel" => MathBreak::Relation(space),
                         "bin" => MathBreak::Binary(space),
                         "bmod" => MathBreak::Modulo(space),
+                        "word" | "word-it" => MathBreak::Word {
+                            space,
+                            italic: kind == "word-it",
+                        },
                         _ => return Err(fail("invalid math break")),
                     };
                     let part = object(&mut words)?;

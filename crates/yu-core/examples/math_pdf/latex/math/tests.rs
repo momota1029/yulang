@@ -263,6 +263,19 @@ fn congruence_suffixes_keep_their_commands_and_grouped_arguments() {
 }
 
 #[test]
+fn control_space_round_trips_separately_from_text_and_math_kerns() {
+    let word = "<mspace width='0.333333em' class='word'/>";
+    let around = |gap: &str| formula(&format!("<mi>a</mi>{gap}<mi>b</mi>"));
+    assert_eq!(around(word).unwrap(), r"a \ b");
+    assert_eq!(around("<mtext> </mtext>").unwrap(), r"a \text{ } b");
+    assert_eq!(
+        around("<mspace width='0.333333em'/>").unwrap(),
+        r"a \mkern6mu b"
+    );
+    assert!(around(&word.replace("word", "other")).is_err());
+}
+
+#[test]
 fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
     let row =
         "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";
@@ -430,6 +443,19 @@ fn a_script_on_an_ordinary_bar_ends_that_norm_before_the_next_one() {
     assert_eq!(
         formula(outer).unwrap(),
         r"\left\|S \Vert^{2} = \Vert T\right\|"
+    );
+}
+
+#[test]
+fn explicit_parentheses_remain_scalable_around_a_short_base() {
+    let left = "<mo fence='true' stretchy='true'>(</mo>";
+    let right = "<mo fence='true' stretchy='true'>)</mo>";
+    let pair = format!("<mrow>{left}<mrow><mi>x</mi></mrow>{right}</mrow>");
+    let power = format!("<msup>{pair}<mn>2</mn></msup>");
+    assert_eq!(formula(&power).unwrap(), r"\left(x\right)^{2}");
+    assert_eq!(
+        formula(&format!("<mi>f</mi>{pair}")).unwrap(),
+        r"f \left(x\right)"
     );
 }
 
