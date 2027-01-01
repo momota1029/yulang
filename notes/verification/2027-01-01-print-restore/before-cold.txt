@@ -1,0 +1,39 @@
+8.52% miniz_oxide::deflate::core::compress_inner
+2.26% __memmove_avx_unaligned_erms
+2.01% _mi_page_malloc_zero
+1.92% mi_free
+1.67% __memcmp_avx2_movbe
+1.42% <rowan::utility_types::NodeOrToken<&rowan::green::node::GreenNodeData, &rowan::green::token::GreenTokenData> as core::fmt::Display>::fmt
+1.17% <yu_core::effect::nominal::syntax::script::Driver>::apply
+1.17% <yu_core::recursive::branch::compile::direct::Module>::emit
+1.09% core::fmt::write
+1.00% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+1.00% <yu_core::effect::nominal::syntax::script::Driver>::emit_expression
+1.00% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::split_join_bounds
+1.00% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::close
+0.92% <yu_core::effect::nominal::syntax::script::expression::Chains>::get
+0.92% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::joined_literals
+0.92% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::merge_roots
+0.92% yu_core::effect::nominal::syntax::script::bindings::local_binding
+0.84% <rowan::cursor::SyntaxNode>::next_sibling
+0.84% miniz_oxide::deflate::core::flush_block
+0.84% yu_core::recursive::branch::specialize::scalars
+0.84% yuami::invoke::{closure#16}
+0.75% <alloc::io::buffered::bufwriter::BufWriter<yu_core::effect::nominal::syntax::script::cache::print::tape::Tape> as core::io::write::Write>::write_all
+0.75% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::propagate
+0.75% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::acyclic
+0.75% mi_theap_malloc_aligned
+0.75% yu_core::effect::nominal::syntax::surface::project_tree::<false>
+0.67% <rowan::cursor::NodeData>::new
+0.67% __rustc::__rust_dealloc
+0.58% <yu_core::effect::nominal::syntax::script::Data>::scalar
+0.58% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::expand_shapes
+0.58% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::merge
+0.50% <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+0.50% <yu_core::effect::nominal::syntax::script::Driver>::binary
+0.50% <yu_core::effect::nominal::syntax::script::bindings::dependencies::walk::Walk>::next
+0.50% <yu_core::effect::nominal::syntax::script::effects::callback::Visibility>::enter
+0.50% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::align_separate
+0.50% <yu_core::recursive::branch::Program>::group_selections::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+0.50% <yu_core::recursive::branch::image::Image>::save_print::<&mut dyn core::io::write::Write>
+0.50% yu_core::effect::nominal::syntax::plain_identifier

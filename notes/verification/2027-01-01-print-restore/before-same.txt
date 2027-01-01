@@ -1,0 +1,81 @@
+9.88% miniz_oxide::inflate::core::decompress_fast
+6.79% <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::Instruction> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+4.94% yuami::invoke::{closure#16}
+3.70% <yu_core::recursive::branch::Program>::group_selections::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+3.09% __memmove_avx_unaligned_erms
+3.09% <yu_core::recursive::branch::specialize::Check>::scan::<true, <yu_core::recursive::branch::image::Image>::scalar_initializers::{closure#0}>
+2.47% <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<yu_core::recursive::branch::vm::Step> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+2.47% <yu_core::recursive::branch::Program>::from_print_image
+2.47% <yu_core::recursive::branch::Program>::validate_steps::<<yu_core::recursive::branch::Program>::solved_types::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#3}
+2.47% <yu_core::recursive::branch::image::Image>::link
+2.47% mi_free
+1.85% <yu_core::recursive::branch::Instruction as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+1.85% <yu_core::recursive::branch::Program>::prepare_sums::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+1.85% <yu_core::recursive::branch::vm::Step as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+1.85% <yu_core::recursive::branch::vm::lists::List as core::ops::drop::Drop>::drop
+1.85% core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+1.85% ttf_parser::tables::cff::cff1::_parse_char_string
+1.23% <read_fonts::FontRef>::table_data
+1.23% <yu_core::recursive::branch::Op>::borrowed
+1.23% <yu_core::recursive::branch::vm::Machine>::direct::{closure#0}
+1.23% <yu_core::recursive::branch::vm::handlers::Code>::parameters
+1.23% <yu_core::recursive::branch::vm::lists::Instruction>::read_into
+1.23% <yu_core::recursive::branch::vm::lists::Instruction>::write_range
+1.23% mi_theap_malloc_zero_aligned_at_generic
+1.23% miniz_oxide::inflate::core::apply_match
+1.23% sha2::sha256::x86::digest_blocks
+0.62% strcmp
+0.62% <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<alloc::vec::Vec<yu_core::recursive::branch::recognizer::Item>> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::
+0.62% <alloc::vec::Vec<i32> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<i32, core::iter::adapters::chain::Chain<core::iter::adapters::chain::Chain<core::array::iter::IntoIter<i32, 6>, core::iter::adapters::copied::Copied<core::
+0.62% <alloc::vec::Vec<yu_core::effect::nominal::syntax::script::Event> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<yu_core::effect::nominal::syntax::script::Event, core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter
+0.62% <char as unicode_script::UnicodeScript>::script
+0.62% <krilla::content::ContentBuilder>::fill_stroke_glyph_span::<krilla::text::glyph::KrillaGlyph>
+0.62% <krilla::text::FontContainer>::add_glyph
+0.62% <krilla::text::cid::CIDFont as krilla::text::PdfFont>::font
+0.62% <miniz_oxide::deflate::core::HuffmanOxide>::optimize_table
+0.62% <num_bigint::big_digit::BigDigits>::normalize
+0.62% <postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+0.62% <rustybuzz::hb::set_digest::hb_set_digest_combiner_t<rustybuzz::hb::set_digest::hb_set_digest_bits_pattern_t<4>, rustybuzz::hb::set_digest::hb_set_digest_combiner_t<rustybuzz::hb::set_digest::hb_set_digest_bits_pattern_t<0>, rustybuzz
+0.62% <subsetter::cff::number::Number>::parse_number
+0.62% <tiny_skia_path::path_builder::PathBuilder>::line_to
+0.62% <ttf_parser::tables::cmap::Subtables>::get
+0.62% <unicode_segmentation::grapheme::Graphemes as core::iter::traits::iterator::Iterator>::next
+0.62% <yu_core::recursive::branch::specialize::Check>::merge
+0.62% <yu_core::recursive::branch::vm::Slot>::copy_scalar
+0.62% <yu_core::recursive::branch::vm::Slot>::copy_scalar
+0.62% <yu_core::recursive::branch::vm::choices::Choices>::destination
+0.62% <yu_core::recursive::branch::vm::choices::Choices>::jump
+0.62% <yu_core::recursive::branch::vm::handlers::closure::Kind as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+0.62% <yu_core::recursive::branch::vm::lists::Instruction as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+0.62% <yu_core::recursive::branch::vm::lists::Instruction>::execute
+0.62% <yu_core::recursive::branch::vm::lists::List>::append
+0.62% <yu_core::recursive::branch::vm::lists::List>::len
+0.62% <yu_core::recursive::branch::vm::lists::List>::one
+0.62% <yu_core::recursive::branch::vm::lists::Node>::chunk
+0.62% <yu_core::recursive::branch::vm::lists::walk::Cursor>::at
+0.62% <yu_core::recursive::branch::vm::select::Assignment>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std:
+0.62% <yu_core::recursive::branch::vm::select::Selection>::execute
+0.62% __rustc::__rust_alloc
+0.62% __rustc::__rust_dealloc
+0.62% _mi_page_malloc_zero
+0.62% ceil
+0.62% core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::Script>
+0.62% core::ptr::drop_glue::<yu_core::recursive::branch::image::Executable>
+0.62% core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+0.62% core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+0.62% mi_good_size
+0.62% mi_option_get
+0.62% mi_page_free_list_extend
+0.62% mi_page_fresh_alloc
+0.62% mi_theap_collect_ex
+0.62% miniz_oxide::inflate::core::init_tree
+0.62% yu_core::recursive::branch::vm::copy_integer
+0.62% yu_core::recursive::branch::vm::handlers::put
+0.62% yu_core::recursive::branch::vm::primitive::fields::partition
+0.62% yu_core::recursive::branch::vm::select::literal
+0.62% yu_core::recursive::branch::vm::text::append
+0.62% yu_core::typeset::pdf::mixed::japanese::horizontal::layout::<yu_core::typeset::pdf::mixed::runs::reflow::{closure#25}>
+0.62% yu_core::typeset::pdf::mixed::latin::letter
+0.62% yu_core::typeset::pdf::mixed::runs::reflow
+0.62% yu_core::typeset::pdf::mixed::runs::reflow::{closure#14}
+0.62% yuami::pdf::measure::table::{closure#6}

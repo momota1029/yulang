@@ -1,0 +1,2 @@
+inventory {"eval": 97503, "handler": 7062, "jump": 16625, "list": 14513, "other": 3244, "primitive": 8028, "range": 8451, "set": 6092, "unless": 21880} steps 183398 events 128430 bytes 32 32 24
+inventory {"binary": (39325, 157300), "bit": (7185, 14370), "num": (14301, 28602), "other": (5047, 27611), "read": (27572, 55144), "select": (29782, 178692), "text": (5219, 10438)} bodies 128431, public 1 bytes 40 32

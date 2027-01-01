@@ -1,0 +1,6 @@
+standard print article 0 951563 bytes
+standard print article 1 957551 bytes
+standard print article 2 981344 bytes
+standard print ams 0 958193 bytes
+standard print ams 1 962383 bytes
+standard print ams 2 993635 bytes

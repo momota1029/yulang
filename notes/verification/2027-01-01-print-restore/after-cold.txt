@@ -1,0 +1,41 @@
+6.62% miniz_oxide::deflate::core::compress_inner
+2.75% __memmove_avx_unaligned_erms
+2.75% _mi_page_malloc_zero
+1.98% <yu_core::effect::nominal::syntax::script::Driver>::apply
+1.55% <rowan::utility_types::NodeOrToken<&rowan::green::node::GreenNodeData, &rowan::green::token::GreenTokenData> as core::fmt::Display>::fmt
+1.55% mi_free
+1.37% <yu_core::effect::nominal::syntax::script::Driver>::emit_expression
+1.29% __memcmp_avx2_movbe
+1.12% <rowan::cursor::SyntaxNode>::next_sibling
+1.03% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+0.95% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::split_join_bounds
+0.95% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::close
+0.95% core::fmt::write
+0.86% mi_theap_malloc_aligned
+0.86% miniz_oxide::deflate::core::flush_block
+0.86% yu_core::recursive::branch::specialize::scalars
+0.77% <rowan::cursor::SyntaxNode>::first_child
+0.77% <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+0.77% <yu_core::effect::nominal::syntax::script::bindings::dependencies::walk::Walk>::next
+0.77% <yu_core::effect::nominal::syntax::script::rows::shape::Classes<&(yu_core::effect::nominal::syntax::script::rows::Head, usize)>>::merge
+0.77% yu_core::effect::nominal::syntax::surface::project_tree::<false>
+0.77% yuami::invoke::{closure#16}
+0.69% <yu_core::effect::nominal::syntax::script::Data>::recover_representation::<<yu_core::effect::nominal::syntax::script::Driver>::apply_scoped_representation::{closure#0}>
+0.69% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::list_join_centers
+0.69% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::propagate
+0.69% <yu_core::effect::nominal::syntax::script::rows::graph::width::Width>::finish
+0.69% rowan::cursor::free
+0.69% yu_core::effect::nominal::syntax::script::bindings::local_binding
+0.60% <alloc::io::buffered::bufwriter::BufWriter<yu_core::effect::nominal::syntax::script::cache::print::tape::Tape> as core::io::write::Write>::write_all
+0.60% <yu_core::effect::nominal::syntax::modules::At>::lookup
+0.60% <yu_core::effect::nominal::syntax::script::Data>::scalar
+0.60% <yu_core::effect::nominal::syntax::script::expression::Chains>::get
+0.60% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::expand_shapes
+0.60% <yu_core::effect::nominal::syntax::script::rows::graph::Graph>::joined_literals
+0.60% <yu_core::effect::nominal::syntax::script::rows::shape::Classes>::merge_roots
+0.60% <yu_core::recursive::branch::compile::direct::Module>::emit
+0.52% <yu_core::effect::nominal::syntax::script::text::Modules>::types_at
+0.52% <yu_core::recursive::branch::Program>::group_selections::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+0.52% yu_core::effect::nominal::syntax::identifier_text
+0.52% yu_core::effect::nominal::syntax::plain_identifier
+0.52% yu_core::recursive::branch::compile::solve
