@@ -192,6 +192,7 @@ impl Compiler<'_> {
                 pc,
                 keep: false,
                 transfer: None,
+                shallow: None,
             });
             self.emit(Instr::Tag(dst, source.tag, source.payload.then_some(value)));
             if let Some(via) = via {

@@ -222,6 +222,9 @@ fn amsmath_arrows_and_argument_punctuation_keep_their_math_roles() {
     let ml = output(r#"say ('$frac(a comma b,c) ","$).mathml"#);
     assert!(ml.contains("<mi>a</mi><mo>,</mo><mi>b</mi>"), "{ml}");
     assert!(ml.contains("<mtext>,</mtext>"), "{ml}");
+    let ml = output(r#"say ('$a semicolon b ";"$).mathml"#);
+    assert!(ml.contains("<mi>a</mi><mo>;</mo><mi>b</mi>"), "{ml}");
+    assert!(ml.contains("<mtext>;</mtext>"), "{ml}");
 }
 
 #[test]

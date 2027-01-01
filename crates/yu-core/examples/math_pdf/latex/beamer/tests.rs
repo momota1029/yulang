@@ -77,6 +77,56 @@ fn beamer_uses_live_author_year_fields_and_description_labels() {
     assert!(!tex.contains(r"\setbeamertemplate{bibliography item}[text]"));
     let round = export(&input.replace("author-year-square", "author-year")).unwrap();
     assert!(!round.contains(r"\bibpunct"));
+    // The output of a byline starts with '[' although its source
+    // span is a reference. It must not become an optional list label.
+    let byline = input.replace(
+        "list-label 0 explicit\n\n|[Title]\n",
+        "list-label 0 \n\n|\nref 0 tex-bib\nbib-book\n|byline\n",
+    );
+    let tex = export(&byline).unwrap();
+    assert!(
+        tex.contains(r"\item {}[\citeauthor{book}]Details."),
+        "{tex}"
+    );
+}
+
+#[test]
+fn beamer_columns_do_not_share_display_paragraph_state() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "column-group 0 T\n0\n|text\ncolumn-ratio 0 \n\n|32768\n",
+        "paragraph 0 \n\n|\ndisplay 1 \n\n|<mi>x</mi>\n",
+        "column-ratio 0 \n\n|32768\nparagraph 0 \n\n|\ntext 0 \n\n|Heading\n",
+        "skip 5978 skip\nmedskip\n|\nparagraph 0 \n\n|\ntext 0 \n\n|Body\n",
+        "columns-end 0 \n\n|\nparagraph 0 \n\n|\ntext 0 \n\n|Outside\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    let lines = tex.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert!(lines.contains("Heading\n\\medskip\n\nBody"), "{tex}");
+    assert!(lines.contains("\\end{columns}\nOutside"), "{tex}");
+    for (key, command) in [("m", r"\centering"), ("e", r"\raggedleft")] {
+        let aligned = input.replace(
+            "paragraph 0 \n\n|\ntext 0 \n\n|Heading",
+            &format!("justification 0 \n\n|{key}\nparagraph 0 \n\n|\ntext 0 \n\n|Heading"),
+        );
+        let tex = export(&aligned).unwrap();
+        let lines = tex.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        assert!(
+            lines.contains(&format!("{command}\nHeading\n\\medskip\n\nBody")),
+            "{tex}"
+        );
+    }
+    let explicit = export(&input.replace(
+        "columns-end 0 \n\n|\n",
+        "columns-end 0 \n\n|\nnew-par 0 \n\n|\n",
+    ))
+    .unwrap();
+    let lines = explicit
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(lines.contains("\\end{columns}\n\nOutside"), "{explicit}");
 }
 
 #[test]
@@ -135,6 +185,32 @@ fn slide_figures_use_the_measured_row_and_validate_the_filename() {
     );
     assert!(placed(&source.replace("chart.png", "../chart.png"), &tags).is_err());
     assert!(placed(&source.replace("chart.png", "bad{file}.png"), &tags).is_err());
+}
+
+#[test]
+fn measured_rows_consume_hard_breaks_only_in_the_gap_between_lines() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|春夏\nline-break 1 \n\n|\ntext 1 \n\n|秋冬\nslide-end 1 \n\n|\n"
+    );
+    let lines = [at(23.5, 88.2, 0, 6), at(23.5, 102.8, 7, 13)];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    assert!(tex.contains(r"\yuAt{23.500}{88.200}"), "{tex}");
+    assert!(tex.contains(r"\yuAt{23.500}{102.800}"));
+    for text in ["春夏", "秋冬"] {
+        assert_eq!(tex.matches(text).count(), 1);
+    }
+    let spaced = input.replace("line-break 1 \n\n|", "line-break 1 \n\n|2 pt");
+    let safe = placed(&spaced, &[(FLOW, &lines)]).unwrap();
+    assert!(!safe.contains(r"\yuAt{23.500}"));
+    assert!(safe.contains(r"\\[2pt]"), "{safe}");
+    for bad in [
+        vec![at(23.5, 88.2, 0, 13)],
+        vec![at(23.5, 88.2, 0, 6), at(23.5, 102.8, 6, 13)],
+    ] {
+        let safe = placed(&input, &[(FLOW, &bad)]).unwrap();
+        assert!(!safe.contains(r"\yuAt{23.500}"));
+        assert!(safe.contains(r"\newline"), "{safe}");
+    }
 }
 
 #[test]

@@ -136,6 +136,8 @@ fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) ->
     builder.finish(end, owner, action, grant)
 }
 
+mod shallow;
+pub(super) use shallow::{Reply, Shallow};
 mod choice;
 pub(super) use choice::{branch, branch_grant};
 

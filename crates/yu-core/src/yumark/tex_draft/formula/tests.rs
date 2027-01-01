@@ -253,7 +253,18 @@ fn translates_math_tokens_without_accidental_names() {
         (r"\begin{array}{c}a\\b\end{array}", r#"array("c"; a; b)"#),
         (
             r"\begin{array}{cc}a&b;\\c&d\end{array}",
-            r#"array("cc"; a & b";"; c & d)"#,
+            r#"array("cc"; a & b semicolon; c & d)"#,
+        ),
+        (r"\substack{a;b\\c}", "substack(a semicolon b; c)"),
+        (r"\substack{a;b}", "substack(a semicolon b)"),
+        (r"\begin{array}{l}x;y\end{array}", "stack(x semicolon y)"),
+        (
+            r"\begin{gathered}x;y\\z\end{gathered}",
+            "gathered(x semicolon y; z)",
+        ),
+        (
+            r"\begin{bmatrix}a;b&c\\d&e\end{bmatrix}",
+            "bmat(a semicolon b,c; d,e)",
         ),
         (
             r"\begin{array}{@{}lcc@{}}a&b&c\\[-1mm]u&\multicolumn{2}{c}{v+w}\\[-0.2em]t&1&2\end{array}",
@@ -346,13 +357,11 @@ fn unsupported_formulas_fail_as_a_unit() {
         r"\begin{array}{c||c}a&b\end{array}",
         r"\begin{array}{cc}a&\multicolumn{2}{c}{x}\end{array}",
         r"\begin{array}{@{abc}cc}a&b\end{array}",
-        r"\begin{array}{l}x;y\end{array}",
         r"\begin{array}{l}x&y\end{array}",
         r"\begin{array}{l}x\\[1ex]y\end{array}",
         r"\begin{array}{l}x\\\end{array}",
         r"\substack{a\\}",
         r"\substack{a\\[2pt]b}",
-        r"\substack{a;b}",
         r"\begin{subarray}{r}a\\b\end{subarray}",
         "x#1",
         "a\n$b$",
@@ -641,6 +650,7 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
             "w=aligned(x & =a; & =b)",
         ),
         (r"\begin{rcases}a\\ b\end{rcases}", "rcases(a; b)"),
+        (r"\begin{pmatrix}a;\end{pmatrix}", "mat(a semicolon)"),
         (
             r"\begin{bmatrix}x,y&-1\\z&\frac12\\\end{bmatrix}",
             "bmat(x comma y,-1; z,frac(1,2))",
@@ -674,7 +684,6 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
         r"\left.\begin{aligned}x &=a\\ y\end{aligned}\right\}",
         r"\left.\begin{array}{l}x\\y\end{array}\right)",
         r"\left.\begin{array}{l}x&y\end{array}\right\}",
-        r"\begin{pmatrix}a;\end{pmatrix}",
     ] {
         assert!(simple(tex).is_err(), "{tex}");
     }

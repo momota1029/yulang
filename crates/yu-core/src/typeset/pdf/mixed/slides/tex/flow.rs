@@ -1047,10 +1047,13 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         // the parent cursor and must move all columns by the same amount.
         let flow = setting(&ps[first]);
         let before = i64::from(flow.before);
-        // Beamer opens each minipage with \leavevmode. A list closes
-        // that empty paragraph, so the first item keeps its topsep.
-        // For 't' the empty line is also the reference baseline.
-        let starts_list = flow.spacing.depth > 0 && ps[first].slide_format.unwrap().hang > 0.;
+        // Beamer opens the minipage with \leavevmode. Both a list and
+        // the default block's \par\vskip\medskipamount end that empty
+        // paragraph. Keep their vertical glue and use the empty line as
+        // the reference baseline for 't'. Painted boxes own their inset.
+        let starts_in_vertical_mode = (flow.spacing.depth > 0
+            && ps[first].slide_format.unwrap().hang > 0.)
+            || (flow.side == 'h' && flow.color_box.is_none());
         let balanced =
             group.align == 'T' && ps[first].callouts.iter().any(|layer| layer.balanced_start);
         // The initial negative ex in a top-aligned minipage is cancelled
@@ -1066,7 +1069,7 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         };
         cell.append(ps, &rows[at..next], &mut []);
         let ascent = rows[at].up;
-        let leading = if starts_list {
+        let leading = if starts_in_vertical_mode {
             -inset
         } else {
             i64::from(ps[first].slide_format.unwrap().baseline) - ascent as i64 - inset
@@ -1076,7 +1079,7 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         let pivot = match group.align {
             'T' if balanced => 0,
             'T' => ex.round() as u64,
-            't' if starts_list => 0,
+            't' if starts_in_vertical_mode => 0,
             't' => ascent,
             'b' => height.saturating_sub(cell.depth),
             _ => height / 2 + (f64::from(size) * PT * 0.25).round() as u64,

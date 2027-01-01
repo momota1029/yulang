@@ -251,7 +251,7 @@ pub(super) fn write(
     let mut current = base;
     let mut lists = Vec::new();
     let mut blocks = Vec::new();
-    let mut after_display = false;
+    let mut resume_paragraph = false;
     let mut item: Option<String> = None;
     let mut columns: Option<Columns> = None;
     let mut side = "l";
@@ -266,6 +266,7 @@ pub(super) fn write(
             writeln!(paper.body, "{}", size_command(n, base)).unwrap();
             current = n;
         }
+        let mut item_text = false;
         if let Some(label) = item.take() {
             paper.body.push_str(&label);
             if matches!(
@@ -282,9 +283,7 @@ pub(super) fn write(
                 paper.body.push('\n');
             } else {
                 paper.body.push(' ');
-                if p.text.trim_start().starts_with('[') {
-                    paper.body.push_str("{}");
-                }
+                item_text = true;
             }
         }
         match p.kind {
@@ -348,17 +347,23 @@ pub(super) fn write(
                 side = "l";
                 state.active = true;
                 writeln!(paper.body, "\\begin{{column}}{{{}}}", column_width(p)?).unwrap();
-                // A column starts in horizontal mode (\leavevmode). Its
-                // first paragraph marker opens the text, an empty line
-                // here would insert an extra row above a top-aligned item.
-                if let [first, rest @ ..] = tail
-                    && first.kind == "paragraph"
-                {
-                    body = rest;
-                    continue;
-                }
+                // Each minipage starts its own line with \leavevmode.
+                // An alignment declaration such as \centering leaves
+                // that line open. A skip or explicit new-par does not.
+                resume_paragraph = tail
+                    .iter()
+                    .find(|s| {
+                        !(s.kind == "justification"
+                            && s.family != "block"
+                            && matches!(s.text.as_str(), "m" | "e" | "c" | "l" | "r"))
+                    })
+                    .is_some_and(|s| s.kind == "paragraph");
             }
             "columns-end" => {
+                // The first prose span after columns has a paragraph
+                // marker even without a blank line in the source. Only
+                // suppress that opener. Keep explicit new-par and skips.
+                resume_paragraph = tail.first().is_some_and(|s| s.kind == "paragraph");
                 let state = columns
                     .take()
                     .filter(|v| v.active)
@@ -420,7 +425,7 @@ pub(super) fn write(
             "justification" if p.text == "d" => {
                 let (line, rest) = split(tail, "justification")?;
                 display_line(paper, line)?;
-                after_display = true;
+                resume_paragraph = true;
                 body = rest;
                 continue;
             }
@@ -529,7 +534,7 @@ pub(super) fn write(
             }
             "paragraph" => {
                 if !(layout.stock_frames() && paper.body.len() == frame_start)
-                    && !after_display
+                    && !resume_paragraph
                     && !tail
                         .first()
                         .is_some_and(|s| matches!(s.kind, "list-label" | "bullet"))
@@ -537,7 +542,7 @@ pub(super) fn write(
                 {
                     paper.body.push('\n');
                 }
-                after_display = false;
+                resume_paragraph = false;
             }
             "drawing" | "sketch" => {
                 // The slide font is in TeX points. Use the same physical
@@ -550,16 +555,23 @@ pub(super) fn write(
             "display" => {
                 let text = super::super::display::render_as(&p.text, &mut paper.index, true)?;
                 writeln!(paper.body, "{}", text.trim()).unwrap();
-                after_display = true;
+                resume_paragraph = true;
             }
             _ => {
                 let mut rest = body;
-                let text = paragraph_text(&mut rest, &mut paper.index, current, base)?;
-                if rest.len() == body.len() {
-                    let text = block(paper, &body[..1])?;
-                    writeln!(paper.body, "{}", text.trim()).unwrap();
-                } else {
-                    writeln!(paper.body, "{}", text.trim()).unwrap();
+                let mut text = paragraph_text(&mut rest, &mut paper.index, current, base)?;
+                let consumed = rest.len() != body.len();
+                if !consumed {
+                    text = block(paper, &body[..1])?;
+                }
+                // A rendered reference can start with '[' even if its
+                // source span does not. Protect it from \item's option.
+                let text = text.trim();
+                if item_text && text.starts_with('[') {
+                    paper.body.push_str("{}");
+                }
+                writeln!(paper.body, "{text}").unwrap();
+                if consumed {
                     body = rest;
                     continue;
                 }

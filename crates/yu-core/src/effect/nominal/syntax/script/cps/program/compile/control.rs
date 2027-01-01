@@ -120,6 +120,7 @@ impl Compiler<'_> {
                     pc,
                     keep: false,
                     transfer: None,
+                    shallow: None,
                 }],
             };
             self.top = dst + 1;
@@ -234,6 +235,7 @@ impl Compiler<'_> {
             pc,
             keep: false,
             transfer: None,
+            shallow: None,
         })
         .collect();
         self.p.handlers[table] = Handler {

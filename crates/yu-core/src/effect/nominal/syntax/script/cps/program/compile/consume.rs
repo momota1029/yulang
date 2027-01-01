@@ -74,7 +74,14 @@ pub(super) fn mark(p: &mut Program) {
                 // CallOperands.snapshot. A partial can itself hold the
                 // only copy of an accumulator. Read the callee first at
                 // execution time, hence last in this backward pass.
-                if !tail && matches!(function, Src::Local(_)) {
+                // A raw shot is already strict. A tail resumption can
+                // keep the arm alive behind a Join, so release that last
+                // reader too. Never take a capture from a shared closure.
+                let shot = matches!(function, Src::Shot(i) if i != 0 && !live.0.contains(&i));
+                if shot || (!tail && matches!(function, Src::Local(_))) {
+                    if let Src::Shot(i) = function {
+                        function = Src::Local(i);
+                    }
                     live.take(&mut function);
                     p.code[pc] = Call {
                         dest,
@@ -232,6 +239,35 @@ mod tests {
             reads(Local(2), Jump(0)),
             (Local(2), vec![Local(1), Local(2), Local(1), Local(5)])
         );
+    }
+
+    #[test]
+    fn taking_a_callee_requires_the_actual_and_the_suffix_to_release_it() {
+        let callee = |tail, actual, after| {
+            let mut p = Program::default();
+            p.operands.push(actual);
+            p.code.extend([
+                Instr::Call {
+                    dest: 4,
+                    function: Shot(2),
+                    args: Args { first: 0, count: 1 },
+                    tail,
+                    edge: Edge::Ordinary,
+                },
+                after,
+            ]);
+            mark(&mut p);
+            let Instr::Call { function, .. } = p.code[0] else {
+                unreachable!()
+            };
+            function
+        };
+        for tail in [true, false] {
+            assert_eq!(callee(tail, Shot(2), Return(Local(4))), Shot(2));
+            assert_eq!(callee(tail, Local(1), Return(Local(4))), Take(2));
+        }
+        assert_eq!(callee(false, Local(1), Return(Shot(2))), Shot(2));
+        assert_eq!(callee(false, Local(1), Jump(0)), Shot(2));
     }
 
     fn operands(end: &[Instr]) -> (Src, Src) {

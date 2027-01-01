@@ -143,7 +143,7 @@ impl<'s> Formula<'s, '_> {
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
             || matches!(
                 text,
-                "colon" | "iff" | "implies" | "impliedby" | "comma" | "bmod"
+                "colon" | "iff" | "implies" | "impliedby" | "comma" | "semicolon" | "bmod"
             ) && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
@@ -330,12 +330,11 @@ impl<'s> Formula<'s, '_> {
                 self.emit(",");
                 continue;
             }
-            if end == End::ArrayCell && self.consume(";") {
-                self.emit("\";\"");
+            if matches!(end, End::ArrayCell | End::Array(_) | End::Cell) && self.consume(";") {
+                // Only the enclosing grid may emit a row separator. A
+                // semicolon in a cell retains its math punctuation glue.
+                self.emit("semicolon");
                 continue;
-            }
-            if matches!(end, End::Array(_) | End::Cell) && self.rest().starts_with(';') {
-                return Err("unsupported array separator".into());
             }
             self.atom(depth, false)?;
             let (mut lower, mut upper) = (false, false);

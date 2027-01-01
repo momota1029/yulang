@@ -151,6 +151,7 @@ impl Compiler<'_> {
                         pc,
                         keep,
                         transfer: None,
+                        shallow: None,
                     });
                 }
                 None => {
