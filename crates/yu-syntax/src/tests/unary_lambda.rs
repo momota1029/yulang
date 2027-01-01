@@ -38,6 +38,32 @@ fn assert_clean(root: &SyntaxNode) {
 }
 
 #[test]
+fn receiver_lambda_owns_only_adjacent_member_call_and_index_tails() {
+    for (source, expected) in [
+        (r"f \.name y", r"\.name"),
+        (r"xs.map: \.show", r"\.show"),
+        (r"xs.map(\.get()).join(s)", r"\.get()"),
+        (r"\.add(x).tones[0].step", r"\.add(x).tones[0].step"),
+        (r"\.位置.x", r"\.位置.x"),
+        ("infix (+) 40 41 = 0\n\\.foo+1", r"\.foo"),
+        ("infix (+) 40 41 = 0\n\\.foo(x + 1) + 2", r"\.foo(x + 1)"),
+    ] {
+        let root = production(source);
+        assert_clean(&root);
+        let lambda = lambdas(&root).remove(0);
+        assert_eq!(lambda.to_string(), expected, "{root:#?}");
+        let names = lambda
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| t.kind() == SyntaxKind::Identifier && t.text().is_empty());
+        assert_eq!(names.count(), 2);
+    }
+    for source in [r"\.", r"\..name", r"\ .name", r"\. name"] {
+        assert!(lambdas(&production(source)).is_empty(), "{source}");
+    }
+}
+
+#[test]
 fn newline_after_lambda_arrow_opens_a_statement_block_only_at_deeper_indent() {
     for newline in ["\n", "\r\n"] {
         for head in [r"my step = \x ->", r"visit xs: \x ->", r"visit xs \x ->"] {

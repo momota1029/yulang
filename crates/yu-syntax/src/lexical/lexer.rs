@@ -967,6 +967,17 @@ fn scan_lambda_backslash(
 ) -> Option<Token> {
     let source = i.remainder();
     let mut suffix = source.strip_prefix('\\')?;
+    if suffix
+        .strip_prefix('.')
+        .and_then(source_identifier)
+        .is_some()
+    {
+        let (_, text) = i.rb().with_str(|mut lex| lex.next());
+        return Some(Token {
+            kind: TokenKind::Backslash,
+            text: text.into(),
+        });
+    }
     let mut suffix_origin = origin.checked_add(1)?;
     suffix = lambda_inline_suffix(suffix, suffix_origin, fence)?;
     suffix_origin = origin.checked_add(source.len().checked_sub(suffix.len())?)?;

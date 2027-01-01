@@ -24,8 +24,10 @@ use crate::{
 pub(super) fn lambda_nud_normalized(
     mut i: SyntaxIn,
     mut slash: Item,
+    threshold: Option<&crate::operator_table::BindingPower>,
     baseline: usize,
     stops: Stops,
+    ml_mode: MlMode,
     line_handoff: StatementLineHandoff,
     mut item_origin: usize,
     mut line_entry: LineEntry,
@@ -37,6 +39,45 @@ pub(super) fn lambda_nud_normalized(
     slash.emit_all_remaining_leading(&mut *i.state);
     i.state.start_node(SyntaxKind::LambdaExpression.into());
     slash.emit_remaining(&mut *i.state, SyntaxKind::Backslash);
+    if i.remainder().starts_with('.') {
+        // §3.4. The empty spelling cannot be written by a source identifier.
+        // Only the head of this chain can refer to the implicit parameter.
+        i.state.token(SyntaxKind::Identifier.into(), "");
+        i.state.start_node(SyntaxKind::OperatorChain.into());
+        i.state.start_node(SyntaxKind::IdentifierExpression.into());
+        i.state.token(SyntaxKind::Identifier.into(), "");
+        i.state.finish_node();
+        let entry = suffix_marker(i.rb());
+        let exit = super::operator_chain::scan_tail_after_accept_normalized(
+            i.rb(),
+            None,
+            baseline,
+            stops,
+            MlMode::Receiver,
+            line_handoff,
+            item_origin,
+            line_entry,
+            fence,
+            ambient,
+            sequence,
+        );
+        i.state.finish_node();
+        i.state.finish_node();
+        let origin = advanced_origin(item_origin, entry, i.rb());
+        return super::operator_chain::continue_normalized_tail(
+            i,
+            threshold,
+            baseline,
+            stops,
+            ml_mode,
+            line_handoff,
+            exit,
+            origin,
+            fence,
+            ambient,
+            sequence,
+        );
+    }
     let pattern_stops = PATTERN_STOP_ARROW | PATTERN_STOP_ITEM;
     let (mut item, origin, next_line_entry) =
         lambda_header_item(i.rb(), item_origin, line_entry, fence, pattern_stops);

@@ -3,7 +3,8 @@
 ## 1. Authority and scope
 
 This page defines `LambdaExpression` in `syntax-v0`.
-Its accepted syntax, admission, and direct Rowan CST follow WP-10 of the Authoritative parser gap closure addendum dated 2026-11-04 and WP-12 of its second addendum dated 2026-11-07.
+The receiver shorthand follows §3.4 of the language specification.
+For the arrow form, the accepted syntax, admission, and direct Rowan CST follow WP-10 of the Authoritative parser gap closure addendum dated 2026-11-04 and WP-12 of its second addendum dated 2026-11-07.
 See [dynamic operator chains](operator-chain.md) for the body's operator and application rules.
 See the [syntax content model](../conventions/syntax-content-model.md), [Rowan CST notation](../conventions/rowan-cst.md), and [recovery `Error` and `Invalid` topology](../conventions/recovery-error-invalid-topology.md) for shared notation and recovery elements.
 
@@ -16,6 +17,9 @@ It does not define currying semantics, binding, capture, wildcard meaning, or ty
 LambdaExpression := "\\" LambdaHeaderGap LambdaParameter
                     { LambdaHeaderGap LambdaParameter }
                     LambdaHeaderGap ExactArrow LambdaBody
+                  | "\\" "." Identifier { ReceiverTail }
+
+ReceiverTail := FieldTail | CallTail | IndexTail
 
 LambdaBody := OperatorChain | IndentedStatementBlock
 
@@ -24,7 +28,7 @@ ExactArrow := "->"
 ```
 
 `LambdaHeaderGap` is empty or existing inline trivia with no logical layout newline.
-A lambda requires at least one parameter. Identifiers, labels such as `'done`, and references such as `&ref` can appear bare.
+The arrow form requires at least one parameter. Identifiers, labels such as `'done`, and references such as `&ref` can appear bare.
 A record pattern can use its braces directly.
 Enclose other patterns in parentheses.
 
@@ -42,9 +46,19 @@ Enclose other patterns in parentheses.
 Currying multiple parameters is a semantic rule and does not rewrite the CST into nested lambdas.
 Only an explicitly nested source form such as `\x -> \y -> x` has another `LambdaExpression` in its body.
 
+Write the backslash, dot, and identifier together to omit the receiver.
+For example, `\.name` stands for the single-parameter lambda `\r -> r.name`.
+Adjacent member selections, calls, and indices extend the body.
+In `\.add(x).tones[0].step`, the body extends through `step`, and `x` refers to an outer binding.
+
 ## 3. Admission and boundaries
 
-In value position, the parser examines the whole header from source before dynamic operator selection.
+At the start of an expression or an ML argument, the parser recognizes `\.` followed immediately by an identifier before selecting an operator.
+Expressions inside calls and indices follow the usual rules.
+A following operator or space-separated argument falls outside the body.
+For example, `\.foo + 1` parses as `(\r -> r.foo) + 1`.
+
+For the arrow form, the parser examines the whole header from source before dynamic operator selection.
 It commits to a lambda only when the backslash, one or more admitted parameters, and the exact `->` are all present.
 Lookahead balances parentheses for a parenthesized parameter and braces for a record parameter.
 It counts nested occurrences of the same delimiters but skips delimiters inside literals, line comments, and nested block comments.
@@ -79,7 +93,11 @@ It stops at a caller comma, closing delimiter, qualifying newline, or fence.
 ## 4. Direct Rowan CST
 
 `LambdaExpression` is a direct child of `OperatorChain`.
-Its children occur in source order as `Backslash`, the parameters, `Arrow`, and the body.
+In the shorthand form its children are `Backslash`, a zero-width `Identifier`, and the body `OperatorChain`.
+The body starts with an `IdentifierExpression` containing a zero-width `Identifier`.
+The two tokens represent the implicit parameter and its use.
+
+In the arrow form the children occur in source order as `Backslash`, the parameters, `Arrow`, and the body.
 The body is an `OperatorChain` for an inline expression or an `IndentedStatementBlock` for an indented sequence.
 Trivia remains in the same source order.
 

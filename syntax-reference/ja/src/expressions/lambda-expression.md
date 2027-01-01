@@ -3,7 +3,8 @@
 ## 1. 権威と対象範囲
 
 このページは、`syntax-v0`における`LambdaExpression`を定める。
-受理構文、admission、直接Rowan CSTは、Authoritativeなparser gap closure追補のWP-10（2026年11月4日）と第2追補のWP-12（2026年11月7日）に従う。
+受け手を省略した形式は、言語仕様の第3.4節に従う。
+矢印を使う形式の受理構文、admission、直接Rowan CSTは、Authoritativeなparser gap closure追補のWP-10（2026年11月4日）と第2追補のWP-12（2026年11月7日）に従う。
 bodyのoperatorおよびapplication規則は、[dynamic operator chain](operator-chain.md)を参照する。
 共通の表記とrecovery要素は、[構文の内容モデル](../conventions/syntax-content-model.md)、[Rowan CST表記](../conventions/rowan-cst.md)、[回復の`Error`と`Invalid`のtopology](../conventions/recovery-error-invalid-topology.md)を参照する。
 
@@ -16,6 +17,9 @@ bodyのoperatorおよびapplication規則は、[dynamic operator chain](operator
 LambdaExpression := "\\" LambdaHeaderGap LambdaParameter
                     { LambdaHeaderGap LambdaParameter }
                     LambdaHeaderGap ExactArrow LambdaBody
+                  | "\\" "." Identifier { ReceiverTail }
+
+ReceiverTail := FieldTail | CallTail | IndexTail
 
 LambdaBody := OperatorChain | IndentedStatementBlock
 
@@ -24,7 +28,7 @@ ExactArrow := "->"
 ```
 
 `LambdaHeaderGap`は空、またはlogical layout newlineを含まない既存のinline triviaである。
-仮引数は1個以上必要である。識別子、`'done`のようなlabel、`&ref`のような参照をそのまま書ける。
+矢印を使う形式では仮引数が1個以上必要である。識別子、`'done`のようなlabel、`&ref`のような参照をそのまま書ける。
 record patternは波括弧のまま書ける。
 ほかのpatternは丸括弧で囲む。
 
@@ -42,9 +46,20 @@ record patternは波括弧のまま書ける。
 複数parameterのカリー化は意味論の規則であり、構文木を入れ子のlambdaへ書き換えない。
 ソースで入れ子にした`\x -> \y -> x`だけが、body内に別の`LambdaExpression`を持つ。
 
+受け手を省略するには、`\.name`のようにバックスラッシュ、ドット、識別子を続けて書く。
+`\.name`は`\r -> r.name`と同じ1引数のラムダを表す。
+直後に続くメンバー選択、呼び出し、添字は本体に入る。
+`\.add(x).tones[0].step`では、`step`までが本体となる。
+引数の`x`は外側の名前を指す。
+
 ## 3. Admissionとboundary
 
-value positionでは、parserはdynamic operatorを選ぶ前にheader全体をsource-onlyで調べる。
+式の先頭とML引数の先頭で、パーサーは演算子を選ぶ前に`\.識別子`を認識する。
+括弧の内側では通常の式の規則を使う。
+後続の演算子と空白で区切った引数は本体の外にある。
+たとえば、`\.foo + 1`は`(\r -> r.foo) + 1`と同じ構文になる。
+
+矢印を使う形式では、parserはdynamic operatorを選ぶ前にheader全体をsource-onlyで調べる。
 headerは、backslash、1個以上のadmitted parameter、およびexact `->`がそろったときだけlambdaとしてcommitする。
 parenthesized parameterの先読みは丸括弧を、record parameterの先読みは波括弧を釣り合わせる。
 入れ子の同じ括弧も数えるが、literal、line comment、nested block comment内の括弧は数えない。
@@ -79,7 +94,11 @@ step 3
 ## 4. 直接Rowan CST
 
 `LambdaExpression`は`OperatorChain`のdirect childである。
-子はソース順に`Backslash`、仮引数、`Arrow`、本体と並ぶ。
+受け手を省略した場合、子は`Backslash`、幅0の`Identifier`、本体の`OperatorChain`の順に並ぶ。
+本体は幅0の`Identifier`を持つ`IdentifierExpression`で始まる。
+この2個のトークンは暗黙の仮引数とその参照を表す。
+
+矢印を使う形式の子はソース順に`Backslash`、仮引数、`Arrow`、本体と並ぶ。
 本体は同じ行で始まる場合は`OperatorChain`、字下げした文列の場合は`IndentedStatementBlock`となる。
 triviaも同じsource orderに残る。
 

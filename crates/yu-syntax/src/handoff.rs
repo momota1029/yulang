@@ -18,6 +18,8 @@ pub(super) type TailExit = Result<(), Either<Item, End>>;
 pub(super) enum MlMode {
     All,
     None,
+    /// §3.4. Only adjacent member, call and index tails belong to the lambda.
+    Receiver,
 }
 
 pub(super) enum NormalizedExit {

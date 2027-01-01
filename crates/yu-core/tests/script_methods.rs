@@ -206,3 +206,20 @@ fn an_explicit_import_works_without_the_implicit_one() {
         ["[5, 6, 7, 6, 7, 8, 7, 8, 9]"]
     );
 }
+
+#[test]
+fn receiver_lambdas_select_fields_call_methods_and_capture_outer_arguments() {
+    let source = r#"my xs = [{name:"Aya", tones:[{step:12,}]}, {name:"K", tones:[{step:7,}]}]
+say: xs.map: \.name
+say: xs.map: \.tones[0].step
+my x = 4
+say: [1, 3].map(\.add(x))
+say: [1, 3].map(\.show).join(" ")
+say: [[1],[2]].map(\.map(\.add(x)))
+say: [{get:\() -> 42,}].map: \.get()
+say: [{get:42,}].map: \.get"#;
+    assert_eq!(
+        output(source),
+        "[Aya, K]\n[12, 7]\n[5, 7]\n1 3\n[[5], [6]]\n[42]\n[42]\n"
+    );
+}

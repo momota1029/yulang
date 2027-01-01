@@ -309,8 +309,10 @@ pub(super) fn append_nud(
         Some(TokenKind::Backslash) => super::lambda::lambda_nud_normalized(
             i,
             nud,
+            threshold,
             baseline,
             stops,
+            ml_mode,
             line_handoff,
             item_origin,
             line_entry,
@@ -682,6 +684,15 @@ pub(crate) fn tail_normalized(
     {
         return complete(handoff(item), line_entry);
     }
+    if matches!(ml_mode, MlMode::Receiver)
+        && (!item.leading_view().is_grammar_empty()
+            || !matches!(
+                token_kind(&item),
+                Some(TokenKind::Dot | TokenKind::LParen | TokenKind::LBracket)
+            ))
+    {
+        return complete(handoff(item), line_entry);
+    }
     // The nested ML argument ends at the first nonempty tail-leading run.
     // Hand the same Item (including its trivia) back to the enclosing chain.
     if matches!(ml_mode, MlMode::None) && !item.leading_view().is_grammar_empty() {
@@ -881,7 +892,7 @@ fn is_ml_argument(item: &Item, baseline: usize, mode: MlMode) -> bool {
     let indentation = indentation_after_newline(item.leading_view());
     match mode {
         MlMode::All => indentation.is_none_or(|indentation| indentation > baseline),
-        MlMode::None => false,
+        MlMode::None | MlMode::Receiver => false,
     }
 }
 
