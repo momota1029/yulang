@@ -3585,6 +3585,11 @@ def check_js_script_text(root, tool):
     yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
     yu = yu.replace("BODY", '例。\n\n$$ union.big_(X,space Y"は有限"Z) A $$')
     compare_math_anchors(root, tool, yu, tex, list("XYは有限ZA"), .25)
+    # A nested script ends with a box. The inter-script space goes
+    # before the closing CMSY brace, not immediately after the box.
+    tex = tex.replace(r"\bigcup_{X,\ Y\text{は有限}Z} A", r"X_{\{i_B\text{が異なる}\}} A")
+    yu = yu.replace('union.big_(X,space Y"は有限"Z) A', 'X_(lr(brace.l i_B"が異なる" brace.r)) A')
+    compare_math_anchors(root, tool, yu, tex, list("XiBが異なるA"), .5)
 
 
 def check_inner_product_glue(root, tool):

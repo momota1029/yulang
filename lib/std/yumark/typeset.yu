@@ -2196,6 +2196,12 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         // class until the complete scripted atom joins the outer row.
         else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
+        // A scripted letter starts with its nucleus but ends in a
+        // script box. The latter interrupts pTeX's inter-script glue
+        // only on the right, so keep the normal class on entry.
+        else if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
+            my row = push f parent child kind
+            frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:after_space f row.atom,mark:row.mark,cols:row.cols,rows:row.rows}
         else: push f parent child kind
 // Standard TeX classes keep ordinary brackets at the text size around
 // scripts and accents. Track structural height through nested groups, as
@@ -2278,8 +2284,8 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         // A short right brace uses a CMSY slot with xspcode=3. A
         // stretched delimiter is a box and has no inter-script glue.
         my a = parent.a
-        my content = if plain and p.mark == "}" and parent.level < 2 and kanji_end parent.atom:
-            box {id:a.id,width:a.width+250,up:a.up,down:a.down,slot:a.slot}
+        my content = if plain and p.mark == "}" and kanji_end parent.atom:
+            box {id:a.id,width:a.width+kanji_gap(f,1000),up:a.up,down:a.down,slot:a.slot}
         else: a
         my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
