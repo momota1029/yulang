@@ -15,6 +15,83 @@ const MONO: usize = 22;
 const SMALL_ROMAN: usize = MONO + 4;
 const SMALL_BOLD: usize = SMALL_ROMAN + 2;
 
+/// Index in the TS1 fraction block (slots 188 through 190).
+pub(super) fn fraction(text: &str) -> Option<usize> {
+    match text {
+        "¼" => Some(0),
+        "½" => Some(1),
+        "¾" => Some(2),
+        _ => None,
+    }
+}
+
+/// The Computer Modern text companion stacks two small digits. A diagonal
+/// OpenType fraction would overprint its neighbours in this box. Preserve
+/// the single source cluster for selection and text extraction.
+pub(super) struct StackedFraction<'a> {
+    text: &'a str,
+    digits: &'static str,
+    slot: usize,
+    width: f32,
+    height: f32,
+    depth: f32,
+}
+
+impl<'a> StackedFraction<'a> {
+    pub(super) fn read(p: &Paragraph, slot: usize, text: &'a str) -> Option<Self> {
+        let digits = ["14", "12", "34"][fraction(text)?];
+        let face = metric_face(p, slot)?;
+        let [w, h, d, _] = letter(p, face, text)?.metrics(face, false)?;
+        // The 5pt optical design has the wider, heavier strokes of
+        // the reduced figures. Keep the original face for styled text.
+        let small = p.article_designs[0].or(p.composition.tiny_roman);
+        let slot = if matches!(face, 2 | 4 | 6 | 12 | 13 | 16) {
+            small.unwrap_or(slot)
+        } else {
+            slot
+        };
+        let [width, height, depth] = [w, h, d].map(|v| v as f32 / EM as f32);
+        Some(Self {
+            text,
+            digits,
+            slot,
+            width,
+            height,
+            depth,
+        })
+    }
+
+    pub(super) fn paint(
+        &self,
+        canvas: &mut dyn super::Page,
+        shapers: &[super::Shaper<'_, '_>],
+        at: super::Point,
+        em: f32,
+        ink: [u8; 3],
+    ) -> Result<(), Error> {
+        let (mut glyphs, _) = shapers[self.slot].label(self.digits)?;
+        // txrfract.mf puts the rule midway between the TFM top and
+        // bottom. Use the nominal advance, never adjacent xkanjiskip.
+        let width = self.width * em;
+        let axis = (self.height - self.depth) * 0.5;
+        let rule = 0.04;
+        let top = axis + 1.5 * rule;
+        let size = em * (self.height - top) / 0.644;
+        let [num, den] = glyphs.as_mut_slice() else {
+            return Err(Error::Geometry);
+        };
+        for (glyph, shift) in [(num, top), (&mut *den, -self.depth)] {
+            glyph.text_range = 0..self.text.len();
+            glyph.x_offset = (width / size - glyph.x_advance) * 0.5;
+            glyph.y_offset = shift * em / size;
+            glyph.x_advance = 0.;
+        }
+        den.x_advance = width / size;
+        canvas.text(at, &glyphs, self.slot, self.text, size, ink);
+        canvas.rule(at.x, at.y - em * (axis + 0.5 * rule), width, em * rule, ink)
+    }
+}
+
 // OT1 stores opening/closing quotation marks and dashes at the
 // ligature slots of corresponding TeX inputs. Japanese punctuation
 // keeps the JFM treatment when it encloses Japanese text.
@@ -602,6 +679,23 @@ pub(super) fn advances(
             .ok_or(Error::Overflow)?;
     }
     Ok(())
+}
+
+#[test]
+fn text_fractions_use_the_companion_of_the_selected_family() {
+    let mut p = Paragraph::default();
+    for text in ["¼", "½", "¾"] {
+        p.lmodern = false;
+        assert_eq!(natural_width(&p, 2, text), Some(465920. / EM));
+        assert_eq!(
+            Letter::read(2, false, text).unwrap().metrics(2, false),
+            Some([465920, 786240, 203840, 0])
+        );
+        p.lmodern = true;
+        assert_eq!(natural_width(&p, 2, text), Some(865075. / EM));
+    }
+    assert_eq!(fraction("1/2"), None);
+    assert_eq!(fraction("½a"), None);
 }
 
 #[test]

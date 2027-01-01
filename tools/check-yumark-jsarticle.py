@@ -419,6 +419,23 @@ def check_js_math_arrows(root, tool):
         raise ValueError(signs)
 
 
+def check_js_text_fractions(root, tool):
+    # Verify the next letter, including cases with inter-script glue.
+    body = "一3½A二¼三¾X½四1¼a2½b3¾c"
+    controls = {"¼": r"\textonequarter{}", "½": r"\textonehalf{}", "¾": r"\textthreequarters{}"}
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + body.translate(str.maketrans(controls)) + "\n\\end{document}\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + body + "\n"
+    compare_math_anchors(root, tool, yu, tex, list("A二三X四abc"), .03)
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf")
+    symbols = "".join(c.get("c") for c in ET.fromstring(xml).iter("char") if c.get("c") in controls)
+    if symbols != "½¼¾½¼½¾":
+        raise ValueError(symbols)
+    run(root, tool, "article.yu", "-o", "export.tex")
+    exported = (root / "export.tex").read_text(encoding="utf8")
+    if body.translate(str.maketrans(controls)) not in exported:
+        raise ValueError(exported)
+
+
 def check_inline_atom_spacing(root, tool):
     # Check the line and position of the script in each example.
     # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
@@ -4860,6 +4877,8 @@ def main():
         check_article_fonts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_title_and_optics(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_text_fractions(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_math_arrows(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

@@ -3391,6 +3391,10 @@ mod tests {
 
     #[test]
     fn plain_text_and_math_use_available_ams_commands() {
+        assert_eq!(
+            super::escape("1¼a 2½b 3¾c").unwrap(),
+            r"1\textonequarter{}a 2\textonehalf{}b 3\textthreequarters{}c"
+        );
         let out = super::escape("ℓ∈A ⇒ B ― ≉≢≄⇜").unwrap();
         for cmd in [
             r"\ell",

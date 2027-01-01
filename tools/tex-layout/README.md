@@ -703,6 +703,10 @@ jsclasses の見出しは本文や数式のフォントを変えずに拡大す�
 
 `metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern、Euler Fraktur、RSFS、newtx の TFM を読み、数式と欧文の寸法表を再生成する。newtx の検算には `ntxmi`、`ntxsy`（いずれも本文・7pt・5pt 用）と `ntxmia` が必要になる。通常のビルドには生成済みの表を使う。
 
+本文の `¼`、`½`、`¾` は Computer Modern と Latin Modern の TS1 の寸法を別々に読む。
+Computer Modern の直接出力では `txrfract.mf` の上下の寸法に合わせて小さい数字と横線を組み合わせる。
+元の分数の輪郭とは差がある。Latin Modern は斜線を持つ字形を使う。
+
 TeX 原稿の `cal(X)`、`scr(X)`、`frak(X)` にはそれぞれ別の寸法を使う。
 `scr` は RSFS の 10・7・5 ポイント用の寸法と STIX Two Math の字形を組み合わせる。
 `frak` は Euler Fraktur の寸法と本文の数式フォントを使う。実際の字形は元の TeX と異なる。

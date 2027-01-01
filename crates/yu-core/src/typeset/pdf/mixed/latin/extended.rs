@@ -39,6 +39,14 @@ impl Letter {
         if text.is_ascii() || text.len() > 4 || (!lm && (MONO..SMALL_ROMAN).contains(&face)) {
             return None;
         }
+        if let Some(fraction) = super::fraction(text) {
+            let rows = if lm {
+                data::FRACTIONS_LM
+            } else {
+                data::FRACTIONS
+            };
+            return record(face, rows[fraction]).map(Self::Composed);
+        }
         let mut chars = text.nfc();
         let c = chars.next()?;
         if chars.next().is_some() {

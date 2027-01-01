@@ -56,6 +56,7 @@ impl<'a> Fallback<'a> {
                 };
                 let latin = cluster.chars().next().is_some_and(|ch| {
                     ch.is_ascii_graphic()
+                        || matches!(ch, '¼' | '½' | '¾')
                         || ch == ' '
                         || (ch.script() == Script::Latin && !matches!(ch, 'Ａ'..='Ｚ'|'ａ'..='ｚ'))
                         || matches!(ch, '–' | '—' | '“' | '”' | '‘' | '’' | '‐' | '\u{a0}')

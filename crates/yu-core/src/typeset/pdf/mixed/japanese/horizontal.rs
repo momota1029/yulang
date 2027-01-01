@@ -1632,6 +1632,12 @@ pub(in super::super) fn layout(
             // The cuts inside the formula remain separate objects.
             let (left, right) = p.text.split_at(piece.end);
             let latin = |c: char| c.is_ascii_alphanumeric();
+            let fraction = ['¼', '½', '¾'];
+            if left.ends_with(western) && right.starts_with(fraction)
+                || left.ends_with(fraction) && right.starts_with(western)
+            {
+                continue;
+            }
             if left.ends_with(latin) && right.starts_with('\u{fffc}')
                 || left.ends_with('\u{fffc}') && right.starts_with(latin)
             {

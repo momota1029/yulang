@@ -121,6 +121,7 @@ pub fn is_letter(c: char) -> bool {
 // alphabet of a Latin word. Fullwidth Latin letters take Japanese cells.
 pub(super) fn western(c: char) -> bool {
     c.is_ascii_alphanumeric()
+        || matches!(c, '¼' | '½' | '¾')
         || (!c.is_ascii()
             && c.script() == Script::Latin
             && c.is_alphabetic()

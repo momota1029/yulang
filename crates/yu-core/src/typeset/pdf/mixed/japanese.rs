@@ -438,7 +438,7 @@ pub struct BlockStyle {
     listing_title: Option<bool>,
     listing_margins: listing::Margins,
     pub(super) number_gap: Option<f32>,
-    tiny_roman: Option<usize>,
+    pub(super) tiny_roman: Option<usize>,
     starred: bool,
     short_rule: bool,
     bare_rule: bool,
@@ -2273,7 +2273,6 @@ impl Layout {
                     b.left_only = true;
                 }
                 if p.runs.iter().any(|r| matches!(r.content, Content::Glue(_))) {
-                    b.tiny_roman = fonts.tiny_roman;
                     b.number_gap = Some(b.listing_margins.sep.map_or(10. * PT, |v| v.points(em)));
                 }
                 b.indent = Some(0.);
@@ -2284,6 +2283,7 @@ impl Layout {
                 p.block.indent = 0;
                 b.indent = Some(0.);
             }
+            b.tiny_roman = fonts.tiny_roman;
             p.composition = b;
             js.style(p, roman, fonts);
             last = Some(p.composition.role);

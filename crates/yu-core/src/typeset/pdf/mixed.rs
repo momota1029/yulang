@@ -2310,12 +2310,32 @@ pub fn layout_book_deferred<T: BookTarget>(
                         }
                         a += 1;
                     } else {
+                        let stacked =
+                            !p.lmodern && run.content == Content::Text && !run.typewriter();
+                        let fraction = |i: usize| {
+                            let range = &g.items[i].text_range;
+                            if !stacked || range.len() != 2 {
+                                return None;
+                            }
+                            latin::StackedFraction::read(p, run.face, &p.text[range.clone()])
+                        };
+                        if let Some(fraction) = fraction(a) {
+                            fraction.paint(
+                                canvas,
+                                &shapers,
+                                Point::from_xy(x(a), y),
+                                size,
+                                color,
+                            )?;
+                            a += 1;
+                            continue;
+                        }
                         let mut b = a + 1;
                         let end = runs
                             .colors
                             .get(stop)
                             .map_or(row.glyphs.end, |&(i, _)| i.min(row.glyphs.end));
-                        while b < end && runs.owners[b] == k {
+                        while b < end && runs.owners[b] == k && fraction(b).is_none() {
                             b += 1;
                         }
                         let expansion = if expansion != 0

@@ -334,6 +334,11 @@ for an en dash with a Japanese advance of one full character.
 TeX export keeps the literal `–` for upLaTeX. The usual `--` and `–`
 between Latin words keep their Latin spacing and export as `--`.
 
+In prose, `¼`, `½` and `¾` use Latin text metrics even in Japanese paragraphs.
+For example, `3½ hours` keeps the number together and exports as
+`3\textonehalf{} hours`. The other two fractions export as
+`\textonequarter{}` and `\textthreequarters{}`.
+
 In jsclasses prose, the arrows `← ↑ → ↓ ↔ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇔` use the Japanese font.
 For example, `(a)⇒(b)` has inter-script spacing on each side of the full-width
 arrow and exports as written. In math, `$ P => Q $` uses `\Rightarrow` and

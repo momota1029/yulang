@@ -285,6 +285,10 @@ def extended_text():
 
     tc = [companion(n) for n in text_faces(False)]
     yield from matrix("SECTION", [dimensions(tc, 167)])
+    # TS1 has stacked fractions for CM, diagonal fractions for Latin Modern.
+    ts1 = [name.replace("ec-", "ts1-") for name in names]
+    for key, faces in (("FRACTIONS", tc), ("FRACTIONS_LM", ts1)):
+        yield from matrix(key, [dimensions(faces, slot) for slot in (188, 189, 190)])
     yield f"pub(super) const SECTION_LARGE: [i32; 4] = {read_metrics('tcss1440')[0][167]};"
     yield from matrix("VALUES", list(vectors), "i32")
 
