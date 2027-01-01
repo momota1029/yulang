@@ -1,0 +1,15 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(classic=true, font=slide_font(math="sansmath"), manuscript::get())
+
+...
+
+\frame[Arrows]:
+    $ A implies B iff C $, $ A xrightarrow(f) B $ and $ x_1 … x_n $.
+
+    $$ A_(x implies y) ⟶ B ↪ C ≔ D $$

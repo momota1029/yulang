@@ -1,0 +1,29 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, infer}
+amsart(manuscript::get())
+
+...
+
+$$:first
+P iff Q implies R impliedby S
+$$
+
+$$ A xrightarrow(n,i) B xleftarrow(m,j) C xrightarrow(f) D $$
+
+$$ infer(P,Q,"R") $$
+
+$$ x ≔ y ≕ z ⊨ a ⟶ b ⟵ c ⟷ d ↦ e ↪ f ↩ g ⟼ h $$
+
+$$ x_1 + A_(P implies Q) + \eqnum("first") $$
+
+$$ infer("",P,"Axiom") $$
+
+$$ x = 0 \label("star") \tag("∗") $$
+
+$$ y = 1 \label("bi") \tag("BI₁₂") $$
+
+$$ x = y \label("text") \tag_plain("A-*") $$
+
+See $ \eqnum("star") $, $ \eqnum("bi") $, $ \eqnum("text") $ and $ \refnum("text") $.
