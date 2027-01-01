@@ -1,0 +1,41 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index d3b813192f..18488aec40 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -506 +506 @@ impl Script {
+-            self.code.run_session(
++            self.code.run_session::<false>(
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/deferred.rs b/crates/yu-core/src/effect/nominal/syntax/script/deferred.rs
+index 19228e2ad6..8a19369fa3 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/deferred.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/deferred.rs
+@@ -88 +88 @@ impl Evaluate for Replay<'_> {
+-        let result = self.script.code.run_session(
++        let result = self.script.code.run_session::<false>(
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 81cd1a7470..28bd8afe15 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -495 +495 @@ impl Program {
+-        self.run_session(
++        self.run_session::<true>(
+@@ -507 +507,4 @@ impl Program {
+-    pub(crate) fn run_session(
++    /// Assign and Binary are prepared only for Event::Private. Script and
++    /// deferred evaluation both accept such writes without observing them.
++    /// A raw observer may reject even a private write before it is logged.
++    pub(crate) fn run_session<const OBSERVE_PRIVATE: bool>(
+@@ -637 +640,7 @@ impl Program {
+-                    assignment.execute(&exe.0, &mut machine.stack, &mut choices, &mut publish)?;
++                    assignment.execute(&exe.0, &mut machine.stack, &mut choices, &mut |i, v| {
++                        if OBSERVE_PRIVATE {
++                            publish(i, v)
++                        } else {
++                            Some(())
++                        }
++                    })?;
+@@ -652 +661,3 @@ impl Program {
+-                                publish(Some(i), &x)?;
++                                if OBSERVE_PRIVATE {
++                                    publish(Some(i), &x)?;
++                                }

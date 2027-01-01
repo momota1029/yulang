@@ -1,0 +1,19 @@
+10_effect_handler
+steps assign binary eval range select set unless jump list other [4, 3, 7, 0, 0, 0, 0, 0, 0, 9]
+after_assign [0, 0, 1, 0, 0, 0, 0, 0, 0, 3] after_binary [0, 0, 2, 0, 0, 0, 0, 0, 0, 1] binary_ok 3
+notifications local opaque other [13, 0, 1]
+run roots [(9, "3\n6\n")]
+playground/record-choice
+steps assign binary eval range select set unless jump list other [3, 4, 6, 0, 0, 0, 2, 0, 6, 26]
+after_assign [0, 0, 2, 0, 0, 0, 0, 0, 0, 1] after_binary [0, 0, 0, 0, 0, 0, 2, 0, 0, 2] binary_ok 4
+notifications local opaque other [9, 0, 4]
+[2]
+[4, 6]
+run roots [(), ()]
+playground/step-search
+steps assign binary eval range select set unless jump list other [14, 6, 6, 0, 0, 2, 10, 4, 10, 47]
+after_assign [0, 6, 2, 0, 0, 0, 0, 0, 0, 6] after_binary [0, 0, 0, 0, 0, 0, 0, 0, 0, 6] binary_ok 6
+notifications local opaque other [22, 0, 4]
+[11, 12]
+[21, 22]
+run roots [(), ()]

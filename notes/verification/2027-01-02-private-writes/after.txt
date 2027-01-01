@@ -1,0 +1,13 @@
+math
+notifications local opaque other [84095, 0, 1959]
+paper
+notifications local opaque other [18506, 0, 1200]
+rows
+notifications local opaque other [8196, 0, 5]
+fit
+notifications local opaque other [5647, 0, 8]
+effects
+moments
+tasks
+pair
+search

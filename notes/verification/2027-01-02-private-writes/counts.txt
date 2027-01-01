@@ -1,0 +1,21 @@
+math
+steps assign binary eval range select set unless jump list other [738377, 319872, 29465, 34612, 64378, 110958, 670406, 38958, 184170, 120650]
+after_assign [211571, 67790, 4312, 0, 2095, 7113, 389248, 4504, 10706, 41038] after_binary [158994, 23863, 376, 0, 384, 4798, 120043, 1305, 8636, 1473] binary_ok 319872
+notifications local opaque other [1142344, 0, 1959]
+paper
+steps assign binary eval range select set unless jump list other [166498, 69208, 10082, 6927, 8377, 67395, 178065, 15968, 105996, 61137]
+after_assign [42448, 12563, 1876, 0, 1, 2359, 90508, 2007, 2288, 12448] after_binary [36378, 126, 1, 0, 0, 5923, 26280, 2, 498, 0] binary_ok 69208
+notifications local opaque other [254212, 0, 1200]
+rows
+steps assign binary eval range select set unless jump list other [20558, 38976, 8201, 0, 0, 16400, 20482, 12306, 12344, 20482]
+after_assign [2059, 6152, 3, 0, 0, 0, 4096, 0, 8248, 0] after_binary [6192, 12288, 0, 0, 0, 12304, 4096, 0, 4096, 0] binary_ok 38976
+notifications local opaque other [67730, 0, 5]
+fit
+steps assign binary eval range select set unless jump list other [2180, 3555, 1012, 1342, 165, 1940, 3002, 1349, 4106, 864]
+after_assign [246, 503, 121, 0, 0, 10, 343, 32, 683, 242] after_binary [354, 1054, 52, 0, 4, 867, 696, 140, 388, 0] binary_ok 3555
+notifications local opaque other [11382, 0, 8]
+effects
+moments
+tasks
+pair
+search

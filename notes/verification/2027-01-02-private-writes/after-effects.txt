@@ -1,0 +1,13 @@
+10_effect_handler
+notifications local opaque other [6, 0, 1]
+run roots [(9, "3\n6\n")]
+playground/record-choice
+notifications local opaque other [2, 0, 4]
+[2]
+[4, 6]
+run roots [(), ()]
+playground/step-search
+notifications local opaque other [2, 0, 4]
+[11, 12]
+[21, 22]
+run roots [(), ()]
