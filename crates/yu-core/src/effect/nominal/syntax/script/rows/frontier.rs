@@ -63,8 +63,7 @@ impl Driver<'_> {
                         graph[i].push(*j);
                     }
                 } else if let Some(key) = self.uninitialized_key(link, f.position, token)
-                    && let Some(&index) =
-                        slots.get_or_insert_with(|| link.binding_slots()).get(&key)
+                    && let Some(index) = slots.get_or_insert_with(|| link.binding_slots()).get(&key)
                 {
                     need[i] = need[i].max(index + 1);
                 }

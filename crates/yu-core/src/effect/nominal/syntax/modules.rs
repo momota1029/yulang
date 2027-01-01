@@ -208,7 +208,7 @@ impl StructureAnnotation {
 
 struct TestReads {
     active: std::cell::Cell<bool>,
-    positions: HashMap<String, usize>,
+    positions: BindingSlots,
     edges: std::cell::RefCell<Vec<Vec<usize>>>,
 }
 
@@ -259,6 +259,58 @@ impl Local {
         }
         Self { position, key }
     }
+}
+
+// Local::new emits the canonical decimal spelling of an ordinary
+// module slot. Keep that contiguous range implicit. Flat names and
+// projections are still explicit and retain their insertion precedence.
+pub(super) struct BindingSlots {
+    positional: usize,
+    named: HashMap<String, usize>,
+}
+
+impl BindingSlots {
+    pub(super) fn get(&self, key: &str) -> Option<usize> {
+        if let Some(&position) = self.named.get(key) {
+            return Some(position);
+        }
+        let digits = key.strip_prefix('@')?;
+        let position = digits.parse::<usize>().ok()?;
+        (position < self.positional && itoa::Buffer::new().format(position) == digits)
+            .then_some(position)
+    }
+}
+
+#[test]
+fn only_generated_keys_address_implicit_slots() {
+    let mut slots = BindingSlots {
+        positional: 103,
+        named: HashMap::new(),
+    };
+    let mut explicit = (0..slots.positional)
+        .map(|i| (Local::new(i, None).key, i))
+        .collect::<HashMap<_, _>>();
+    for (name, pos) in [("@1:x", 1), ("x", 2), ("@5", 3)] {
+        slots.named.insert(name.into(), pos);
+        explicit.insert(name.into(), pos);
+    }
+    for name in explicit.keys().map(String::as_str).chain([
+        "",
+        "@",
+        "@+1",
+        "@-1",
+        "@00",
+        "@01",
+        "@1:y",
+        "@1 ",
+        "@103",
+        "@18446744073709551616",
+    ]) {
+        assert_eq!(slots.get(name), explicit.get(name).copied(), "{name}");
+    }
+    slots.positional = 0;
+    assert_eq!(slots.get("@0"), None);
+    assert_eq!(slots.get("x"), Some(2));
 }
 
 type Locals = HashMap<String, Vec<Local>>;
@@ -1018,18 +1070,18 @@ impl Link {
 
     // An initializer may supply several distinct keys. A waiting function
     // or a test reading any of them depends on that one declaration.
-    pub fn binding_slots(&self) -> HashMap<String, usize> {
-        let mut slots = HashMap::new();
-        if !self.flat {
-            slots.extend((0..self.items.len()).map(|i| (self.at(i).key(), i)));
-            if self.projected.is_empty() {
-                return slots;
-            }
+    pub(super) fn binding_slots(&self) -> BindingSlots {
+        let mut slots = BindingSlots {
+            positional: if self.flat { 0 } else { self.items.len() },
+            named: HashMap::new(),
+        };
+        if !self.flat && self.projected.is_empty() {
+            return slots;
         }
         for scope in &self.scopes {
             for local in scope.local.values().flatten() {
                 if self.flat || self.projected.contains(&local.position) {
-                    slots.insert(local.key.clone(), local.position);
+                    slots.named.insert(local.key.clone(), local.position);
                 }
             }
         }
@@ -1543,7 +1595,7 @@ impl<'a> At<'a> {
     fn resolved<S: AsRef<str>>(self, key: S) -> S {
         if let Some(reads) = &self.link.test_reads
             && reads.active.get()
-            && let Some(&id) = reads.positions.get(key.as_ref())
+            && let Some(id) = reads.positions.get(key.as_ref())
         {
             reads.edges.borrow_mut()[self.position].push(id);
         }

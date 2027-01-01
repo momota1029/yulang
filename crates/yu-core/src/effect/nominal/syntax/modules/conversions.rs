@@ -88,7 +88,7 @@ impl Link {
 /// The normal solver still resolves local binders and decides the type.
 /// Each link owns exactly one immutable declaration stream.
 pub(super) struct Readers {
-    slots: HashMap<String, usize>,
+    slots: BindingSlots,
     index: std::cell::RefCell<Index>,
 }
 
@@ -137,7 +137,7 @@ impl Readers {
                 if let Ok(name) = super::super::binders::spelling(&site)
                     && let Ok(Some(key)) =
                         link.value_key(Some(pos), &Local::key_name(name), &site, || false)
-                    && let Some(&source) = self.slots.get(key)
+                    && let Some(source) = self.slots.get(key)
                     && source != pos
                     && owner == link.owners[source]
                     && index.readers[source].last() != Some(&pos)
