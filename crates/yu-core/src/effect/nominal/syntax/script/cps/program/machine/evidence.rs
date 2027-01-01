@@ -3,6 +3,7 @@
 //! A Join replaces the selected delimiter on each shallow resumption.
 use super::*;
 mod advance;
+mod forward;
 mod guards;
 mod induction;
 mod shallow;
@@ -424,6 +425,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             {
                 match use_ {
                     linear::Shallow::Discard(w) if *w == width => break 'capture V::Unit,
+                    linear::Shallow::Via(pass)
+                        if self.forward_reply(i, skip, arm, pass, &payload)? =>
+                    {
+                        return Ok(());
+                    }
                     linear::Shallow::Once(reply)
                         if self.shallow_reply(i, skip, arm, reply, &payload)? =>
                     {

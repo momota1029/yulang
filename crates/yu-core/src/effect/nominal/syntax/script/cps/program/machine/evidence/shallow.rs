@@ -94,37 +94,65 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         plan: &linear::Reply,
         payload: &V,
     ) -> Option<V> {
-        let w = plan.width;
-        let read = |x, temps: &[V]| match x {
-            Src::Local(i) | Src::Take(i) | Src::Shot(i) if i == w => Some(payload.clone()),
-            Src::Local(i) | Src::Take(i) | Src::Shot(i) if i > w => {
-                temps.get((i - w).checked_sub(2)? as usize).cloned()
-            }
-            _ => self.read_at(base, x).ok(),
-        };
         if pc == plan.call {
-            return read(plan.input, &[]);
+            return self.arm_value(base, plan.width, payload, plan.input);
         }
-        let mut temps = SmallVec::<[V; 4]>::new();
-        for op in &self.p.code[pc..plan.call] {
-            let (d, value) = match *op {
-                Instr::Copy(d, x) => (d, read(x, &temps)?),
-                Instr::Not(d, x) => (d, V::Bit(!read(x, &temps)?.bit().ok()?)),
-                Instr::Binary(d, op, x, y) => {
-                    let a = read(x, &temps)?;
-                    let b = read(y, &temps)?;
-                    if !a.is_scalar() || !b.is_scalar() {
-                        return None;
-                    }
-                    (d, value::binary(op, a, b).ok()?)
-                }
-                _ => return None,
-            };
-            temps.truncate((d - w - 2) as usize);
-            temps.push(value);
-        }
-        read(plan.input, &temps)
+        let read = self.arm_inputs(base, pc, plan.call, plan.width, payload)?;
+        read(plan.input)
     }
+
+    pub(super) fn arm_inputs<'a>(
+        &'a self,
+        base: usize,
+        pc: usize,
+        end: usize,
+        w: u32,
+        payload: &'a V,
+    ) -> Option<impl Fn(Src) -> Option<V> + 'a> {
+        inputs(&self.p.code[pc..end], w + 2, move |x| {
+            self.arm_value(base, w, payload, x)
+        })
+    }
+
+    fn arm_value(&self, base: usize, w: u32, payload: &V, x: Src) -> Option<V> {
+        match x {
+            Src::Local(i) | Src::Take(i) | Src::Shot(i) if i == w => Some(payload.clone()),
+            Src::Local(i) | Src::Take(i) | Src::Shot(i) if i > w => None,
+            _ => self.read_at(base, x).ok(),
+        }
+    }
+}
+
+pub(super) fn inputs<'a>(
+    code: &[Instr],
+    start: u32,
+    outer: impl Fn(Src) -> Option<V> + 'a,
+) -> Option<impl Fn(Src) -> Option<V> + 'a> {
+    let read = move |x, temps: &[V]| match x {
+        Src::Local(i) | Src::Take(i) | Src::Shot(i) if i >= start => {
+            temps.get((i - start) as usize).cloned()
+        }
+        _ => outer(x),
+    };
+    let mut temps = SmallVec::<[V; 4]>::new();
+    for op in code {
+        let (d, value) = match *op {
+            Instr::Copy(d, x) => (d, read(x, &temps)?),
+            Instr::Not(d, x) => (d, V::Bit(!read(x, &temps)?.bit().ok()?)),
+            Instr::Binary(d, op, x, y) => {
+                let a = read(x, &temps)?;
+                let b = read(y, &temps)?;
+                if !a.is_scalar() || !b.is_scalar() {
+                    return None;
+                }
+                (d, value::binary(op, a, b).ok()?)
+            }
+            _ => return None,
+        };
+        temps.truncate(d.checked_sub(start)? as usize);
+        temps.push(value);
+    }
+    Some(move |x| read(x, &temps))
 }
 
 #[cfg(test)]

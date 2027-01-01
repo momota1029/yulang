@@ -6,6 +6,7 @@ use super::*;
 pub(in super::super) enum Shallow {
     Discard(u32),
     Once(Reply),
+    Via(Box<Forward>),
 }
 
 #[derive(Debug)]
@@ -82,6 +83,10 @@ impl Shallow {
                         after,
                         pending,
                     }));
+                }
+                Instr::Call { .. } | Instr::Argument(..) => {
+                    let pass = Forward::select(code, operands, pc + offset, width, top)?;
+                    return Some(Self::Via(Box::new(pass)));
                 }
                 _ => return None,
             };
