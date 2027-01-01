@@ -22,18 +22,29 @@ impl Application {
         let mut chain = body.clone();
         let mut arguments = Vec::new();
         loop {
-            let head = chain.first_child()?;
-            let mut part = chain.last_child()?;
-            while part != head {
-                let previous = part.prev_sibling()?;
-                arguments.push(part);
-                part = previous;
+            // The backwards walk already visits the head. An empty
+            // recovery node can share its identity with a sibling at the
+            // same offset. Keep the old first-occurrence rule in that case.
+            let mut head = chain.last_child()?;
+            loop {
+                if head.text_range().is_empty() {
+                    let first = chain.first_child()?;
+                    if first == head {
+                        head = first;
+                        break;
+                    }
+                }
+                let Some(previous) = head.prev_sibling() else {
+                    break;
+                };
+                arguments.push(head);
+                head = previous;
             }
             if head.kind() != K::ParenthesizedExpression {
                 arguments.reverse();
                 return Some(Self { head, arguments });
             }
-            if !tokens(&head).map(|t| t.kind()).eq([K::LParen, K::RParen]) {
+            if !has_tokens(&head, [K::LParen, K::RParen]) {
                 return None;
             }
             chain = one(&head, K::OperatorChain).ok()?;
@@ -323,4 +334,35 @@ impl Values<'_, '_> {
             _ => false,
         }
     }
+}
+
+#[test]
+fn backwards_application_preserves_grouping_and_empty_head_identity() {
+    let lib = Prelude::standard().unwrap();
+    let root = lib.surface("((f x) y z) w".into()).unwrap().root;
+    let chain = root
+        .descendants()
+        .find(|n| n.kind() == K::OperatorChain)
+        .unwrap();
+    let call = Application::read(&chain).unwrap();
+    assert_eq!(identifier(&call.head).unwrap(), "f");
+    assert_eq!(
+        call.arguments
+            .iter()
+            .map(|n| n.text().to_string().trim().to_owned())
+            .collect::<Vec<_>>(),
+        ["x", "y", "z", "w"]
+    );
+
+    let empty = rowan::GreenNode::new(K::IdentifierExpression.into(), []);
+    let chain = Node::new_root(rowan::GreenNode::new(
+        K::OperatorChain.into(),
+        [
+            rowan::NodeOrToken::Node(empty.clone()),
+            rowan::NodeOrToken::Node(empty),
+        ],
+    ));
+    let call = Application::read(&chain).unwrap();
+    assert_eq!(call.head.index(), 0);
+    assert!(call.arguments.is_empty());
 }

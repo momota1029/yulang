@@ -2416,12 +2416,19 @@ fn path_tail(site: &Node) -> Option<Node> {
 }
 
 fn single(n: &Node) -> Check<Node> {
-    let mut ns = n.children();
-    let x = ns.next().ok_or_else(|| unsupported(n))?;
-    if ns.next().is_some() {
+    // A speculative read of an application should not materialize
+    // cursors for both the head and the first argument on failure.
+    let green = n.green();
+    if green.children().len() > 1
+        && green
+            .children()
+            .filter_map(rowan::NodeOrToken::into_node)
+            .nth(1)
+            .is_some()
+    {
         return Err(unsupported(n));
     }
-    Ok(x)
+    n.first_child().ok_or_else(|| unsupported(n))
 }
 
 // Derived GreenNode equality recurses through the entire tree. Keep
