@@ -10,6 +10,19 @@ fn the_record_rest_keeps_the_whole_value() {
 }
 
 #[test]
+fn word_operators_in_named_arguments_are_field_names() {
+    check(
+        r#"my select {first=1, last=2} n = first + last + n
+say: select(3, last=9)
+say: select(first=7, 2)
+for i in 0..<3:
+    say i
+    last"#,
+        "13\n11\n0\n",
+    );
+}
+
+#[test]
 fn named_arguments_run_in_written_order_including_duplicates() {
     check(
         r#"my f {x=1, y=2} z = x+y+z

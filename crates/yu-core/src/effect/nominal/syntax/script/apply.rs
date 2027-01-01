@@ -1307,11 +1307,27 @@ fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
 pub(super) use super::super::has_children as argument_shape;
 
 pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
-    if !argument_shape(arg, [K::IdentifierExpression, K::AssignmentTail]) {
+    // A label like last= is a field name, even when the prelude also
+    // defines that word as a nullary operator. Leave bare uses alone.
+    let green = arg.green();
+    let mut kinds = green
+        .children()
+        .filter_map(|e| e.into_node())
+        .map(|n| n.kind());
+    let head = kinds.next()?;
+    if (head != K::IdentifierExpression.into() && head != K::NullfixOperatorUse.into())
+        || kinds.next()? != K::AssignmentTail.into()
+        || kinds.next().is_some()
+    {
         return None;
     }
     let id = arg.first_child()?;
-    if tokens(&id).next()?.kind() != K::Identifier {
+    let label = tokens(&id).next()?;
+    if label.kind() != K::Identifier
+        && !(id.kind() == K::NullfixOperatorUse
+            && label.kind() == K::Operator
+            && yu_syntax::is_yumark_identifier(label.text()))
+    {
         return None;
     }
     let assign = id.next_sibling()?;
