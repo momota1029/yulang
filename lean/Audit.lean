@@ -1354,6 +1354,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReceiverCone.receiver_bound
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind
 #print axioms Yulang.UnifiedInference.ReceiverCone.record_kind_bool
+#print axioms Yulang.UnifiedInference.ReceiverSites.watches_iff
+#print axioms Yulang.UnifiedInference.ReceiverSites.resume
+#print axioms Yulang.UnifiedInference.ReceiverSites.insert
+#print axioms Yulang.UnifiedInference.ReceiverSites.lower
 #print axioms Yulang.UnifiedInference.ReceiverLayers.layers
 #print axioms Yulang.UnifiedInference.ReceiverLayers.exact_run
 #print axioms Yulang.UnifiedInference.ShapeEnvelope.same

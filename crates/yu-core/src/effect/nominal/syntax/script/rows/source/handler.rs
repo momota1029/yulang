@@ -1636,6 +1636,17 @@ fn solve_in(
                 finished = true;
                 break;
             }
+            if reads.is_empty()
+                && let Some(progress) = chain.start(d, g, &dots, schedule, locals)
+            {
+                if matches!(progress, companion_chain::Progress::Solved) {
+                    finished = true;
+                    break;
+                }
+                // The method signature itself can open deferred reads.
+                dots.clear();
+                continue;
+            }
         }
         #[cfg(test)]
         roles::tests::probe(&dots);
