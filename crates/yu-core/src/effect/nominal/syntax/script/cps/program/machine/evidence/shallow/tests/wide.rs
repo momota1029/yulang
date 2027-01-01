@@ -109,3 +109,27 @@ say: outer(inner 1)"#,
         &[0, 2, 8, 257, 258],
     );
 }
+
+#[test]
+fn a_short_cycle_can_outgrow_a_word_before_the_matrix_threshold() {
+    compare(
+        r#"act ask:
+    our get: int -> int
+my walk k a n = if n > 0: walk k (8*a+1) (n-1) else: k a
+my one i = catch (ask::get i + 5):
+    ask::get x, k -> walk k x 31
+say: one 1"#,
+        31,
+        &[0, 1, 2, 8],
+    );
+    compare(
+        r#"act ask:
+    our get: int -> int
+my walk n k a b = if n == 0: k a else: walk (n-1) k b (a+b)
+my one i = catch (ask::get i):
+    ask::get x, k -> walk 255 k x 1
+say: one 0"#,
+        255,
+        &[0, 1, 2, 8],
+    );
+}

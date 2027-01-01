@@ -72,7 +72,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if preflight {
                 self.cycles(&mut path, &cycle.edges, repeats)?;
             }
-            match cycle.series.batch(initial, repeats, preflight) {
+            match cycle.series.forward(initial, repeats, preflight) {
                 Some(series::Batch::Checked(values)) => {
                     if !preflight {
                         self.cycles(&mut path, &cycle.edges, repeats)?;
