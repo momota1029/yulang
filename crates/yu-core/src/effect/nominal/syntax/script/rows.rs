@@ -2337,7 +2337,7 @@ impl Driver<'_> {
         if group.is_empty() {
             return Ok(());
         }
-        let ids: HashMap<_, _> = group
+        let ids: rustc_hash::FxHashMap<_, _> = group
             .iter()
             .enumerate()
             .map(|(i, f)| (Rc::as_ptr(f), i))
@@ -2526,7 +2526,8 @@ struct Schedule {
     blocker: retry::Missing,
     requested: bool,
     observed: Option<Vec<usize>>,
-    ids: HashMap<*const Definition, usize>,
+    // Internal pointers only. Declaration order comes from the group.
+    ids: rustc_hash::FxHashMap<*const Definition, usize>,
     edges: Rc<Vec<Candidates>>,
     changed: bool,
     // Two linked files may have a method at the same byte offset.

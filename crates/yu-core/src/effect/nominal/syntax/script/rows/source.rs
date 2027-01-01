@@ -588,7 +588,7 @@ fn solve_component(
         return Some(Ok(Component::Exported(vec![scheme])));
     }
     let mut locals = HashMap::new();
-    let mut bodies = Vec::new();
+    let mut bodies = Vec::with_capacity(fs.len());
     let mut checks = Vec::new();
     for &f in fs {
         let mut params = LexicalPorts::new();
@@ -646,7 +646,7 @@ fn solve_component(
             let signature = g.value_binders(d, f);
             let signed = signature.is_some();
             let mut variables = signature.unwrap_or_default();
-            let mut args = Vec::new();
+            let mut args = smallvec::SmallVec::<[(Id, Id); 4]>::new();
             if let Some(receiver) = &f.receiver {
                 let id = if receiver.owner == text::STR_REF {
                     g.reference_parameter()
@@ -774,7 +774,9 @@ fn solve_component(
         }
         g.members.push(public);
         locals.insert(std::ptr::from_ref(f), root);
-        bodies.push((params, result, now, root, defaults));
+        // Keep the written constructor header with its own body. Only
+        // forwarding an inferred result needs the solved public type.
+        bodies.push((params, result, now, root, defaults, higher));
     }
     if let Some(scope) = lexical {
         locals.extend(&scope.enclosing);
@@ -791,7 +793,7 @@ fn solve_component(
     }
     let mut dots = Vec::new();
     let mut results = smallvec::SmallVec::<[(Id, Id); 1]>::new();
-    for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
+    for (f, (params, result, now, root, defaults, _)) in fs.iter().zip(&bodies) {
         g.enter_module(&f.body);
         let mut source = Source {
             marker: None,
@@ -856,7 +858,7 @@ fn solve_component(
             }
         }
         g.close_uses();
-        for (f, (params, _, _, root, _)) in fs.iter().zip(&bodies) {
+        for (f, (params, _, _, root, ..)) in fs.iter().zip(&bodies) {
             g.column_domains(f, *root, params);
         }
         handler::check_defaults(d, g, schedule)?;
@@ -939,7 +941,7 @@ fn solve_component(
         .into_iter()
         .zip(fs)
         .zip(g.members.iter())
-        .map(|(((params, _, now, root, _), f), &public)| {
+        .map(|(((params, _, now, root, _, higher), f), &public)| {
             let mut shared = Vec::new();
             let mut scheme = g.generalize_shared(
                 public,
@@ -948,8 +950,7 @@ fn solve_component(
                     .filter(|p| p.tracks_roles())
                     .map(|_| &mut shared),
             )?;
-            scheme.higher =
-                graph::constructors::Header::read(d, f).map(|h| h.public(d, &scheme.ty));
+            scheme.higher = higher.map(|h| h.public(d, &scheme.ty));
             scheme.dispatch = dispatch
                 .as_ref()
                 .and_then(|p| p.bind(&f.body, &params, &shared));
