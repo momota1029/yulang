@@ -700,6 +700,7 @@ pub(in super::super) fn layout(
     correction: [f64; 2],
     caption_margin: u32,
     scale: f32,
+    precise_scale: f64,
     emergency_stretch: f32,
     settings: LineSettings,
     microtype: super::super::book::Microtype,
@@ -745,14 +746,22 @@ pub(in super::super) fn layout(
     {
         return None;
     }
-    let pt = 72. / 72.27 / f64::from(scale);
+    let ptex_cm = p.composition.ptex_article && !p.lmodern;
+    let pt = 72.
+        / 72.27
+        / if ptex_cm {
+            precise_scale
+        } else {
+            f64::from(scale)
+        };
     let ptex_slide = p.slide_format.is_some_and(|s| s.ptex);
     let ptex_cell = ptex_slide && p.slide_cell.as_ref().is_some_and(|c| c.natural());
     let format_skip = p.article_japanese.is_some() || ptex_slide;
     // The format fixes \xkanjiskip at the initial 10pt size. Standard
     // article retains this glue, even for 11pt and 12pt. Its other em
     // lengths (such as author columns) still follow the actual size.
-    let format_quad = 9.6222 * pt;
+    let sp = pt / 65536.;
+    let format_quad = if ptex_cm { 630600. * sp } else { 9.6222 * pt };
     let quad = if format_skip {
         format_quad
     } else {
@@ -874,6 +883,14 @@ pub(in super::super) fn layout(
                         Ja | Dash | Terminal => 1.,
                         _ => f64::from(item.x_advance),
                     };
+                if ptex_cm && k.japanese() {
+                    after.width = (after.width / sp).round() * sp;
+                } else if ptex_cm
+                    && let Some(face) = super::super::latin::metric_face(p, run.face)
+                    && super::super::latin::natural_width(p, face, text).is_some()
+                {
+                    after.width = (f64::from(item.x_advance) * (unit / sp).round()).floor() * sp;
+                }
                 if p.composition.separator(run.start)
                     && let Some(line) = p.composition.contents
                 {
@@ -939,8 +956,15 @@ pub(in super::super) fn layout(
                             &p.text[..item.text_range.start]
                         },
                     ) {
-                        after.stretch = unit * stretch;
-                        after.shrink = unit * shrink;
+                        let length = |ratio: f64| {
+                            if ptex_cm {
+                                ((unit / sp).round() * ratio).floor() * sp
+                            } else {
+                                unit * ratio
+                            }
+                        };
+                        after.stretch = length(stretch);
+                        after.shrink = length(shrink);
                     } else {
                         after.stretch = after.width * 0.5;
                         after.shrink = after.width / 3.;
@@ -1015,7 +1039,7 @@ pub(in super::super) fn layout(
                     .inline_advances
                     .as_ref()
                     .and_then(|widths| widths.get(&obj.id))
-                    .map_or(f64::from(obj.width), |&w| f64::from(w));
+                    .map_or(f64::from(obj.width), |w| f64::from(w.units));
                 after.width = width * unit / 1000.;
                 Object
             }
@@ -1115,7 +1139,7 @@ pub(in super::super) fn layout(
             use super::super::MathBreak::*;
             let w = if p.inline_advances.is_some() {
                 let skip = |n: f64| {
-                    if p.composition.ptex_article && !p.lmodern {
+                    if ptex_cm {
                         n * super::ptex::math_unit(unit, pt)
                     } else {
                         unit * n / 18.
@@ -1210,6 +1234,7 @@ pub(in super::super) fn layout(
             } else {
                 unit
             };
+            let zw = if ptex_cm { (zw / sp).round() * sp } else { zw };
             let ptex = article || ptex_slide;
             let (left, right) = if p.slide_format.is_some()
                 && class == Open
@@ -1296,7 +1321,7 @@ pub(in super::super) fn layout(
                         } else {
                             SpaceBox {
                                 width: 0.,
-                                stretch: pt * 0.4,
+                                stretch: if ptex_cm { 26214. * sp } else { pt * 0.4 },
                                 shrink: pt * 0.5,
                             }
                         }
@@ -1846,21 +1871,37 @@ pub(in super::super) fn layout(
             visible_end: part.visible_byte,
             columns,
         });
+        let mut cumulative = 0_f64;
+        let mut set_glue = |glue: SpaceBox, implicit: bool| {
+            let width = glue.at(ratio);
+            if !fine || !ptex_cm || !width.is_finite() || width == glue.width {
+                return width;
+            }
+            // pTeX rounds implicit kanjiskip at each boundary. Explicit
+            // glue (including the skips alongside a kinsoku penalty)
+            // shares TeX's running rounding error over the whole line.
+            let flex = (width - glue.width) / sp;
+            if implicit {
+                glue.width + flex.round() * sp
+            } else {
+                let before = cumulative.round();
+                cumulative += flex;
+                glue.width + (cumulative.round() - before) * sp
+            }
+        };
         for k in points[i].end..points[next].end {
             let m = &metrics[k];
-            let mut advance = m.after.at(ratio) + optics.extra(k, expansion);
+            let mut advance = set_glue(m.after, false) + optics.extra(k, expansion);
             if k + 1 < points[next].visible {
                 let glue = metrics[k + 1].before;
-                let mut gap = glue.at(ratio);
-                if fine
-                    && m.class.japanese()
+                let kanji = m.class.japanese()
                     && metrics[k + 1].class.japanese()
                     && glue.width == 0.
-                    && glue.shrink == pt * 0.5
-                {
-                    // pTeX rounds implicit kanjiskip independently at each
-                    // boundary, unlike explicit glue accumulated by TeX.
-                    let sp = pt / 65536.;
+                    && glue.shrink == pt * 0.5;
+                let implicit =
+                    kanji && m.class != Open && !matches!(metrics[k + 1].class, Close | Dot);
+                let mut gap = set_glue(glue, implicit);
+                if fine && !ptex_cm && kanji {
                     gap = (gap / sp).round() * sp;
                 }
                 if gap > 0. && ends.peek().is_some() {

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 pub struct PageStyle {
     pub(in super::super) guides: Option<String>,
     pub(in super::super) width: f32,
+    pub(in super::super) scanned_width: Option<f64>,
     pub(in super::super) height: f32,
     pub(in super::super) even: f32,
     pub(super) sans_label: bool,
@@ -20,6 +21,7 @@ pub struct PageStyle {
     pub(super) xe: u8,
     pub(super) article_font: Option<bool>,
     pub(super) ptex_article: bool,
+    pub(super) roman_symbols: Option<usize>,
     pub(super) bx_xe: bool,
     pub(super) ipa: bool,
     pub(super) unit: f32,
@@ -129,8 +131,14 @@ impl PageStyle {
             Ok([(n >> 16) as u8, (n >> 8) as u8, n as u8])
         };
         let class_parskip = values.contains_key("article_font") && !values.contains_key("parskip");
+        let width = dim("width", 100., 14400.)?;
+        let scanned_width = values
+            .get("margins_mm")
+            .and_then(|v| super::ptex::measure(v))
+            .filter(|&v| (v - f64::from(width)).abs() < 0.001);
         Ok(Self {
             guides,
+            scanned_width,
             english: values.get("english") == Some(&"true"),
             columns: values.get("columns") == Some(&"2"),
             gutter: if values.contains_key("gutter") {
@@ -161,6 +169,7 @@ impl PageStyle {
                 Some("lmodern") => Some(true),
                 _ => return Err("invalid article font"),
             },
+            roman_symbols: None,
             ptex_article: match values.get("article_japanese").copied() {
                 None => false,
                 Some("ptex") if values.contains_key("article_font") => true,
@@ -188,7 +197,7 @@ impl PageStyle {
             } else {
                 dim("zw", 3., 96.)?.round()
             },
-            width: dim("width", 100., 14400.)?,
+            width,
             height: dim("height", 120., 14400.)?,
             left: dim("left", 0., 14400.)?,
             top: dim("top", 0., 14400.)?,

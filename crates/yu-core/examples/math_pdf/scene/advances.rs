@@ -232,7 +232,7 @@ impl Scene {
         for p in paragraphs {
             let precise = p.ptex_math();
             let display = p.display_math;
-            p.measure_sized_math(style, |obj, design, pt| {
+            p.measure_dvi_math(style, |obj, design, pt| {
                 let list = &mut cache[design];
                 self.nodes.get(obj.id)?;
                 while list.len() <= obj.id {
@@ -241,7 +241,7 @@ impl Scene {
                 }
                 if precise && let Some((width, xs)) = positions(&self.nodes, list, obj, display) {
                     self.exact_x.insert(obj.id, xs);
-                    return Some(width as f32);
+                    return Some((width as f32, false));
                 }
                 let a = list[obj.id]?;
                 // An alternate alphabet, a stretched fence or a script
@@ -258,10 +258,13 @@ impl Scene {
                     && let Some(italic) = tables.get(face)?.inline_italic(slot, design)
                 {
                     let em = (f64::from(pt) * 65536.).round();
-                    let scale = |units: f64| (units * em / 1000.).floor();
-                    return Some(((scale(a.width - italic) + scale(italic)) * 1000. / em) as f32);
+                    let glyph = (a.width - italic) * em / 1000.;
+                    let advance = glyph.floor() + (italic * em / 1000.).floor();
+                    // The italic correction is a kern. Only the glyph
+                    // width is rounded by the driver instead of TeX.
+                    return Some(((advance * 1000. / em) as f32, glyph.round() > glyph.floor()));
                 }
-                Some(a.width as f32)
+                Some((a.width as f32, false))
             })
         }
     }

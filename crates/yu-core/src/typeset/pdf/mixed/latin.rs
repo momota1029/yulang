@@ -106,6 +106,10 @@ fn unspaced_western_ligatures_only_allow_a_break_after_the_dash() {
     }
 }
 
+pub(super) fn roman_code(text: &str) -> Option<u8> {
+    code(2, text).filter(|&slot| slot != b' ')
+}
+
 fn code(face: usize, text: &str) -> Option<u8> {
     // OT1 typewriter deliberately has literal punctuation in place of
     // the roman ligatures and accents. Preserve a whole shaped cluster.
@@ -340,7 +344,7 @@ fn fixed(
     Some((total as f32, up, down))
 }
 
-fn roman_design(design: u8) -> Option<usize> {
+pub(super) fn roman_design(design: u8) -> Option<usize> {
     Some(match design {
         5 => SMALL_ROMAN,
         6 => SMALL_ROMAN + 1,

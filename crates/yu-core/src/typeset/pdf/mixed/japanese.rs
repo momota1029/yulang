@@ -486,6 +486,12 @@ pub(super) struct InlineSpace {
     pub(super) joined: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct MathAdvance {
+    pub(super) units: f32,
+    carry: bool,
+}
+
 impl Paragraph {
     pub(super) fn article_heading(&self) -> bool {
         self.composition.enabled
@@ -548,6 +554,18 @@ impl Paragraph {
         style: &PageStyle,
         mut width: impl FnMut(super::Object, usize, f32) -> Option<f32>,
     ) {
+        self.measure_dvi_math(style, |obj, design, size| {
+            width(obj, design, size).map(|w| (w, false))
+        })
+    }
+
+    /// The second result records a one-scaled-point carry from rounding
+    /// a single glyph's advance in the DVI driver.
+    pub fn measure_dvi_math(
+        &mut self,
+        style: &PageStyle,
+        mut width: impl FnMut(super::Object, usize, f32) -> Option<(f32, bool)>,
+    ) {
         if self.slide.is_some()
             || (style.xe != 0 && !style.ptex_article)
             || style.modern
@@ -573,11 +591,11 @@ impl Paragraph {
                 size / PT
             };
             let design = [5.5, 6.5, 7.5, 8.5, 9.5, 11.5].partition_point(|&limit| pt >= limit);
-            if let Some(w) = width(obj, design, pt)
+            if let Some((w, carry)) = width(obj, design, pt)
                 && w.is_finite()
                 && w >= 0.
             {
-                advances.insert(obj.id, w);
+                advances.insert(obj.id, MathAdvance { units: w, carry });
             }
         }
     }
@@ -2203,6 +2221,9 @@ impl Layout {
             p.composition = b;
             js.style(p, roman, fonts);
             last = Some(p.composition.role);
+        }
+        if roman && js.ptex_computer_modern() {
+            js.roman_symbols = fonts.symbols;
         }
         book.composition = Some(js);
         Ok(())
