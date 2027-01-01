@@ -4,6 +4,9 @@ use super::*;
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
 
+mod minimal;
+
+const BITS: u64 = 1 << 20;
 const DIM: usize = WIDTH + 1;
 type Row = [i64; DIM];
 type Matrix = [Row; DIM];
@@ -164,6 +167,11 @@ impl Series {
         if !(MIN_STEPS..=1 << 20).contains(&count) || initial.len() > 4 {
             return None;
         }
+        if let Some(reduced) = minimal::Reduction::find(base, initial)
+            && let Some(result) = reduced.evaluate(count)
+        {
+            return Some(result);
+        }
         let d = initial.len() + 1;
         let mut m: Vec<_> = base[..d]
             .iter()
@@ -210,7 +218,6 @@ fn dot(row: &[i64], value: impl Fn(usize) -> i64) -> Option<i64> {
 // Bound speculative work even for a small answer with huge coefficients.
 // A product of nonzero a-bit and b-bit operands needs at least a+b-1 bits.
 fn product(m: &[BigInt], rhs: &[BigInt], d: usize, cols: usize) -> Option<Vec<BigInt>> {
-    const BITS: u64 = 1 << 20;
     let mut out = vec![BigInt::zero(); d * cols];
     for (row, dest) in m.chunks_exact(d).zip(out.chunks_exact_mut(cols)) {
         for (a, src) in row.iter().zip(rhs.chunks_exact(cols)) {
