@@ -812,6 +812,7 @@ fn inline_fragment(
         )?,
         "inline" if index.heading => math::heading(data)?,
         "inline" => format!("$ {} $", math::formula(data)?),
+        "glue" if data == "newblock" => r"\newblock ".into(),
         "glue" if data.starts_with("after-line ") => {
             let n = super::scene::after_line(data).ok_or("invalid line skip")?;
             format!(r"\vadjust{{\vskip {:.3}bp}}", f64::from(n) / 1000.)
@@ -1982,6 +1983,38 @@ impl Paper {
                         .push(listing::environment(part, code_caption.take())?);
                 }
                 "paragraph" => {
+                    if part.family == "layout" && matches!(part.name, "flushright" | "flushleft") {
+                        let env = part.name;
+                        let continuation = format!("{env} next");
+                        let mut lines = take_lines(&mut spans, index, true)?;
+                        while let [p, tail @ ..] = spans {
+                            if p.kind != "paragraph"
+                                || p.family != "layout"
+                                || p.name != continuation
+                            {
+                                break;
+                            }
+                            spans = tail;
+                            lines.push_str("\n\n");
+                            lines.push_str(&take_lines(&mut spans, index, true)?);
+                        }
+                        if !lines.trim().is_empty() {
+                            let compact = page.as_ref().is_some_and(|page| page.compact_trivlist());
+                            // A blank paragraph here adds \partopsep to
+                            // both ends of the list in article.cls.
+                            start_line(body);
+                            if compact {
+                                body.push_str("\\begingroup\n\\setlength{\\topsep}{0pt}\\setlength{\\partopsep}{0pt}\n");
+                            }
+                            writeln!(body, "\\begin{{{env}}}\n{lines}\n\\end{{{env}}}").unwrap();
+                            if compact {
+                                body.push_str("\\endgroup\n");
+                            }
+                        }
+                        heading = None;
+                        noindent = false;
+                        continue;
+                    }
                     // An amsart document has no ArticlePage. Consume only
                     // the centered lines here so a following proof or
                     // ordinary paragraph keeps its own scope.
@@ -3582,6 +3615,26 @@ mod tests {
         let table = export(&src.replace("texdoc-figure", "texchap-table")).unwrap();
         assert!(table.contains(r"\captionof{table}"));
         assert!(!table.contains(r"\counterwithout{table}{section}"));
+    }
+
+    #[test]
+    fn flush_groups_keep_independent_lines_and_bibliography_boundaries() {
+        let doc = export(concat!(
+            "paragraph 1 layout\nflushright\n|\ntext 1 \n\n|First\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|[Second]\n",
+            "paragraph 1 layout\nflushright next\n|\ntext 1 \n\n|Third\n",
+            "paragraph 1 layout\nflushleft\n|\ntext 1 \n\n|Left\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Writer. \n",
+            "glue 1 \n\n|newblock\ntext 1 \n\n|Title.\n",
+        ))
+        .unwrap();
+        assert_eq!(doc.matches(r"\begin{flushright}").count(), 1);
+        assert!(doc.contains("First\\\\\n  {}[Second]\n\n  Third"), "{doc}");
+        assert!(
+            doc.contains("\\begin{flushleft}\n  Left\n\\end{flushleft}"),
+            "{doc}"
+        );
+        assert!(doc.contains(r"Writer. \newblock Title."), "{doc}");
     }
 
     #[test]

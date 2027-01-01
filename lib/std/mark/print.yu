@@ -278,6 +278,20 @@ pub qquad() = glue(2000)
 pub rule({raise=0.0},width:float,height:float) =
     my data = "rule "+width.show+" "+height.show+" "+raise.show
     phrase {items:[span {font:current(),kind:"glue",content:data,target:cite "rule" ""}],}
+// Keep the environment around successive paragraphs. A manual line
+// break is still part of its paragraph, just as it is in TeX.
+my flush(tag: str, side: str, d: _ -> [typography] rows) =
+    my body = paragraph(fragment d,para {align:side,indent:0,before:0})
+    my $parts = body.items
+    my $kind = tag
+    for i in 0..<(builtin::length body.items):
+        my p = body.items[i]
+        if p.kind == "paragraph" and not (p.target.family == "layout"):
+            &parts[i] = span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" $kind}
+            &kind = tag + " next"
+    rows {items:$parts,}
+pub flushleft = flush "flushleft" "left"
+pub flushright = flush "flushright" "right"
 pub center(d: _ -> [typography] rows) =
     my body = paragraph(fragment d,para {align:"center",indent:0,before:6})
     my parts = body.items.map: \p ->
@@ -427,6 +441,9 @@ pub reference_list({align = "auto", widest = "", style = ""}, title: str, d: _ -
     my list = fragment d
     my body = if print_flow or (dotted and not editor_latex): manual_marks widest dotted list else: list
     reference_block dotted align widest "" title (rows {items:outline+heading,}) body
+// A bibliography block boundary can stretch independently of the
+// preceding word space. The enclosing class determines its width.
+pub newblock() = phrase {items:[span {font:current(),kind:"glue",content:"newblock",target:cite "" ""}],}
 pub bibitem(key: str, label: str) =
     my font = current()
     my mark = span {font:font,kind:"caption",content:label,target:cite "tex-bib" ("bib-"+key)}

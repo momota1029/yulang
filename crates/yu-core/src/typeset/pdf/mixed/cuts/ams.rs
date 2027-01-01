@@ -341,6 +341,14 @@ impl Skips {
                 {
                     skip = (list.before.0, list.before.1, 0);
                 }
+                // amsart sets the outer trivlist skip to \smallskipamount,
+                // half of \medskipamount with the same stretch.
+                if !after_head
+                    && medium / 2 > skip.0
+                    && previous.is_some_and(|i| p.flush_boundary(&paragraphs[i]))
+                {
+                    skip = (medium / 2, medium / 2, 0);
+                }
                 let (natural, plus, minus) = skip;
                 if at == 0 && p.display_math && row.paragraph == 0 {
                     // In vertical mode the display starts after an

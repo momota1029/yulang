@@ -57,6 +57,13 @@ pub struct Glue {
 }
 
 impl Paragraph {
+    /// The extra separator in a bibliography follows any word space.
+    /// Both disappear together when the entry breaks at that position.
+    pub fn bibliography_space(&mut self, size: Option<f32>) {
+        self.bibliography_spaces.push(self.text.len());
+        self.glue(Glue::BIBLIOGRAPHY, size);
+    }
+
     /// The standard amsthm separator can stretch in a justified line.
     /// Keep the class-scaled natural width for labels set in a box.
     pub fn theorem_head_glue(&mut self, glue: Glue, size: Option<f32>) {
@@ -86,6 +93,22 @@ impl Paragraph {
 }
 
 impl Glue {
+    /// article.cls and jsclasses use .11em plus .33em minus .07em.
+    pub const BIBLIOGRAPHY: Self = Self {
+        width: 110,
+        stretch: Flex {
+            order: 0,
+            weight: 330,
+            limit: Some(330),
+        },
+        shrink: Flex {
+            order: 0,
+            weight: 70,
+            limit: Some(70),
+        },
+        keep: false,
+    };
+
     fn scaled(self, em: f64) -> Result<Self, Error> {
         if self.stretch.weight == 0
             || self.shrink.weight == 0

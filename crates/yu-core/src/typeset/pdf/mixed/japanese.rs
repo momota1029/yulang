@@ -353,6 +353,8 @@ enum TheoremGap {
 #[derive(Clone, Default, PartialEq)]
 pub struct BlockStyle {
     contents: Option<ContentsLine>,
+    // Alignment and whether this paragraph continues the same trivlist.
+    flush: Option<(Alignment, bool)>,
     labelled_statement: bool,
     role: Role,
     lines: Vec<(usize, usize, marks::Line)>,
@@ -493,6 +495,14 @@ pub(super) struct MathAdvance {
 }
 
 impl Paragraph {
+    /// Only the outer edges of a flush environment contribute list glue.
+    pub(super) fn flush_boundary(&self, previous: &Self) -> bool {
+        match self.composition.flush {
+            Some((_, next)) => !next,
+            None => previous.composition.flush.is_some(),
+        }
+    }
+
     pub(super) fn article_heading(&self) -> bool {
         self.composition.enabled
             && self.block.align == Alignment::Justify
@@ -935,6 +945,8 @@ impl Layout {
                     | "next"
                     | "clear"
                     | "center"
+                    | "flushright"
+                    | "flushleft"
                     | "noindent"
                     | "quote"
                     | "quotation"
@@ -1518,6 +1530,16 @@ impl Layout {
             "article-caption" => Role::ArticleCaption,
             "long-caption" => Role::LongCaption,
             "center" => Role::Center,
+            "flushleft" | "flushright" if matches!(text, "" | "next") => {
+                let side = if name == "flushright" {
+                    Alignment::Right
+                } else {
+                    Alignment::Left
+                };
+                b.flush = Some((side, text == "next"));
+                b.noindent = true;
+                Role::Body
+            }
             "quote" | "quotation" => {
                 if self.style.is_none() && text.contains(' ') {
                     b.article_quote = Some(items::Quote::read(name, text)?);
@@ -1683,6 +1705,9 @@ impl Layout {
                     if style.role == Role::Center {
                         p.block.align = Alignment::Center;
                         p.block.indent = 0;
+                    }
+                    if let Some((align, _)) = style.flush {
+                        p.block.align = align;
                     }
                     if style.noindent {
                         p.block.indent = 0;
@@ -2253,6 +2278,11 @@ impl Layout {
                 }
                 b.indent = Some(0.);
                 p.block.align = Alignment::Left;
+            }
+            if let Some((align, _)) = b.flush {
+                p.block.align = align;
+                p.block.indent = 0;
+                b.indent = Some(0.);
             }
             p.composition = b;
             js.style(p, roman, fonts);

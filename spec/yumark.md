@@ -1740,6 +1740,11 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
   和文の見出しを伴うものは `std::mark::js` の `\reference_section("参考文献"){…}` で囲む。
   各項目は `\bibitem("key", "1")` で始める。TeX の書き手はこの範囲を
   `thebibliography` 環境にする。単独の `\bibitem` に文献一覧の見出しは付けない。
+- 文献内の区切りは `\newblock()` と書く。直前に書いた単語間の空白は残す。
+  article と jsclasses の直接 PDF では 0.11 em の空きを置き、均等割付で
+  0.33 em の伸びと 0.07 em の縮みを使う。行をまたぐときは前の空白と一緒に捨てる。
+  amsart の直接 PDF では空きを足さない。LaTeX ではクラスの `\newblock` に戻す。
+  出典　2027-01-01 のユーザー決定、article.cls・jsarticle.cls・amsart.cls の `\newblock`。
 - 和文の `\reference_section` と見出しを本文に持つ `\bibliography_section` では、
   `itemsep_lines=-0.2` で隣り合う文献の間を行送りの 0.2 倍だけ詰める。
   1 件の文献が複数行にわたる場合、その途中の行送りは変えない。行送りを変えると
@@ -1855,6 +1860,11 @@ TeX から取り込むときは `fontspec` や `xeCJK` を読む原稿には `xe
 `\usepackage{fontspec}` を使い、和文を含むときは `xeCJK` を使う。
 文字数と行数で指定する従来の `std::mark::article` の `article` は従来どおり使える。
 出典　2026-12-30 のユーザー決定（欧文 article とフォントの選択）。
+
+`std::mark::print` の `\flushright:` と `\flushleft:` は字下げした範囲を右揃え・左揃えにする。
+同じ範囲の複数の段落は一つの環境にまとめ、`\newline()` は段落内の改行にする。
+LaTeX ではそれぞれ `flushright`、`flushleft` 環境に戻す。
+出典　2027-01-01 のユーザー決定（左右揃えと文献の区切り）。
 
 `std::mark::js` では `\authors{…}` 内の著者を段落で分け、`\thanks[…]` で注を付ける。
 標準の jsarticle の表題と著者欄では本文の脚注番号とは別に、上付きの

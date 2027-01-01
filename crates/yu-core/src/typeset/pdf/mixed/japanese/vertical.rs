@@ -1259,12 +1259,23 @@ impl PageStyle {
                         step = interline;
                     }
                 }
+                // flushleft and flushright are trivlists. Account for the
+                // outside skip once, including two adjacent environments.
+                // With positive article paragraph spacing parskip.sty
+                // removes both topsep and partopsep.
                 let topsep = match self.xe {
                     0 => self.cv * 0.5,
                     11 => 9. * PT,
                     12 => 10. * PT,
                     _ => 8. * PT,
                 };
+                if role == Body
+                    && before == Body
+                    && (self.xe == 0 || self.parskip == 0.)
+                    && p.flush_boundary(&ps[prev.paragraph])
+                {
+                    v += topsep;
+                }
                 let parsep = ArticleList::new(
                     self.xe,
                     p.composition.size,

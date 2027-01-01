@@ -2313,6 +2313,62 @@ Next.
             raise ValueError((name, ref, actual))
 
 
+def check_article_flush(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    # Ordinary text before a trivlist does not trigger \partopsep.
+    # The internal paragraph has no extra list gap of its own.
+    original = r"""\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\pagestyle{empty}
+\begin{document}
+Opening.
+\begin{flushright}First\\Second
+
+Next\end{flushright}
+Between.
+\begin{flushleft}Left\\Last\end{flushleft}
+Closing.
+\end{document}
+"""
+    manuscript = YU.split("jsarticle(")[0] + r"""article(size=11, margin=25.4, folio="none", manuscript::get())
+...
+
+Opening.
+
+\flushright:
+    First\newline()Second
+
+    Next
+
+\noindent()
+
+Between.
+
+\flushleft:
+    Left\newline()Last
+
+\noindent()
+
+Closing.
+"""
+    (root / "original.tex").write_text(original, encoding="utf8")
+    (root / "article.yu").write_text(manuscript, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    for name in ("original", "export"):
+        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+    for name in ("native", "export"):
+        expected, actual = [rows(root, f + ".pdf") for f in ("original", name)]
+        if (len(expected) != 8 or len(actual) != 8
+                or any(t != s or abs(y - z) > .1
+                       for (_, y, t), (_, z, s) in zip(expected, actual))):
+            raise ValueError((name, expected, actual))
+        left, right = [ptex_positions(root, f + ".pdf") for f in ("original", name)]
+        if len(left) != len(right) or any(abs(x - y) > .1 for x, y in zip(left, right)):
+            raise ValueError((name, left, right))
+
+
 def check_js_title_note_before_abstract(root, tool):
     # A title footnote separates the title's final skip from the opening
     # center of the abstract in jsclasses. Latin-only authors still have
@@ -4785,6 +4841,8 @@ def main():
         check_article_fonts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_title_and_optics(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_flush(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_title_note_before_abstract(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

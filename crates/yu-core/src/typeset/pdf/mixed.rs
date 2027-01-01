@@ -297,6 +297,8 @@ pub struct Paragraph {
     /// An explicit point size is independent of class-defined design steps.
     pub font_points: Option<FontPoints>,
     glues: Vec<Glue>,
+    // Byte positions of discardable \newblock skips in manual bibliographies.
+    bibliography_spaces: Vec<usize>,
     leaders: Vec<(usize, Leader)>,
     text_boxes: Vec<text_box::Bounds>,
     slots: Vec<Reservation>,

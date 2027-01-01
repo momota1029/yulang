@@ -625,6 +625,10 @@ impl ArticlePage {
         self.xe.is_some() && !self.is_native()
     }
 
+    pub(super) fn compact_trivlist(&self) -> bool {
+        self.standard_article() && self.parskip.is_some_and(|n| n > 0.)
+    }
+
     pub(super) fn xearticle(&self) -> bool {
         self.standard_article() && self.article_font.is_none()
     }

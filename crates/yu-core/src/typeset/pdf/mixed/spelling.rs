@@ -54,6 +54,7 @@ impl Paragraph {
         self.text = out.text;
         self.runs = out.runs;
         self.glues = out.glues;
+        self.bibliography_spaces = out.bibliography_spaces;
         self.inline_cuts = out.inline_cuts;
         self.line_gaps = out.line_gaps;
         self.script_signs = out.script_signs;
@@ -95,6 +96,9 @@ impl Paragraph {
                     Content::Page(out.slots.len() - 1)
                 }
                 Content::Glue(n) => {
+                    if self.bibliography_spaces.binary_search(&run.start).is_ok() {
+                        out.bibliography_spaces.push(out.text.len());
+                    }
                     out.glues.push(self.glues[n]);
                     Content::Glue(out.glues.len() - 1)
                 }

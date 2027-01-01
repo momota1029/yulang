@@ -509,8 +509,14 @@ Use `\bib_note("key")[\section_sign;3$ frac(1,2) $.1]` to include a Latin
 section sign and a formula in the same citation.
 The `\section_sign;` command from `std::mark::print` exports as `\S`.
 In Japanese prose a literal `§` keeps its Japanese spacing.
+Use `\flushright:` or `\flushleft:` from `std::mark::print` to align indented paragraphs.
+Use `\newline()` for a line break within a paragraph. Indented paragraphs separated
+by a blank line stay in the same LaTeX environment.
+
 Group manual `\bibitem` entries in `\reference_list("References"){…}` or
 `\reference_section("参考文献"){…}`.
+Write `A. Writer. \newblock()Title.` to keep a bibliography block boundary.
+The preceding word space adds to the gap defined by the document class.
 In an AMS article, `\reference_list(style="amsplain", widest="1", "References"):`
 prints the label of `\bibitem("one", "1")` as `1.` in the list and keeps
 `\citation("one")` as `[1]` in the text. Use `widest="99"` to reserve the

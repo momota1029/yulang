@@ -229,6 +229,9 @@ pub(super) fn after_line(spec: &str) -> Option<u32> {
 }
 
 pub(super) fn glue(spec: &str) -> Option<Glue> {
+    if spec == "newblock" {
+        return Some(Glue::BIBLIOGRAPHY);
+    }
     let mut words = spec.split_ascii_whitespace();
     let width = words.next()?.parse().ok()?;
     let mut flex = || {
@@ -1362,6 +1365,12 @@ impl Scene {
                         size,
                         style,
                     );
+                } else if spec == "newblock" {
+                    // amsart defines \newblock as empty. Even a zero-width
+                    // object would introduce a spurious break opportunity.
+                    if article.is_none() && !beamer {
+                        p.bibliography_space(size);
+                    }
                 } else if let Some(space) = spec.strip_prefix("theorem ") {
                     p.theorem_head_glue(
                         glue(space).ok_or_else(|| fail("invalid theorem glue"))?,

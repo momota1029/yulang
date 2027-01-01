@@ -507,7 +507,12 @@ TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
 `std::mark::print`の`\section_sign;`は欧文書体の節記号で、TeXの引用注にも`\S`で戻る。
 和文書体の`§`を使うときはそのまま書く。
 `\bibliography_as(english_reference, books)` で英語の項目書式を指定できる。
+`std::mark::print` の `\flushright:` と `\flushleft:` で、字下げした段落を右または左にそろえる。
+途中の `\newline()` は同じ段落内で改行する。空行を挟んでも字下げした範囲は一つの環境に戻る。
+
 手入力の `\bibitem` は `\reference_list("References"){…}` または `\reference_section("参考文献"){…}` にまとめる。
+`A. Writer. \newblock()Title.` のように、文献内の区切りを `\newblock()` で残せる。
+その直前の空白は通常の単語間の空きで、クラスが決める区切りの幅に加わる。
 AMS の `\reference_list(style="amsplain", widest="1", "References"):` では、
 `\bibitem("one", "1")` の番号を一覧で `1.`、本文の `\citation("one")` で `[1]` と表示する。
 `widest="99"` ならピリオドを含む `99.` の幅を確保する。`style` を省くと一覧でも `[1]` となる。

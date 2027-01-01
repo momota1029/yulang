@@ -1047,7 +1047,13 @@ pub(in super::super) fn layout(
             }
             Content::Glue(k) => {
                 let glue = p.glues[k];
-                if glue.stretch.limit.is_none() && glue.shrink.limit == Some(0) {
+                if p.bibliography_spaces
+                    .binary_search(&item.text_range.start)
+                    .is_ok()
+                {
+                    after.stretch = f64::from(glue.stretch.limit?) * unit * 0.001;
+                    after.shrink = f64::from(glue.shrink.limit?) * unit * 0.001;
+                } else if glue.stretch.limit.is_none() && glue.shrink.limit == Some(0) {
                     fills.push(i);
                 } else if glue.stretch.limit != Some(0) || glue.shrink.limit != Some(0) {
                     return None;
@@ -1562,6 +1568,22 @@ pub(in super::super) fn layout(
     let mut points = Vec::with_capacity(pieces.len() + 1);
     points.push(Boundary::default());
     for piece in pieces {
+        // A \newblock preceded by an ordinary space is one break
+        // opportunity. Keep the visible end before the space and resume
+        // beyond the inserted glue, never with a gap at the left margin.
+        let mut end = piece.end;
+        if !piece.hard && !p.bibliography_spaces.is_empty() {
+            let n = p.bibliography_spaces.partition_point(|&at| at < end);
+            if n > 0 && p.bibliography_spaces[n - 1] + '\u{fffc}'.len_utf8() == end {
+                continue;
+            }
+            for &at in &p.bibliography_spaces[n..] {
+                if at != end {
+                    break;
+                }
+                end += '\u{fffc}'.len_utf8();
+            }
+        }
         if !piece.hard && piece.end < label_end {
             continue;
         }
@@ -1599,7 +1621,11 @@ pub(in super::super) fn layout(
         {
             continue;
         }
-        if (article_prose || ptex_slide) && !piece.hard && piece.visible == piece.end {
+        if (article_prose || ptex_slide)
+            && !piece.hard
+            && piece.visible == piece.end
+            && end == piece.end
+        {
             // pTeX inserts xkanjiskip between prose and a formula only
             // on the Japanese side. A numeral followed by a fraction
             // (3$\frac12$), or an adjacent Latin suffix, is one word.
@@ -1699,9 +1725,9 @@ pub(in super::super) fn layout(
         };
         points.push(Boundary {
             visible,
-            end: g.boundary(piece.end)?,
+            end: g.boundary(end)?,
             trim,
-            byte: piece.end,
+            byte: end,
             visible_byte,
             hard: piece.hard,
             // The printed mark is already present. An automatic split
