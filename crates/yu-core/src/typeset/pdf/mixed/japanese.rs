@@ -767,6 +767,31 @@ impl Layout {
     pub fn active(&self) -> bool {
         self.style.is_some()
     }
+    /// jsclasses uses a separate sequence of symbols for \maketitle.
+    pub fn title_note(
+        &self,
+        index: usize,
+        number: usize,
+        owner: &mut Paragraph,
+        note: &mut Paragraph,
+        destination: usize,
+    ) -> bool {
+        if !self.style.as_ref().is_some_and(|s| s.xe == 0 && !s.cover) {
+            return false;
+        }
+        let title = match self.blocks.get(&index).map(|b| b.role) {
+            Some(Role::Title | Role::Subtitle) => true,
+            Some(Role::Author | Role::Date) => false,
+            _ => return false,
+        };
+        let Some(&mark) = ["∗", "†", "‡", "§", "¶", "‖", "∗∗", "††", "‡‡"].get(number)
+        else {
+            return false;
+        };
+        self.footnotes()
+            .thanks(owner, note, mark, title, destination);
+        true
+    }
     pub fn footnotes(&self) -> super::footnotes::Style {
         use super::footnotes::Style;
         match self.style.as_ref() {
@@ -2281,6 +2306,8 @@ impl PageStyle {
             if let Some(style) = note.marks.as_ref().and_then(|m| m.body) {
                 note.composition.enabled = true;
                 note.composition.size = 8;
+                note.composition.italic = fonts.italic;
+                note.composition.mono = fonts.mono;
                 note.composition.xe = self.xe > 0 && self.article_font.is_none();
                 note.composition.ink_metrics = self.bx_xe || note.composition.xe;
                 if let Some(lmodern) = self.article_font {
@@ -2457,12 +2484,20 @@ impl PageStyle {
         };
         let small = baseline_size == 9
             || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
-        p.composition.quad = if small {
+        p.composition.quad = if baseline_size == 8 && p.composition.js_text && !self.modern {
+            // At \footnotesize the cmr8 quad is 8.50012pt. The
+            // paragraph's own quad sets the Japanese/Latin gap.
+            self.latin_size(self.em * 0.8) * 1.062515
+        } else if small {
             self.latin_size(self.em * 0.9) * 1.027771
         } else if role == Headline {
             self.latin_size(self.em * 1.728) * 1.125
         } else if matches!(role, Section | Subsection) && factor > 1. {
             self.latin_size(self.em * factor) * 0.9791565
+        } else if role == Title && factor == 1.728 && self.xe == 0 && !self.modern && !self.bx_xe {
+            // jsclasses ends \LARGE inside the title paragraph. pTeX
+            // uses one quarter of cmr17's quad at script boundaries.
+            self.latin_size(self.em * factor) * 0.917237
         } else if role == Date && front.is_none() && self.xe == 0 && !self.modern && !self.bx_xe {
             // jsclasses ends the paragraph *after* the \large group.
             // pTeX therefore inserts normal xkanjiskip between digits
@@ -2501,7 +2536,13 @@ impl PageStyle {
         for (i, r) in old.iter().enumerate() {
             index.push(p.runs.len());
             let n = r.size.unwrap_or(self.unit);
-            let ratio = if r.start == 0 && p.marks.as_ref().is_some_and(|m| m.body.is_some()) {
+            let title_mark = p
+                .marks
+                .as_ref()
+                .is_some_and(|m| m.title_symbol(r.start).is_some());
+            let ratio = if title_mark {
+                n / 10.
+            } else if r.start == 0 && p.marks.as_ref().is_some_and(|m| m.body.is_some()) {
                 if self.xe > 0 {
                     (if self.xe == 12 { 7. } else { 6. }) * PT / self.em
                 } else {
@@ -2695,7 +2736,8 @@ impl PageStyle {
                     continue;
                 }
                 let western = roman
-                    && (c.is_ascii_graphic()
+                    && (title_mark
+                        || c.is_ascii_graphic()
                         || matches!(c, ' ' | '\u{a0}')
                         || c == '§'
                             && (self.xe > 0
@@ -2725,7 +2767,9 @@ impl PageStyle {
                             | Headline
                     ) || r.face == 1
                         || p.composition.contents.is_some_and(|line| line.primary);
-                let id = if line_number && self.extra && western {
+                let id = if title_mark && western {
+                    fonts.roman_face(n)
+                } else if line_number && self.extra && western {
                     if design < 7.5 {
                         p.composition.tiny_roman.unwrap_or(6)
                     } else {

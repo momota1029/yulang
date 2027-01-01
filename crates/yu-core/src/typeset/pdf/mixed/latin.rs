@@ -555,6 +555,9 @@ pub(super) fn advances(
         let mut advance = f64::from(g.items[i].x_advance);
         if let Some(width) = p.marks.as_ref().and_then(|m| m.advance(&range, run.size?)) {
             advance = width;
+            if let Some((_, offset)) = p.marks.as_ref().and_then(|m| m.title_symbol(range.start)) {
+                g.items[i].x_offset += offset;
+            }
         } else if let Some((style, width)) = marker
             && matches!(text, "▶" | "•")
             && p.text[..range.start].trim().is_empty()

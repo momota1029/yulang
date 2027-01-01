@@ -21,13 +21,16 @@ pub description = description_list
 pub enumerate = numbered_list
 pub itemize = bullet_list
 pub use note
-// The TeX author field retains inline formatting such as an email address.
-// The direct page renderer places the same text in its bottom note area.
+// Preserve typewriter addresses and other inline runs in both outputs.
+// A named mark does not increment the body's footnote counter.
 pub thanks(d: _ -> [typography] phrase) =
     my body: phrase = d(paper {site:"",})
     if editor_latex:
         my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
         phrase {items:[tag "thanks-start"] + body.items + [tag "thanks-end"],}
+    else if print_flow:
+        my tag kind text = span {font:standard,kind,content:text,target:cite "" ""}
+        phrase {items:[tag "footnote-start" "thanks"] + with_size(body,8).items + [tag "footnote-end" ""],}
     else:
         my $text = ""
         for p in body.items:

@@ -2315,11 +2315,11 @@ Next.
 
 def check_js_title_note_before_abstract(root, tool):
     # A title footnote separates the title's final skip from the opening
-    # center of the abstract in jsclasses. Compare baselines independently
-    # of the glyph used for the note mark.
+    # center of the abstract in jsclasses. Latin-only authors still have
+    # tabular padding and the stretchable space around \and.
     original = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
-\title{見本の題\thanks{Sample text.}}
-\author{Sample Name}
+\title{見本の題\thanks{和文Nと英字X}}
+\author{A. Example\thanks{〒123 \texttt{example}} \and B. Writer\thanks{Another note.}}
 \date{}
 \begin{document}
 \maketitle
@@ -2329,9 +2329,12 @@ def check_js_title_note_before_abstract(root, tool):
 本文の行
 \end{document}
 """
-    manuscript = HEAD_LIST_YU.split("上の結果")[0] + r"""\title: 見本の題\thanks[Sample text.]
+    manuscript = HEAD_LIST_YU.split("上の結果")[0] + r"""\title: 見本の題\thanks[和文Nと英字X]
 
-\author: Sample Name
+\authors:
+    \author: A. Example\thanks[〒123 \typewriter("example")]
+
+    \author: B. Writer\thanks[Another note.]
 
 \abstract(name="概要"):
     概要の本文
@@ -2348,6 +2351,18 @@ def check_js_title_note_before_abstract(root, tool):
         a, b = [[y for page, y, s in lines if page == 0 and s == text] for lines in (tex, yu)]
         if len(a) != 1 or len(b) != 1 or abs(a[0] - b[0]) > 0.12:
             raise ValueError((tex, yu))
+
+    def marks(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((c.get("c"), float(c.get("y")), float(c.get("x")), float(font.get("size")))
+                      for font in ET.fromstring(xml).iter("font") for c in font.iter("char")
+                      if c.get("c") in "∗†‡NX123" and float(c.get("y")) < 770)
+
+    expected, actual = marks("original.pdf"), marks("native.pdf")
+    if (len(expected) != 11 or len(expected) != len(actual)
+            or any(a[0] != b[0] or max(abs(x - y) for x, y in zip(a[1:], b[1:])) > .12
+                   for a, b in zip(expected, actual))):
+        raise ValueError((expected, actual))
 
 
 def check_article_title_and_optics(root, tool):

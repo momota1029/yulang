@@ -8,6 +8,7 @@ pub(super) struct Pending {
     owner: Paragraph,
     count: usize,
     pub(super) style: Style,
+    pub(super) title: bool,
 }
 
 impl Pending {
@@ -19,22 +20,33 @@ impl Pending {
         ink: [u8; 3],
         roman: bool,
         style: Style,
+        layout: &yu_core::typeset::pdf::mixed::japanese::Layout,
+        title_notes: usize,
     ) -> Result<Self, &'static str> {
         let count = paragraphs.len();
         let owner = paragraphs.last_mut().ok_or("missing note owner")?;
-        let n = mark
-            .parse::<std::num::NonZeroU32>()
-            .map_err(|_| "invalid footnote number")?;
         let mut note = Paragraph::default();
         note.spacing = spacing;
         note.bottom_at = Some((count - 1, owner.byte_len()));
         note.set_ink(ink);
         owner.set_ink(ink);
-        style.mark(owner, &mut note, n, destination, roman);
+        if mark == "thanks" {
+            note.block.before = 6;
+            if !roman || !layout.title_note(count - 1, title_notes, owner, &mut note, destination) {
+                owner.reference("＊", 0, Some(8.), destination);
+                note.styled_text("＊ ", 0, Some(8.));
+            }
+        } else {
+            let n = mark
+                .parse::<std::num::NonZeroU32>()
+                .map_err(|_| "invalid footnote number")?;
+            style.mark(owner, &mut note, n, destination, roman);
+        }
         Ok(Self {
             owner: std::mem::replace(owner, note),
             count,
             style,
+            title: mark == "thanks",
         })
     }
 

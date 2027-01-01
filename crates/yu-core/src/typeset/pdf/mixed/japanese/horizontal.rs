@@ -903,12 +903,16 @@ pub(in super::super) fn layout(
         let class = match run.content {
             Content::Text => {
                 let text = &p.text[item.text_range.clone()];
-                let k = if p
-                    .marks
-                    .as_ref()
-                    .is_some_and(|m| m.japanese(item.text_range.start).is_some())
+                let k = if let Some(mark) = p.marks.as_ref()
+                    && mark.japanese(item.text_range.start).is_some()
                 {
-                    NoteMark
+                    // jsclasses wraps the title superscript in \rlap.
+                    // That box takes xkanjiskip after a Japanese glyph.
+                    if mark.body.is_none() && mark.title_symbol(item.text_range.start).is_some() {
+                        Object
+                    } else {
+                        NoteMark
+                    }
                 } else if p.composition.xe && matches!(text, "：" | "；" | "！" | "？") {
                     // xeCJK quanjiao keeps the left bearing and only
                     // releases positive excess on the right. A centred
@@ -1241,6 +1245,16 @@ pub(in super::super) fn layout(
                 stretch,
                 shrink,
             }
+        } else if p.composition.js_text
+            && !p.composition.lua
+            && prev == Ja
+            && matches!(class, Latin | Object)
+            && i > 0
+            && &p.text[g.items[i - 1].text_range.clone()] == "〒"
+        {
+            // jsclasses sets inhibitxspcode 2 on the postal mark.
+            // Suppress only the space after it, e.g. before a postcode.
+            SpaceBox::default()
         } else if p.slide_format.is_some()
             && !p.composition.xe
             && i > 0
@@ -1498,7 +1512,14 @@ pub(in super::super) fn layout(
         prev = class;
         prev_cell = cell;
     }
-    if !any && p.inline_cuts.is_empty() && !tex_paragraph && !article_prose {
+    // Western-only author lists still have the tabular gap and the
+    // stretchable \and separator. Neither counts as Japanese text.
+    if !any
+        && p.inline_cuts.is_empty()
+        && !tex_paragraph
+        && !article_prose
+        && !p.composition.author_columns
+    {
         return None;
     }
     if p.composition.tabs.is_some()

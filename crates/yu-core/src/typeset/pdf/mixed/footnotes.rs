@@ -24,9 +24,18 @@ pub(super) struct Marks {
     raised: Vec<(Range<usize>, f32)>,
     pub(super) body: Option<Style>,
     script_gap: f32,
+    // A title mark is an \rlap on the title, an \llap in the note.
+    title_symbols: Vec<(Range<usize>, f32, f32)>,
 }
 
 impl Marks {
+    pub(super) fn title_symbol(&self, byte: usize) -> Option<(f32, f32)> {
+        self.title_symbols
+            .iter()
+            .find(|(r, _, _)| r.contains(&byte))
+            .map(|(r, width, step)| (*width, if r.start == byte { 0. } else { *step }))
+    }
+
     // A Japanese footnote mark is one superscript box. Neither edge
     // receives xkanjiskip. The last digit includes TeX's scriptspace.
     pub(super) fn japanese(&self, byte: usize) -> Option<usize> {
@@ -40,6 +49,13 @@ impl Marks {
 
     pub(super) fn advance(&self, bytes: &Range<usize>, size: f32) -> Option<f64> {
         let end = self.japanese(bytes.start)?;
+        if let Some((width, _)) = self.title_symbol(bytes.start) {
+            return Some(if bytes.end == end {
+                f64::from(width / size)
+            } else {
+                0.
+            });
+        }
         // All digits and the asterisk have the same advance in each
         // optical design. Retain it with the 7pt fallback as well.
         let width = if self.body.is_some() { 0.611 } else { 0.569 };
@@ -194,6 +210,56 @@ impl Style {
             raised: vec![(0..mark.len(), inner_raise)],
             body: Some(self),
             script_gap,
+            ..Marks::default()
+        }));
+        self.pitch(note);
+    }
+
+    pub(super) fn thanks(
+        self,
+        owner: &mut Paragraph,
+        note: &mut Paragraph,
+        mark: &str,
+        title: bool,
+        destination: usize,
+    ) {
+        let Kind::Japanese { em, zw } = self.kind else {
+            return;
+        };
+        // The Large title uses 12pt scripts and the large author line
+        // uses 8pt. The mark adds no width to either centered line.
+        let (outer, raise) = if title {
+            (12., 0.36289 * 17.28 / 12.)
+        } else {
+            (8., 0.36289 * 12. / 8.)
+        };
+        let start = owner.byte_len();
+        owner.reference(mark, 6, Some(outer), destination);
+        let m = owner.marks.get_or_insert_with(Default::default);
+        let bytes = start..start + mark.len();
+        m.raised.push((bytes.clone(), raise));
+        // \scriptspace is 0.5pt before jsclasses' magnification.
+        m.script_gap = 0.05 * em;
+        // Text companion symbols at 6pt. A doubled mark advances by
+        // one glyph internally, but its whole title box is zero width.
+        let glyph = match mark.chars().next() {
+            Some('∗' | '‖') => 0.611,
+            Some('¶') => 0.741,
+            _ => 0.546,
+        };
+        m.title_symbols.push((bytes, 0., glyph));
+        // jsclasses' label ends 0.3zw before the 3zw left margin.
+        let zw = 0.8 * zw;
+        let step = glyph * 0.6 * em;
+        let width = 0.3 * zw + m.script_gap + step * mark.chars().count() as f32;
+        note.hanging_indent(3. * zw);
+        note.composition.indent = Some(3. * zw - width);
+        note.styled_text(mark, 6, Some(6.));
+        note.marks = Some(Box::new(Marks {
+            raised: vec![(0..mark.len(), 0.35292 * 8. / 6.)],
+            body: Some(self),
+            script_gap: m.script_gap,
+            title_symbols: vec![(0..mark.len(), width, glyph)],
         }));
         self.pitch(note);
     }

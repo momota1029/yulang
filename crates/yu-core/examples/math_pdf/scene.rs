@@ -365,6 +365,7 @@ impl Scene {
         let mut labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
+        let mut title_notes = 0;
         let mut pending_note: Option<footnote::Pending> = None;
         let mut paragraphs = Vec::<Paragraph>::new();
         let mut bookmarks = bookmarks::Bookmarks::default();
@@ -995,7 +996,9 @@ impl Scene {
                     return Err(fail("extra style arguments"));
                 }
                 let design = if let Some(note) = pending_note.as_ref()
-                    && pt == 8.
+                    // The title/author wrapper assigns its own large
+                    // size to all runs, including the inserted note.
+                    && (note.title || pt == 8.)
                 {
                     note.style.design()
                 } else {
@@ -1265,8 +1268,13 @@ impl Scene {
                     article
                         .as_ref()
                         .map_or_else(|| layout.footnotes(), |a| a.footnotes()),
+                    &layout,
+                    title_notes,
                 )
                 .map_err(fail)?;
+                if mark == "thanks" {
+                    title_notes += 1;
+                }
                 if let (Some((source, origins)), Some((len, start))) = (&mut mapping, before) {
                     origins
                         .record(len - 1, start..note.end(), None, source)
