@@ -1269,6 +1269,11 @@ my after_space(f: metrics, atom) =
     else if atom == "paired": "spaced-pair"
     else if atom == "close": "spaced-close"
     else: atom
+// Five entries of TeX's spacing table retain thinmuskip even
+// in scripts, for instance the gap before theta in cos theta.
+my script_operator_gap(left, right) =
+    if right == "op": left == any ["ord","op","close","paired","inner"]
+    else: left == "op" and right == "ord"
 my math_gap(f: metrics, level: int, before, after) =
     my left = if before == "greek" or before == "spaced" or kanji_end before: "ord"
         else if before == "auto-pair" or before == "auto-call": "inner"
@@ -1291,6 +1296,7 @@ my math_gap(f: metrics, level: int, before, after) =
     // \bmod cancels each medmuskip and puts a rigid 5mu kern in
     // its place. The kern survives in scripts at their own size.
     if left == "bmod" or right == "bmod": five_mu f level
+    else if f.tex and level > 1 and script_operator_gap left right: std::int::div(math_quad f level + 3,6)
     // xkanjiskip is text glue. It keeps its full width even between
     // script-size letters. Explicit blanks and relations interrupt it.
     else if kanji_start after and (before == "ord" or before == "close" or before == "paired"): kanji_gap f 1000

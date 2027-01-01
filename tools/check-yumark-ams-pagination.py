@@ -2751,6 +2751,10 @@ $\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}$ as blocks.
  A_{\begin{smallmatrix}1&2\\3&4\end{smallmatrix}}
  = \begin{smallmatrix}r&\frac{u}{v}\\w&z\end{smallmatrix}.
 \]
+\[
+ R=\left(\begin{smallmatrix}\cos\theta&-\sin\theta\\
+              \sin\theta&\cos\theta\end{smallmatrix}\right).
+\]
 The remaining text follows the displays.
 
 For each index we have
@@ -2801,6 +2805,8 @@ Take $ smallmatrix(u,v; x,y) $ and $ lr((smallmatrix(a,b; c,d))) $ as blocks.
 
 $$ A_(smallmatrix(1,2; 3,4)) = smallmatrix(r,frac(u,v); w,z). $$
 
+$$ R=lr((smallmatrix(op("cos") theta,-op("sin") theta; op("sin") theta,op("cos") theta))). $$
+
 The remaining text follows the displays.
 
 For each index we have
@@ -2828,7 +2834,7 @@ The next text begins here.
     for size in (10, 11, 12):
         source = tex.replace("11pt", f"{size}pt")
         draft = yu.replace("size=11", f"size={size}")
-        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 270)
+        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 290)
         for env in ("cases", "bmatrix", "pmatrix", "smallmatrix", "aligned"):
             if r"\begin{" + env + "}" not in returned:
                 raise ValueError(("expected environment", env))
