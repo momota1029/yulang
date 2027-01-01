@@ -1,0 +1,15 @@
+outside CPS operand0332.yu
+outside CPS operand0335.yu
+outside CPS operand0338.yu
+outside CPS operand0347.yu
+outside CPS operand0350.yu
+outside CPS operand0353.yu
+outside CPS operand0356.yu
+outside CPS operand0362.yu
+outside CPS operand0374.yu
+outside CPS operand0377.yu
+outside CPS operand0380.yu
+identical reports 474
+outside CPS 11
+rejected 191
+same output 272
