@@ -3430,6 +3430,30 @@ def check_abstract_measure(root, yulang):
     roundtrip_positions(root, yulang, tex + text + "\\end{document}\n", yu + text, 165)
 
 
+def check_textup_correction(root, yulang):
+    # CMR10 has a nonzero correction for upright f. LaTeX's \sw@slant
+    # removes the interword skip, inserts the kern and restores the skip.
+    tex = TEX[:TEX.index(r"\title")] + r"""\begin{document}
+The proof of \textup{(i)} applies to the first statement.
+
+The proof of (i) applies to the first statement.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(size=10, manuscript::get())
+
+...
+
+The proof of \textup[(i)] applies to the first statement.
+
+The proof of (i) applies to the first statement.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 67)
+
+
 def check_theorem_number(root, yulang):
     # T1 lmbx10 has a correction after "a" even in upright type.
     # A number written inside a starred heading is ordinary text.
@@ -4580,7 +4604,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_abstract_measure,
+                     check_abstract_measure, check_textup_correction,
                      check_compound_slashes, check_theorem_number, check_reference_expansion,
                      check_operator_expansion, check_proof_labels, check_citation_expansion,
                      check_database_expansion, check_manual_amsplain,

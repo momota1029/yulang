@@ -5955,6 +5955,16 @@ my first_item(items: list span, start: int) =
             last
     items[$found]
 
+// Source ranges can nest around both the previous word and the argument.
+my follows_text(items: list span, start: int) =
+    my $text = false
+    for offset in 0..<start:
+        my k = items[start-offset-1].kind
+        if k == "enter" or k == "leave": next
+        &text = k == "text"
+        last
+    $text
+
 my registers_citation(p: span) =
     p.kind == "statement-end" and p.target.family == "layout" and p.target.name.starts_with "nocite "
 // \nocite registers a work in source order without entering horizontal
@@ -6564,6 +6574,12 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 my h = outline_entry original i
                 print_job::line: "parent-anchor " + key h.target
                 print_job::line "parent-tag "
+            // LaTeX checks the first token of the upright argument,
+            // then applies \/ to the preceding letter, even in roman type.
+            if english and print_article and kind == "text" and target_family == "tex-upright" and
+                not initial and follows_text document.items i and
+                not (part.content.starts_with "." or part.content.starts_with ","):
+                print_job::line "article-part italic-before"
             write_part english size effective scales: write_block english left leading em $jot effective scales
             if english and print_article and target_family == "tex-emph-corrected":
                 print_job::line "article-part italic-correction"

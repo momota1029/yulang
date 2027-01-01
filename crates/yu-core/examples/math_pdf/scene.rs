@@ -571,12 +571,16 @@ impl Scene {
                     xurl = true;
                 } else if role == "heading-end" {
                     bookmarks.whole(&paragraphs);
-                } else if role == "italic-correction" {
-                    paragraphs
+                } else if matches!(role, "italic-correction" | "italic-before") {
+                    let p = paragraphs
                         .last_mut()
                         .filter(|_| open)
-                        .ok_or_else(|| fail("italic correction outside paragraph"))?
-                        .italic_correction();
+                        .ok_or_else(|| fail("italic correction outside paragraph"))?;
+                    if role == "italic-before" {
+                        p.article_initial_correction();
+                    } else {
+                        p.italic_correction();
+                    }
                 } else if let Some(number) = role.strip_prefix("theorem-number ") {
                     paragraphs
                         .last_mut()

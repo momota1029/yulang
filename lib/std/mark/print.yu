@@ -99,7 +99,17 @@ pub textup(d: _ -> [typography] phrase) =
     else:
         my s = current()
         my f = if s.fonts.regular == 2: single 0 else: s.fonts
-        with_style(in_text d, change s {fonts:f,slanted:false})
+        my body = with_style(in_text d, change s {fonts:f,slanted:false})
+        // Keep the start of an explicit upright span even when the
+        // surrounding text uses the same face. Leave link targets intact.
+        my $parts = body.items
+        for i in 0..<(builtin::length body.items):
+            my p = body.items[i]
+            if p.kind == "enter" or p.kind == "leave": next
+            if p.kind == "text" and p.target.family == "" and not (p.content == "" or p.content == " "):
+                &parts[i] = span {font:p.font,kind:p.kind,content:p.content,target:cite "tex-upright" ""}
+            last
+        phrase {items:$parts,}
 // In an italic theorem body emph switches back to upright, textit does not.
 pub emph(d: _ -> [typography] phrase) =
     my face = if current().fonts.regular == 2 or current().slanted: 0 else: 2

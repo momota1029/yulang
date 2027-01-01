@@ -460,6 +460,15 @@ impl Paragraph {
         self.article_corrections.push(self.text.len());
     }
 
+    /// LaTeX's \sw@slant removes the preceding skip before inserting
+    /// the correction, then puts the skip back.
+    pub fn article_initial_correction(&mut self) {
+        let end = self.text.strip_suffix(' ').unwrap_or(&self.text).len();
+        if end > 0 && self.article_corrections.last().is_none_or(|&n| n < end) {
+            self.article_corrections.push(end);
+        }
+    }
+
     /// amsthm wraps the counter in \textup. Its initial correction
     /// reaches back across the preceding space, even in upright bold.
     pub fn article_theorem_number(&mut self, number: &str) -> Result<(), &'static str> {
