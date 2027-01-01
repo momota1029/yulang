@@ -608,7 +608,8 @@ impl Scope<'_> {
                         }
                     } else if let Some((word, start)) = walk.word()
                         && let Some(min) = scope.candidate(word, start)
-                        && !(matches!(tail, Some(K::AssignmentTail | K::ColonApplicationTail))
+                        && !((tail == Some(K::AssignmentTail)
+                            || tail == Some(K::ColonApplicationTail) && !scope.records.is_empty())
                             && walk.node().next_sibling().is_some_and(|n| scope.label(&n)))
                     {
                         scope.emit(tokens(walk.node()).next().unwrap(), Mode::Word, min);
@@ -847,7 +848,7 @@ impl Scope<'_> {
         for param in lambda::parameters(n) {
             match param {
                 lambda::Parameter::Name(t) if t.text() != "_" => {
-                    self.hide(t.text().to_owned(), n.text_range().end().into());
+                    self.hide(t.text(), n.text_range().end().into());
                 }
                 lambda::Parameter::Name(_) => (),
                 lambda::Parameter::Pattern(pat) => self.pattern(&pat, n),

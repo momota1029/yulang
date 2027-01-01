@@ -99,7 +99,7 @@ impl Driver<'_> {
             .is_some_and(|n| n.kind() != K::PatternAliasTail)
             || (payload.is_empty()
                 && path.is_none()
-                && !tokens(&head).any(|t| t.kind() == K::Identifier))
+                && !spellings(&head.green()).any(|(k, _)| k == K::Identifier))
         {
             return Ok(None);
         }

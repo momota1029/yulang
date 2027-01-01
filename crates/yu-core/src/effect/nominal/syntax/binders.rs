@@ -139,8 +139,10 @@ fn collect_path<const ARM: bool>(
                 let tests = boolean_tests
                     || matches!(head.kind(), K::ParenthesizedPattern | K::IdentifierPattern)
                         && node
+                            .green()
                             .children()
-                            .any(|n| n.kind() == K::PatternAlternationTail);
+                            .filter_map(rowan::NodeOrToken::into_node)
+                            .any(|n| n.kind() == K::PatternAlternationTail.into());
                 collect_path::<ARM>(&head, seen, default, bind, tests)?;
             }
             // An alias adds a name to this pattern, unlike an annotation
