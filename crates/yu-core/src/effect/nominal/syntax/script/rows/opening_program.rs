@@ -67,13 +67,14 @@ impl Program {
         g: &mut Graph,
         instance: &mut Instance<'_>,
         root: &ArrowRows,
-        direct: bool,
+        direct: usize,
     ) -> CallTarget {
         #[cfg(test)]
         tests::RUNS.update(|n| n + 1);
         let mut stack = SmallVec::<[Id; 8]>::new();
         let mut slots = Slots::new();
-        for step in &self.code {
+        let (body, suffix) = self.split_tail(root, direct);
+        for step in body {
             let value = match step {
                 Step::Input(key, upper) => {
                     let id = key.resolve(&mut slots, instance, g);
@@ -152,11 +153,25 @@ impl Program {
             };
             stack.push(value);
         }
-        // Only the outermost consumer decides whether this arrow
-        // itself needs a port. The same program supports either use.
-        let &[input, output] = stack.as_slice() else {
-            unreachable!()
-        };
+        // SpineProjection.recover. The unfinished inputs are already
+        // on the stack. Close stages inside out, retaining only the
+        // last live value and a link to each directly consumed stage.
+        debug_assert_eq!(stack.len(), 2 + suffix.len());
+        let mut output = CallTarget::Value(stack.pop().unwrap());
+        for finish in suffix {
+            let input = stack.pop().unwrap();
+            let stage = match finish {
+                Step::Plain(true) => graph::Arrow {
+                    input,
+                    output,
+                    latent: g.row(),
+                },
+                Step::Finish(rows, true) => instance.finish_stage(g, input, rows, output),
+                _ => unreachable!(),
+            };
+            output = g.direct_stage(stage);
+        }
+        let input = stack.pop().unwrap();
         let stage = if self.plain_root {
             graph::Arrow {
                 input,
@@ -166,11 +181,37 @@ impl Program {
         } else {
             instance.finish_stage(g, input, root, output)
         };
-        if direct {
+        if direct != 0 {
             g.direct_stage(stage)
         } else {
-            CallTarget::Value(Instance::materialize(g, stage, root.block_document, true))
+            CallTarget::Value(Instance::materialize(
+                g,
+                stage.ordinary(),
+                root.block_document,
+                true,
+            ))
         }
+    }
+
+    // Only the outer codomain can end in a contiguous suffix of finish
+    // commands. A record view needs a real port for its immediate result.
+    fn split_tail(&self, root: &ArrowRows, direct: usize) -> (&[Step], &[Step]) {
+        let mut split = self.code.len();
+        if direct > 1 && root.output_record_presence.is_none() {
+            for step in self.code.iter().rev().take(direct - 1) {
+                match step {
+                    Step::Plain(true) => split -= 1,
+                    Step::Finish(rows, true) if !rows.block_document => {
+                        split -= 1;
+                        if rows.output_record_presence.is_some() {
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+        }
+        self.code.split_at(split)
     }
 }
 

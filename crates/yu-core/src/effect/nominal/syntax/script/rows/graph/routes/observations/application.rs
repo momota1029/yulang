@@ -6,6 +6,7 @@ use super::*;
 
 pub(in super::super::super) struct Source {
     f: CallTarget,
+    gap: usize,
     entry: String,
 }
 
@@ -17,17 +18,26 @@ pub(in super::super::super) fn start(
     now: Id,
 ) -> Option<Source> {
     REPORT.with_borrow(|report| {
-        report.as_ref().map(|_| Source {
-            f,
-            entry: format!(
-                "⟨{}, {x}, {}, {now}, {}, {}, {}, {}⟩",
-                f.value().unwrap_or(g.ports.len()),
-                option(arg),
-                option(f.arrow(g).map(arrow)),
-                g.ports.len() + usize::from(f.value().is_none()),
-                g.rows.len(),
-                g.casts.is_some()
-            ),
+        report.as_ref().map(|_| {
+            // SpineProjection.extend. Include the direct declarations
+            // through f. A private continuation always has a smaller index.
+            let gap = match f {
+                CallTarget::Value(_) => 0,
+                CallTarget::Direct(i) => i + 1,
+            };
+            Source {
+                f,
+                gap,
+                entry: format!(
+                    "⟨{}, {x}, {}, {now}, {}, {}, {}, {}⟩",
+                    f.witness(g),
+                    option(arg),
+                    option(f.arrow(g).map(|a| arrow(a.witness(g)))),
+                    g.ports.len() + gap,
+                    g.rows.len(),
+                    g.casts.is_some()
+                ),
+            }
         })
     })
 }
@@ -47,17 +57,20 @@ pub(in super::super::super) struct Before {
 }
 
 impl Source {
-    pub(in super::super::super) fn call(self, g: &Graph, a: Arrow, checked: Id) -> Before {
+    pub(in super::super::super) fn call(self, g: &Graph, a: Stage, checked: Id) -> Before {
         Before {
             source: self,
-            actual: arrow(a),
+            actual: arrow(a.witness(g)),
             checked,
             ports: g.ports.len(),
             lengths: g.rows.iter().map(<[Id]>::len).collect(),
             pending: g.pending.len(),
             sites: g.calls.len(),
             action: g.computations.get(&a.input).copied(),
-            kind: g.ports[a.output].result,
+            kind: a
+                .output
+                .value()
+                .map_or(ResultKind::Value, |i| g.ports[i].result),
             early: g.early_results.len(),
             lists: g.list_heads.len(),
         }
@@ -65,9 +78,9 @@ impl Source {
 }
 
 impl Before {
-    pub(in super::super::super) fn finish(self, g: &Graph, result: Id) {
-        let Source { f, entry } = self.source;
-        let stored = arrow(f.arrow(g).unwrap());
+    pub(in super::super::super) fn finish(self, g: &Graph, result: CallTarget) {
+        let Source { f, gap, entry } = self.source;
+        let stored = arrow(f.arrow(g).unwrap().witness(g));
         assert_eq!(stored, self.actual);
         let needs = f.value().is_none_or(|i| g.ports[i].needs_arrow());
         let checked = self.checked;
@@ -97,16 +110,18 @@ impl Before {
             .filter_map(|i| Some((i, g.list_center(i)?, g.list_sites[&i])))
             .collect();
         assert_eq!(self.lists + lists.len(), g.list_heads.len());
-        // DirectArrow.extend: introduce the missing outer variable at
-        // the old boundary. Only the fresh result suffix moves by one.
-        let gap = usize::from(f.value().is_none());
+        // Only new live ports move past the virtual declarations. A
+        // direct result denotes one of those declarations, already in scope.
         let moved = |i| if i >= ports { i + gap } else { i };
         let early: Vec<_> = early.iter().map(|&(i, j)| (moved(i), moved(j))).collect();
         let lists: Vec<_> = lists
             .into_iter()
             .map(|(i, j, b)| (moved(i), moved(j), b))
             .collect();
-        let result = moved(result);
+        let result = match result {
+            CallTarget::Value(i) => moved(i),
+            CallTarget::Direct(i) => ports + i,
+        };
         let ports = ports + gap;
         REPORT.with_borrow_mut(|report| {
             let lines = report.as_mut().unwrap();

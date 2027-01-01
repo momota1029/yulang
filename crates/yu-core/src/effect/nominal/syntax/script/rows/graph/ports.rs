@@ -76,7 +76,7 @@ impl Clone for Ports<super::Port> {
     }
 }
 
-impl Clone for Ports<(super::Id, super::Arrow)> {
+impl<T: Copy> Clone for Ports<(super::Id, super::Arrow<T>)> {
     fn clone(&self) -> Self {
         self.duplicate()
     }

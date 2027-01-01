@@ -127,7 +127,7 @@ fn pending_call_and_list_layout_belong_to_their_own_graph() {
     });
     let old = f.callable(&mut copy);
     assert_eq!(old.input, 0);
-    assert_eq!(old.output, 1);
+    assert_eq!(old.output, CallTarget::Value(1));
     assert!(copy.ordered_items().eq([old.input]));
     assert!(copy.ordered_joins().eq([2]));
 }

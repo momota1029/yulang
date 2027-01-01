@@ -1315,12 +1315,12 @@ impl Scheme {
     }
 
     fn instantiate_at(&self, g: &mut Graph, site: Option<&Node>) -> Id {
-        self.instantiate_target(g, site, false)
+        self.instantiate_target(g, site, 0)
             .value()
             .expect("value opening")
     }
 
-    fn instantiate_target(&self, g: &mut Graph, site: Option<&Node>, direct: bool) -> CallTarget {
+    fn instantiate_target(&self, g: &mut Graph, site: Option<&Node>, direct: usize) -> CallTarget {
         let value = self.open_target(g, false, site, direct);
         g.instantiated(value);
         if let CallTarget::Value(root) = value
@@ -1334,7 +1334,7 @@ impl Scheme {
     }
 
     fn open(&self, g: &mut Graph, preserve_boundary: bool, site: Option<&Node>) -> Id {
-        self.open_target(g, preserve_boundary, site, false)
+        self.open_target(g, preserve_boundary, site, 0)
             .value()
             .expect("value opening")
     }
@@ -1344,7 +1344,7 @@ impl Scheme {
         g: &mut Graph,
         preserve_boundary: bool,
         site: Option<&Node>,
-        direct: bool,
+        direct: usize,
     ) -> CallTarget {
         let mut instance = Instance {
             arithmetic: &self.arithmetic,
@@ -1472,7 +1472,7 @@ impl Scheme {
         }
         // DirectArrow.project_iff. The outer declaration has no other
         // consumer. Argument, result and effect variables stay fresh.
-        let direct = direct
+        let eligible = direct != 0
             && self.template.is_none()
             && self.captures.is_none()
             && self.stored.is_none()
@@ -1485,12 +1485,15 @@ impl Scheme {
         let target = match (&self.template, &self.ty) {
             (Some(t), ty) => CallTarget::Value(t.instantiate(g, &mut instance, ty)),
             (None, Ty::Arrow(dom, row, cod)) => {
-                let direct = direct && !row.block_document;
+                let direct = if eligible && !row.block_document {
+                    direct
+                } else {
+                    0
+                };
                 if let Some(program) = self.program.get(dom, row, cod, &self.arithmetic) {
                     program.execute(g, &mut instance, row, direct)
-                } else if direct {
-                    let stage = instance.open_stage(g, dom, row, cod, true);
-                    g.direct_stage(stage)
+                } else if direct != 0 {
+                    instance.open_consumed(g, dom, row, cod, direct)
                 } else {
                     CallTarget::Value(instance.open(g, &self.ty, true))
                 }
@@ -2118,17 +2121,46 @@ impl Instance<'_> {
         self.finish_stage(g, input, row, output)
     }
 
-    fn finish_stage(
+    // SpineProjection.project_iff. The uncompiled interpreter and
+    // shared program both retain the first escaping result. Only a
+    // syntactically declared arrow can be another consumed stage.
+    fn open_consumed(
+        &mut self,
+        g: &mut Graph,
+        dom: &Ty,
+        row: &ArrowRows,
+        cod: &Ty,
+        direct: usize,
+    ) -> CallTarget {
+        let mut input = self.open(g, dom, false);
+        if row.named_input {
+            input = Self::named_input(g, input);
+        }
+        let output = if direct > 1
+            && row.output_record_presence.is_none()
+            && let Ty::Arrow(next, rows, rest) = cod
+            && !rows.block_document
+        {
+            self.open_consumed(g, next, rows, rest, direct - 1)
+        } else {
+            self.open(g, cod, true).into()
+        };
+        let stage = self.finish_stage(g, input, row, output);
+        g.direct_stage(stage)
+    }
+
+    fn finish_stage<Out: Copy + Into<CallTarget>>(
         &mut self,
         g: &mut Graph,
         input: Id,
         row: &ArrowRows,
-        output: Id,
-    ) -> graph::Arrow {
+        output: Out,
+    ) -> graph::Arrow<Out> {
         if let Some(view) = &row.output_record_presence {
             // The codomain is already an opened occurrence.
             // Do not replace any producer edges with the view.
-            g.result_record_views.insert(output, view.clone());
+            g.result_record_views
+                .insert(output.into().expect_value(), view.clone());
         }
         let latent = g.row();
         if let Some(last) = row.last {
@@ -2437,8 +2469,7 @@ impl Schedule {
         f: &Rc<Definition>,
         at: Option<&Node>,
     ) -> Option<Id> {
-        self.reference_target(g, locals, owner, f, at, false)?
-            .value()
+        self.reference_target(g, locals, owner, f, at, 0)?.value()
     }
 
     fn reference_target(
@@ -2448,7 +2479,7 @@ impl Schedule {
         owner: usize,
         f: &Rc<Definition>,
         at: Option<&Node>,
-        direct: bool,
+        direct: usize,
     ) -> Option<CallTarget> {
         if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
             return Some(g.reference(id).into());

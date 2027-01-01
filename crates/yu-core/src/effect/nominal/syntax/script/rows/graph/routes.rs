@@ -10,7 +10,7 @@ pub(super) mod observations;
 
 #[derive(Clone, Copy)]
 pub(super) struct Parameter {
-    arrow: Arrow,
+    arrow: Stage,
     direct: bool,
     // Rows are append-only. Below a callback a newly materialized
     // domain aliases another formal, not a new protection boundary.
@@ -248,23 +248,43 @@ impl Graph {
             if lambda {
                 break;
             }
-            root = a.output.into();
+            root = a.output;
         }
         #[cfg(test)]
         observations::ports::registration(self, start, lambda, &visited, n);
     }
 
-    fn value_arrows(&self, root: Id, emit: impl FnMut(Arrow)) {
-        self.scan_arrows(root, true, emit);
+    fn value_arrows(&self, root: Id, mut emit: impl FnMut(Arrow)) {
+        self.scan_arrows(root.into(), true, |a| emit(a.ordinary()));
+    }
+
+    fn result_rows(&self, root: CallTarget, mut emit: impl FnMut(Id)) {
+        self.scan_arrows(root, true, |a| emit(a.latent));
     }
 
     // Products, lists and variants carry the protection of their
     // parameter. A returned arrow crosses the same boundary only
     // when called before the return. Never enter a future argument.
-    fn scan_arrows(&self, root: Id, follow_return: bool, mut emit: impl FnMut(Arrow)) {
+    fn scan_arrows(&self, root: CallTarget, follow_return: bool, mut emit: impl FnMut(Stage)) {
         #[cfg(test)]
         let (mut visited, mut actual) = (Vec::new(), Vec::new());
-        let mut work: ExpandedPorts = smallvec::smallvec![root];
+        // SpineProjection.recover. Private stages form a finite prefix
+        // and the retained graph cannot reach back into that prefix.
+        let mut result = root;
+        while let CallTarget::Direct(i) = result {
+            let a = self.direct.stages[i].1;
+            #[cfg(test)]
+            {
+                visited.push(result.witness(self));
+                actual.push(a.witness(self));
+            }
+            emit(a);
+            if !follow_return {
+                break;
+            }
+            result = a.output;
+        }
+        let mut work: ExpandedPorts = result.value().into_iter().collect();
         let mut seen = VisitMarks::default();
         while let Some(i) = work.pop() {
             if !seen.insert(i) {
@@ -275,7 +295,7 @@ impl Graph {
             if let Some(a) = self.arrow_at(i) {
                 #[cfg(test)]
                 actual.push(a);
-                emit(a);
+                emit(a.into());
                 if follow_return {
                     work.push(a.output);
                 }
@@ -288,10 +308,10 @@ impl Graph {
             }
         }
         #[cfg(test)]
-        observations::ports::arrows(self, root, follow_return, &visited, &actual);
+        observations::ports::arrows(self, root.witness(self), follow_return, &visited, &actual);
     }
 
-    fn parameter_boundary(&mut self, a: Arrow, outer: &[Id], listeners: &HashSet<Id>) {
+    fn parameter_boundary(&mut self, a: Stage, outer: &[Id], listeners: &HashSet<Id>) {
         #[cfg(test)]
         observations::parameter(self, a, outer);
         if self.leaf(a.input) {
@@ -303,7 +323,7 @@ impl Graph {
             return;
         }
         let mut outputs = vec![a.latent];
-        self.value_arrows(a.output, |f| outputs.push(f.latent));
+        self.result_rows(a.output, |r| outputs.push(r));
         outputs.extend_from_slice(&self.pure_rows);
         for src in inputs {
             // Stop at the first exit. An identity (including a weak
@@ -551,6 +571,44 @@ impl Graph {
         }
         parents
     }
+}
+
+#[test]
+fn direct_parameters_keep_each_later_result_and_the_escaping_arrow() {
+    let mut g = Graph::default();
+    let x = g.port();
+    let y = g.port();
+    let [first, second, returned, nested] = std::array::from_fn(|_| g.row());
+    let callback = g.arrow(x, y, nested);
+    let tail = g.arrow(x, y, returned);
+    let last = g.direct_stage(Arrow {
+        input: callback,
+        output: tail,
+        latent: second,
+    });
+    let head = g.direct_stage(Stage {
+        input: x,
+        output: last,
+        latent: first,
+    });
+    g.instantiated(head);
+    let actual: Vec<_> = g
+        .parameters
+        .iter()
+        .map(|p| {
+            let mut results = Vec::new();
+            g.result_rows(p.arrow.output, |r| results.push(r));
+            (p.arrow.latent, p.direct, results)
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (first, true, vec![second, returned]),
+            (second, false, vec![returned]),
+            (returned, true, vec![]),
+        ]
+    );
 }
 
 #[test]

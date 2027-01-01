@@ -37,10 +37,11 @@ pub(super) fn pass(g: &Graph, order: &[(Id, Key)]) -> String {
         .collect();
     let next = next(g);
     let pass = log.pass.borrow();
+    let registrations: Vec<_> = log.registrations.iter().map(|r| r.render(g)).collect();
     let params: Vec<_> = g
         .parameters
         .iter()
-        .map(|p| (arrow(p.arrow), p.direct, p.declared))
+        .map(|p| (arrow(p.arrow.witness(g)), p.direct, p.declared))
         .collect();
     let mut actions: Vec<_> = g
         .computations
@@ -69,8 +70,8 @@ pub(super) fn pass(g: &Graph, order: &[(Id, Key)]) -> String {
         "⟨{rows:?}, {next:?}, {handled:?}, {conversions:?}, {writes:?}, {cells:?}, [{grants}], {seeds:?}, {order:?}, {visible:?}, [{}]⟩ \
          ⟨[{}], {params:?}, {}, {:?}, {actions:?}, {:?}, {observers:?}, {roots:?}, {scans:?}, {calls:?}, {callbacks}, {:?}, {:?}, {history:?}, {latest:?}⟩",
         observed.join(", "),
-        log.registrations.join(", "),
-        ports::full(g),
+        registrations.join(", "),
+        ports::with_stages(g),
         forwarded(g),
         g.pure_rows,
         pass.interfaces,

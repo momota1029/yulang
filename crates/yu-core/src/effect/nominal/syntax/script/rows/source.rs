@@ -2553,14 +2553,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
-        self.global_target(value, site, false)?.value()
+        self.global_target(value, site, 0)?.value()
     }
 
     fn global_target(
         &mut self,
         value: &Data,
         site: Option<&Node>,
-        direct: bool,
+        direct: usize,
     ) -> Option<CallTarget> {
         if matches!(value, Data::Function(f) if !f.params.is_empty())
             && let Some(site) = site
@@ -3058,11 +3058,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         result
     }
 
-    fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<Id> {
+    fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<CallTarget> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
         let input = self.g.constructor_argument(f, value, &node);
-        let result = self.g.call_from_source(f, input, row, now, tail);
+        let result = self.g.call_stage_from_source(f, input, row, now, tail);
         self.g.argument_site(f, &node);
         self.g.call_site(f, value, tail);
         Some(result)
@@ -3102,7 +3102,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         &mut self,
         value: &Data,
         head: &Node,
-        mut parts: impl ExactSizeIterator<Item = Node>,
+        mut parts: impl ExactSizeIterator<Item = Node> + Clone,
         now: Id,
     ) -> Option<Id> {
         if parts.len() == 1
@@ -3133,7 +3133,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         let before = self.g.operators.len();
         let mut parts = parts.peekable();
-        let direct = matches!(value, Data::Function(_)) && self.g.direct_call(parts.peek());
+        let direct = if matches!(value, Data::Function(_)) {
+            self.g.consumed_prefix(&mut parts)
+        } else {
+            0
+        };
         let Some(f) = self.global_target(value, Some(head), direct) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
@@ -3528,7 +3532,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 .and_then(|all| all.get(owner.as_str()))
                 .and_then(|ts| ts.functions.get(&name))
             {
-                let direct = self.g.direct_call(parts.peek());
+                let direct = self.g.consumed_prefix(&mut parts);
                 let callee = scheme.instantiate_target(self.g, None, direct);
                 return self.target_arguments(callee, parts, now);
             }
@@ -3684,18 +3688,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
         mut parts: impl Iterator<Item = Node>,
         now: Id,
     ) -> Option<Id> {
-        let result = match f {
-            CallTarget::Value(i) => i,
-            CallTarget::Direct(_) => {
-                let first = parts.next()?;
-                match first.kind() {
-                    K::MlArgument | K::ColonApplicationTail => self.argument(f, &first, now)?,
-                    K::CallTail => self.c_call(f, &first, now)?,
-                    _ => unreachable!("only positional function heads are opened directly"),
-                }
-            }
-        };
-        self.arguments(result, parts, now)
+        let mut target = f;
+        while let CallTarget::Direct(_) = target {
+            let first = parts.next()?;
+            target = match first.kind() {
+                K::MlArgument | K::ColonApplicationTail => self.argument(target, &first, now)?,
+                K::CallTail => self.c_call(target, &first, now)?.into(),
+                _ => unreachable!("only positional function heads are opened directly"),
+            };
+        }
+        self.arguments(target.expect_value(), parts, now)
     }
 
     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
@@ -3706,7 +3708,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.literal(Bound::RANGE);
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    f = self.argument(f.into(), &arg, now)?;
+                    f = self.argument(f.into(), &arg, now)?.expect_value();
                 }
                 K::CallTail => f = self.c_call(f.into(), &arg, now)?,
                 K::IndexTail => {

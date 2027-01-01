@@ -19,7 +19,7 @@ mod default_reads;
 mod default_shapes;
 pub(super) use default_shapes::CutOrigin;
 mod direct;
-pub(super) use direct::CallTarget;
+pub(super) use direct::{CallTarget, Stage};
 mod flags;
 mod incoming;
 mod inputs;
@@ -65,9 +65,9 @@ type Predecessors = smallvec::SmallVec<[Id; 2]>;
 type Successors = smallvec::SmallVec<[Id; 2]>;
 
 #[derive(Clone, Copy)]
-pub(super) struct Arrow {
+pub(super) struct Arrow<Out = Id> {
     pub input: Id,
-    pub output: Id,
+    pub output: Out,
     pub latent: Id,
 }
 
@@ -194,7 +194,7 @@ pub(super) struct Buffers {
     ports: ports::Ports<Port>,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
-    stages: ports::Ports<(Id, Arrow)>,
+    stages: ports::Ports<(Id, Stage)>,
     rows: inputs::Rows,
     pending: VecDeque<(Id, Id)>,
 }
@@ -608,9 +608,15 @@ impl Graph {
 
     // Keep the legacy discovery order for clients which retain a sequence.
     // Use mark_interface for sets of positions (Sparse.Report.unchanged).
-    fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {
-        let mut work: smallvec::SmallVec<[(Id, bool); 4]> =
-            roots.into_iter().map(|i| (i, true)).collect();
+    fn interface(&self, roots: impl IntoIterator<Item = Id>, each: impl FnMut(Id, bool)) {
+        self.signed_interface(roots.into_iter().map(|i| (i, true)).collect(), each)
+    }
+
+    fn signed_interface(
+        &self,
+        mut work: smallvec::SmallVec<[(Id, bool); 4]>,
+        mut each: impl FnMut(Id, bool),
+    ) {
         // Each port has two independent visits. As in mark_interface,
         // the storage for the ports bounds the encoded index.
         const { assert!(size_of::<Port>() >= 2) }
@@ -1228,6 +1234,18 @@ impl Graph {
         now: Id,
         site: &Node,
     ) -> Id {
+        self.call_stage_from_source(f, x, arg, now, site)
+            .expect_value()
+    }
+
+    pub fn call_stage_from_source(
+        &mut self,
+        f: CallTarget,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: &Node,
+    ) -> CallTarget {
         if let Some(arrow) = f.arrow(self) {
             self.note_source_product_domain(arrow.input, site);
             if self.ports[arrow.input].arrow.is_some()
@@ -1247,7 +1265,7 @@ impl Graph {
         {
             self.record_call(supplied.input, Some(site));
         }
-        let result = self.apply_argument(f, x, arg, now, Some(site));
+        let result = self.apply_stage(f, x, arg, now, Some(site));
         // A staged fold may have received its seed in an earlier
         // graph. Its shape can first appear on the callback domain,
         // once the application and its back edge have both been solved.
@@ -1280,11 +1298,22 @@ impl Graph {
         now: Id,
         site: Option<&Node>,
     ) -> Id {
+        self.apply_stage(f, x, arg, now, site).expect_value()
+    }
+
+    pub(super) fn apply_stage(
+        &mut self,
+        f: CallTarget,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: Option<&Node>,
+    ) -> CallTarget {
         #[cfg(test)]
         let source = routes::observations::application::start(self, f, x, arg, now);
         let a = f.callable(self);
         let checked = match f {
-            CallTarget::Value(id) => self.expected_argument(id, x, a, site),
+            CallTarget::Value(id) => self.expected_argument(id, x, a.ordinary(), site),
             // A direct opening has no casts or method boundary to settle.
             CallTarget::Direct(_) => Some(x),
         };
@@ -1309,10 +1338,19 @@ impl Graph {
                 self.consume(arg, a.latent, Permission::Glob, now);
             }
         }
-        let result = self.call_result(a.output);
-        if site.is_some() && checked == Some(x) {
-            self.note_forwarded(a, x, result);
-        }
+        // Only a live value can be pending, return an empty list,
+        // or escape into a contextual cast. A private result is the
+        // declaration of the next, already required, application.
+        let result = match a.output {
+            CallTarget::Direct(_) => a.output,
+            CallTarget::Value(out) => {
+                let value = self.call_result(out);
+                if site.is_some() && checked == Some(x) {
+                    self.note_forwarded(a.ordinary(), x, value);
+                }
+                value.into()
+            }
+        };
         #[cfg(test)]
         if let Some(before) = before {
             before.finish(self, result);
@@ -1329,7 +1367,7 @@ impl Graph {
                 .cloned();
             local.arguments.push((x, arg, site));
             local.applied += 1;
-            self.locals.insert(result, template);
+            self.locals.insert(result.expect_value(), template);
         }
         result
     }

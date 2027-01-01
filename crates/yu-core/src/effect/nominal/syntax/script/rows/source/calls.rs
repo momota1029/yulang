@@ -13,6 +13,24 @@ impl Graph {
             })
     }
 
+    // Stop before a C-style call, which may pack, omit or defer
+    // arguments. A C-style head alone can still consume one stage.
+    pub(super) fn consumed_prefix(
+        &self,
+        parts: &mut std::iter::Peekable<impl ExactSizeIterator<Item = Node> + Clone>,
+    ) -> usize {
+        if !self.direct_call(parts.peek()) {
+            return 0;
+        }
+        if parts.len() == 1 || parts.peek().is_some_and(|p| p.kind() == K::CallTail) {
+            return 1;
+        }
+        parts
+            .clone()
+            .take_while(|p| matches!(p.kind(), K::MlArgument | K::ColonApplicationTail))
+            .count()
+    }
+
     // DirectArrow.project_iff. A fresh builtin declaration has no
     // consumer other than its first positional application.
     pub(super) fn builtin_head(
@@ -330,8 +348,8 @@ mod primitive_tests {
                 let a = l.unwrap();
                 let b = r.unwrap();
                 assert_eq!((a.input, a.output, a.latent), (b.input, b.output, b.latent));
-                l = CallTarget::Value(a.output).arrow(&full);
-                r = CallTarget::Value(b.output).arrow(&direct);
+                l = a.output.arrow(&full);
+                r = b.output.arrow(&direct);
             }
             assert!(l.is_none() && r.is_none());
         }

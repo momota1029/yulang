@@ -45,7 +45,7 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Call
                 assert_eq!(p.lower, int);
                 r.hi.push(label);
             }
-            current = arrow.output.into();
+            current = arrow.output;
         }
         assert!(current.arrow(g).is_none());
         sample.reports.push(r);

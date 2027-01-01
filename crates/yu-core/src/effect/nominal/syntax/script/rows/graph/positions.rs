@@ -57,7 +57,9 @@ impl Graph {
                 }
             }
             for a in self.all_arrows() {
-                hidden.remove(&a.output);
+                if let Some(output) = a.output.value() {
+                    hidden.remove(&output);
+                }
             }
             for slot in &self.positions {
                 hidden.remove(&slot.result);

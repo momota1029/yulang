@@ -11,6 +11,28 @@ struct Gate {
 }
 
 impl Graph {
+    // An arrow extends the interface stack with its negative input followed
+    // by its positive output. Walk the private prefix first, then visit all
+    // retained roots together so a shared signed port contributes only once.
+    fn later_rows(&self, mut output: CallTarget, mut emit: impl FnMut(Id)) {
+        if output.value().is_some_and(|i| self.leaf(i)) {
+            return;
+        }
+        let mut roots = smallvec::SmallVec::<[(Id, bool); 4]>::new();
+        while let CallTarget::Direct(i) = output {
+            let a = self.direct.stages[i].1;
+            emit(a.latent);
+            roots.push((a.input, false));
+            output = a.output;
+        }
+        roots.push((output.expect_value(), true));
+        self.signed_interface(roots, |i, pos| {
+            if pos && let Some(a) = self.arrow_at(i) {
+                emit(a.latent);
+            }
+        });
+    }
+
     pub(super) fn resolve_consumers(&mut self) {
         if self.calls.is_empty() || self.computations.is_empty() {
             return;
@@ -39,16 +61,11 @@ impl Graph {
                     continue;
                 };
                 direct.push((action, id));
-                if !self.leaf(output) {
-                    self.interface([output], |i, pos| {
-                        if pos
-                            && let Some(a) = self.arrow_at(i)
-                            && a.latent != id
-                        {
-                            later.entry(a.latent).or_default().push((action, a.latent));
-                        }
-                    });
-                }
+                self.later_rows(output, |latent| {
+                    if latent != id {
+                        later.entry(latent).or_default().push((action, latent));
+                    }
+                });
             }
             if !direct.is_empty() {
                 resolved.insert(site);
@@ -199,4 +216,37 @@ impl Graph {
         certificate::stages::record(self, key, queries, &closed);
         closed
     }
+}
+
+#[test]
+fn later_stages_follow_double_contravariance_once_across_shared_inputs() {
+    let mut g = Graph::default();
+    let x = g.port();
+    let y = g.port();
+    let [inner, outer, returned, second, first] = std::array::from_fn(|_| g.row());
+    let nested = g.arrow(x, y, inner);
+    let callback = g.arrow(nested, y, outer);
+    let tail = g.arrow(x, y, returned);
+    let last = g.direct_stage(Arrow {
+        input: callback,
+        output: tail,
+        latent: second,
+    });
+    let head = g.direct_stage(Stage {
+        input: callback,
+        output: last,
+        latent: first,
+    });
+    let ordinary_last = g.arrow(callback, tail, second);
+    let ordinary_head = g.arrow(callback, ordinary_last, first);
+    let mut projected = Vec::new();
+    g.later_rows(head, |r| projected.push(r));
+    let mut expected = Vec::new();
+    g.interface([ordinary_head], |i, pos| {
+        if pos && let Some(a) = g.arrow_at(i) {
+            expected.push(a.latent);
+        }
+    });
+    assert_eq!(projected, expected);
+    assert_eq!(projected, [first, second, returned, inner]);
 }
