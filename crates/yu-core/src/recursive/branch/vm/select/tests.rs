@@ -482,3 +482,90 @@ fn boolean_arms_observe_rebound_guards_in_assignments_and_batches() {
         assert!(code.replay_assignments(&steps, private).is_none());
     }
 }
+
+#[test]
+fn private_stores_skip_only_inert_notifications_in_script_sessions() {
+    use crate::recursive::branch::{Links, deferred::Session};
+    let num = |n: i32| Expr::Literal(Value::Num(n.into()));
+    for op in [Op::Sub, Op::Div, Op::Less, Op::Greater] {
+        let entry = Function {
+            bindings: vec![
+                num(9),
+                num(0),
+                Expr::Binary(op, Box::new(Expr::Read(1)), Box::new(Expr::Read(2))),
+                Expr::Read(3),
+                Expr::Read(4),
+            ],
+            body: num(0),
+        };
+        let p = Program::prepare_script(vec![entry], Links::default(), None)
+            .unwrap()
+            .link()
+            .unwrap();
+        let mut original = (0..5).map(Step::Eval).collect::<Vec<_>>();
+        if matches!(op, Op::Less | Op::Greater) {
+            // Test the copied result and either skip or publish the last value.
+            original.insert(4, Step::Unless { test: 3, target: 6 });
+        }
+        let mut steps = original.clone();
+        p.group_selections(&mut steps, |i| i < 4);
+        assert!(matches!(
+            &steps[..],
+            [
+                Step::Assign(_),
+                Step::Assign(_),
+                Step::Binary(_),
+                Step::Assign(_),
+                ..
+            ]
+        ));
+        for accept in [true, false] {
+            let mut expected = vec![];
+            let reference = p.run_script(
+                &original,
+                1,
+                None,
+                None,
+                |_, _| None,
+                |i, value| {
+                    if i? < 4 {
+                        return Some(());
+                    }
+                    expected.push((i, value.clone()));
+                    accept.then_some(())
+                },
+            );
+            let mut seen = vec![];
+            let result = p.run_session::<false>(
+                &steps,
+                1,
+                None,
+                None,
+                Session::Collect(&mut Vec::new()),
+                |_, _, _| {},
+                |_, _| None,
+                |i, value| {
+                    seen.push((i, value.clone()));
+                    accept.then_some(())
+                },
+            );
+            assert_eq!(result, reference);
+            assert_eq!(seen, expected);
+            if op == Op::Div {
+                assert!(matches!(result, Some(Exit::Abort(_))));
+                assert!(seen.is_empty());
+            } else if op == Op::Less {
+                assert!(matches!(result, Some(Exit::Return(_))));
+                assert!(seen.is_empty());
+            } else {
+                let value = if op == Op::Greater {
+                    Value::Bit(true)
+                } else {
+                    Value::Num(9.into())
+                };
+                assert_eq!(seen, [(Some(4), value)]);
+                assert_eq!(result.is_some(), accept);
+            }
+        }
+    }
+}

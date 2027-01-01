@@ -85,7 +85,7 @@ impl Evaluate for Replay<'_> {
             .get(id)
             .ok_or_else(|| format!("unknown deferred computation {id}"))?;
         let mut error = None;
-        let result = self.script.code.run_session(
+        let result = self.script.code.run_session::<false>(
             &self.script.steps,
             self.run.depth,
             self.script.word_calls.as_deref(),

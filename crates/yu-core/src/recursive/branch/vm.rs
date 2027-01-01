@@ -492,7 +492,7 @@ impl Program {
         provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
-        self.run_session(
+        self.run_session::<true>(
             steps,
             depth,
             calls,
@@ -504,7 +504,10 @@ impl Program {
         )
     }
 
-    pub(crate) fn run_session(
+    /// Assign and Binary are prepared only for Event::Private. Script and
+    /// deferred evaluation both accept such writes without observing them.
+    /// A raw observer may reject even a private write before it is logged.
+    pub(crate) fn run_session<const OBSERVE_PRIVATE: bool>(
         &self,
         steps: &[Step],
         depth: usize,
@@ -541,20 +544,69 @@ impl Program {
         let mut text_state = primitive::TextState::default();
         let (mut pc, steps) = session.start(steps, &mut machine.stack)?;
         loop {
-            let Some(step) = steps.get(pc) else {
-                if pc != steps.len() || !handlers.empty() {
-                    return None;
+            let mut observe = |i, v: &Value| {
+                if OBSERVE_PRIVATE {
+                    publish(i, v)
+                } else {
+                    Some(())
                 }
-                let Some(next) = handlers.resume_event(&mut machine.stack, &mut choices)? else {
-                    return Some(Exit::Return(Outcome::Value(
-                        session.result(steps, machine.stack)?,
-                    )));
-                };
-                pc = next;
-                continue;
             };
-            pc += 1;
+            // Stay in a small dispatch loop across private initializers and
+            // their guards. Use the session's exact PCs, including every
+            // resumed entry, and leave the next instruction in hand.
+            let step = loop {
+                let Some(step) = steps.get(pc) else {
+                    if pc != steps.len() || !handlers.empty() {
+                        return None;
+                    }
+                    let Some(next) = handlers.resume_event(&mut machine.stack, &mut choices)?
+                    else {
+                        return Some(Exit::Return(Outcome::Value(
+                            session.result(steps, machine.stack)?,
+                        )));
+                    };
+                    pc = next;
+                    continue;
+                };
+                pc += 1;
+                match *step {
+                    Step::Assign(ref assignment) => {
+                        assignment.execute(
+                            &exe.0,
+                            &mut machine.stack,
+                            &mut choices,
+                            &mut observe,
+                        )?;
+                    }
+                    Step::Binary(ref op) => {
+                        let Some(result) = op.evaluate(&exe.0, &machine.stack) else {
+                            // A miss has no effects. Let the ordinary evaluator
+                            // handle this instruction with its tagged operands.
+                            break step;
+                        };
+                        let v = match result {
+                            Exit::Return(v) => v,
+                            Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                        };
+                        let i = op.to as usize;
+                        observe(Some(i), &v)?;
+                        *choices.destination(&mut machine.stack, i)? = Slot::scalar(v);
+                    }
+                    Step::Unless { test, target } => {
+                        let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {
+                            return None;
+                        };
+                        if !b {
+                            handlers.jump(target, steps)?;
+                            choices.jump(target);
+                            pc = target;
+                        }
+                    }
+                    _ => break step,
+                }
+            };
             match *step {
+                Step::Assign(_) | Step::Unless { .. } => unreachable!(),
                 Step::Defer(ref body) => {
                     let id = session.capture(pc, body, &machine.stack)?;
                     *choices.destination(&mut machine.stack, body.id)? =
@@ -633,28 +685,14 @@ impl Program {
                         }
                     }
                 }
-                Step::Assign(ref assignment) => {
-                    assignment.execute(&exe.0, &mut machine.stack, &mut choices, &mut publish)?;
-                }
                 Step::Select(ref run) => {
                     pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
                 }
                 Step::Eval(_) | Step::Sum(_) | Step::Binary(_) | Step::EvalRange { .. } => {
                     let range = match *step {
                         Step::Eval(i) => i..i + 1,
-                        Step::Binary(ref binary) => {
-                            let i = binary.to as usize;
-                            if let Some(result) = binary.evaluate(&exe.0, &machine.stack) {
-                                let x = match result {
-                                    Exit::Return(v) => v,
-                                    Exit::Abort(msg) => return Some(Exit::Abort(msg)),
-                                };
-                                publish(Some(i), &x)?;
-                                *choices.destination(&mut machine.stack, i)? = Slot::scalar(x);
-                                continue;
-                            }
-                            // A miss is side-effect free. Preserve the full evaluator
-                            // for a valid operation on tagged operands.
+                        Step::Binary(ref op) => {
+                            let i = op.to as usize;
                             i..i + 1
                         }
                         Step::Sum(ref plan) => {
@@ -703,16 +741,6 @@ impl Program {
                         return None;
                     }
                     choices.transfer(&mut machine.stack, from, to)?;
-                }
-                Step::Unless { test, target } => {
-                    let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {
-                        return None;
-                    };
-                    if !b {
-                        handlers.jump(target, steps)?;
-                        choices.jump(target);
-                        pc = target;
-                    }
                 }
                 Step::Jump(to) => {
                     handlers.jump(to, steps)?;

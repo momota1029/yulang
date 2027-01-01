@@ -503,7 +503,7 @@ impl Script {
                 |i, v| emit(Some(i), v),
             )
         } else {
-            self.code.run_session(
+            self.code.run_session::<false>(
                 steps,
                 depth,
                 self.word_calls.as_deref(),
