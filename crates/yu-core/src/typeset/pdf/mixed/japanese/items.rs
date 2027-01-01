@@ -49,10 +49,17 @@ impl ArticleList {
         if group.compact || boundary && group.around.is_some() {
             return (0., 0.);
         }
-        let (_, mut plus, mut minus) = if boundary { self.top } else { self.par };
+        if boundary {
+            return (self.top.1 * PT, self.top.2 * PT);
+        }
+        self.inner_flex(new_item && group.spacing.is_none())
+    }
+
+    pub fn inner_flex(self, default_item: bool) -> (f32, f32) {
+        let (_, mut plus, mut minus) = self.par;
         // An item begins a paragraph. An explicit itemsep replaces
         // the item's glue alone, leaving parsep in effect.
-        if !boundary && new_item && group.spacing.is_none() {
+        if default_item {
             plus += self.item.1;
             minus += self.item.2;
         }

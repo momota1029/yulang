@@ -531,6 +531,12 @@ $$ y^2 >= 0 $$
 省略すると、文字数が最も多いラベルを使う。LaTeX 出力では
 `\begin{thebibliography}{99}` と `\bibitem` に戻る。
 
+標準の `article` と `xearticle` では、`\reference_section` に並べた `\bibitem` を
+本文と同じサイズのリストとして組む。番号と文献本文の間隔は文書の標準書体の
+0.5 em で、長い文献は2行目以降も本文の開始位置にそろう。
+`itemsep` や `itemsep_lines` を指定したときも、リスト内の段落間隔
+（`\parsep`）は残る。
+
 ## 引用の注記に数式を書く
 
 `std::mark::bibliography::*` を使う和文・欧文のどちらでも、注記を引用の内側に置ける。

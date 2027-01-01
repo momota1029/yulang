@@ -1818,7 +1818,8 @@ impl Layout {
             b.class_parskip = b.pane.is_none() && class_parskip;
             if let Some((sample, digits)) = &b.bib_label {
                 // \settowidth measures the sample in the current Roman
-                // face. The class set \labelsep to 0.5zw at document size.
+                // face. The label separator uses the document's normal
+                // size: .5em in article.cls, .5zw in jsclasses.
                 let ratio = relative_size(b.size).0;
                 let em = js.latin_size(js.em * ratio);
                 let design = if js.fixed_design {
@@ -1829,7 +1830,8 @@ impl Layout {
                 let face = fonts.roman_face(design.min(12.));
                 let width = |s| super::latin::bibliography_width(face, s, p.lmodern, em, js.zw);
                 let reserved = width(sample.as_ref());
-                b.side = Some(reserved + 0.5 * js.zw);
+                let unit = if js.xe > 0 { js.article_quad() } else { js.zw };
+                b.side = Some(reserved + 0.5 * unit);
                 b.indent = Some(if *digits > 0 {
                     (reserved - width(&"0".repeat(*digits as usize))).max(0.)
                 } else {

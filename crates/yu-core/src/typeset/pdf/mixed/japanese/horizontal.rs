@@ -1629,11 +1629,14 @@ pub(in super::super) fn layout(
     // \@floatboxreset centers the float (zero finalhyphendemerits)
     // and its parbox uses \sloppy. Inside \@makecaption the text itself
     // is justified. The negative kern affects only the final break.
-    // amsart selects \sloppy after \bibliofont. Its tolerance and
+    // amsart, article and jsclasses use \sloppy in thebibliography.
+    // Its tolerance and
     // emergency stretch are local to the list. Unlike a caption, a
     // reference keeps the ordinary final-hyphen demerits.
     let caption = p.article_skip.caption();
-    let sloppy = caption || p.article_skip == super::super::ArticleSkip::BibliographyItem;
+    let sloppy = caption
+        || p.article_skip == super::super::ArticleSkip::BibliographyItem
+        || p.composition.bib_label.is_some();
     let settings = if sloppy {
         LineSettings {
             final_hyphen: if caption { 0 } else { settings.final_hyphen },
