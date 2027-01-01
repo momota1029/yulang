@@ -223,6 +223,15 @@ pub(in super::super::super) struct Replies {
 }
 
 impl Replies {
+    pub fn coefficients(&self, first: i64) -> Option<(i64, i128)> {
+        let line = if first == self.first.lo {
+            &self.first
+        } else {
+            self.second.as_ref().filter(|l| l.lo == first)?
+        };
+        Some((line.base, line.slope))
+    }
+
     pub fn cut(&self) -> Option<i64> {
         self.second.as_ref().map(|line| line.lo)
     }

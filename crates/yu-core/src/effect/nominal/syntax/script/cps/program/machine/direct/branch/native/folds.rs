@@ -4,6 +4,8 @@
 use super::*;
 use batch::Source;
 
+mod affine;
+
 fn slot(s: Src) -> Option<u32> {
     match s {
         Src::Local(i) | Src::Take(i) => Some(i),
@@ -100,6 +102,17 @@ fn product(lo: i64, n: usize) -> BigInt {
     result * acc
 }
 
+fn integer(seed: &V) -> Option<BigInt> {
+    match seed {
+        V::Small(i) => Some(BigInt::from(*i)),
+        V::Scalar(v) => {
+            let Value::Num(i) = &**v else { return None };
+            Some(i.clone())
+        }
+        _ => None,
+    }
+}
+
 fn scalar(p: &Program, pc: usize, seed: &V, first: i64, last: i64, len: usize) -> Option<V> {
     let [Instr::Binary(3, op, a, b), Instr::Return(ret), ..] = *p.code.get(pc..)? else {
         return None;
@@ -108,14 +121,7 @@ fn scalar(p: &Program, pc: usize, seed: &V, first: i64, last: i64, len: usize) -
     if slot(ret)? != 3 || !matches!(args, (1, 2) | (2, 1)) {
         return None;
     }
-    let start = match seed {
-        V::Small(i) => BigInt::from(*i),
-        V::Scalar(v) => {
-            let Value::Num(i) = &**v else { return None };
-            i.clone()
-        }
-        _ => return None,
-    };
+    let start = integer(seed)?;
     let sum = || (i128::from(first) + i128::from(last)) * len as i128 / 2;
     let result = match op {
         Arithmetic::Add => start + sum(),
@@ -134,10 +140,11 @@ fn scalar(p: &Program, pc: usize, seed: &V, first: i64, last: i64, len: usize) -
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super::super::super) fn integer_range(
-        &self,
+        &mut self,
         id: u32,
         seq: Src,
-        seed: &V,
+        dst: usize,
+        fresh: bool,
     ) -> Option<V> {
         let p = self.p;
         let f = &p.functions[id as usize];
@@ -149,16 +156,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             || f.records != 0
             || !f.lists.is_empty()
             || self.crossings != 0
-            || !matches!(
-                p.code.get(f.pc),
-                Some(
-                    Instr::Binary(3, Arithmetic::Add | Arithmetic::Mul | Arithmetic::Sub, _, _)
-                        | Instr::Unpack(3, _, _)
-                )
-            )
         {
             return None;
         }
+        let compound = match p.code.get(f.pc..)? {
+            [Instr::Unpack(3, _, _), ..] => false,
+            [
+                Instr::Binary(3, Arithmetic::Add | Arithmetic::Mul | Arithmetic::Sub, a, b),
+                next,
+                ..,
+            ] => {
+                !matches!(next, Instr::Return(..))
+                    || !matches!(
+                        (slot(*a), slot(*b)),
+                        (Some(1), Some(2)) | (Some(2), Some(1))
+                    )
+            }
+            [
+                Instr::Call {
+                    dest: 3,
+                    function: Src::Function(g),
+                    ..
+                },
+                rest @ ..,
+            ] if fresh && affine::accepts_call(p, *g, rest) => true,
+            _ => return None,
+        };
         let value = self.read(seq).ok()?;
         let (Source::Range(first), len) = Source::from(&value)? else {
             return None;
@@ -167,13 +190,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return None;
         }
         let last = first.checked_add((len - 1) as i64)?;
-        let (cost, _) = f.enter(
+        let (cost, root) = f.enter(
             p,
             id,
             self.calls.last().map(|r| r.root),
             CallMode::default(),
         );
-        self.depth.checked_sub(self.used)?.checked_sub(cost)?;
+        let budget = self.depth.checked_sub(self.used)?.checked_sub(cost)?;
+        if compound {
+            if !fresh {
+                return None;
+            }
+            let plan = affine::Plan::read(p, f.pc)?;
+            return self.ordered_fold(plan, root, budget, dst, first, last, len);
+        }
+        let seed = &self.regs[dst];
         if let V::Tuple(xs, false) = seed {
             shifts(p, f.pc, xs, len)
         } else {

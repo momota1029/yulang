@@ -6,7 +6,7 @@ use num_traits::{One, Zero};
 
 mod minimal;
 
-const BITS: u64 = 1 << 20;
+pub(super) const BITS: u64 = 1 << 20;
 const DIM: usize = WIDTH + 1;
 type Row = [i64; DIM];
 type Matrix = [Row; DIM];

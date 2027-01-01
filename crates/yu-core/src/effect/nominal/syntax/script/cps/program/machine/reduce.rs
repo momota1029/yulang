@@ -95,7 +95,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && !TRACE
             && !self.debugging
             && up.is_empty()
-            && let Some(value) = self.integer_range(id, sequence, &self.regs[dst])
+            && let Some(value) = self.integer_range(
+                id,
+                sequence,
+                dst,
+                matches!(callee, V::Function(_))
+                    && matches!(self.regs[self.base + position as usize], V::Small(0)),
+            )
         {
             #[cfg(test)]
             {
