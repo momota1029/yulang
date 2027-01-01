@@ -384,7 +384,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             width,
             table,
             installation,
-            ..
+            loop_retries,
         } = self.marks[i]
         else {
             return Err(Invalid);
@@ -433,10 +433,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     linear::Shallow::Split(split) => {
                         if let Some(j) =
                             self.arm_test(at.base, arm.pc, split.at, width, split.test, &payload)
-                            && let (pc, Some(reply)) = &split.arms[j]
-                            && self.shallow_reply(i, skip, arm, (*pc, reply), &payload)?
                         {
-                            return Ok(());
+                            let (pc, reply) = &split.arms[j];
+                            if let Some(reply) = reply {
+                                if self.shallow_reply(i, skip, arm, (*pc, reply), &payload)? {
+                                    return Ok(());
+                                }
+                            } else if self.marks.len() == i + 1
+                                && loop_retries == 0
+                                && matches!(self.p.code.get(*pc), Some(&Instr::Forward(w,t,k))
+                                    if (w,t,k) == (width,table,key))
+                                && let Some(outer) = self.scan(key, i)
+                            {
+                                // Forward would immediately reinstall this exact handler.
+                                // Leave it in the outer packet, skipping only its offer.
+                                // Only the top mark may take this path, so the nested
+                                // cut cannot recurse again.
+                                if TRACE {
+                                    self.report.forwarded += 1;
+                                }
+                                return self.cut(outer, dest, key, payload, boundaries);
+                            }
                         }
                     }
                     linear::Shallow::Once(reply)

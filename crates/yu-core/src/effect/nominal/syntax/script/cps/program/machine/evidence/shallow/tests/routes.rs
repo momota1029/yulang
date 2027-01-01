@@ -315,3 +315,18 @@ say: one 3"#,
     );
     assert_eq!((t.finished_suffixes, t.captures), (0, 0));
 }
+
+#[test]
+fn forwarding_skips_the_offer_but_keeps_the_handler_in_both_resumptions() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my inner i = catch (ask::get i * 10 + ask::get (0-1)):
+    ask::get x, k if x < 0 -> k 3
+say: catch inner 1:
+    ask::get x, k -> k 4 + k 5"#,
+        b"96\n",
+        2,
+    );
+    assert_eq!((t.forwarded, t.captures, t.resumes), (1, 1, 4));
+}

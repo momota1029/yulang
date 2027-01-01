@@ -82,3 +82,15 @@ theorem finish {R V A : Type} (suspend : R → V) (run : R → Option V)
 
 #print axioms finish
 end Routes
+
+namespace Routes
+/-- A declined installation is skipped by lookup but stays at the
+    front of the saved suffix for every later resumption. -/
+theorem declined {H A : Type} (select : List H → Option H)
+    (capture : Option H → List H → A) (h : H) (older : List H) :
+    (let saved := h :: older
+     capture (select saved.tail) (saved.head (by simp) :: saved.tail)) =
+      capture (select older) (h :: older) := by rfl
+
+#print axioms declined
+end Routes
