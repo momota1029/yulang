@@ -42,6 +42,7 @@ impl Symbols {
         let visible: Vec<_> = g
             .visible
             .iter()
+            .map(routes::Visible::operations)
             .enumerate()
             .filter(|(_, ops)| !ops.is_empty())
             .map(|(i, ops)| {

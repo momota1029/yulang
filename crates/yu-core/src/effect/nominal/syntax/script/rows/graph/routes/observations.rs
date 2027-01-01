@@ -144,7 +144,7 @@ pub(super) fn propagation(g: &mut Graph, order: &[(Id, Key)]) {
             .collect();
         let mut visible = Vec::new();
         for (i, ops) in g.visible.iter().enumerate() {
-            for op in ops {
+            for op in ops.operations() {
                 visible.push(id(i, (op.parent, op.op)));
             }
         }

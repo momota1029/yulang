@@ -29,7 +29,11 @@ pub(super) fn pass(g: &Graph, order: &[(Id, Key)]) -> String {
         .visible
         .iter()
         .enumerate()
-        .flat_map(|(i, ops)| ops.iter().map(move |op| (i, (op.parent, op.op))))
+        .flat_map(|(i, ops)| {
+            ops.operations()
+                .iter()
+                .map(move |op| (i, (op.parent, op.op)))
+        })
         .collect();
     let observed: Vec<_> = order
         .iter()

@@ -476,7 +476,7 @@ pub(super) struct Graph {
     pub(super) callback_rows: PortSet,
     conversions: HashMap<(Id, Key), (Id, Operation)>,
     families: Option<Box<families::Routes>>,
-    visible: Vec<Vec<Operation>>,
+    visible: Vec<routes::Visible>,
     handled: sites::SiteTable<PortMap<Vec<Key>>>,
     closures: closures::Closures,
     pub(super) simple_value_bindings: Option<Vec<(rowan::TextRange, Id)>>,
@@ -1027,7 +1027,9 @@ impl Graph {
     }
 
     pub fn visible(&self, row: Id) -> &[Operation] {
-        self.visible.get(row).map_or(&[], Vec::as_slice)
+        self.visible
+            .get(row)
+            .map_or(&[], routes::Visible::operations)
     }
 
     pub fn arrow(&mut self, input: Id, output: Id, latent: Id) -> Id {

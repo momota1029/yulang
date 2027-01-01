@@ -23,6 +23,37 @@ pub(super) struct Exit {
     outer: Vec<Id>,
 }
 
+// A seed often reaches several rows which see no other key. Keep its
+// exact label once, even if another seed has the same key. A row that
+// sees a second key acquires its own ordered sequence at that point.
+#[derive(Clone)]
+pub(super) enum Visible {
+    Empty,
+    One(Rc<Operation>),
+    Several(Vec<Operation>),
+}
+
+impl Visible {
+    pub(super) fn operations(&self) -> &[Operation] {
+        match self {
+            Self::Empty => &[],
+            Self::One(op) => std::slice::from_ref(op),
+            Self::Several(ops) => ops,
+        }
+    }
+
+    fn append(&mut self, op: &Operation, seed: &mut Option<Rc<Operation>>) {
+        match self {
+            Self::Empty => {
+                let first = seed.get_or_insert_with(|| Rc::new(op.clone()));
+                *self = Self::One(first.clone());
+            }
+            Self::One(first) => *self = Self::Several(vec![(**first).clone(), op.clone()]),
+            Self::Several(ops) => ops.push(op.clone()),
+        }
+    }
+}
+
 impl Graph {
     // CallbackState.Transfer. Only a path which forwards a function
     // value can put its code in a different parameter slot. Equal
@@ -160,7 +191,7 @@ impl Graph {
         let mut visible = if self.operations.is_empty() {
             Vec::new()
         } else {
-            vec![Vec::new(); self.rows.len()]
+            vec![Visible::Empty; self.rows.len()]
         };
         let mut work = Vec::new();
         // Only membership matters. The seed sequence and the traversal
@@ -173,6 +204,7 @@ impl Graph {
         while let Some((start, op)) = seeds.next().or_else(|| converted.pop_front()) {
             let key = (op.parent, op.op);
             let mut first = seen.for_key(key);
+            let mut label = None;
             work.push(*start);
             self.traverse(
                 key,
@@ -210,7 +242,7 @@ impl Graph {
                             }
                         }
                     }
-                    visible[i].push(op.clone());
+                    visible[i].append(op, &mut label);
                     false
                 },
             );

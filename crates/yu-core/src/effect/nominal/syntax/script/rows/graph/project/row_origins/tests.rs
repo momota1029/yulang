@@ -9,6 +9,29 @@ fn op(n: u64) -> Operation {
 }
 
 #[test]
+fn each_row_keeps_the_first_label_for_a_key_when_paths_merge() {
+    let mut g = Graph::default();
+    let [a, b, c, d, e] = std::array::from_fn(|_| g.row());
+    for (from, to) in [(a, c), (b, c), (c, d), (d, c), (a, e)] {
+        g.include(from, to);
+    }
+    let alias = Operation {
+        name: "other".into(),
+        ..op(0)
+    };
+    g.emit(op(0), a);
+    g.emit(alias.clone(), b);
+    g.emit(op(1), b);
+    g.emit(op(2), d);
+    g.propagate();
+    assert_eq!(g.visible(a), [op(0)]);
+    assert_eq!(g.visible(b), [alias, op(1)]);
+    assert_eq!(g.visible(c), [op(0), op(1), op(2)]);
+    assert_eq!(g.visible(d), g.visible(c));
+    assert_eq!(g.visible(e), [op(0)]);
+}
+
+#[test]
 fn visible_operations_use_the_requested_row_even_without_tails() {
     let mut g = Graph::default();
     for _ in 0..3 {
@@ -16,7 +39,12 @@ fn visible_operations_use_the_requested_row_even_without_tails() {
     }
     g.include(0, 1);
     g.row_roots = vec![0, 1, 1];
-    g.visible = vec![vec![], vec![op(0)], vec![op(2), op(1), op(2)]];
+    use routes::Visible;
+    g.visible = vec![
+        Visible::Empty,
+        Visible::One(Rc::new(op(0))),
+        Visible::Several(vec![op(2), op(1), op(2)]),
+    ];
     let env = Boundary::default();
     assert_eq!(
         env.row(&g, 2),
