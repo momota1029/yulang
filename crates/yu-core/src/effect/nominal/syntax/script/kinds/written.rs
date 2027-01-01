@@ -270,7 +270,7 @@ fn walk(
 // The ordinary constructor recognizer accepts some builtin spellings before
 // checking lexical owners. A direct payload witness must select the actual
 // declaration even when a local enum has one of those spellings.
-fn direct_enum_owner(d: &Driver<'_>, ty: &Node) -> Option<usize> {
+pub(in super::super) fn direct_enum_owner(d: &Driver<'_>, ty: &Node) -> Option<usize> {
     let mut name = identifier(ty).ok()?;
     for part in ty.children().filter(|n| n.kind() == K::TypePathTail) {
         name.push_str("::");

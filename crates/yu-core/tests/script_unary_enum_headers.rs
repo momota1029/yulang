@@ -83,3 +83,69 @@ fn a_result_only_enum_annotation_connects_to_a_checked_input_binder() {
     let direct = lib.compile_cps_program_at(src.into(), None).unwrap();
     assert_eq!(direct.run(65536).unwrap(), output);
 }
+
+#[test]
+fn a_scalar_enum_argument_does_not_make_the_other_binder_nonrigid() {
+    let lib = Prelude::standard().unwrap();
+    for (decl, ty, first, second) in [
+        ("enum box 'a=one 'a", "box int", "box::one 1", "box::one 2"),
+        (
+            "enum box 'a=one 'a",
+            "box (int)",
+            "box::one 1",
+            "box::one 2",
+        ),
+        (
+            "enum list 'a=one 'a",
+            "list int",
+            "list::one 1",
+            "list::one 2",
+        ),
+        (
+            "enum duo 'a 'b=lhs 'a | rhs 'b",
+            "duo int bool",
+            "duo::lhs 1",
+            "duo::rhs true",
+        ),
+    ] {
+        for call in [String::new(), format!("\nsay:bad({first},false)")] {
+            let src = format!("{decl}\nour bad(x:{ty},y:'a):'a=7{call}");
+            let err = lib.inspect_script(src.clone().into()).err().expect(&src);
+            assert_eq!(
+                err.cause,
+                yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+            );
+            assert_eq!(&src[err.range.clone()], "7", "{src}");
+            assert_eq!(
+                lib.compile_script(src.clone().into()).err().as_ref(),
+                Some(&err),
+                "{src}"
+            );
+            let Err(Error::Script(direct)) = lib.compile_cps_program_at(src.clone().into(), None)
+            else {
+                panic!("the CPS checker accepted a nonconforming header: {src}");
+            };
+            assert_eq!(direct.cause, err.cause, "{src}");
+            assert_eq!(direct.range, err.range, "{src}");
+        }
+        let src = format!(
+            "{decl}\nour keep(x:{ty},y:'a):'a=y\nsay:keep({first},7)\nsay:keep({second},false)"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "keep".to_owned(),
+                Some(format!("{} -> 'a -> 'a", ty.replace(['(', ')'], "")))
+            )],
+            "{src}"
+        );
+        let mut output = Vec::new();
+        script.run(&mut output, 65536).unwrap();
+        assert_eq!(output, b"7\nfalse\n", "{src}");
+        let direct = lib
+            .compile_cps_program_at(src.clone().into(), None)
+            .unwrap();
+        assert_eq!(direct.run(65536).unwrap(), output, "{src}");
+    }
+}

@@ -60,6 +60,7 @@ impl Graph {
                         if d.annotation_list_argument(&ty).is_err()
                             && d.option_column_argument(&ty).is_none()
                             && d.open_enum_parameter(&ty).is_none()
+                            && !source::closed_scalar_enum_header(d, &ty)
                             && d.open_structure(&ty).is_none()
                             && d.mixed_structure(&ty).is_none()
                             && d.closed_structure_annotation(&ty).is_none()

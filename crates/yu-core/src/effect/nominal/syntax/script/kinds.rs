@@ -9,7 +9,7 @@ mod term;
 mod values;
 mod written;
 pub(super) use term::{Constructor, Head, Term};
-pub(super) use written::WrittenKinds;
+pub(super) use written::{WrittenKinds, direct_enum_owner};
 
 #[derive(Default)]
 pub(super) struct Registry {

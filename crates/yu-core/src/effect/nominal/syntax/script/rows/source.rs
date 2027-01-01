@@ -1713,6 +1713,55 @@ fn scalar_alias_bound(name: &str) -> Option<Bound> {
     }
 }
 
+// A scalar enum application already has an ordinary graph annotation.
+// Completeness of the rest of the signature must not depend on whether
+// the concrete payload is naked or behind this resolved nominal head.
+// Limit the witness to direct value parameters of a non-product enum;
+// rows, higher applications and recursive/invariant payloads have their
+// own annotation contracts.
+pub(super) fn closed_scalar_enum_header(d: &Driver<'_>, ty: &Node) -> bool {
+    if !has_tokens(ty, [K::Identifier]) {
+        return false;
+    }
+    let Some(owner) = kinds::direct_enum_owner(d, ty) else {
+        return false;
+    };
+    let (arity, _) = d.types.layout(owner);
+    if arity == 0
+        || d.lib.exports.enums().contains(&owner)
+        || d.types.product_patterns(owner)
+        || !d.types.direct_enum_values(owner).iter().all(|&value| value)
+    {
+        return false;
+    }
+    let mut parts = ty.children();
+    // The ordinary multi-parameter annotation currently consumes an
+    // unqualified head. Do not widen qualification or computation rows.
+    parts.clone().count() == arity
+        && parts.all(|arg| {
+            if arg.kind() != K::TypeApplyArgument {
+                return false;
+            }
+            let Ok(item) = one(&arg, K::TypeExpression) else {
+                return false;
+            };
+            let item = syntax::transparent_type_group(&item, false).unwrap_or(item);
+            if !has_tokens(&item, [K::Identifier]) || item.first_child().is_some() {
+                return false;
+            }
+            // Resolve the scalar at its original lexical position. The
+            // spelling alone does not establish that a type is a scalar.
+            let Some(base) = identifier(&item)
+                .ok()
+                .and_then(|name| Base::from_name(&name))
+            else {
+                return false;
+            };
+            d.resolved_scalar_center(&item) == Some(base)
+                && primitive(d, &item) == Some(Bound::scalar(base))
+        })
+}
+
 fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     if let Some(bound) = linked_alias_bound(d, ty) {
         return Some(bound);

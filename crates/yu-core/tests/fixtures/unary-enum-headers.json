@@ -221,5 +221,126 @@
     "source": "enum box 'a=one 'a\nour bad(x:box (('a))):box ('a)=box::one true",
     "span": "box::one true",
     "error": "InconsistentTypes"
+  },
+  {
+    "name": "unary scalar enum preserves unrelated rigid binder unused",
+    "source": "enum box 'a=one 'a\nour bad(x:box int,y:'a):'a=7",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "unary scalar enum preserves unrelated rigid binder called",
+    "source": "enum box 'a=one 'a\nour bad(x:box int,y:'a):'a=7\nsay:bad(box::one 1,false)",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "unary scalar enum preserves valid unrelated polymorphism",
+    "source": "enum box 'a=one 'a\nour keep(x:box int,y:'a):'a=y\nsay:keep(box::one 1,7)\nsay:keep(box::one 2,false)",
+    "stdout": "7\nfalse\n",
+    "types": [
+      [
+        "keep",
+        "box int -> 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "grouped concrete scalar enum preserves unrelated rigid binder unused",
+    "source": "enum box 'a=one 'a\nour bad(x:box (int),y:'a):'a=7",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "grouped concrete scalar enum preserves unrelated rigid binder called",
+    "source": "enum box 'a=one 'a\nour bad(x:box (int),y:'a):'a=7\nsay:bad(box::one 1,false)",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "grouped concrete scalar enum preserves valid unrelated polymorphism",
+    "source": "enum box 'a=one 'a\nour keep(x:box (int),y:'a):'a=y\nsay:keep(box::one 1,7)\nsay:keep(box::one 2,false)",
+    "stdout": "7\nfalse\n",
+    "types": [
+      [
+        "keep",
+        "box int -> 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "shadowed list scalar enum preserves unrelated rigid binder unused",
+    "source": "enum list 'a=one 'a\nour bad(x:list int,y:'a):'a=7",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "shadowed list scalar enum preserves unrelated rigid binder called",
+    "source": "enum list 'a=one 'a\nour bad(x:list int,y:'a):'a=7\nsay:bad(list::one 1,false)",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "shadowed list scalar enum preserves valid unrelated polymorphism",
+    "source": "enum list 'a=one 'a\nour keep(x:list int,y:'a):'a=y\nsay:keep(list::one 1,7)\nsay:keep(list::one 2,false)",
+    "stdout": "7\nfalse\n",
+    "types": [
+      [
+        "keep",
+        "list int -> 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "two parameter scalar enum preserves unrelated rigid binder unused",
+    "source": "enum duo 'a 'b=lhs 'a | rhs 'b\nour bad(x:duo int bool,y:'a):'a=7",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "two parameter scalar enum preserves unrelated rigid binder called",
+    "source": "enum duo 'a 'b=lhs 'a | rhs 'b\nour bad(x:duo int bool,y:'a):'a=7\nsay:bad(duo::lhs 1,false)",
+    "span": "7",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "two parameter scalar enum preserves valid unrelated polymorphism",
+    "source": "enum duo 'a 'b=lhs 'a | rhs 'b\nour keep(x:duo int bool,y:'a):'a=y\nsay:keep(duo::lhs 1,7)\nsay:keep(duo::rhs true,false)",
+    "stdout": "7\nfalse\n",
+    "types": [
+      [
+        "keep",
+        "duo int bool -> 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "closed header foreign enum owner control",
+    "source": "enum box 'a=one 'a\nenum other 'a=one 'a\nour keep(x:box int,y:'a):'a=y\nsay:keep(other::one 3,false)",
+    "span": "say:keep(other::one 3,false)",
+    "error": "InconsistentTypes",
+    "shape_detail": "type shape `other` is not compatible with required shape `box`"
+  },
+  {
+    "name": "partial unary enum hole stays inferred",
+    "source": "enum box 'a=one 'a\nour partial(x:box _,y:'a):'a=7\nsay:partial(box::one 1,false)",
+    "stdout": "7\n",
+    "types": [
+      [
+        "partial",
+        "box any -> 'a -> ('a | int)"
+      ]
+    ]
+  },
+  {
+    "name": "partial two-parameter enum hole stays inferred",
+    "source": "enum duo 'a 'b=lhs 'a|rhs 'b\nour partial(x:duo int _,y:'a):'a=7\nsay:partial(duo::lhs 1,false)",
+    "stdout": "7\n",
+    "types": [
+      [
+        "partial",
+        "duo int any -> 'a -> ('a | int)"
+      ]
+    ]
   }
 ]
