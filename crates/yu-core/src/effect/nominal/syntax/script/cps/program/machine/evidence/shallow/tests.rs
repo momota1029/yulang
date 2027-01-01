@@ -1,4 +1,5 @@
 mod routes;
+mod wide;
 use super::*;
 
 fn check(source: &str, expected: &[u8], count: usize) -> Report {

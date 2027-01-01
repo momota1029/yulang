@@ -6,6 +6,7 @@ mod advance;
 mod forward;
 mod guards;
 mod induction;
+mod scalar;
 mod shallow;
 
 impl Mark {

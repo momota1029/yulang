@@ -68,10 +68,10 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
             self.report.tails += trace.calls - usize::from(!pass.tail);
             self.report.resumes += usize::from(after.is_some());
             self.report.shallow_resumes += usize::from(after.is_some());
-            #[cfg(test)]
-            {
-                self.report.batched_tails += trace.batched;
-            }
+        }
+        #[cfg(test)]
+        {
+            self.report.batched_tails += trace.batched;
         }
         let Some(after) = join else {
             return self.finish_arm(i, at, pass, payload, guards.count, answer);

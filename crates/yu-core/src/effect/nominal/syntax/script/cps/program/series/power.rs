@@ -160,11 +160,14 @@ impl Series {
         Some(())
     }
 
-    /// Only ordinary unobserved tails may skip the transition from
-    /// machine words to arbitrary precision integers. Never use for a
-    /// captured continuation or as a range endpoint certificate.
+    pub(in super::super) fn can_widen(initial: &[i64], count: usize) -> bool {
+        (MIN_STEPS..=1 << 20).contains(&count) && initial.len() <= 4
+    }
+
+    /// Exact integer coordinates of unobserved tails only. A continuation
+    /// is never a coordinate. Not a certificate for range endpoints.
     fn wide_power(base: &Matrix, initial: &[i64], mut count: usize) -> Option<Vec<BigInt>> {
-        if !(MIN_STEPS..=1 << 20).contains(&count) || initial.len() > 4 {
+        if !Self::can_widen(initial, count) {
             return None;
         }
         if let Some(reduced) = minimal::Reduction::find(base, initial)

@@ -248,7 +248,7 @@ impl Routes {
         }
         let batch = Batch::recognize(p, &steps);
         let cycle = if batch.is_none() {
-            cycle::Cycle::read(p, &steps, f.arity)
+            cycle::Cycle::read(p, &steps, f.arity, slot)
         } else {
             None
         };
