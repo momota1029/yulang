@@ -5,7 +5,7 @@ use std::mark::tabular::{*, table, row, cells, cell, aligned_cell, column_style,
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::print::{*, reference_rows}
-use std::mark::article::{*, write_measured_article, paragraph_group, float_block, runin_source, list_item, description_list, term, numbered_list, bullet_list, note, contents, center, title_line, affiliation, keywords}
+use std::mark::article::{*, write_article_with_zw, paragraph_group, float_block, runin_source, list_item, description_list, term, numbered_list, bullet_list, note, contents, center, title_line, affiliation, keywords}
 
 pub use table
 pub use row
@@ -345,7 +345,10 @@ my japanese family engine {
     my line_size = nearest zw
     my page = page_format {width:pw,height:ph,inner:inner,outer:pw-w-inner,top:down,bottom:ph-h-down,leading:nearest leading}
     my column_width = if columns == 2: (line-column_gap)/2.0 else: line
-    write_measured_article continuous column_width: language {} "en": \f ->
+    // The formula text pool is prepared before the article is evaluated.
+    // Supply the actual pTeX zw after the class has selected its scale.
+    my ptex_zw = if ptex_article: nearest(1000.0*zw/em) else: 0
+    write_article_with_zw continuous column_width ptex_zw: language {} "en": \f ->
         my setup = page_setup(area=just (line_size,880,w,h,true), breaks=just policy, left=head, right=head, position=folio, page)
         my body = paragraph(with_size(f.render manuscript,10), para {align:"auto",indent:nearest indent,before:0})
         my start = setup.items.map: \p -> structural style p

@@ -143,12 +143,15 @@ impl Metrics {
                 && s[..i].ends_with(['，', '、', '。', '．', '）', '」', '』', '】', '〉', '》'])
                 && s[i + 1..].starts_with(super::super::japanese_letter)
         };
-        // In Japanese prose jsclasses measures the JIS arrows as text.
-        // Entering math mode would change the face and both boundaries.
-        let arrow =
-            |c: char| self.native_mag.is_some() && yu_core::typeset::pdf::is_japanese_arrow(c);
+        // The upLaTeX article text face has the 48 Greek letters in
+        // JIS X 0208 row 6. As with jsclasses arrows, entering math
+        // mode here would change both the face and the surrounding glue.
+        let native_text = |c: char| {
+            self.native_mag.is_some() && yu_core::typeset::pdf::is_japanese_arrow(c)
+                || self.ptex_article && matches!(c, 'Α'..='Ρ' | 'Σ'..='Ω' | 'α'..='ρ' | 'σ'..='ω')
+        };
         if !s.contains(['■', '　'])
-            && !s.contains(arrow)
+            && !s.contains(native_text)
             && !s.match_indices(' ').any(|(i, _)| space(i))
         {
             return super::super::escape(s);
@@ -157,10 +160,10 @@ impl Metrics {
         let mut start = 0;
         for (i, c) in s
             .char_indices()
-            .filter(|&(i, c)| matches!(c, '■' | '　') || arrow(c) || c == ' ' && space(i))
+            .filter(|&(i, c)| matches!(c, '■' | '　') || native_text(c) || c == ' ' && space(i))
         {
             buf.push_str(&super::super::escape(&s[start..i])?);
-            if arrow(c) {
+            if native_text(c) {
                 buf.push(c);
             } else if c == ' ' {
                 // xeCJK swallows an ordinary source space after a CJK

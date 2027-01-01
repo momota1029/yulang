@@ -151,7 +151,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 my struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float}
+my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -163,7 +163,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str, pitch: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex "" 0
 my face slot = math_face slot 0 0 standard.size false
@@ -222,20 +222,21 @@ my locate_text(key: str, lo: int, hi: int): str = {
         else if name < key: locate_text(key, mid+1, hi)
         else: locate_text key lo mid
 }
-my measured_text(size: int, entry: str) = {
+my measured_text_at(size: int, entry: str, ptex_zw: int) = {
     my place(slot: str, w: str, h: str, d: str, em: int) =
         my id = drawing::store: "mtext " + slot + " " + em.show
         box {id:id,width:scaled em number(w),up:scaled em number(h),down:scaled em number(d),slot:(-1)}
     case entry.split " ":
         [slot,w,h,d] -> place slot w h d size
-        [slot,w,h,d,ratio] -> place slot w h d: scaled size number(ratio)
+        [slot,w,h,d,ratio] -> place slot w h d: scaled size (if ptex_zw > 0: ptex_zw else: number ratio)
         _ -> builtin::abort "invalid formula text"
 }
-my text_box(slot: int, size: int, text: str) = {
+my measured_text size entry = measured_text_at size entry 0
+my text_box(f: metrics, slot: int, size: int, text: str) = {
     my key = slot.show + ":" + text
     my entry = locate_text key 0: builtin::length text_pool
     if entry == "": builtin::abort: "unmeasured formula text " + key
-    measured_text size entry
+    measured_text_at size entry f.ptex_zw
 }
 // fontmath.ltx: script sizes are selected independently at each design.
 // Level 0 is the text font, level 1 a script, level 2 a nested script.
@@ -1217,14 +1218,17 @@ my text_quad(f: metrics) =
     if not (cm_symbols f.alphabet): 1000
     else if not (f.design < 11500) and f.design < 16500: 979
     else: tex_quad f.design
-// jsclasses use xkanjiskip on the Latin edge of a Japanese run.
+// The pTeX format sets xkanjiskip to 2.40555pt at initialization.
+// jsclasses reset it to a quarter of the current text em.
+my japanese_math(f: metrics) = f.tex and (f.ptex_zw > 0 or (f.alphabet == "" and f.article_pitch == 0))
+my kanji_gap(f: metrics, size: int) = if f.ptex_zw > 0: physical f 2406 else: scaled size 250
 // The low slots for Greek letters in OML do not trigger that skip.
 my kanji_start(atom) = atom == "kanji" or atom == "kanji-start"
 my kanji_end(atom) = atom == "kanji" or atom == "kanji-end"
 // An explicit space interrupts Japanese inter-script spacing but must
 // leave ordinary TeX glue (for example after a comma) in effect.
 my after_space(f: metrics, atom) =
-    if not (f.tex and f.alphabet == "" and f.article_pitch == 0): atom
+    if not (japanese_math f): atom
     else if atom == "ord" or kanji_end atom: "spaced"
     else if atom == "paired": "spaced-pair"
     else if atom == "close": "spaced-close"
@@ -1251,10 +1255,10 @@ my math_gap(f: metrics, level: int, before, after) =
     // \bmod cancels each medmuskip and puts a rigid 5mu kern in
     // its place. The kern survives in scripts at their own size.
     if left == "bmod" or right == "bmod": five_mu f level
-    // In jsclasses xkanjiskip is a quarter of the text em, not a mu
-    // skip. Do not insert it across explicit blanks or a relation.
-    else if level < 2 and kanji_start after and (before == "ord" or before == "close" or before == "paired"): 250
-    else if level < 2 and kanji_end before and (after == "ord" or after == "open" or after == "paired"): 250
+    // xkanjiskip is text glue. It keeps its full width even between
+    // script-size letters. Explicit blanks and relations interrupt it.
+    else if kanji_start after and (before == "ord" or before == "close" or before == "paired"): kanji_gap f 1000
+    else if kanji_end before and (after == "ord" or after == "open" or after == "paired"): kanji_gap f 1000
     else if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
     else: gap
 // fontmath.ltx builds these relations from two pieces with a -3mu join.
@@ -2021,8 +2025,9 @@ my mixed_literal(f: metrics, level, size, runs: str) =
         my entry = if not (italic == ""): italic
             else if face == "rm": optical_text f ("rm"+key)
             else: optical_text f (face+":"+part)
-        my b = if entry == "": text_box 0 size part else: measured_text size entry
-        &out = if $out.id < 0: b else: beside $out (scaled size number(gap)) b
+        my b = if entry == "": text_box f 0 size part else: measured_text_at size entry f.ptex_zw
+        my skip = if gap == "0": 0 else: kanji_gap f size
+        &out = if $out.id < 0: b else: beside $out skip b
     my atom = if $first and $last_east: "kanji" else if $first: "kanji-start" else if $last_east: "kanji-end" else: "ord"
     ($out,atom)
 my literal_box(f: metrics, level, text: str) =
@@ -2044,7 +2049,7 @@ my literal_box(f: metrics, level, text: str) =
     else: ""
     if not (extra == ""): measured_text size extra
     else if f.tex and tex_word text: token f level "mn" text
-    else: text_box (if f.tex and f.body > 1: 0 else: f.body) size text
+    else: text_box f (if f.tex and f.body > 1: 0 else: f.body) size text
 // Separate alphabetic words with three math units. Keep labels with
 // punctuation, digits or extra blanks on the ordinary text path.
 my operator_words(text: str) =
@@ -2073,7 +2078,7 @@ my operator_body(f: metrics, level, text: str) =
             optical_text f (name + ":" + text)
         else: ""
         if not (extra == ""): measured_text size extra
-        else: text_box (if f.tex and f.roman > 1: 0 else: f.roman) size text
+        else: text_box f (if f.tex and f.roman > 1: 0 else: f.roman) size text
 // TeX packs the operator name before adjusting the surrounding line.
 // Keep a nested box at its original baseline so the optical pass can
 // still adjust adjacent digits and parentheses independently.
@@ -2114,7 +2119,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     my size = em_at f level
     my p = start tag level tight
     if tag == "mtext":
-        my runs = if f.tex and f.alphabet == "" and f.article_pitch == 0 and (f.body == 0 or f.body == 2):
+        my runs = if japanese_math f and (f.body == 0 or f.body == 2):
             locate_text ("js:"+text) 0: builtin::length text_pool
         else: ""
         my (b,atom) = if runs == "" or runs == "kanji":
@@ -2126,7 +2131,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
         my dots = f.tex and not slide and (text == "…" or text == "⋯")
         my atom = if tag == "mi" and text == "⊥": "ord"
-            else if tag == "mi" and f.tex and f.alphabet == "" and f.article_pitch == 0 and "ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ".contains(text): "greek"
+            else if tag == "mi" and japanese_math f and "ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ".contains(text): "greek"
             else if tag == "mo" and text == ":" and f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0): "rel"
             else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
@@ -2507,7 +2512,7 @@ my reference_box(f: metrics, level, shown: str, upright) =
         &out = if i == 0: part else: beside $out gap part
         &east = not latin
         &previous = atom
-    if $whole: text_box 0 size shown else: $out
+    if $whole: text_box f 0 size shown else: $out
 // Keep an entire number in one ordinary atom. The label still belongs
 // to the article, including when this drawing is replayed from the cache.
 // A reference can be a literal AMS tag. It is plain text, even when it
@@ -3761,18 +3766,20 @@ my bind_references(source: str, refs: list str) =
                 my shown = ((escaped.join "&lt;").split ">").join "&gt;"
                 &out = $out + "<mtext data-number='" + kind + "'>" + name + "\t" + shown + "</mtext>" + after
         $out
-my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float) = catch a:
+my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float, ptex_zw:int) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
         // jsclasses switches to narrow baselines in everydisplay.
         // Preserve the outer context when an array changes its cell style.
         my inline_js = tex and alphabet == "" and not (level == 0)
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure}
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
         my profile = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
         my context = if source.contains("<mtable class='premises'>"): profile+"+line"+measure.show else: profile
-        my family = if mathtools: context+"+mathtools" else: context
+        my family = if mathtools: context+"+mathtools"
+            else if ptex_zw > 0 and source.contains("<mtext"): context+"+ptex"+ptex_zw.show
+            else: context
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
@@ -3786,7 +3793,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float)
                     drawing::advance number(after)
                     (number id,number w,number u,number d,number g,parts)
                 _ -> builtin::abort "invalid formula replay"
-        compose_math(k result, refs, mathtools, measure)
+        compose_math(k result, refs, mathtools, measure, ptex_zw)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
@@ -6509,7 +6516,7 @@ my math_references(doc: rows, continuous) =
     if $used: with_counters(collect_numbers doc, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0)
     else: []
 
-our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float) =
+our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float, ptex_zw:int) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -6552,12 +6559,12 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, line), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, line, ptex_zw), 0)
         if words: print_job::line "language-end" else: ()
 // These calls enclose the entire layout, including nested display math.
 // Set the defaults together to keep the caller stack shallow.
 pub article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0
+    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0 0
 pub article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =

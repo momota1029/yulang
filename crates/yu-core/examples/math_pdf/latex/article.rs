@@ -434,6 +434,7 @@ pub(super) fn front_size(name: &str) -> Result<Option<u8>, String> {
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
     pub(super) native_mag: Option<f32>,
+    ptex_article: bool,
     cjk: f64,
     em: f32,
     leading: f32,
@@ -654,6 +655,7 @@ impl ArticlePage {
     pub(super) fn font_metrics(&self) -> Metrics {
         Metrics {
             native_mag: self.native.as_ref().map(|js| js.mag as f32),
+            ptex_article: self.ptex_article,
             cjk: self.cjk,
             em: self.em,
             leading: self.leading,

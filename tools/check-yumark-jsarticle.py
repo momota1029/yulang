@@ -2871,7 +2871,8 @@ def check_ptex_article(root, tool):
     # kanjiskip or xkanjiskip. The first line only fits with that shrink.
     body = ("日本語で書いた本文の文字の大きさを比べる。漢字とひらがなが続くと、"
             "全角一字の幅の差が少しずつ積み重なる。同じ用紙に同じ余白を取ったとき、"
-            "一行に何文字が入るかを確かめる。\n\n例A終\n\n原稿の revision 12 では記号Aを使う。")
+            "一行に何文字が入るかを確かめる。\n\n例A終\n\n原稿の revision 12 では記号Aを使う。"
+            "\n\n集合Ωの上のσ代数を考える。")
     tex = r"""\documentclass[11pt,a4paper,dvipdfmx]{article}
 \usepackage[margin=25mm]{geometry}
 \pagestyle{empty}
@@ -2885,6 +2886,7 @@ BODY
 """
     original, _, exported = typeset(root, tool, yu.replace("BODY", body), tex.replace("BODY", body))
     if (not exported.startswith("% !TeX program = uplatex\n")
+            or "集合Ωの上のσ代数" not in exported
             or r"\usepackage{pxjahyper}" not in exported or r"\pagestyle{empty}" not in exported):
         raise ValueError(exported)
     check_export_rows(root, original)
@@ -2949,6 +2951,23 @@ def check_ptex_contents(root, tool):
 
 
 def check_ptex_mixed(root, tool):
+    # In a formula, blanks are Roman while Japanese runs use the class
+    # zw. Both inside and between runs the pTeX skip stays at 2.40555pt.
+    tex = PTEX_TEX.replace("@", "11") + r"""
+Start
+\[A\text{ 甲 } B\text{ 乙丙丁戊己庚辛壬癸}\]
+\[C\text{山D川}E\,\text{森}\,F\]
+\end{document}
+"""
+    yu = PTEX_YU.replace("@", "11") + r"""
+Start
+
+$$ A " 甲 " B " 乙丙丁戊己庚辛壬癸" $$
+
+$$ C "山D川" E thin "森" thin F $$
+"""
+    compare_math_anchors(root, tool, yu, tex, list("A甲B乙丙丁戊己庚辛壬癸C山D川E森F"), .06)
+
     # A change of font must carry the DVI pen's rounding error. Brackets
     # and stops also exercise explicit glue among implicit kanjiskips.
     mixed = ("和文AとBの間に数式$x$が来る。括弧（英字ABC）や、直後に文字を置いた例「日本語」"
@@ -3502,6 +3521,20 @@ def check_parenthesized_distance(root, tool):
     if not any(text.endswith("であ") for _, _, text in rows_tex):
         raise ValueError(rows_tex)
     check_export_rows(root, rows_tex)
+
+
+def check_js_script_text(root, tool):
+    # The Japanese gaps around a text fragment in a subscript keep the
+    # surrounding text size. A preceding control space is independent.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+例。
+\[
+\bigcup_{X,\ Y\text{は有限}Z} A
+\]""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", '例。\n\n$$ union.big_(X,space Y"は有限"Z) A $$')
+    compare_math_anchors(root, tool, yu, tex, list("XYは有限ZA"), .25)
 
 
 def check_word_space_and_parenthesis_scripts(root, tool):
@@ -4384,6 +4417,7 @@ def main():
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
         check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))
+        check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))
