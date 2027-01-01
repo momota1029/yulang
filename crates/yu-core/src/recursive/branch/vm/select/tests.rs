@@ -409,3 +409,76 @@ fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
     );
     assert_eq!(m.stack[2].atom().unwrap().value, n(0));
 }
+
+#[test]
+fn boolean_arms_observe_rebound_guards_in_assignments_and_batches() {
+    use crate::recursive::branch::Links;
+    let text = |s: &str| Expr::Literal(Value::Text(s.into()));
+    let bit = |b| Expr::Literal(Value::Bit(b));
+    let mut bindings = vec![
+        text("start"),
+        Expr::Binary(Op::TextEq, Box::new(Expr::Read(1)), Box::new(text("yes"))),
+    ];
+    for i in 0..4 {
+        bindings.push(Expr::Branch(
+            Box::new(Expr::Read(2)),
+            Box::new(bit(i % 2 == 0)),
+            Box::new(bit(i % 2 != 0)),
+        ));
+    }
+    bindings.extend((3..=6).map(Expr::Read));
+    let entry = Function {
+        bindings,
+        body: bit(false),
+    };
+    let mut code = Program::prepare_script(vec![entry], Links::default(), None)
+        .unwrap()
+        .link()
+        .unwrap();
+    let original = (0..10).map(Step::Eval).collect::<Vec<_>>();
+    for end in [3, 6] {
+        let private = |i| i < end;
+        let mut steps = original.clone();
+        code.group_selections(&mut steps, private);
+        let arms = match &steps[2] {
+            Step::Assign(a) if end == 3 => a.sources,
+            Step::Select(run) if end == 6 => run.fields[0],
+            _ => panic!("missing conditional assignment"),
+        };
+        assert!(matches!(arms, [Source::Bit(false), Source::Bit(true)]));
+        assert!(code.replay_assignments(&steps, private).is_some());
+        assert!(!code.rebind_text(2, &["no".into()]));
+        for name in ["yes", "no", "yes"] {
+            assert!(code.rebind_text(0, &[name.into()]));
+            let observe = |ops: &[Step]| {
+                let mut out = Vec::new();
+                let result = code.run_script(
+                    ops,
+                    1,
+                    None,
+                    None,
+                    |_, _| None,
+                    |i, value| {
+                        if i? >= 6 {
+                            out.push(value.clone());
+                        }
+                        Some(())
+                    },
+                );
+                assert!(matches!(result, Some(Exit::Return(_))));
+                out
+            };
+            let values = observe(&steps);
+            assert_eq!(values, observe(&original));
+            assert_eq!(values[0], Value::Bit(name == "yes"));
+        }
+        // Even the unselected arm must still match the checked image.
+        let unselected = match &mut steps[2] {
+            Step::Assign(a) => &mut a.sources[0],
+            Step::Select(run) => &mut run.fields[0][0],
+            _ => unreachable!(),
+        };
+        *unselected = Source::Bit(true);
+        assert!(code.replay_assignments(&steps, private).is_none());
+    }
+}

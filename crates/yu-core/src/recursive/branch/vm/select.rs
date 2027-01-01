@@ -108,6 +108,9 @@ enum Source {
     // Index within this destination's body. Rebinding a literal must
     // be visible without rebuilding the control tape.
     Literal(u32),
+    // Branch arms are part of the checked control flow. Only standalone
+    // text inputs can be rebound after preparation (Program::rebind_text).
+    Bit(bool),
 }
 
 fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<Decoded> {
@@ -118,6 +121,7 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
             let to = u32::try_from(to).ok()?;
             let source = |op: &I, offset| match op {
                 I::Capture(i) if *i < to as usize => Some(Source::Cell(*i as u32)),
+                I::Push(Value::Bit(b)) if matches!(offset, 2 | 4) => Some(Source::Bit(*b)),
                 I::Push(_) => Some(Source::Literal(offset)),
                 _ => None,
             };
@@ -172,6 +176,8 @@ impl Source {
                 let cell = inputs.get(i as usize)?.atom()?;
                 cell.tag.is_none().then_some(&cell.value)
             }
+            Self::Bit(false) => Some(&Value::Bit(false)),
+            Self::Bit(true) => Some(&Value::Bit(true)),
             Self::Literal(i) => literal(image, inputs.len(), i as usize),
         }
     }
@@ -220,6 +226,10 @@ impl Assignment {
                 choices.before_write(cells, to)?;
                 let (prefix, out) = cells.split_at_mut(to);
                 out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
+            }
+            Source::Bit(b) => {
+                publish(Some(to), &Value::Bit(b))?;
+                choices.destination(cells, to)?.copy_scalar(&Value::Bit(b));
             }
             Source::Literal(i) => {
                 let v = literal(image, to, i as usize)?;
