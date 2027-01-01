@@ -7,7 +7,7 @@ use std::io::{self, BufWriter, Write};
 
 // Bound work even for extremely compressible programs. The writer
 // enforces the same bound as the reader, without building a second tape.
-const MAX_RAW: usize = 2 * super::super::LIMIT;
+const MAX_RAW: usize = 4 * super::super::LIMIT;
 
 pub(super) fn encode(
     out: &mut Buffer,
@@ -16,7 +16,7 @@ pub(super) fn encode(
     let start = out.0.len();
     out.write_all(&[0; 4]).ok()?;
     let mut writer = BufWriter::new(Tape {
-        encoder: ZlibEncoder::new(out, Compression::fast()),
+        encoder: ZlibEncoder::new(out, Compression::new(3)),
         size: 0,
     });
     save(&mut writer)?;

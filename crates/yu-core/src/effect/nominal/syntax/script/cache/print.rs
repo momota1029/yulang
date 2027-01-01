@@ -12,7 +12,7 @@ use std::{cell::OnceCell, collections::BTreeSet, io::Write, sync::Arc};
 
 mod tape;
 
-const VERSION: &[u8] = concat!("YUPRINT6", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUPRINT7", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
@@ -83,8 +83,11 @@ impl Capture {
             .map(|(&pc, site)| (pc, site.labels()))
             .collect::<Vec<_>>();
         labels.sort_unstable_by_key(|&(pc, _)| pc);
-        postcard::to_io(&(window, steps, &slots, &labels), &mut out).ok()?;
-        tape::encode(&mut out, |writer| code.image().save_print(writer))?;
+        postcard::to_io(&window, &mut out).ok()?;
+        tape::encode(&mut out, |writer| {
+            postcard::to_io(&(steps, &slots, &labels), &mut *writer).ok()?;
+            code.image().save_print(writer)
+        })?;
         self.0.set(out).ok()
     }
 }
@@ -170,11 +173,11 @@ impl Request<'_> {
             });
             Some((window, inputs))
         };
+        let code = tape::decode(code)?;
         let ((mut steps, actions, sites), image): (Instructions, _) =
-            postcard::take_from_bytes(code).ok()?;
-        let image = tape::decode(image)?;
-        let program = Program::from_print_image(&image, actions.len())?;
-        drop(image);
+            postcard::take_from_bytes(&code).ok()?;
+        let program = Program::from_print_image(image, actions.len())?;
+        drop(code);
         let events = actions.into_iter().map(Action::restore).collect::<Vec<_>>();
         if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
             return None;
