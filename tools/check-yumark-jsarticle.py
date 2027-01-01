@@ -140,7 +140,7 @@ def rows(root, pdf):
             for page, y, chars in result]
 
 
-def typeset(root, tool, manuscript, original):
+def typeset(root, tool, manuscript, original, *, literal_hyphens=False):
     source = root / "article.yu"
     source.write_text(manuscript, encoding="utf8")
     run(root, tool, source.name, "-o", "native.pdf")
@@ -158,7 +158,7 @@ def typeset(root, tool, manuscript, original):
     for (p, y, t), (q, z, s) in zip(tex, yu):
         # The automatic dash is drawn separately in Yumark so that
         # selecting both halves of a word preserves the original spelling.
-        expected = t.removesuffix("-")
+        expected = t if literal_hyphens else t.removesuffix("-")
         if r"\ja_dash;" in manuscript:
             # dvipdfmx can map the shared Japanese glyph CID 114 back
             # to U+2012. Native output retains the input U+2013.
@@ -4481,6 +4481,21 @@ def check_js_slash_breaks(root, tool):
     check_export_rows(root, original)
 
 
+def check_js_hyphen_before_kanji(root, tool):
+    # With the same prefix, pTeX breaks after the hyphen before a
+    # kanji but moves an entire Latin compound to the next line.
+    body = "\n\n".join("甲" * 40 + word + "について考える。"
+                        for word in ("mm-空間", "$ U(1) $-不変性", "mm-space"))
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + body + r"\end{document}"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + body + "\n"
+    original, _, _ = typeset(root, tool, yu, tex, literal_hyphens=True)
+    if [s.lstrip("甲") for _, _, s in original] != [
+            "mm-", "空間について考える。", "U(1)-", "不変性について考える。",
+            "", "mm-spaceについて考える。"]:
+        raise ValueError(original)
+    check_export_rows(root, original)
+
+
 def check_js_section_break(root, tool):
     # Literal § occupies a full Japanese cell. Only its xkanjiskip
     # before the number is breakable. The Latin \S stays with 2.1.
@@ -5089,6 +5104,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_js_dash_breaks(Path(folder), str(Path(tool).resolve()))
         check_js_slash_breaks(Path(folder), str(Path(tool).resolve()))
+        check_js_hyphen_before_kanji(Path(folder), str(Path(tool).resolve()))
         check_js_section_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))

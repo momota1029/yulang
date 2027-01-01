@@ -1811,6 +1811,12 @@ pub(in super::super) fn layout(
         } else {
             0.
         };
+        // In pTeX, a printed hyphen immediately before a Japanese
+        // character breaks at inter-character glue, not a discretionary.
+        // Keep the explicit hyphen demerits for Latin compounds.
+        let ptex_glue = (js || p.composition.ptex_article)
+            && p.text[..piece.end].ends_with('-')
+            && metrics.get(visible).is_some_and(|m| m.class.japanese());
         points.push(Boundary {
             math_margin: math_margin.filter(|_| {
                 visible > 0
@@ -1828,6 +1834,7 @@ pub(in super::super) fn layout(
                 && (!any || article_prose || ragged_column)
                 && !piece.hard
                 && piece.visible == piece.end
+                && !ptex_glue
                 && (p.text[..piece.end].ends_with(['-', '‐'])
                     || dash_penalty && super::super::latin::after_dash(p, piece.end)),
             dash: None,
