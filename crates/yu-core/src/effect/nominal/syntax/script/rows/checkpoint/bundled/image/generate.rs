@@ -116,6 +116,8 @@ impl Prelude {
                 bytes.extend(part);
             }
         }
+        #[cfg(feature = "pdf")]
+        lib.append_standard_prints(&mut bytes)?;
         let mut image = env!("YULANG_IMAGE_BUILD").as_bytes().to_vec();
         image.extend(Sha256::digest(&bytes));
         image.extend(bytes);

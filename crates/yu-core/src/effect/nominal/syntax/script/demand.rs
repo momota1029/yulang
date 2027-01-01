@@ -297,8 +297,11 @@ impl<'a> RunInput<'a> {
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
             if let Some(capture) = &capture
                 && let Some(linked) = &link
-                && let Some((_, mut inputs)) = document::Inputs::printable(&surface, text, linked)
+                && let Some((key, mut inputs)) = document::Inputs::printable(&surface, text, linked)
             {
+                if let Some(script) = cache::print::restore(lib, &surface, linked, &key, &inputs) {
+                    return Ok((Some(script), Vec::new()));
+                }
                 // As in ManuscriptSession, a specialized expression may
                 // require a literal. Discard that attempt's diagnostics,
                 // then let the ordinary compiler decide in a fresh entry.

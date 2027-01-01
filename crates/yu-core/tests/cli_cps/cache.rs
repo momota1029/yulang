@@ -463,6 +463,56 @@ Last paragraph.
     assert_eq!(before, render(initial, true));
 }
 
+// Use the second stage's real compiler bytes, without an existing .yuc.
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "needs the second stage of scripts/release/build-checked.sh"]
+fn precompiled_articles_rebind_the_first_document_and_decline_custom_code() {
+    let p = Project::new("");
+    let render = |src: &str, cache| {
+        p.write("main.yu", src);
+        let target = p.root.path().join("output.tex");
+        if target.exists() {
+            fs::remove_file(&target).unwrap();
+        }
+        let out = p.run(&["main.yu", "-o", "output.tex"], cache);
+        assert!(out.status.success(), "{out:?}");
+        (out, fs::read_to_string(target).unwrap())
+    };
+    for format in ["ams", "article"] {
+        let prefix = format!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::{format}::*\n\
+             write_article manuscript::get()\n\n...\n\n"
+        );
+        for body in [
+            "Two.\n\nDifferent.\n\nParagraphs.",
+            "# Results\n\nNew paragraph.\n\n$$ x^2+y^2 $$\n\n## Details\n\nFinal.",
+            "\\title: The new title\n\\author: Alice\n\\abstract: New summary.\n\n# Results\n\nFinal.",
+        ] {
+            let text = format!("{prefix}{body}\n");
+            let first = render(&text, true);
+            assert!(p.files().is_empty(), "compiled from scratch: {text}");
+            assert_eq!(first, render(&text, false));
+        }
+        p.write(
+            "main.yu",
+            &format!("{prefix}# Results\n\n$$ \\missing_command() $$\n"),
+        );
+        let bad = p.compare(&["main.yu", "-o", "output.tex"]);
+        assert!(!bad.status.success());
+        assert!(p.files().is_empty());
+    }
+
+    // Ensure this cache is writable, and a prefix with an extra effect
+    // still executes in full instead of picking a built-in writer.
+    let custom = "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::ams::*\n\
+                  say 42\nwrite_article manuscript::get()\n\n...\n\nOne.\n\nTwo.\n";
+    let result = render(custom, true);
+    assert_eq!(result.0.stdout, b"42\n");
+    assert_eq!(result, render(custom, false));
+    p.mark();
+}
+
 #[test]
 fn literal_rows_keep_their_cursor_and_constants_in_the_saved_program() {
     let p = Project::new(

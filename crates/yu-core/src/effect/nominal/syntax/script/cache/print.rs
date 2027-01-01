@@ -10,6 +10,8 @@ use super::{Buffer, Lock, Manifest, Request, saved};
 use crate::effect::nominal::syntax::SourceFile;
 use std::{cell::OnceCell, collections::BTreeSet, io::Write, sync::Arc};
 
+mod bundled;
+pub(in super::super) use bundled::restore;
 mod tape;
 
 const VERSION: &[u8] = concat!("YUPRINT7", env!("YULANG_IMAGE_BUILD")).as_bytes();
@@ -173,20 +175,7 @@ impl Request<'_> {
             });
             Some((window, inputs))
         };
-        let code = tape::decode(code)?;
-        let ((mut steps, actions, sites), image): (Instructions, _) =
-            postcard::take_from_bytes(&code).ok()?;
-        let program = Program::from_print_image(image, actions.len())?;
-        drop(code);
-        let events = actions.into_iter().map(Action::restore).collect::<Vec<_>>();
-        if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
-            return None;
-        }
-        let mut script = Script::new(program, steps, events);
-        script.host_sites = sites
-            .into_iter()
-            .map(|(pc, labels)| (pc, host::Location::Printed(Box::new(labels))))
-            .collect();
+        let mut script = decode(code)?;
         if let Some((window, inputs)) = edit {
             script = window.bind(script, &inputs)?;
         }
@@ -200,4 +189,22 @@ impl Request<'_> {
         }
         Some(Checked { script, strings })
     }
+}
+
+fn decode(code: &[u8]) -> Option<Script> {
+    let code = tape::decode(code)?;
+    let ((mut steps, actions, sites), image): (Instructions, _) =
+        postcard::take_from_bytes(&code).ok()?;
+    let program = Program::from_print_image(image, actions.len())?;
+    drop(code);
+    let events = actions.into_iter().map(Action::restore).collect::<Vec<_>>();
+    if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
+        return None;
+    }
+    let mut script = Script::new(program, steps, events);
+    script.host_sites = sites
+        .into_iter()
+        .map(|(pc, labels)| (pc, host::Location::Printed(Box::new(labels))))
+        .collect();
+    Some(script)
 }

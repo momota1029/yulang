@@ -15,6 +15,12 @@ pub(in super::super) struct Window {
 #[derive(PartialEq)]
 pub(in super::super) struct Plan(Key);
 
+impl Plan {
+    pub(in super::super) fn prefix(&self) -> &str {
+        &self.0.entry.prefix
+    }
+}
+
 impl Inputs {
     pub(in super::super) fn printable(
         surface: &Surface,

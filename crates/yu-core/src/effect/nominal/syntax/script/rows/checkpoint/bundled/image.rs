@@ -11,7 +11,7 @@ pub(in super::super::super) use delayed::Pass;
 mod generate;
 mod sites;
 
-const IMAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/standard.headers"));
+use crate::effect::nominal::syntax::script::STANDARD_HEADERS as IMAGE;
 
 type Owners = Vec<(String, Arc<Scheme>)>;
 
