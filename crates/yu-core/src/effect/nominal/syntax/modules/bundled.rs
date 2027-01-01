@@ -71,12 +71,10 @@ impl Link {
         })
     }
 
-    #[cfg(not(target_family = "wasm"))]
     pub(in super::super) fn preamble_ids(&self) -> Vec<usize> {
         self.preamble.opened.iter().map(|h| *h as usize).collect()
     }
 
-    #[cfg(not(target_family = "wasm"))]
     pub(in super::super) fn program_ids(&self) -> Vec<(usize, usize)> {
         let mut ids: Vec<_> = self
             .programs

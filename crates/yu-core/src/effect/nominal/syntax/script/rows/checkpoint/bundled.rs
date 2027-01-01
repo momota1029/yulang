@@ -23,16 +23,42 @@ struct Saved {
     later: Option<Rc<image::Replay>>,
 }
 
+type Owners = Vec<(String, Arc<Scheme>)>;
+
+// Preserve the environment before solving: after the pass the globals
+// also include the very schemes that the reader has yet to restore.
+fn owners(d: &Driver<'_>) -> Owners {
+    let mut values: Owners = d
+        .globals
+        .names
+        .iter()
+        .filter_map(|(name, value)| {
+            let scheme = value.row_definition()?.inferred.get()?;
+            scheme.dispatch.as_ref()?;
+            Some((name.to_owned(), scheme.clone()))
+        })
+        .collect();
+    values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    values
+}
+
+// The image and the last successful solve must agree on everything
+// observable by the library. In memory we also require identical trees.
 #[derive(PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(serde::Serialize))]
 struct Context {
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     programs: Vec<(usize, Node)>,
-    declarations: Vec<(usize, String)>,
+    preamble: Vec<usize>,
+    roles: Vec<String>,
+    ids: Vec<(usize, usize)>,
     local: Vec<&'static str>,
     libraries: std::collections::BTreeSet<&'static str>,
-    render: Option<(&'static str, &'static str)>,
     features: [bool; 16],
     manuscript: bool,
     waits: bool,
+    render: Option<(&'static str, &'static str)>,
+    owners: Vec<String>,
 }
 
 pub(in super::super::super) struct ProgramPass {
@@ -47,6 +73,7 @@ impl ProgramPass {
         d: &Driver<'_>,
         link: &Link,
         surface: &Surface,
+        check_sites: bool,
     ) -> Option<Self> {
         #[cfg(test)]
         if tests::DISABLED.get() {
@@ -81,31 +108,42 @@ impl ProgramPass {
         {
             return None;
         }
-        let mut declarations = Vec::new();
-        for (i, item) in root.children().enumerate() {
-            // Nothing here can introduce an implementation, change a
-            // visible type, or add a new lexical scope to the prefix.
-            let declaration = match item.kind() {
-                K::UseDeclaration => item,
-                K::BindingStatement => item.first_child()?,
-                K::OperatorChain | K::PostfixIfExpression | K::ForStatement | K::Manuscript => {
-                    continue;
+        for item in root.children() {
+            // No client implementation, new type or lexical scope can
+            // enter the prefix. A client alias cannot change a free name
+            // in a bundled module's own namespace.
+            match item.kind() {
+                K::UseDeclaration
+                | K::OperatorChain
+                | K::PostfixIfExpression
+                | K::ForStatement
+                | K::Manuscript => (),
+                K::BindingStatement => {
+                    item.first_child()?;
                 }
                 _ => return None,
-            };
-            declarations.push((i, declaration.text().to_string()));
+            }
+        }
+        let programs = link.program_order();
+        let ids = link.program_ids();
+        if !ids.iter().map(|p| p.0).eq(programs.iter().map(|p| p.0)) {
+            return None;
         }
         Some(Self {
             key: Context {
-                programs: link.program_order(),
-                declarations,
+                programs,
+                // Even a declaration-only import can shift nominal IDs.
+                preamble: link.preamble_ids(),
+                roles: link.preamble.named_roles.clone(),
+                ids,
+                owners: Vec::new(),
                 local: sites.local_libraries.clone(),
                 libraries: link.libraries.clone(),
                 render: d.lib.render_site,
                 features: [
                     d.may_use_any,
                     // case_blocks is read only by entry_warnings after this pass.
-                    sites.needs_site_checks,
+                    check_sites,
                     sites.parser_actions,
                     *flow,
                     *args,
@@ -155,6 +193,8 @@ impl ProgramPass {
             return d.infer_linked_rows(group, waits);
         }
         self.key.waits = waits.is_some();
+        let current = owners(d);
+        self.key.owners = current.iter().map(|(name, _)| name.clone()).collect();
         let installed = LAST.with_borrow(|slot| {
             let (key, saved) = slot.as_ref()?;
             if *key != self.key {
@@ -162,7 +202,7 @@ impl ProgramPass {
             }
             // Inspect prelude ownership before installing any new headers.
             #[cfg(not(target_family = "wasm"))]
-            let replay = saved.later.as_ref().filter(|r| r.matches(d, key));
+            let replay = saved.later.as_ref().filter(|r| r.matches(&current));
             saved.first.restore(d, &programs, waits.as_deref_mut())?;
             #[cfg(not(target_family = "wasm"))]
             if let Some(replay) = replay {
@@ -177,7 +217,7 @@ impl ProgramPass {
         }
 
         #[cfg(not(target_family = "wasm"))]
-        if let Some(saved) = image::read(&self.key, d, &mut self.delayed)
+        if let Some(saved) = image::read(&self.key, d, current, &mut self.delayed)
             && saved
                 .first
                 .restore(d, &programs, waits.as_deref_mut())

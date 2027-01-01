@@ -7906,6 +7906,8 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Demand.selected_sites
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.step
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.edit
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.eager_of_observed
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Sound.of_projection
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.step
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.embedded_exact

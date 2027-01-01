@@ -1446,10 +1446,10 @@ impl Prelude {
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
-        if sites.needs_site_checks
+        let check_sites = sites.needs_site_checks
             || link.as_ref().is_some_and(|l| l.needs_site_checks)
-            || d.opens_constructors()
-        {
+            || d.opens_constructors();
+        if check_sites {
             // The active declaration stream includes unused bodies. Even there,
             // a binding must be total independently of specializing calls, and
             // a written type must name a declaration.
@@ -1524,7 +1524,7 @@ impl Prelude {
         // fixed for all the bodies checked by this driver.
         d.branches = control::Branches::start();
         let mut programs = (standard_check && !test && tests.is_none() && revision.is_none())
-            .then(|| rows::ProgramPass::begin(&d, scope, &surface))
+            .then(|| rows::ProgramPass::begin(&d, scope, &surface, check_sites))
             .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,

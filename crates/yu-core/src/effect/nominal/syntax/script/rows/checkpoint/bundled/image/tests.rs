@@ -20,6 +20,14 @@ fn a_fresh_client_can_use_a_checked_stats_import() {
     image.run(&mut out, 65536).unwrap();
     assert_eq!(out, b"3.0\n");
     LAST.take();
+    let annotated = lib
+        .compile_script("use std::stats::*\nmy g (x:float) = mean [x,2.0]\nsay: g 6".into())
+        .unwrap();
+    assert!(INSTALLED.take() > 0);
+    out.clear();
+    annotated.run(&mut out, 65536).unwrap();
+    assert_eq!(out, b"4.0\n");
+    LAST.take();
     let wrong = || compile("\"bad\"").err().expect("number required");
     let restored = wrong();
     assert!(INSTALLED.take() > 0);
