@@ -4663,6 +4663,12 @@ def check_arrays(root, tool, inline):
             tex.replace("BODY", "\n\n".join(original)))
 
 
+def colon_positions(root, name):
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+    return [(c, float(ch.get("x"))) for ch in ET.fromstring(xml).iter("char")
+            if (c := unicodedata.normalize("NFKC", ch.get("c"))) in (":", "X", "b", "k", "を")]
+
+
 def check_js_colons(root, tool):
     # A relation loses its glue in a script. The explicit skips of
     # amsmath's mapping colon instead use the script symbol font's quad.
@@ -4687,13 +4693,28 @@ $$ f:X arrow.r Y, quad g colon X arrow.r Y $$
     if exported.count(r"\colon") != 4 or exported.count(" : ") != 4:
         raise ValueError(exported)
 
-    def positions(name):
-        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
-        return [(c, float(ch.get("x"))) for ch in ET.fromstring(xml).iter("char")
-                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in (":", "X", "b", "k", "を")]
-
-    ref, actual = positions("original"), positions("native")
+    ref, actual = colon_positions(root, "original"), colon_positions(root, "native")
     if sum(c == ":" for c, _ in ref) != 8 or len(ref) != len(actual) or any(
+            c != d or abs(x-y) > .05 for (c, x), (d, y) in zip(ref, actual)):
+        raise ValueError((ref, actual))
+
+
+def check_operator_mapping_colon(root, tool):
+    # Before \colon, amsmath's empty punctuation atom suppresses the
+    # ordinary thin space after an operator, even with a subscript.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""写像 $\operatorname{pr}_X\colon X\times Y\to X$ を考える。
+\[
+  \operatorname{pr}\colon X\to Y,\quad \operatorname{pr} X
+\]
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""写像 $ op("pr")_X colon X times Y arrow.r X $ を考える。
+
+$$ op("pr") colon X arrow.r Y, quad op("pr") X $$
+"""
+    typeset(root, tool, yu, tex)
+    ref, actual = colon_positions(root, "original"), colon_positions(root, "native")
+    if sum(c == ":" for c, _ in ref) != 2 or len(ref) != len(actual) or any(
             c != d or abs(x-y) > .05 for (c, x), (d, y) in zip(ref, actual)):
         raise ValueError((ref, actual))
 
@@ -5117,6 +5138,7 @@ def main():
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
     with TemporaryDirectory() as folder:
         check_js_colons(Path(folder), str(Path(tool).resolve()))
+        check_operator_mapping_colon(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_script_runs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
