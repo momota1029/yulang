@@ -1865,6 +1865,95 @@ The default title color is also an explicit choice here.
 }
 
 #[test]
+fn ams_section_color_includes_the_number_and_stops_before_the_next_heading() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+\proof:
+    The two cases agree.
+
+\textcolor(255,0,0):
+    #:bounds Bounds
+
+    Within the group.
+
+    See \citation("book") and \citations[\bibref("book"), \bibref("note")].
+
+# Conclusion
+
+Outside the group.
+
+\reference_list(widest="2", "References"):
+    \bibitem("book", "1") Book.
+
+    \bibitem("note", "2") Note.
+"#,
+    );
+    assert!(
+        tex.contains(
+            r"{\color[RGB]{255,0,0}\section{Bounds}\label{bounds}
+
+  Within the group.
+
+  See \cite{book} and \cite{book,note}.
+
+}"
+        ),
+        "{tex}"
+    );
+    assert_eq!(tex.matches("[RGB]").count(), 1, "{tex}");
+    assert!(
+        tex.contains("\\section{Conclusion}\n\nOutside the group."),
+        "{tex}"
+    );
+}
+
+#[test]
+fn ams_section_color_does_not_spread_into_a_partially_colored_paragraph() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my red = textcolor(255, 0, 0)
+amsart(manuscript::get())
+
+...
+
+\red:
+    # Title
+
+\red[Marked] and ordinary text.
+
+\red:
+    # Next
+
+Plain paragraph.
+"#,
+    );
+    assert!(
+        tex.contains(r"{\color[RGB]{255,0,0}\section{Title}}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(r"\textcolor[RGB]{255,0,0}{Marked} and ordinary text."),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(r"{\color[RGB]{255,0,0}\section{Next}}"),
+        "{tex}"
+    );
+}
+
+#[test]
 fn ams_credits_keep_colored_runs_and_line_spacing_without_a_paragraph_break() {
     let tex = render_latex(
         r#"use std::mark::format::*

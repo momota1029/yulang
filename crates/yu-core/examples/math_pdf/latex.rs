@@ -1250,6 +1250,69 @@ fn heading_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     title
 }
 
+// A color pop in vertical mode hides the last skip from \addvspace.
+// Preserve it *after* the last complete paragraph of the section's
+// color group, before a following appendix or heading. A partial run
+// of that color still belongs to the ordinary inline writer.
+fn section_prose(
+    spans: &mut &[Span],
+    ink: [u8; 3],
+    index: &mut Index,
+    body: &mut String,
+) -> Result<(), String> {
+    let mut cursor = *spans;
+    if cursor.first().is_some_and(|s| s.kind == "whole") {
+        cursor = &cursor[1..];
+    }
+    let mut grouped = false;
+    while let [p, rest @ ..] = cursor {
+        if p.kind != "paragraph" || !p.family.is_empty() || !p.text.is_empty() {
+            break;
+        }
+        let end = rest
+            .iter()
+            .position(|s| {
+                matches!(
+                    s.kind,
+                    "paragraph" | "statement-end" | "references-start" | "whole"
+                )
+            })
+            .unwrap_or(rest.len());
+        let (runs, next) = rest.split_at(end);
+        // Citation keys have no ink field. Their brackets and surrounding
+        // text inherit the section color. Leave the keys to inline_run so
+        // a complete bracketed list still produces a single \cite.
+        if !runs.iter().any(|s| s.article_ink == Some(ink))
+            || !runs.iter().all(|s| match (s.kind, s.family) {
+                ("text" | "inline", _) => s.article_ink == Some(ink),
+                ("ref", "tex-bib") | ("citation", _) => true,
+                _ => false,
+            })
+        {
+            break;
+        }
+        let plain: Vec<_> = runs
+            .iter()
+            .map(|s| Span {
+                article_ink: None,
+                ..s.clone()
+            })
+            .collect();
+        let mut content = plain.as_slice();
+        write!(body, "\n\n{}", take_text(&mut content, index)?).unwrap();
+        if !content.is_empty() {
+            return Err("expected inline section text".into());
+        }
+        grouped = true;
+        *spans = next;
+        cursor = next;
+    }
+    if grouped {
+        body.push_str("\n\n");
+    }
+    Ok(())
+}
+
 // A blank line is a paragraph break in TeX. A display after an item or
 // theorem needs a line of its own, without adding an empty paragraph.
 fn start_line(body: &mut String) {
@@ -2219,7 +2282,22 @@ impl Paper {
                         p.lesson_heading(role, cmd, kind == "section" && star.is_empty())
                     });
                     let name = lesson.as_ref().map_or(cmd, |(name, _, _)| *name);
-                    writeln!(body, "\\{name}{star}{{{text}}}{label}").unwrap();
+                    // Keep the color on the vertical list, before \section.
+                    // It covers the number and separates adjacent \addvspace
+                    // skips without putting any styling in the running title.
+                    if let Some(ink @ [r, g, b]) = part.article_ink.filter(|_| cmd == "section") {
+                        write!(
+                            body,
+                            "{{\\color[RGB]{{{r},{g},{b}}}\\{name}{star}{{{text}}}{label}"
+                        )
+                        .unwrap();
+                        if !listed && heading_bookmark.is_none() {
+                            section_prose(&mut spans, ink, index, body)?;
+                        }
+                        body.push_str("}\n");
+                    } else {
+                        writeln!(body, "\\{name}{star}{{{text}}}{label}").unwrap();
+                    }
                     headings.bookmark(heading_bookmark.take(), &text, body)?;
                     if listed {
                         let entry = if data.is_empty() {
