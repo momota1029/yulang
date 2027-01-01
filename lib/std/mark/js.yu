@@ -177,7 +177,8 @@ my japanese family engine {
     lmodern = false, modern = engine == "lua" or engine == "xe" or lmodern, xurl = false, width = -1.0, height = -1.0,
     microtype = false, protrusion = microtype, expansion = microtype,
     headheight = -1.0, headsep = -1.0, footskip = -1.0, sheetscale = 1.0,
-    japanese_scale = if engine == "js": 0.92469 else if engine == "xe" or engine == "article": 1.0 else: 0.924715,
+    japanese = "auto",
+    japanese_scale = if japanese == "ptex": 0.962216 else if engine == "js": 0.92469 else if engine == "xe" or engine == "article": 1.0 else: 0.924715,
     ipaex = false, bx_xe = false, sans_tags = false, sheet_width = -1.0, sheet_height = -1.0,
     custom = false, title_scale = 1.44,
     rule_before = 0.0, rule_after = 0.0, rule_only = 0.0, sub_before = 0.0, sub_after = 0.0,
@@ -189,13 +190,16 @@ my japanese family engine {
 } manuscript =
     if not (captions == "class" or captions == "colon"):
         builtin::abort "captions must be class or colon"
+    my ptex_article = engine == "article" and japanese == "ptex"
+    if not (japanese == "auto" or ptex_article):
+        builtin::abort "japanese must be auto or, for article, ptex"
     my magnification = if magnify: scale else: 1.0
     my pt = point*magnification
     my em = 10.0*scale*point
     // pTeX scans the NFSS scale (0.924690 in jsclasses) as a 16-bit
     // fraction before applying it to the font size. A whole line of
     // ideographs accumulates the difference.
-    my zw = if engine == "js": nearest(japanese_scale*65536.0)*em/65536.0
+    my zw = if engine == "js" or ptex_article: nearest(japanese_scale*65536.0)*em/65536.0
         else: japanese_scale*em
     my xe = engine == "xe" or engine == "article"
     my xe_leading = if size == 11: 13.6 else if size == 12: 14.5 else: 12.0
@@ -265,7 +269,10 @@ my japanese family engine {
     my links = if foot_links == "": "" else: " links="+foot_links
     my palette key value = if value == "": "" else: " "+key+"="+value
     my colors = palette("ink",text_ink)+palette("muted",muted)+palette("blueink",blueink)+palette("mint",mint)+palette("teal",teal)
-    my latin = if engine == "article": (if modern: " article_font=lmodern" else: " article_font=cm") else: ""
+    my latin = if engine == "article":
+        my face = if modern: " article_font=lmodern" else: " article_font=cm"
+        if ptex_article: face+" article_japanese=ptex" else: face
+    else: ""
     my options = latin+(if xe: " xe="+size.show+" article_stretch="+(nearest(1000.0*stretch)).show else: "")+(if ipaex: " ipaex=true" else: "")+(if bx_xe: " bx_xe=true" else: "")+(if sans_tags: " tag=sans" else: "")
     my sheet = "js-v1 class="+family+" unit=10 em="+em.show+" zw="+zw.show+" cv="+baseline.show+" leading="+leading.show+" top_skip="+skip.show
     // article.cls uses zero natural space with 1pt of stretch. An
@@ -273,7 +280,9 @@ my japanese family engine {
     my paragraph_space = if engine == "article" and parskip == (-1.0): "" else: " parskip="+(parskip*pt).show
     my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+paragraph_space
     my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
-    my furniture = if left_head == "" and right_head == "" and left_foot == "": "" else: " head_rule="+(head_rule*pt).show+" folio="+folio
+    my furniture = if left_head == "" and right_head == "" and left_foot == "":
+        if editor_latex and engine == "article" and folio == "none": " folio=none" else: ""
+    else: " head_rule="+(head_rule*pt).show+" folio="+folio
     // jsbook fixes its running width before geometry changes the stock
     // and margins. The box stays attached to the inner edge of the text.
     my running_width = if book and not xe:

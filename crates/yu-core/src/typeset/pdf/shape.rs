@@ -19,6 +19,8 @@ pub(super) struct Glyphs {
     pub trim_open: bool,
     // Integer pen position after each glyph, before rounding to PDF points.
     pub(super) ends: Vec<u64>,
+    // Fractional part lost when fitting pTeX text to the integer layout grid.
+    pub(super) residual: Vec<f32>,
     pub(super) gaps: Vec<super::spacing::Gap>,
 }
 

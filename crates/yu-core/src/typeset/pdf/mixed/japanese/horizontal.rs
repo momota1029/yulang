@@ -749,10 +749,12 @@ pub(in super::super) fn layout(
     let ptex_slide = p.slide_format.is_some_and(|s| s.ptex);
     let ptex_cell = ptex_slide && p.slide_cell.as_ref().is_some_and(|c| c.natural());
     let format_skip = p.article_japanese.is_some() || ptex_slide;
+    // The format fixes \xkanjiskip at the initial 10pt size. Standard
+    // article retains this glue, even for 11pt and 12pt. Its other em
+    // lengths (such as author columns) still follow the actual size.
+    let format_quad = 9.6222 * pt;
     let quad = if format_skip {
-        // The format fixes \xkanjiskip at the initial 10pt size,
-        // before amsart or Beamer selects the actual type size.
-        9.6222 * pt
+        format_quad
     } else {
         f64::from(p.composition.quad / scale)
     };
@@ -798,6 +800,7 @@ pub(in super::super) fn layout(
     // A Latin-only bibliography item still has a hanging label. In a
     // ragged list, a full word can move to the next line without paying
     // justification or discretionary hyphenation costs.
+    let mut contains_japanese = false;
     let mut any = ragged_column
         || p.composition.term_end.is_some()
         || p.composition.bib_label.is_some()
@@ -863,6 +866,7 @@ pub(in super::super) fn layout(
                     // intercharacter spacing needs a configured JFM.
                     return None;
                 }
+                contains_japanese |= k.japanese();
                 any |= k.japanese();
                 after.width = unit
                     * match k {
@@ -1269,11 +1273,11 @@ pub(in super::super) fn layout(
                 )
             {
                 boundary
-            } else if format_skip {
+            } else if format_skip || p.composition.ptex_article {
                 match (left, right) {
                     (Ja | Half | Dash, Latin | Object) | (Latin | Object, Ja | Half | Dash) => {
                         SpaceBox {
-                            width: quad * 0.25,
+                            width: format_quad * 0.25,
                             stretch: pt,
                             shrink: pt,
                         }
@@ -1750,6 +1754,10 @@ pub(in super::super) fn layout(
     let mut pos = 0.;
     let mut i = 0;
     let mut ends = links.iter_mut().peekable();
+    let fine = p.composition.ptex_article && contains_japanese;
+    if fine {
+        g.residual.resize(g.items.len(), 0.);
+    }
     while i + 1 < points.len() {
         let Choice {
             next,
@@ -1835,7 +1843,19 @@ pub(in super::super) fn layout(
             let m = &metrics[k];
             let mut advance = m.after.at(ratio) + optics.extra(k, expansion);
             if k + 1 < points[next].visible {
-                let gap = metrics[k + 1].before.at(ratio);
+                let glue = metrics[k + 1].before;
+                let mut gap = glue.at(ratio);
+                if fine
+                    && m.class.japanese()
+                    && metrics[k + 1].class.japanese()
+                    && glue.width == 0.
+                    && glue.shrink == pt * 0.5
+                {
+                    // pTeX rounds implicit kanjiskip independently at each
+                    // boundary, unlike explicit glue accumulated by TeX.
+                    let sp = pt / 65536.;
+                    gap = (gap / sp).round() * sp;
+                }
                 if gap > 0. && ends.peek().is_some() {
                     while let Some(link) = ends.next_if(|link| link.glyphs.end <= k + 1) {
                         if link.glyphs.end == k + 1 {
@@ -1853,6 +1873,9 @@ pub(in super::super) fn layout(
             }
             pos += advance.max(0.);
             let x = pos.round() as u64;
+            if fine {
+                g.residual[k] = (pos - x as f64) as f32;
+            }
             let w = x.saturating_sub(g.position(k));
             g.ends[k] = x;
             let item = &mut g.items[k];

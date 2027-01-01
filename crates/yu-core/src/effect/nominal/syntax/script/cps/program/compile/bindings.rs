@@ -913,6 +913,7 @@ impl<'a> Compiler<'a> {
             numeric: false,
             real: Default::default(),
             rebuild: Default::default(),
+            helper: Default::default(),
             depth: Depth::Closed,
             group: 0,
             erased: 0,

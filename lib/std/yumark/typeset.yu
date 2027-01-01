@@ -749,16 +749,16 @@ my cm_script(pt: int) =
     else if pt < 8500: [415,353,285,125,250,396,62]
     else if pt < 9500: [480,425,287,111,176,352,56]
     else: [413,363,289,150,247,386,50]
-// amsmath's subarray uses num2 + denom2 of the script symbol
-// font as the pitch, and three script extension rules as clearance.
+// amsmath's subarray uses fontdimens 10 and 12 (num3 + denom2)
+// of the script symbol font, and three script extension rules as clearance.
 // Round each sum once, including for the cmex7 design at 6pt.
 my cm_subarray(pt: int) =
-    if pt < 5500: (919,146)
-    else if pt < 6500: (822,146)
-    else if pt < 7500: (728,146)
-    else if pt < 8500: (801,135)
-    else if pt < 9500: (749,127)
-    else: (739,120)
+    if pt < 5500: (1036,146)
+    else if pt < 6500: (914,146)
+    else if pt < 7500: (815,146)
+    else if pt < 8500: (850,135)
+    else if pt < 9500: (789,127)
+    else: (789,120)
 my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box, sup: box) = {
     my display = level == 0
     my both = sub.id > (-1) and sup.id > (-1)
@@ -1699,6 +1699,11 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: st
         my gaps = if spacing == "": [] else: builtin::str_decimals: spacing.split " "
         matrix_rows f size cells base cols rows compact flush_left aligned (kind == "gathered") gaps
 }
+// article.cls sets lineskiplimit to zero. After \openup\jot, TeX
+// switches from the baseline skip to lineskip only for a tall pair.
+my article_row_gap(f: metrics, pitch: int, occupied: int) =
+    if occupied > pitch: physical f 4000
+    else: pitch - occupied + physical f 3000
 my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flush_left, aligned, gathered, gaps: list int) = {
     my $widths = []
     for j in 0..<cols:
@@ -1724,6 +1729,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
     my d = scaled strut 300 + (if js_align: 50 else if ams_align: physical f 500 else: 0)
     my $index = 0
     my $extra = 0
+    my $prev_depth = 0
     for i in 0..<rows:
         my $line = empty
         my $x = 0
@@ -1761,9 +1767,11 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down depth,slot:(-1)}
         else: raw
         my above = $out
-        // amsmath's subarray uses script style, no array strut and
-        // the numerator/denominator shifts of a rule-less fraction.
-        my step = if compact:
+        // Only the preceding row contributes to TeX's prevdepth.
+        // above.down also includes earlier rows and explicit row gaps.
+        my occupied = $prev_depth + row.up
+        my gap = if compact:
+            // subarray uses script style and no array strut.
             my script = em_at f 2
             my top = stack_info f + 3
             // jsclasses also loads Computer Modern for the standard
@@ -1774,29 +1782,23 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
                 my space = if f.alphabet == "ams-lmodern": 3 * extension_rule(f,script) else: scaled script g
                 (scaled script p,space)
             else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
-            maximum pitch: above.down + gap + row.up
+            maximum gap (pitch - occupied)
         else if js_align:
             // jsclasses scales lineskip with the font. The 3pt jot is
             // independent of that scale under nomag and nomag*.
-            physical f 3000 + maximum (scaled size pitch) (above.down + scaled size 100 + row.up)
+            physical f 3000 + maximum (scaled size 100) (scaled size pitch - occupied)
         else if article_align:
-            // The standard article class has zero lineskiplimit. With
-            // \openup\jot, only rows taller than the normal strut take
-            // the extra 1pt of lineskip. The 3pt jot is independent of em.
-            my occupied = above.down + row.up
-            my normal = scaled size pitch
-            if occupied > normal: occupied + physical f 4000
-            else: normal + physical f 3000
+            article_row_gap f (scaled size pitch) occupied
         else if ams_align:
             // \openup\jot raises both the normal baseline distance and
             // the minimum clearance. amsart sets \jot to 1/4 baseline.
-            my occupied = above.down + row.up
             my normal = scaled size pitch
             // Both \lineskip and \lineskiplimit are 1pt before \openup.
-            scaled normal 250 + maximum normal (occupied + physical f 1000)
-        else if aligned: above.down + physical(f,3000) + row.up
-        else: above.down + (if f.tex: 0 else: scaled size 400) + row.up
-        my y = step + $extra
+            scaled normal 250 + maximum (normal - occupied) (physical f 1000)
+        else if aligned: physical f 3000
+        else if f.tex: 0 else: scaled size 400
+        my y = above.down + gap + row.up + $extra
+        &prev_depth = row.down
         &extra = if extend: 0 else: skip
         &out = if i == 0: row else:
             my id = pair above.id 0 0 row.id 0 y
@@ -4946,6 +4948,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
     my row_gap = if f.tex and not spacing.ams: 100 + physical f 3000 else: spacing.gap
     my $stack = empty
+    my $prev_depth = 0
     for i in 0..<(builtin::length items):
         if not (lines[i].aside == ""): print_job::line: "intertext " + lines[i].aside
         else:
@@ -4970,10 +4973,12 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                 // \openup adds the same jot to baseline, line skip
                 // and line-skip limit. Tall formulae still clear the
                 // preceding row by the class's one-point line skip.
-                my occupied = prev.down + line.up
-                my gap = if spacing.lead == 0: row_gap
+                my occupied = $prev_depth + line.up
+                my gap = if spacing.lead == 0 and f.article_pitch > 0: article_row_gap f (array_pitch f) occupied
+                else if spacing.lead == 0: row_gap
                 else if occupied > spacing.lead: spacing.jot + spacing.point
                 else: spacing.jot + spacing.lead - occupied
+                &prev_depth = line.down
                 &stack = if prev.id < 0: line else: stack_boxes gap prev line
             else:
                 if i > 0 and spacing.height > 0:

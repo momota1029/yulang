@@ -1181,6 +1181,12 @@
     "error": "Unsupported(TypeExpression)"
   },
   {
+    "name": "collection/nominal argument with nested open center",
+    "source": "struct bucket 't {v:'t}\nstruct bag 't {items:bucket (array (list 't))}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[[7]]})",
+    "span": "'t",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
     "name": "collection/qualified std list",
     "source": "struct list 'a {v:'a}\nstruct bag 'a {items:std::data::list::list 'a}\nmy read(b:bag int)=b.items\nsay: read (bag {items:[7]})",
     "stdout": "[7]\n",

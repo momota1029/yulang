@@ -2724,9 +2724,47 @@ def check_minipage_caption(root, tool):
     check_export_rows(root, original)
 
 
+def check_ptex_article(root, tool):
+    # In article.cls, 11pt changes the Mincho em but not the format's
+    # kanjiskip or xkanjiskip. The first line only fits with that shrink.
+    body = ("日本語で書いた本文の文字の大きさを比べる。漢字とひらがなが続くと、"
+            "全角一字の幅の差が少しずつ積み重なる。同じ用紙に同じ余白を取ったとき、"
+            "一行に何文字が入るかを確かめる。\n\n例A終\n\n原稿の revision 12 では記号Aを使う。")
+    tex = r"""\documentclass[11pt,a4paper,dvipdfmx]{article}
+\usepackage[margin=25mm]{geometry}
+\pagestyle{empty}
+\begin{document}
+BODY
+\end{document}
+"""
+    yu = YU.split("jsarticle(")[0] + r"""article(stock="a4", size=11, margin=25, japanese="ptex", folio="none", manuscript::get())
+...
+BODY
+"""
+    original, _, exported = typeset(root, tool, yu.replace("BODY", body), tex.replace("BODY", body))
+    if (not exported.startswith("% !TeX program = uplatex\n")
+            or r"\usepackage{pxjahyper}" not in exported or r"\pagestyle{empty}" not in exported):
+        raise ValueError(exported)
+    check_export_rows(root, original)
+
+    def positions(pdf):
+        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
+        return [float(c.get("x")) for c in doc.iter("char") if not c.get("c").isspace()]
+
+    # A one-unit TJ correction moves a glyph by about 0.01 bp. A loose
+    # line-break tolerance would miss both a wrong initial indent and
+    # the accumulated difference between CM and LM character widths.
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        for i, (x, u) in enumerate(zip(expected, positions(pdf), strict=True)):
+            if abs(x - u) > 0.001:
+                raise ValueError((pdf, i, x, u))
+
+
 def check_substack_pitch(root, tool):
     # amsmath's subarray uses script-size symbol and extension fonts.
     # A deep first row meets the second via \lineskip, not \baselineskip.
+    # Four low rows must keep the same num3 + denom2 pitch throughout.
     tex = TEX.replace("@", "0").replace(
         r"\begin{document}", r"\usepackage{amsmath,amssymb}\begin{document}\pagestyle{empty}")
     tex = tex.replace("BODY", r"""本文。
@@ -2737,12 +2775,18 @@ def check_substack_pitch(root, tool):
 \[
 \min_{\substack{a\\b}} F
 \]
+続き。
+\[
+\min_{\substack{a\\c\\e\\u}} F
+\]
 以上。""")
     yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
     yu = yu.replace("BODY", r"""本文。
 $$ limits("inf")_(substack(x in X(y); S subset X times Y))limits("max") f $$
 続き。
 $$ limits("min")_(substack(a;b)) F $$
+続き。
+$$ limits("min")_(substack(a;c;e;u)) F $$
 以上。""")
     original, _, _ = typeset(root, tool, yu, tex)
     check_export_rows(root, original)
@@ -3973,6 +4017,8 @@ def main():
         check_fraction_pins(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_parskip_break(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ptex_article(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_substack_pitch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

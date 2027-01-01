@@ -136,7 +136,10 @@ fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) ->
     builder.finish(end, owner, action, grant)
 }
 
+mod forward;
+pub(super) mod routes;
 mod shallow;
+pub(super) use forward::{Dispatch, Forward};
 pub(super) use shallow::{Reply, Shallow};
 mod choice;
 pub(super) use choice::{branch, branch_grant};

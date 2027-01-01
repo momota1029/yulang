@@ -1332,6 +1332,17 @@ pub(super) fn reflow<'a>(
             0.
         };
         let inset = inset - left - hang - display_shift as f32;
+        // The break search already kept the exact first-line measure.
+        // Use the corresponding indent when placing the selected line.
+        let inset = if line_no == 0 && !g.residual.is_empty() && p.block.align == Alignment::Justify
+        {
+            inset
+                + p.composition
+                    .indent
+                    .map_or(0., |v| v / geo.scale - indent as f32)
+        } else {
+            inset
+        };
         if line_no == 0 {
             shaped.edges[0] = inset / base as f32;
         }

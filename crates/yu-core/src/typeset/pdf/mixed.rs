@@ -1709,6 +1709,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 .paint(canvas, em, &geo, text, &shapers[0].label(text)?)?;
             }
             let mut ruled = [false; 2];
+            let mut ptex_run = Vec::new();
             for (line, row) in lines.iter().enumerate() {
                 let p = &paragraphs[row.paragraph];
                 if p.slide.as_ref().is_some_and(|slide| slide.step > step)
@@ -1737,6 +1738,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                 };
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
+                let fine = !guided && !g.residual.is_empty();
+                let residual = |i: usize| if i == 0 { 0. } else { g.residual[i - 1] };
                 let inset = row.inset;
                 let diagram_scale = row
                     .table
@@ -1758,6 +1761,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                 };
                 let x = |i| {
                     let extra = if i + 1 >= end { shift } else { 0. };
+                    let extra = if fine {
+                        extra + residual(i) - residual(row.glyphs.start)
+                    } else {
+                        extra
+                    };
                     origin
                         + (((g.position(i) - start) as f32 + extra) * diagram_scale + inset)
                             * geo.scale
@@ -2309,6 +2317,26 @@ pub fn layout_book_deferred<T: BookTarget>(
                                     if ball.gray { [0; 3] } else { [255; 3] },
                                 );
                             }
+                        } else if fine
+                            && expansion == 0
+                            && diagram_scale == 1.
+                            && let Some((start, size)) = japanese::ptex::position(
+                                &mut ptex_run,
+                                &g.items[a..b],
+                                p,
+                                run.face,
+                                size,
+                                |i| x(a + i),
+                            )
+                        {
+                            canvas.text(
+                                Point::from_xy(start, y),
+                                &ptex_run,
+                                run.face,
+                                &p.text,
+                                size,
+                                color,
+                            );
                         } else {
                             canvas.expanded_text(
                                 Point::from_xy(x(a), y),

@@ -6,6 +6,15 @@ use super::*;
 pub(in super::super) enum Shallow {
     Discard(u32),
     Once(Reply),
+    Split(Box<Split>),
+    Via(Box<Forward>),
+}
+
+#[derive(Debug)]
+pub(in super::super) struct Split {
+    pub test: Src,
+    pub at: usize,
+    pub arms: [(usize, Option<Reply>); 2],
 }
 
 #[derive(Debug)]
@@ -25,6 +34,16 @@ impl Shallow {
         operands: &[Src],
         pc: usize,
         width: u32,
+    ) -> Option<Self> {
+        Self::prefix(code, operands, pc, width, true)
+    }
+
+    fn prefix(
+        code: &[Instr],
+        operands: &[Src],
+        pc: usize,
+        width: u32,
+        branch: bool,
     ) -> Option<Self> {
         let shot = width.checked_add(1)?;
         let start = shot.checked_add(1)?;
@@ -82,6 +101,27 @@ impl Shallow {
                         after,
                         pending,
                     }));
+                }
+                Instr::Unless(test, no) if branch && safe(test) => {
+                    // No temporary from the test can be live in a reply.
+                    let at = pc + offset;
+                    let arms = [no, at + 1].map(|start| {
+                        (
+                            start,
+                            match Self::prefix(code, operands, start, width, false) {
+                                Some(Self::Once(plan)) => Some(plan),
+                                _ => None,
+                            },
+                        )
+                    });
+                    if arms.iter().all(|(_, p)| p.is_none()) {
+                        return None;
+                    }
+                    return Some(Self::Split(Box::new(Split { test, at, arms })));
+                }
+                Instr::Call { .. } | Instr::Argument(..) => {
+                    let pass = Forward::select(code, operands, pc + offset, width, top)?;
+                    return Some(Self::Via(Box::new(pass)));
                 }
                 _ => return None,
             };

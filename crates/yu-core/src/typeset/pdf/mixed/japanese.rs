@@ -18,6 +18,7 @@ mod items;
 mod listing;
 mod marks;
 pub(super) mod parallel;
+pub(super) mod ptex;
 mod settings;
 pub(super) mod table;
 mod vertical;
@@ -385,6 +386,7 @@ pub struct BlockStyle {
     pub(super) xe: bool,
     lua: bool,
     js_text: bool,
+    ptex_article: bool,
     emergency_stretch: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
@@ -521,7 +523,11 @@ impl Paragraph {
         style: &PageStyle,
         mut width: impl FnMut(super::Object, usize) -> Option<f32>,
     ) {
-        if self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+        if self.slide.is_some()
+            || (style.xe != 0 && !style.ptex_article)
+            || style.modern
+            || style.lua
+        {
             return;
         }
         if self.display_math && self.equation.is_none() {
@@ -2275,6 +2281,7 @@ impl PageStyle {
         use Role::*;
         p.composition.lua = self.lua;
         p.composition.js_text = self.xe == 0 && !self.bx_xe && self.article_font.is_none();
+        p.composition.ptex_article = self.ptex_article;
         let role = p.composition.role;
         let body = matches!(
             role,
@@ -2488,7 +2495,11 @@ impl PageStyle {
                 self.em * ratio
             };
             let pt = self.latin_size(self.em * ratio) * table_scale;
-            let ja = self.zw * ratio * table_scale;
+            let ja = if self.ptex_article {
+                ptex::font_size(self.em, self.zw, ratio) * table_scale
+            } else {
+                self.zw * ratio * table_scale
+            };
             let (pt, design) = if let Some(explicit) = r.points
                 && self.xe == 0
                 && !self.bx_xe

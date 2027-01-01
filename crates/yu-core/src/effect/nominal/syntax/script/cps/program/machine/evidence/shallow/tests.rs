@@ -1,3 +1,4 @@
+mod routes;
 use super::*;
 
 fn check(source: &str, expected: &[u8], count: usize) -> Report {
@@ -170,6 +171,147 @@ my one i = {
 }
 say: one 3"#,
         b"58\n",
+        1,
+    );
+}
+
+#[test]
+fn a_strict_parameter_can_forward_the_only_shot() {
+    for (f, arm, result) in [
+        ("my apply k x = k x", "apply k x", 7),
+        ("my apply x k = k x", "apply x k", 7),
+        ("my apply k x = k x", "apply k (x+2)", 11),
+        ("my apply k x = k (x+2)", "apply k x", 11),
+        ("my apply k x = k x + x", "apply k x", 10),
+        ("my apply k x = k x", "apply k x + x", 10),
+        ("my apply k x = k x + x", "apply k x + x", 13),
+        (
+            "my apply k x = k x\nmy relay x k = apply k x",
+            "relay x k",
+            7,
+        ),
+    ] {
+        let report = check(
+            &format!(
+                r#"act ask:
+    our get: int -> int
+{f}
+my one i = catch (ask::get i * 2 + 1):
+    ask::get x, k -> {arm}
+    v -> v*100
+say: one 3"#
+            ),
+            format!("{result}\n").as_bytes(),
+            1,
+        );
+        assert_eq!(report.captures, 0);
+    }
+}
+
+#[test]
+fn a_later_read_in_the_arm_keeps_the_snapshot() {
+    let report = check(
+        r#"act ask:
+    our get: int -> int
+my apply k x = k x
+my one i = catch (ask::get i + 1):
+    ask::get x, k -> apply k x + k (x+1)
+say: one 3"#,
+        b"9\n",
+        0,
+    );
+    assert_eq!((report.captures, report.resumes), (1, 2));
+}
+
+#[test]
+fn the_target_and_captures_come_from_this_invocation() {
+    check(
+        r#"act ask:
+    our get: int -> int
+my one i =
+    my apply k x = k (x+i)
+    catch (ask::get i + 1):
+        ask::get x, k -> apply k x
+say: one 3
+say: one 5"#,
+        b"7\n11\n",
+        2,
+    );
+    check(
+        r#"act ask:
+    our get: int -> int
+my apply k x = k x
+my both k x = k x + k (x+1)
+my one i =
+    my send = if i < 4: apply else: both
+    catch (ask::get i + 1):
+        ask::get x, k -> send k x
+say: one 3
+say: one 5
+say: one 2"#,
+        b"4\n13\n3\n",
+        2,
+    );
+}
+
+#[test]
+fn the_resumed_suffix_can_request_the_same_operation_again() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my apply k x = k x
+my inner i = catch (ask::get i * 10 + ask::get i):
+    ask::get x, k -> apply k 3
+    v -> v*100
+say: catch inner 1:
+    ask::get x, k -> k 7
+    v -> 999"#,
+        b"37\n",
+        2,
+    );
+    // The inner handoff and the outer direct arm each reply once.
+    assert_eq!((t.captures, t.resumes), (0, 2));
+}
+
+#[test]
+fn a_mobile_result_unwinds_the_callback_boundary() {
+    check(
+        r#"act ask:
+    our get: int -> int
+my apply k x = k x
+my one i = catch ({my j = ask::get i; \y -> j+y}):
+    ask::get x, k -> apply k x
+say: (one 3) 4"#,
+        b"7\n",
+        1,
+    );
+}
+
+#[test]
+fn a_detached_suffix_rebases_past_a_pending_helper() {
+    check(
+        r#"act ask:
+    our get: int -> int
+my apply k x = k x + x
+my go n i = if n == 0: ask::get i else: go (n-1) i + 2
+my one i = catch (go 8 i):
+    ask::get x, k -> apply k x + x
+    v -> v*100
+say: one 3"#,
+        b"25\n",
+        1,
+    );
+}
+
+#[test]
+fn a_statement_releases_the_shot_when_the_result_is_written() {
+    check(
+        r#"act ask:
+    our get: int -> int
+my apply k x = k x
+say: catch (ask::get 3 + 1):
+    ask::get x, k -> apply k x"#,
+        b"4\n",
         1,
     );
 }
