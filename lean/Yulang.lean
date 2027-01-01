@@ -229,6 +229,9 @@ import Yulang.OutputInputs
 import Yulang.OpeningProgram
 import Yulang.OpeningSlots
 import Yulang.OpeningResidual
+import Yulang.SpineProjection
+import Yulang.ProjectionCuts
+import Yulang.FamilyChannels
 import Yulang.BatchReplay
 import Yulang.ValueCheckpoint
 import Yulang.ReceiverCone

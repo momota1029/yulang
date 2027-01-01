@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [連続する適用と射影の内部変数を消去する](2027-01-01-fused-application.md) — Draft。矢印列の解と観測、組の要求、操作族の値の辺。
 - [型スキームの具体化手順を共有する](2027-01-01-shared-instance.md) — Draft。仮変数の初出、演算入力、効果行の順序。
 - [内部変数の消去と未確定の呼び出し](2027-01-01-instance-quotient.md) — Draft。境界の完全不変量と最初の要求。
 - [供給と要求の交差で制約を検査する](2027-01-01-signed-closure.md) — Draft。到達する要求、検査候補、既定値の辺。

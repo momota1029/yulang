@@ -15823,3 +15823,26 @@ run_cmd do
 #print axioms Yulang.OpeningResidual.work_exact
 #print axioms Yulang.OpeningResidual.delayedWork_exact
 #print axioms Yulang.OpeningResidual.fused_exact
+
+#print axioms Yulang.SpineProjection.restrict_extend
+#print axioms Yulang.SpineProjection.extend_start
+#print axioms Yulang.SpineProjection.extend_iff
+#print axioms Yulang.SpineProjection.start_eq
+#print axioms Yulang.SpineProjection.extend_restrict
+#print axioms Yulang.SpineProjection.project_iff
+#print axioms Yulang.SpineProjection.emit_iff
+#print axioms Yulang.SpineProjection.walk_live
+#print axioms Yulang.SpineProjection.recover
+#print axioms Yulang.SpineProjection.walk_take
+#print axioms Yulang.SpineProjection.observe
+
+#print axioms Yulang.ProjectionCuts.select_valid
+#print axioms Yulang.ProjectionCuts.ordered
+#print axioms Yulang.ProjectionCuts.cut_iff
+#print axioms Yulang.ProjectionCuts.counts
+#print axioms Yulang.ProjectionCuts.distinct_results
+
+#print axioms Yulang.UnifiedInference.FamilyChannels.index_iff
+#print axioms Yulang.UnifiedInference.FamilyChannels.possible_iff
+#print axioms Yulang.UnifiedInference.FamilyChannels.no_links
+#print axioms Yulang.UnifiedInference.FamilyChannels.snapshot_exact
