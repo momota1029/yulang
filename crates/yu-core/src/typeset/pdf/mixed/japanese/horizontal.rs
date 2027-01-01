@@ -334,6 +334,7 @@ fn accumulate(metrics: &mut [Metric]) {
 
 #[derive(Default)]
 struct Boundary {
+    math_margin: Option<u32>,
     trim: f64,
     visible: usize,
     end: usize,
@@ -362,6 +363,7 @@ fn add_discretionaries(
         while let Some((byte, at, dash)) = cuts.next_if(|&(byte, _, _)| byte < point.byte) {
             if byte > start && byte < point.visible_byte {
                 out.push(Boundary {
+                    math_margin: None,
                     end: at,
                     visible: at,
                     trim: -f64::from(dash.width) - split_kern(at),
@@ -504,9 +506,17 @@ fn choose(
                 // WEB "Prepare to deactivate node r". The last possible
                 // start is lost if its first overfull end is discarded.
                 // Do not charge *any* additional cost (including fitness).
+                // Only the last bounded pass can borrow paper, and
+                // only after a complete inline formula. A dash and a
+                // math-internal cut never receive this allowance.
+                let overhang = if pass.overhang > 0. {
+                    points[j].math_margin.map_or(pass.overhang, f64::from)
+                } else {
+                    0.
+                };
                 if justify
                     && i == reachable
-                    && overflow <= pass.overhang
+                    && overflow <= overhang
                     && (points[j].dash.is_none()
                         || p.composition.enabled
                         || pass.overhang.is_infinite())
@@ -727,6 +737,7 @@ fn ptex_article_packs_loose_references_and_penalizes_dash_breaks() {
             room,
             [0.; 2],
             0,
+            None,
             1.,
             1.,
             0.,
@@ -763,6 +774,7 @@ pub(in super::super) fn layout(
     width: u32,
     correction: [f64; 2],
     caption_margin: u32,
+    inline_margin: Option<u32>,
     scale: f32,
     precise_scale: f64,
     emergency_stretch: f32,
@@ -1566,6 +1578,14 @@ pub(in super::super) fn layout(
         }
     }
     let mut points = Vec::with_capacity(pieces.len() + 1);
+    let math_margin = inline_margin.filter(|_| {
+        article_prose
+            && contains_japanese
+            && matches!(
+                p.composition.role,
+                super::Role::Body | super::Role::Statement
+            )
+    });
     points.push(Boundary::default());
     for piece in pieces {
         // A \newblock preceded by an ordinary space is one break
@@ -1730,6 +1750,10 @@ pub(in super::super) fn layout(
             0.
         };
         points.push(Boundary {
+            math_margin: math_margin.filter(|_| {
+                visible > 0
+                    && p.runs[owners[visible - 1]].form == super::super::runs::TextForm::MathEnd
+            }),
             visible,
             end: g.boundary(end)?,
             trim,

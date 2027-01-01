@@ -286,6 +286,9 @@ struct Geometry<'a> {
     /// Extra room for a single display extending into the right margin.
     /// Zero for narrow columns, slides and unframed text.
     display_margin: u32,
+    /// Safe overhang for an inline formula ending a Japanese prose line.
+    /// None outside automatic, single-column composition.
+    inline_margin: Option<u32>,
     /// Additional room on the left for an unnumbered display after
     /// exhausting the right margin. Both are in shaping units.
     display_shift: u32,
@@ -362,6 +365,7 @@ impl<'a> Geometry<'a> {
             settings: s,
             breaks: mixed::book::BreakPolicy::default(),
             display_margin: 0,
+            inline_margin: None,
             display_shift: 0,
             height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,

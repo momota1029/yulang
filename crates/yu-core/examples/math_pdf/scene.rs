@@ -1672,7 +1672,7 @@ impl Scene {
                                 || p.english.is_none()
                                 || p.block.align != Alignment::Justify)
                     {
-                        p.styled_object(whole, math_size);
+                        p.styled_inline_math(whole, math_size);
                     } else {
                         p.spaced_inline(whole, first, rest, math_size, &joined);
                     }
@@ -1756,7 +1756,7 @@ impl Scene {
                         .filter(|_| open)
                         .ok_or_else(|| fail("inline box outside paragraph"))?;
                     p.set_ink(ink);
-                    p.styled_object(obj, math_size);
+                    p.styled_inline_math(obj, math_size);
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));

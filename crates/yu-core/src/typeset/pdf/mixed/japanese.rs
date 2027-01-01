@@ -33,6 +33,22 @@ pub(super) fn display_margin(book: &Book) -> f32 {
     )
 }
 
+// The display-break policy is independent of inline math. On a facing
+// spread the same paragraph must have a full em to spare on either page.
+pub(super) fn inline_margin(book: &Book) -> Option<f32> {
+    let js = book.composition.as_ref()?;
+    if book.policy().line_settings.overfull != super::book::Overfull::Auto
+        || book.columns.is_some()
+        || js.columns
+        || js.custom
+        || js.xe != 0
+    {
+        return None;
+    }
+    let (_, right, em) = page_insets(book, js.em);
+    Some((right - em).max(0.))
+}
+
 pub(super) fn table_margin(book: &Book) -> f32 {
     table::margin(
         book.policy().line_settings.overfull,
@@ -84,13 +100,17 @@ fn paper_margins(book: &Book) -> Option<(f32, f32, f32)> {
         None if choice.unwrap_or(policy.lines) == BreakAlgorithm::Tex => book.settings.size,
         None => return None,
     };
+    Some(page_insets(book, em))
+}
+
+fn page_insets(book: &Book, em: f32) -> (f32, f32, f32) {
     let a = book.left(0);
     let b = book.left(1);
-    Some((
+    (
         a.min(b),
         book.settings.width - a.max(b) - book.width() as f32,
         em,
-    ))
+    )
 }
 
 // Vector diagrams and tables have their own geometry. A manuscript can
@@ -655,18 +675,20 @@ impl Paragraph {
             || first.width == 0
             || rest.iter().any(|(_, obj)| obj.width == 0)
         {
-            self.styled_object(whole, size);
+            self.styled_inline_math(whole, size);
             return;
         }
-        self.styled_object(first, size);
+        let mut previous = first;
         for (index, (gap, part)) in rest.into_iter().enumerate() {
+            self.styled_object(previous, size);
             self.inline_cuts.push(InlineSpace {
                 byte: self.text.len(),
                 gap,
                 joined: joined.binary_search(&index).is_ok(),
             });
-            self.styled_object(part, size);
+            previous = part;
         }
+        self.styled_inline_math(previous, size);
     }
 }
 

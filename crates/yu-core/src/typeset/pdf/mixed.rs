@@ -785,12 +785,21 @@ impl Paragraph {
     }
 
     pub fn styled_object(&mut self, object: Object, size: Option<f32>) {
+        self.append_object(object, size, Default::default());
+    }
+
+    /// An unbroken inline formula, or the final box of a split formula.
+    pub fn styled_inline_math(&mut self, object: Object, size: Option<f32>) {
+        self.append_object(object, size, runs::TextForm::MathEnd);
+    }
+
+    fn append_object(&mut self, object: Object, size: Option<f32>, form: runs::TextForm) {
         self.runs.push(Run {
             points: self.font_points,
             start: self.text.len(),
             face: 0,
             size,
-            form: Default::default(),
+            form,
             content: Content::Object(object),
         });
         self.text.push('\u{fffc}');
@@ -1147,6 +1156,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
     geo.breaks = book.policy();
     geo.display_margin = (japanese::display_margin(book) / geo.scale).floor() as u32;
+    geo.inline_margin = japanese::inline_margin(book).map(|m| (m / geo.scale).floor() as u32);
     geo.display_shift = (japanese::display_shift(book) / geo.scale).floor() as u32;
     if book.composition.is_some() {
         // A full-width rule and a row of whole ems round upwards in the

@@ -25,6 +25,9 @@ pub(super) enum TextForm {
     Typewriter,
     Emphasis,
     BoxedReference,
+    /// Last box of an inline formula, distinct from an interior cut
+    /// or an unrelated inline picture.
+    MathEnd,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1016,6 +1019,20 @@ pub(super) fn reflow<'a>(
             } else {
                 [p.slide_width_correction(text_width - caption_margin, geo.scale); 2]
             };
+        let inline_margin = geo.inline_margin.filter(|_| {
+            !p.display_math
+                && area.is_none()
+                && p.slide.is_none()
+                && side == 0
+                && right == 0
+                && caption_margin == 0
+                && marker.is_none()
+                && shaped.frames.is_empty()
+                && shaped.label.is_none()
+                && p.callouts.is_empty()
+                && p.multicol.is_none()
+                && p.composition.full_display()
+        });
         let layout = super::japanese::horizontal::layout(
             p,
             shapers,
@@ -1030,6 +1047,7 @@ pub(super) fn reflow<'a>(
             text_width - caption_margin,
             correction,
             caption_margin,
+            inline_margin,
             geo.scale,
             f64::from(geo.settings.size) / base,
             geo.breaks.emergency_stretch

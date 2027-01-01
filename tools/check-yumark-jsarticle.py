@@ -265,6 +265,69 @@ def check_inline_math_widths(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_inline_math_edge(root, tool):
+    # A display on each side leaves a full-width line with no paragraph
+    # indent. TeX keeps both unbreakable formulas at the end of that line.
+    # The first leaves 60.54bp of paper, the second only 10.60bp (< 1em).
+    short, long = "甲" * 31, "甲" * 36
+    a, b, text = ("1" * 27, "2" * 27, "3" * 27)
+    left, right = "4" * 16 + "+", "4" * 10
+    samples = [short + f"$ {a} $", long + f"$ {b} $", short + text,
+               short + f"$ {left}{right} $"]
+    body = "\n\n".join("導入。\n$$ x $$\n" + sample + "は\n$$ y $$" for sample in samples)
+    yu = YU.replace("margin=25, width=83,", 'size=11, folio="none",').replace("@", "1")
+    yu = yu.replace("BODY", body)
+    tex = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\usepackage{amsmath}
+\setlength{\emergencystretch}{1em}
+\begin{document}
+\pagestyle{empty}
+BODY
+\end{document}
+""".replace("BODY", body.replace("$$ x $$", r"\[x\]").replace("$$ y $$", r"\[y\]"))
+    original, _, _ = typeset(root, tool, yu.replace("folio=", 'overfull="tex", folio='), tex)
+
+    def margin(pdf, digit):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        page = ET.fromstring(data).find("page")
+        return float(page.get("width")) - max(
+            float(x) for ch in page.iter("char") if ch.get("c") == digit
+            for x in ch.get("quad").split()[::2])
+
+    def lines(result):
+        return [s for _, _, s in result if s not in ("導入。", "x", "y")]
+
+    safe, tight = margin("original.pdf", "1"), margin("original.pdf", "2")
+    split = [short + left, right + "は"]
+    if (not 0 < tight < 11 * 72 / 72.27 <= safe or
+            lines(original) != [short + a, "は", long + b, "は", short + text, "は"] + split):
+        raise ValueError((safe, tight, original))
+    # Under the default, retain only the safe unbreakable formula. Prose
+    # digits still reflow and the break after the binary plus remains legal.
+    for setting, first in [('overfull="reflow", ', [short, a + "は"]), ("", [short + a, "は"])]:
+        source = yu.replace("folio=", setting + "folio=")
+        (root / "article.yu").write_text(source, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        actual = lines(rows(root, "native.pdf"))
+        wanted = first + [long, b + "は", short, text + "は"] + split
+        if actual != wanted:
+            raise ValueError((setting, wanted, actual))
+        if not setting and abs(margin("native.pdf", "1") - safe) > .05:
+            raise ValueError((safe, margin("native.pdf", "1")))
+
+    # A Latin suffix prevents the formula from ending the line. A narrow
+    # column cannot borrow space from the next column either.
+    for cols, prefix, digits, suffix in [(1, short, a, "a"), (2, "甲" * 14, "1" * 15, "")]:
+        sample = prefix + "$ " + digits + " $" + suffix + "は"
+        source = yu.replace(body, "導入。\n$$ x $$\n" + sample + "\n$$ y $$")
+        source = source.replace("jsarticle(", f"jsarticle(columns={cols}, ")
+        (root / "article.yu").write_text(source, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        actual = lines(rows(root, "native.pdf"))
+        if actual != [prefix, digits + suffix + "は"]:
+            raise ValueError((cols, actual))
+
+
 def check_scripted_pairs(root, tool):
     # Both sides of the minus in a parenthesized base can stretch or
     # shrink. Operators in the actual script must stay in the script box.
@@ -4783,6 +4846,8 @@ def main():
         check_heading_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_math_edge(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
