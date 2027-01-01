@@ -26,9 +26,9 @@ struct Body {
     // The first n indices denote the public parameters. The remaining
     // terms are in dependency order. Forwarding introduces no term.
     inputs: usize,
-    terms: Vec<Term>,
-    calls: Vec<Call>,
-    sites: Vec<(Id, Node)>,
+    terms: SmallVec<[Term; 3]>,
+    calls: SmallVec<[Call; 1]>,
+    sites: SmallVec<[(Id, Node); 4]>,
     guards: Vec<(Id, Bound, Option<Node>)>,
     guarded: opening::Values,
 }
@@ -63,6 +63,55 @@ impl Scheme {
         relation.substitution(n)?;
         Some(relation)
     }
+}
+
+// Reject a non-call or an unsupported actual before creating syntax
+// cursors or allocating the substitution. Only inspect the first layer.
+// The expression reader remains responsible for the full check.
+fn argument_head(tail: &rowan::GreenNodeData) -> Option<&rowan::GreenNodeData> {
+    if tail.kind() != K::MlArgument.into() && tail.kind() != K::ColonApplicationTail.into() {
+        return None;
+    }
+    let value = tail.children().find_map(|c| c.into_node())?;
+    if value.kind() == K::OperatorChain.into() {
+        value.children().find_map(|c| c.into_node())
+    } else {
+        Some(value)
+    }
+}
+
+fn literal(head: &rowan::GreenNodeData) -> bool {
+    let k = head.kind();
+    k == K::IntegerLiteral.into() || k == K::FloatLiteral.into() || k == K::StringLiteral.into()
+}
+
+pub(super) fn closed_candidate(tail: &Node) -> bool {
+    argument_head(&tail.green()).is_some_and(|head| {
+        literal(head)
+            || (head.kind() == K::IdentifierExpression.into()
+                && matches!(
+                    spellings(head).next(),
+                    Some((K::Identifier, "true" | "false"))
+                ))
+    })
+}
+
+fn candidate(body: &Node) -> bool {
+    let tree = body.green();
+    let mut parts = tree.children().filter_map(|c| c.into_node()).peekable();
+    parts
+        .next()
+        .is_some_and(|h| h.kind() == K::IdentifierExpression.into())
+        && parts.peek().is_some()
+        && parts.all(|p| {
+            argument_head(p).is_some_and(|h| {
+                let k = h.kind();
+                k == K::IdentifierExpression.into()
+                    || k == K::ParenthesizedExpression.into()
+                    || k == K::IfExpression.into()
+                    || literal(h)
+            })
+        })
 }
 
 struct Target<'a> {
@@ -115,8 +164,7 @@ impl Source<'_, '_> {
 
     pub(super) fn symbolic_body(&mut self, f: &Definition, result: Id) -> Option<Id> {
         if f.body.kind() != K::OperatorChain
-            || f.body.first_child()?.kind() != K::IdentifierExpression
-            || !matches!(f.body.children().nth(1)?.kind(), K::MlArgument | K::ColonApplicationTail)
+            || !candidate(&f.body)
             || self.d.selections.is_some()
             || f.scheme.is_some()
             || f.result.is_some()
@@ -128,8 +176,7 @@ impl Source<'_, '_> {
             || self.g.next_port() != 2 * result + 1
             || self.g.has_casts()
             || self.params.values().any(|&i| i >= result)
-            || !f.params.iter().all(|p| matches!(p, Param::Pattern {node, computation:false, optional_record:false, ..}
-                if one(node, K::IdentifierPattern).ok().as_ref().and_then(plain_identifier).is_some()))
+            || !f.params.iter().all(|p| p.plain_binder().is_some())
         {
             return None;
         }
@@ -331,7 +378,7 @@ impl Body {
     }
 
     fn publish(self, s: &mut Source<'_, '_>, out: Id) -> Id {
-        let mut ids = Vec::with_capacity(self.terms.len());
+        let mut ids = SmallVec::<[Id; 4]>::with_capacity(self.terms.len());
         let resolve = |i: Id, ids: &[Id]| {
             if i < self.inputs {
                 i

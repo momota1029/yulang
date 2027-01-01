@@ -3143,7 +3143,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         };
         if direct > 0
             && direct == parts.len()
-            && parts.peek().is_some_and(|p| p.kind() != K::CallTail)
+            && parts.peek().is_some_and(symbolic::closed_candidate)
             && let Some(result) = self.closed_call(value, head, parts.clone())
         {
             return Some(result);
