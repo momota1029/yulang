@@ -1,0 +1,152 @@
+//! Exact finite differences for a counted, affine, simultaneous update.
+//! Both ordinary integer tails and continuation-carrying cycles lower to
+//! this straight-line code. Keep *all* intermediate operations, even dead
+//! ones. A large intermediate cannot be hidden by cancellation later.
+use super::Arithmetic;
+use smallvec::SmallVec;
+
+pub(super) const WIDTH: usize = 8;
+const OPS: usize = 24;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Input {
+    Slot(u8),
+    Literal(i32),
+}
+use Input::*;
+
+#[derive(Debug)]
+struct Step {
+    op: Arithmetic,
+    x: Input,
+    y: Input,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Series {
+    code: SmallVec<[Step; 8]>,
+    result: SmallVec<[Input; WIDTH]>,
+}
+
+impl Series {
+    pub fn push(&mut self, op: Arithmetic, mut x: Input, mut y: Input) -> Option<Input> {
+        if self.code.len() == OPS {
+            return None;
+        }
+        match op {
+            Arithmetic::Add | Arithmetic::Sub => {}
+            Arithmetic::Mul => {
+                if matches!(x, Literal(_)) {
+                    std::mem::swap(&mut x, &mut y);
+                }
+                if !matches!(y, Literal(_)) {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        let slot = WIDTH + self.code.len();
+        self.code.push(Step { op, x, y });
+        Some(Slot(slot as u8))
+    }
+
+    pub fn finish(mut self, result: &[Input]) -> Self {
+        debug_assert!(result.len() <= WIDTH);
+        self.result.extend_from_slice(result);
+        self
+    }
+
+    // Counted edges require a syntactically verified shift of the
+    // previous index, including when its slot changes between callees.
+    pub fn shift(&self, from: Input, to: Input) -> Option<i64> {
+        let Slot(j) = to else { return None };
+        let s = self.code.get((j as usize).checked_sub(WIDTH)?)?;
+        match (s.op, s.x, s.y) {
+            (Arithmetic::Add, x, Literal(c)) | (Arithmetic::Add, Literal(c), x) if x == from => {
+                Some(i64::from(c))
+            }
+            (Arithmetic::Sub, x, Literal(c)) if x == from => Some(-i64::from(c)),
+            _ => None,
+        }
+    }
+
+    /// For F(v) = A v + b the first difference is F(v) - v.
+    /// Every subsequent difference is (A - I) times the previous one.
+    /// Once a column is zero, all higher columns vanish for this input.
+    pub fn run(&self, initial: &[i64], count: usize) -> Option<[i64; WIDTH]> {
+        let width = initial.len();
+        debug_assert_eq!(width, self.result.len());
+        let n = i128::from(u32::try_from(count).ok()?);
+        if n == 0 {
+            return None;
+        }
+        let mut v = [0i64; WIDTH + OPS];
+        v[..width].copy_from_slice(initial);
+        let mut limits = [(0i64, 0i64); OPS];
+        let mut answer = [0i64; WIDTH];
+        answer[..width].copy_from_slice(initial);
+        let mut choose = 1u64;
+        for degree in 0..=width {
+            let k = degree as i128;
+            // Operations are evaluated at entries 0..n-1. Their kth
+            // coefficient therefore ranges from 0 to C(n-1,k) for k>0.
+            let last = i128::from(choose) * (n - k) / n;
+            let read = |v: &[i64], x: Input| match x {
+                Slot(j) => v[j as usize],
+                Literal(c) => {
+                    if degree == 0 {
+                        i64::from(c)
+                    } else {
+                        0
+                    }
+                }
+            };
+            for (j, s) in self.code.iter().enumerate() {
+                let a = read(&v, s.x);
+                let value = match (s.op, s.y) {
+                    (Arithmetic::Add, y) => a.checked_add(read(&v, y))?,
+                    (Arithmetic::Sub, y) => a.checked_sub(read(&v, y))?,
+                    // A multiplier is a coefficient, never an offset.
+                    (Arithmetic::Mul, Literal(c)) => a.checked_mul(i64::from(c))?,
+                    _ => unreachable!(),
+                };
+                v[WIDTH + j] = value;
+                if degree == 0 {
+                    limits[j] = (value, value);
+                } else {
+                    let (low, high) = &mut limits[j];
+                    let bound = if value < 0 { low } else { high };
+                    *bound = add(*bound, value, last)?;
+                }
+            }
+
+            // Read every actual before replacing the parameter column.
+            let mut delta = [0i64; WIDTH];
+            let mut done = true;
+            for (j, &x) in self.result.iter().enumerate() {
+                delta[j] = read(&v, x).checked_sub(v[j])?;
+                done &= delta[j] == 0;
+            }
+            if done {
+                return Some(answer);
+            }
+            choose = (i128::from(choose) * (n - k) / (k + 1)).try_into().ok()?;
+            for j in 0..width {
+                answer[j] = add(answer[j], delta[j], i128::from(choose))?;
+                v[j] = delta[j];
+            }
+            if k + 1 == n {
+                return Some(answer);
+            }
+        }
+        None
+    }
+}
+
+// Both multipliers are bounded by u64::MAX. Even after adding an
+// arbitrary i64, the signed product fits in i128.
+fn add(base: i64, coefficient: i64, weight: i128) -> Option<i64> {
+    (i128::from(base) + i128::from(coefficient) * weight)
+        .try_into()
+        .ok()
+}

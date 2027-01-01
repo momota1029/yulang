@@ -215,3 +215,119 @@ say: walk (-90000) 42"#;
         (60000, 120000, 0)
     );
 }
+
+#[test]
+fn simultaneous_differences_match_checked_calls_before_any_commit() {
+    let lib = Prelude::standard().unwrap();
+    for (test, args, seed, expected) in [
+        ("n > 0", "(a+n) (b+a) (n-1)", [1, -7, 4096], Some(4096)),
+        ("n < 100", "(a-2) (b+3*a) (n+3)", [3, 5, -100], Some(67)),
+        (
+            "n > 0",
+            "(a+1) (b+a) (n-1)",
+            [-40, i64::MIN + 100, 100],
+            None,
+        ),
+        ("n > 0", "(a+n-n) (b+a) (n-1)", [i64::MAX, 0, 64], None),
+        ("n > 0", "(a*2) (b-a) (n-1)", [1, 0, 42], None),
+        ("n > 0", "(a+b) (a-b) (n-1)", [1, 3, 42], None),
+        ("n > 0", "b a (n-1)", [1, 2, 40], None),
+        ("n > 0", "b a (n-1)", [1, 1, 40], Some(40)),
+    ] {
+        let src = format!(
+            "my step (a:int) (b:int) (n:int):int = if {test}: step {args} else: b\nsay: step 3 5 1"
+        );
+        let compiled = lib.compile_cps_program_at(src.into(), None).unwrap();
+        let p = &compiled.0;
+        let start = p
+            .functions
+            .iter()
+            .find(|f| f.charged && f.arity == 3)
+            .unwrap()
+            .pc;
+        let end = start
+            + p.code[start..]
+                .iter()
+                .position(|op| matches!(op, Instr::Call { tail: true, .. }))
+                .unwrap();
+        let decode = || Path::read(p, start, end, &seed.map(Word::Int)).unwrap();
+        let mut path = decode();
+        assert_eq!(sum::run::<true>(&mut path), expected, "{args}");
+        if let Some(count) = expected {
+            let mut checked = decode();
+            assert_eq!(checked.portable::<true>(), count);
+            assert_eq!(path.values[..3], checked.values[..3]);
+        } else {
+            assert_eq!(path.values, decode().values);
+        }
+    }
+}
+
+#[test]
+fn counted_differences_preserve_logical_tail_calls() {
+    let src = r#"my walk n a b = if n == 0: b else: walk (n-1) (a+n) (b+a)
+say: walk 4096 3 5"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (mut a, mut b) = (3i64, 5i64);
+    for n in (1..=4096).rev() {
+        (a, b) = (a + n, b + a);
+    }
+    let (bytes, t) = p.observe(1).unwrap();
+    assert_eq!(bytes, format!("{b}\n").into_bytes());
+    assert_eq!(p.run(1).unwrap(), bytes);
+    assert_eq!(t.tails, 4096);
+    assert_eq!(t.expansions, 0);
+}
+
+#[test]
+fn small_affine_maps_match_every_checked_intermediate() {
+    use crate::effect::nominal::syntax::script::cps::program::series::{Input::*, Series};
+    let mut accepted = 0;
+    for mut code in 0..81 {
+        let factors: [i32; 4] = std::array::from_fn(|_| {
+            let digit = code % 3 - 1;
+            code /= 3;
+            digit
+        });
+        let mut batch = Series::default();
+        let mut row = |j: usize, c| {
+            let x = batch
+                .push(Arithmetic::Mul, Slot(0), Literal(factors[j]))
+                .unwrap();
+            let y = batch
+                .push(Arithmetic::Mul, Literal(factors[j + 1]), Slot(1))
+                .unwrap();
+            let v = batch.push(Arithmetic::Add, x, y).unwrap();
+            batch.push(Arithmetic::Add, v, Literal(c)).unwrap()
+        };
+        let next = [row(0, 1), row(2, -1)];
+        let batch = batch.finish(&next);
+        let [a, b, c, d] = factors.map(i64::from);
+        for initial in [[-3, 5], [0, 0], [i64::MIN, 1], [i64::MAX, -1]] {
+            for n in [1, 2, 3, 32, 257] {
+                if let Some(actual) = batch.run(&initial, n) {
+                    let reference = (0..n).try_fold(initial, |[x, y], _| {
+                        Some([
+                            x.checked_mul(a)?
+                                .checked_add(y.checked_mul(b)?)?
+                                .checked_add(1)?,
+                            x.checked_mul(c)?
+                                .checked_add(y.checked_mul(d)?)?
+                                .checked_sub(1)?,
+                        ])
+                    });
+                    assert_eq!(
+                        reference,
+                        Some([actual[0], actual[1]]),
+                        "{initial:?} {n} {factors:?}"
+                    );
+                    accepted += 1;
+                }
+            }
+        }
+    }
+    assert!(accepted > 300);
+}

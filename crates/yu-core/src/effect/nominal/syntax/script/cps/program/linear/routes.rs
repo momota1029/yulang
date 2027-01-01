@@ -14,6 +14,7 @@ pub(in super::super) const SLOTS: usize = 24;
 pub(in super::super) struct Routes {
     pub steps: Box<[Step]>,
     pub batch: Option<Batch>,
+    pub cycle: Option<Box<cycle::Cycle>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -246,12 +247,20 @@ impl Routes {
             return None;
         }
         let batch = Batch::recognize(p, &steps);
+        let cycle = if batch.is_none() {
+            cycle::Cycle::read(p, &steps, f.arity)
+        } else {
+            None
+        };
         Some(Self {
             steps: steps.into(),
             batch,
+            cycle,
         })
     }
 }
 
 mod batch;
+mod cycle;
 pub(in super::super) use batch::{Batch, Delta};
+pub(in super::super) use cycle::Cycle;

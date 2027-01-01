@@ -331,3 +331,74 @@ say: outer(inner 1)"#,
     );
     assert_eq!((t.forwarded, t.captures, t.resumes), (1, 1, 4));
 }
+
+#[test]
+fn a_whole_cycle_carries_the_old_arguments_across_both_permutations() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my ping n k a b = if n == 0: k b else: pong (a+n) (b+a) (n-1) k
+my pong a b n k = if n == 0: k (b+10) else: ping (n-1) k (a+n) (b+a)
+my one i n = catch (ask::get i * 2 + 1):
+    ask::get x, k -> ping n k x 5
+say: one 3 48
+say: one 3 49"#,
+        b"73995\n78725\n",
+        2,
+    );
+    assert_eq!(
+        (t.batched_tails, t.captures, t.finished_suffixes),
+        (96, 0, 2)
+    );
+}
+
+#[test]
+fn a_positive_guard_batches_four_difference_columns() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my walk n a b k c = if n > 0: walk (n-1) (a+n) (b+a) k (c-b) else: k c
+my one i = catch (ask::get i * 2 + 1):
+    ask::get x, k -> walk 64 x 5 k 7
+say: one 3"#,
+        b"-4074961\n",
+        1,
+    );
+    assert_eq!((t.batched_tails, t.captures), (64, 0));
+}
+
+#[test]
+fn alternating_guards_need_the_original_packet_for_a_second_request() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my ping n k a = if n == 0: k a else: pong (a+1) (n-1) k
+my pong a n k = if n == 0: k a else: ping (n-1) k (a+2)
+my inner i n = catch (ask::get i * 10 + ask::get i):
+    ask::get x, k -> ping n k x
+my outer (t: [ask] int) = catch t:
+    ask::get x, k -> k 7 + k 9
+    v -> 999
+say: outer(inner 1 8)
+say: outer(inner 1 48)"#,
+        b"276\n1476\n",
+        1,
+    );
+    assert_eq!((t.batched_tails, t.captures, t.resumes), (8, 3, 6));
+}
+
+#[test]
+fn a_cancelled_overflow_inside_a_period_is_still_an_overflow() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my ping n k x = if n == 0: k x else: pong (x+1) (n-1) k
+my pong x n k = if n == 0: k x else: ping (n-1) k (x-1)
+my one i = catch (ask::get i - 1):
+    ask::get x, k -> ping 48 k x
+say: one 9223372036854775807"#,
+        b"9223372036854775806\n",
+        0,
+    );
+    assert_eq!((t.batched_tails, t.captures), (0, 1));
+}

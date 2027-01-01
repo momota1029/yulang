@@ -2,6 +2,7 @@
 //! Keep each term separate. In particular a later subtraction cannot
 //! cancel an earlier overflow before the ordinary integer path sees it.
 use super::*;
+mod difference;
 mod series;
 
 #[derive(Clone, Copy)]
@@ -147,7 +148,9 @@ impl Fold {
 }
 
 pub(super) fn run<const TRACE: bool>(path: &mut Path) -> Option<usize> {
-    let fold = Fold::read(path)?;
+    let Some(fold) = Fold::read(path) else {
+        return difference::run(path);
+    };
     let (mut i, mut sum) = (path.values[0], path.values[1]);
     if let Some((end, result, count)) = fold.series(i, sum) {
         path.values[0] = end;
