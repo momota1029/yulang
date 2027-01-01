@@ -20,6 +20,7 @@ pub(super) struct Reduction {
     offset: State,
     slope: State,
     linear: [bool; WIDTH],
+    ratios: Option<[i64; WIDTH]>,
     q: i128,
     derivative: i128,
     width: usize,
@@ -72,7 +73,18 @@ impl Reduction {
             }
             let coeff = &c[..d];
             // Check the original, uneliminated columns, including zeros.
-            if q == 0 || residual(&y, coeff)? != [0; WIDTH] {
+            if residual(&y, coeff)? != [0; WIDTH] {
+                return None;
+            }
+            // Splitting is useful only when a shared polynomial would
+            // mix different rates of growth. Keep a single shared power
+            // for order one (except for the singular root).
+            let ratios = if d > 1 || q == 0 {
+                geometric(&y[..=d], w)
+            } else {
+                None
+            };
+            if q == 0 && ratios.is_none() {
                 return None;
             }
             let offset = residual(&x, coeff)?;
@@ -88,6 +100,7 @@ impl Reduction {
                 offset,
                 slope,
                 linear,
+                ratios,
                 q,
                 derivative,
                 width: w,
@@ -97,6 +110,11 @@ impl Reduction {
     }
 
     pub(super) fn evaluate(&self, n: usize) -> Option<Vec<BigInt>> {
+        if let Some(ratios) = self.ratios {
+            return (0..self.width)
+                .map(|i| scalar(self.seeds.map(|x| x[i]), ratios[i], n))
+                .collect();
+        }
         let r = remainder::power(&self.c[..self.degree], n)?;
         let mut correction = None;
         let mut out = Vec::with_capacity(self.width);
@@ -140,6 +158,42 @@ impl Reduction {
     }
 }
 
+// The error y[k+1] - r*y[k] obeys the same order-d recurrence as y.
+// Checking all d initial errors proves that the whole coordinate splits.
+fn geometric(y: &[State], w: usize) -> Option<[i64; WIDTH]> {
+    let mut ratios = [0; WIDTH];
+    for (i, dst) in ratios[..w].iter_mut().enumerate() {
+        if y[0][i] != 0 {
+            *dst = i64::try_from(y[1][i].checked_div(y[0][i])?).ok()?;
+        }
+        for pair in y.windows(2) {
+            if pair[0][i].checked_mul(i128::from(*dst))? != pair[1][i] {
+                return None;
+            }
+        }
+    }
+    Some(ratios)
+}
+
+// Sum a geometric second difference twice, including the unit root.
+fn scalar([x, next, third]: [i128; 3], r: i64, count: usize) -> Option<BigInt> {
+    let n = count as i128;
+    let delta = next.checked_sub(x)?;
+    let second = third.checked_sub(next)?.checked_sub(delta)?;
+    let mut result = BigInt::from(x) + BigInt::from(delta) * count;
+    if second != 0 {
+        let h = if r == 1 {
+            BigInt::from(n * (n - 1) / 2)
+        } else {
+            let t = i128::from(r) - 1;
+            let [power, ..] = remainder::power(&[r], count)?;
+            exact(power - (1 + n * t), t * t)?
+        };
+        add_scaled(&mut result, &h, second)?;
+    }
+    Some(result)
+}
+
 fn step(m: &Matrix, x: &State, w: usize) -> Option<State> {
     let mut out = [0; WIDTH];
     for i in 0..w {
@@ -179,6 +233,10 @@ impl Column {
         }
         let a = prior.vector[i];
         let b = self.vector[i];
+        // A common scale in the input should not be squared at every
+        // pivot. Divide both multipliers, including those for weights.
+        let common = i128::try_from(a.unsigned_abs().gcd(&b.unsigned_abs())).ok()?;
+        let (a, b) = (a / common, b / common);
         let dst = self.vector.iter_mut().chain(&mut self.weights);
         let src = prior.vector.iter().chain(&prior.weights);
         for (v, &u) in dst.zip(src) {

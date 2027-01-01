@@ -5,6 +5,17 @@ type Poly = [BigInt; ORDER];
 
 pub(super) fn power(c: &[i64], n: usize) -> Option<Poly> {
     debug_assert!(n > 0 && (1..=ORDER).contains(&c.len()));
+    if let &[base] = c
+        && base.unsigned_abs().is_power_of_two()
+    {
+        let shift = (base.trailing_zeros() as usize).checked_mul(n)?;
+        if shift as u64 >= BITS {
+            return None;
+        }
+        let v = BigInt::one() << shift;
+        let v = if base < 0 && n & 1 != 0 { -v } else { v };
+        return Some([v, BigInt::ZERO, BigInt::ZERO]);
+    }
     if let &[s, t] = c
         && matches!(s, -1 | 1)
         && t != 0

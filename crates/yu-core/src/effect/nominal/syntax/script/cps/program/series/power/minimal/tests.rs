@@ -76,8 +76,8 @@ fn affine_offsets_moving_counters_and_negative_norms() {
 
 #[test]
 fn original_matrix_handles_a_unit_root_or_unrepresentable_extraction() {
-    // One entry has a constant second difference, another grows exponentially.
-    let unit = matrix(&[&[1, 0, 0, -1], &[1, 1, 0, 0], &[0, 0, 2, 0]]);
+    // One entry mixes a constant second difference and exponential growth.
+    let unit = matrix(&[&[1, 0, 0, -1], &[1, 1, 1, 0], &[0, 0, 2, 0]]);
     let start = [300, 1, 3];
     assert!(Reduction::find(&unit, &start).is_none());
     assert_eq!(
@@ -118,4 +118,35 @@ fn small_maps_match_independent_arbitrary_precision_steps() {
         }
     }
     assert!(accepted > 100);
+}
+
+#[test]
+fn common_scales_do_not_hide_the_small_relation() {
+    let m = matrix(&[&[0, 1, 0], &[1, 1, 0]]);
+    for scale in [1_000_000_000_000, -1_000_000_000_000] {
+        check(&m, &[scale, 2 * scale], &[1, 1]);
+    }
+}
+
+#[test]
+fn split_geometric_coordinates_and_reject_a_late_mismatch() {
+    let unit = matrix(&[&[1, 0, 0, -1], &[1, 1, 0, 0], &[0, 0, 2, 1]]);
+    let start = [300, 0, 3];
+    check(&unit, &start, &[-2, 3]);
+    assert_eq!(
+        Reduction::find(&unit, &start).unwrap().ratios,
+        Some([0, 1, 2, 0])
+    );
+    let delayed = [[0; WIDTH], [0; WIDTH], [1; WIDTH]];
+    assert_eq!(geometric(&delayed, WIDTH), None);
+    let fractional = [[2; WIDTH], [3; WIDTH]];
+    assert_eq!(geometric(&fractional, WIDTH), None);
+    for rate in [-8, -3, -1, 0, 1, 2, 5] {
+        let m = matrix(&[&[1, 0, 0, -1], &[1, rate, 0, 1], &[0, 0, -2, 0]]);
+        let r = Reduction::find(&m, &start).unwrap();
+        assert!(r.ratios.is_some());
+        for n in [1, 2, 256, 259] {
+            assert_eq!(r.evaluate(n).unwrap(), iterate(&m, &start, n));
+        }
+    }
 }
