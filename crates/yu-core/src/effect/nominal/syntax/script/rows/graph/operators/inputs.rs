@@ -64,7 +64,7 @@ struct Frame {
 }
 
 impl Inputs {
-    pub fn new(g: &mut Graph) -> Self {
+    pub fn new(g: &mut Graph, writes: &mut impl Writes) -> Self {
         let mut inputs = Self::empty(g);
         // The last temporary edge at an associated output determines
         // its conditional transfer. Preserve earlier edges at a shared
@@ -78,6 +78,7 @@ impl Inputs {
                 }
                 let previous = std::mem::replace(&mut division[out], carrier);
                 if previous != Id::MAX {
+                    writes.output(g, out);
                     g.before.push(out, previous);
                 }
             }

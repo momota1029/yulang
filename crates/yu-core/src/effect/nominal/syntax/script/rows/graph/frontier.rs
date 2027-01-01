@@ -56,14 +56,25 @@ impl Frontier for Blocks {
 
 impl Graph {
     pub(super) fn path_bounds<const RESUME: bool>(&mut self) -> UpperDelta {
+        self.path_bounds_with::<RESUME>(&mut ())
+    }
+
+    pub(super) fn path_bounds_with<const RESUME: bool>(
+        &mut self,
+        writes: &mut impl Writes,
+    ) -> UpperDelta {
         if self.ports.len() <= 64 {
-            self.discharge::<RESUME>(0u64)
+            self.discharge::<RESUME>(0u64, writes)
         } else {
-            self.discharge::<RESUME>(Blocks::default())
+            self.discharge::<RESUME>(Blocks::default(), writes)
         }
     }
 
-    fn discharge<const RESUME: bool>(&mut self, mut pending: impl Frontier) -> UpperDelta {
+    fn discharge<const RESUME: bool>(
+        &mut self,
+        mut pending: impl Frontier,
+        writes: &mut impl Writes,
+    ) -> UpperDelta {
         #[cfg(test)]
         self.assert_support();
         let mut raw = false;
@@ -81,11 +92,7 @@ impl Graph {
         // Raw tags require the reference order, even for isolated
         // initial sinks that might receive another cap from a cycle.
         if raw {
-            if RESUME {
-                return self.start_upper::<true>();
-            }
-            self.propagate_upper_bounds();
-            return UpperDelta::default();
+            return self.start_upper_with::<RESUME>(|i, old| writes.cap(i, old));
         }
         #[cfg(test)]
         let before = self.ports.iter().map(|p| p.upper).collect();
@@ -100,6 +107,7 @@ impl Graph {
                 if old.is_none() {
                     self.bound_support.cap(j);
                 }
+                writes.cap(j, old);
                 self.ports[j].upper = merged;
                 if !self.before[j].is_empty() {
                     pending.insert(j);

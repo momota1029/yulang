@@ -7,6 +7,8 @@ use super::*;
 use std::collections::{HashSet, VecDeque};
 
 mod bound_support;
+mod branch;
+use branch::Writes;
 mod cones;
 pub(super) mod constructors;
 mod envelope;

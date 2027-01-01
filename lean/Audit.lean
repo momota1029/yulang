@@ -1334,6 +1334,15 @@ run_cmd do
 #print axioms Yulang.ValueCheckpoint.Versions.trace
 #print axioms Yulang.ValueCheckpoint.Versions.local_edits
 #print axioms Yulang.ValueCheckpoint.Versions.first_edit
+#print axioms Yulang.ValueCheckpoint.Trail.twice
+#print axioms Yulang.ValueCheckpoint.Trail.append
+#print axioms Yulang.ValueCheckpoint.Trail.restore
+#print axioms Yulang.ValueCheckpoint.Trail.writes
+#print axioms Yulang.ValueCheckpoint.Trail.nested
+#print axioms Yulang.ValueCheckpoint.Overlay.start
+#print axioms Yulang.ValueCheckpoint.Overlay.step
+#print axioms Yulang.ValueCheckpoint.Overlay.reuse
+#print axioms Yulang.ValueCheckpoint.Overlay.trace
 #print axioms Yulang.UnifiedInference.ReceiverCone.empty_iff
 #print axioms Yulang.UnifiedInference.ReceiverCone.folded
 #print axioms Yulang.UnifiedInference.ReceiverCone.fold_empty_iff

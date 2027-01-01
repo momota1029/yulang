@@ -134,7 +134,13 @@ impl Sharing {
         }
     }
 
-    fn run(&mut self, g: &mut Graph, live: &impl Fn(Id) -> bool, upper: &mut UpperDelta) {
+    fn run(
+        &mut self,
+        g: &mut Graph,
+        live: &impl Fn(Id) -> bool,
+        upper: &mut UpperDelta,
+        writes: &mut impl Writes,
+    ) {
         let mut remaining = g.operators.len();
         while remaining > 1 {
             self.walk(g, live);
@@ -154,7 +160,7 @@ impl Sharing {
                 let (first, removed) = self.removed[i];
                 let keep @ (a, b, op) = g.operators[first];
                 let drop @ (x, y, _) = g.operators[removed];
-                merge(g, upper, keep, drop);
+                merge(g, upper, keep, drop, writes);
                 self.added(a, x);
                 self.added(x, a);
                 if op == Arithmetic::Div {
@@ -171,7 +177,10 @@ impl Sharing {
                     if op == Arithmetic::Div {
                         let root = self.root(i);
                         if self.classes[root].first == i {
-                            g.ports[out].set_dividing(true);
+                            if !g.ports[out].dividing() {
+                                writes.output(g, out);
+                                g.ports[out].set_dividing(true);
+                            }
                         }
                     }
                 }
@@ -191,11 +200,16 @@ impl Sharing {
 }
 
 // No graph changes before the alias check has succeeded.
-pub(super) fn group(g: &mut Graph, live: &impl Fn(Id) -> bool, upper: &mut UpperDelta) -> bool {
+pub(super) fn group(
+    g: &mut Graph,
+    live: &impl Fn(Id) -> bool,
+    upper: &mut UpperDelta,
+    writes: &mut impl Writes,
+) -> bool {
     let Some(mut state) = Sharing::seed(g) else {
         return false;
     };
-    state.run(g, live, upper);
+    state.run(g, live, upper, writes);
     true
 }
 
@@ -204,18 +218,23 @@ pub(super) fn merge(
     upper: &mut UpperDelta,
     (a, b, op): Request,
     (x, y, other): Request,
+    writes: &mut impl Writes,
 ) {
     debug_assert_eq!(op, other);
     let locations = g.operator_sites.edit();
     if let Some(sites) = locations.remove(&x) {
         locations.entry(a).or_default().extend(sites);
     }
+    writes.output(g, a);
     g.before.push(a, x);
+    writes.output(g, x);
     g.before.push(x, a);
     upper.changed(g, a);
     upper.changed(g, x);
     if op == Arithmetic::Div {
+        writes.output(g, b);
         g.before.push(b, y);
+        writes.output(g, y);
         g.before.push(y, b);
         upper.changed(g, b);
         upper.changed(g, y);

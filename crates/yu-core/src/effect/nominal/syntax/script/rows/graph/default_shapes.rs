@@ -66,7 +66,7 @@ pub(in super::super) struct Alignment {
 // Keep a completed sweep separate until replay has established that
 // every old supplier edge is retained (Upper.Delta.resume_extension).
 struct Closed {
-    caps: Vec<Option<Bound>>,
+    caps: branch::Caps,
     delta: UpperDelta,
     #[cfg(test)]
     history: upper_probe::Inputs,
@@ -74,10 +74,7 @@ struct Closed {
 
 impl Closed {
     fn install(self, g: &mut Graph) -> UpperDelta {
-        debug_assert_eq!(self.caps.len(), g.ports.len());
-        for (p, upper) in g.ports.iter_mut().zip(self.caps) {
-            p.upper = upper;
-        }
+        self.caps.install(g);
         #[cfg(test)]
         {
             g.upper_uses = self.history;
@@ -241,20 +238,16 @@ impl Graph {
         if !self.operators.is_empty() || !self.comparisons.is_empty() {
             return self.check_operator_cut();
         }
-        // The open graph must expose its original caps to include_default.
-        // Reuse the same buffer to save the propagated caps. Raw masks
-        // may change representation on another meet, so restart them.
-        let mut caps: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
+        // Observe senders while the branch is still active. An unchanged
+        // cap may acquire its first incoming edge at the continuation.
+        let mut trial = branch::Branch::default();
         #[cfg(test)]
         let mut history = self.upper_uses.clone();
-        let mut delta = self.path_bounds::<true>();
+        let mut delta = self.path_bounds_with::<true>(&mut trial);
         let ok = self
             .opposed_ports()
             .all(|(_, p)| !p.top() && p.accepts_lower())
             && self.numeric_elements();
-        for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
-            std::mem::swap(&mut port.upper, cap);
-        }
         #[cfg(test)]
         std::mem::swap(&mut self.upper_uses, &mut history);
         if ok
@@ -262,18 +255,20 @@ impl Graph {
             && let Some(work) = &mut delta.0
         {
             for d in &self.defaults {
-                // A new edge may be the first predecessor of d.to. Test
-                // its closed cap, never the old adjacency or original cap.
-                if d.from != d.to && caps[d.to].is_some() && work.last() != Some(&d.to) {
+                if d.from != d.to && self.ports[d.to].upper.is_some() && work.last() != Some(&d.to)
+                {
                     work.push(d.to);
                 }
             }
+            trial.caps.detach(self);
             *closed = Some(Closed {
-                caps,
+                caps: trial.caps,
                 delta,
                 #[cfg(test)]
                 history,
             });
+        } else {
+            trial.discard(self);
         }
         ok
     }
@@ -283,12 +278,9 @@ impl Graph {
     // and can raise a division result's floor. Never call check_bounds
     // on this path: publishing annotations can erase predecessors.
     fn check_operator_cut(&mut self) -> bool {
-        let saved: Vec<_> = self
-            .ports
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.upper, p.lower, p.dividing(), self.before[i].len()))
-            .collect();
+        let mut trial = branch::Branch::default();
+        #[cfg(test)]
+        let original = self.trial_values();
         let operators = self.operators.clone();
         let comparisons = self.comparisons.clone();
         let sites = self.operator_sites.clone();
@@ -303,24 +295,19 @@ impl Graph {
             self.projections.push(root);
         }
         let mut upper = UpperDelta::default();
-        let ok = self.resolve_operators(&mut upper) == Some(true) && {
+        let ok = self.resolve_operators_with(&mut upper, &mut trial) == Some(true) && {
             if !self.quantified.is_empty() {
                 upper = UpperDelta::default();
             }
-            upper.finish(self);
+            upper.finish_with(self, &mut trial);
             self.opposed_ports()
                 .all(|(_, p)| !p.top() && p.accepts_lower())
                 && self.numeric_elements()
         };
 
-        debug_assert_eq!(self.ports.len(), saved.len());
-        for (i, (p, (cap, lower, dividing, n))) in self.ports.iter_mut().zip(saved).enumerate() {
-            p.upper = cap;
-            p.lower = lower;
-            p.set_dividing(dividing);
-            debug_assert!(self.before[i].len() >= n);
-            self.before.truncate(i, n);
-        }
+        trial.discard(self);
+        #[cfg(test)]
+        assert_eq!(original, self.trial_values());
         self.operators = operators;
         self.comparisons = comparisons;
         self.operator_sites = sites;
@@ -331,6 +318,15 @@ impl Graph {
             self.upper_uses = history;
         }
         ok
+    }
+
+    #[cfg(test)]
+    fn trial_values(&self) -> Vec<(Option<Bound>, Bound, bool, Vec<Id>)> {
+        self.ports
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.upper, p.lower, p.dividing(), self.before[i].to_vec()))
+            .collect()
     }
 
     pub(in super::super) fn solve_continuation(
@@ -1191,7 +1187,7 @@ mod tests {
         assert_eq!(open.solve_cut(None, &mut cut), Some(true));
         let closed = cut.as_ref().unwrap().closed.as_ref().unwrap();
         assert_eq!(open.ports[arg].upper, None);
-        assert_eq!(closed.caps[arg], Some(cap));
+        assert_eq!(closed.caps.last(arg), Some(Some(cap)));
         assert_eq!(closed.delta.0.as_deref(), Some([arg].as_slice()));
         assert_eq!(g.solve_continuation(open, None, cut), Some(true));
         assert_eq!(g.ports[early].upper, Some(cap));

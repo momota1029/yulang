@@ -187,7 +187,7 @@ private def Update.rust (pad : String) : Update → String
     pad ++ "    self.bound_support.cap(j);\n" ++
     pad ++ "}\n" ++
     pad ++ "self.ports[j].upper = merged;\n" ++
-    pad ++ "changed(j);\n" ++
+    pad ++ "changed(j, old);\n" ++
     pad ++ "#[cfg(test)]\n" ++
     pad ++ "if let Some(t) = &mut trace {\n" ++
     pad ++ "    t.writes.push((i, j, old, sent, self.ports[j].upper));\n" ++
@@ -230,10 +230,18 @@ def source : String :=
   "    }\n}\n\n" ++
   "impl Graph {\n" ++
   "    // Send every demand to all suppliers, including unexported ports.\n" ++
+  "    #[cfg(test)]\n" ++
   "    pub(super) fn propagate_upper_bounds(&mut self) {\n" ++
   "        self.start_upper::<false>();\n" ++
   "    }\n\n" ++
+  "    #[cfg(test)]\n" ++
   "    pub(super) fn start_upper<const RESUME: bool>(&mut self) -> UpperDelta {\n" ++
+  "        self.start_upper_with::<RESUME>(|_, _| {})\n" ++
+  "    }\n\n" ++
+  "    pub(super) fn start_upper_with<const RESUME: bool>(\n" ++
+  "        &mut self,\n" ++
+  "        changed: impl FnMut(Id, Option<Bound>),\n" ++
+  "    ) -> UpperDelta {\n" ++
   "        #[cfg(test)]\n" ++
   "        let trace = upper_probe::begin(self);\n" ++
   "        #[cfg(test)]\n" ++
@@ -254,7 +262,7 @@ def source : String :=
   "        }\n" ++
   "        let work = self.send_upper(\n" ++
   "            work,\n" ++
-  "            |_| {},\n" ++
+  "            changed,\n" ++
   "            #[cfg(test)]\n" ++
   "            trace,\n" ++
   "        );\n" ++
@@ -264,7 +272,7 @@ def source : String :=
   "    pub(super) fn send_upper(\n" ++
   "        &mut self,\n" ++
   "        mut work: Vec<Id>,\n" ++
-  "        mut changed: impl FnMut(Id),\n" ++
+  "        mut changed: impl FnMut(Id, Option<Bound>),\n" ++
   "        #[cfg(test)] mut trace: Option<upper_probe::Sample>,\n" ++
   "    ) -> Vec<Id> {\n" ++
   "        while let Some(i) = work.pop() {\n" ++

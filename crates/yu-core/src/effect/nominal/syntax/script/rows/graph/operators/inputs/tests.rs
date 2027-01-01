@@ -227,7 +227,7 @@ fn group_reaches_suppliers_through_newly_selected_divisions() {
     g.before.push(b, a);
     g.before.extend(c, [b, unrelated]);
     g.supply(x, Bound::scalar(Base::Int));
-    let mut inputs = Inputs::new(&mut g);
+    let mut inputs = Inputs::new(&mut g, &mut ());
     assert_eq!(inputs.get(c).lower, Bound::scalar(Base::Rat));
     assert!(!inputs.get(c).live);
     assert!(g.before[y].is_empty());
