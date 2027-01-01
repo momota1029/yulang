@@ -69,8 +69,11 @@ impl Cache {
 #[derive(Default)]
 pub(super) struct Program {
     plain_root: bool,
+    stack_size: usize,
+    bindings: usize,
     code: Vec<Step>,
-    sources: Vec<Read>,
+    // Forwarding one variable needs no separate allocation.
+    sources: SmallVec<[Read; 1]>,
 }
 
 impl Program {
@@ -83,8 +86,8 @@ impl Program {
     ) -> CallTarget {
         #[cfg(test)]
         tests::RUNS.update(|n| n + 1);
-        let mut stack = SmallVec::<[Id; 8]>::new();
-        let mut slots = Slots::new();
+        let mut stack = SmallVec::<[Id; 8]>::with_capacity(self.stack_size);
+        let mut slots = Slots::with_capacity(self.bindings);
         let (body, suffix) = self.split_tail(root, direct);
         for step in body {
             let value = match step {
@@ -164,11 +167,13 @@ impl Program {
                 }
             };
             stack.push(value);
+            debug_assert!(stack.len() <= self.stack_size);
         }
         // SpineProjection.recover. The unfinished inputs are already
         // on the stack. Close stages inside out, retaining only the
         // last live value and a link to each directly consumed stage.
         debug_assert_eq!(stack.len(), 2 + suffix.len());
+        debug_assert_eq!(slots.len(), self.bindings);
         let mut output = CallTarget::Value(stack.pop().unwrap());
         for finish in suffix {
             let input = stack.pop().unwrap();
@@ -279,26 +284,33 @@ impl Read {
 struct Builder<'a> {
     filter: Instance<'a>,
     names: opening::Values,
-    next: usize,
+    pending_inputs: usize,
     program: Program,
 }
 
 impl Builder<'_> {
     fn read(names: &mut opening::Values, next: &mut usize, key: Id) -> Read {
-        if let Some(&i) = names.get(&key) {
-            return Read::Use(i);
+        // Existing slots are exactly 0..next, even for sparse formal IDs.
+        let i = names.intern(key, || *next);
+        if i == *next {
+            *next += 1;
+            Read::Bind(key)
+        } else {
+            Read::Use(i)
         }
-        names.insert(key, *next);
-        *next += 1;
-        Read::Bind(key)
     }
 
     fn stage(&mut self, dom: &Arc<Ty>, row: &ArrowRows, cod: &Arc<Ty>, pos: bool) {
+        // A stage leaves its domain on the stack throughout the codomain.
+        // Closing a directly consumed suffix pops the same inputs later.
+        self.program.stack_size = self.program.stack_size.max(self.pending_inputs + 2);
         self.emit(dom, !pos);
         if row.named_input {
             self.program.code.push(Step::Name);
         }
+        self.pending_inputs += 1;
         self.emit(cod, pos);
+        self.pending_inputs -= 1;
     }
 
     fn emit(&mut self, node: &Arc<Ty>, pos: bool) {
@@ -334,6 +346,12 @@ impl Builder<'_> {
                         .values()
                         .all(|v| matches!(v, Ty::Input(..) | Ty::Output(..) | Ty::Top)) =>
             {
+                // The unfinished product and its scalar fields coexist.
+                self.program.stack_size = self
+                    .program
+                    .stack_size
+                    .max(self.pending_inputs + 1 + fields.len());
+                self.program.code.reserve(fields.len() + 2);
                 self.program.code.push(Step::BeginProduct);
                 for field in fields.values() {
                     self.scalar(field);
@@ -347,9 +365,10 @@ impl Builder<'_> {
 
     fn scalar(&mut self, scalar: &Ty) {
         let step = match scalar {
-            Ty::Input(i, upper) => {
-                Step::Input(Self::read(&mut self.names, &mut self.next, *i), *upper)
-            }
+            Ty::Input(i, upper) => Step::Input(
+                Self::read(&mut self.names, &mut self.program.bindings, *i),
+                *upper,
+            ),
             Ty::Top => Step::Top,
             Ty::Output(xs, lower) if xs.is_empty() => Step::Literal(*lower),
             Ty::Output(xs, lower) => {
@@ -357,9 +376,11 @@ impl Builder<'_> {
                 // filtering and share the ordered survivors across uses.
                 let start = self.program.sources.len();
                 self.filter.for_output_input(xs, |_, key| {
-                    self.program
-                        .sources
-                        .push(Self::read(&mut self.names, &mut self.next, key));
+                    self.program.sources.push(Self::read(
+                        &mut self.names,
+                        &mut self.program.bindings,
+                        key,
+                    ));
                 });
                 Step::Output {
                     lower: *lower,

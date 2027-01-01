@@ -58,7 +58,9 @@ impl Relation {
 
     pub(super) fn read(scheme: &Scheme) -> Option<Self> {
         let mut body = &scheme.ty;
-        let mut inputs: Vec<Input> = Vec::new();
+        // A later domain or result can rule out composition. Keep short
+        // prefixes inline until we know the complete relation is usable.
+        let mut inputs = SmallVec::<[Input; 2]>::new();
         let mut size = 0;
         let mut positions = opening::Values::default();
         while let Ty::Arrow(dom, row, cod) = body {
@@ -98,7 +100,7 @@ impl Relation {
             arithmetic: &scheme.arithmetic,
             ..Default::default()
         };
-        let mut sources = Vec::new();
+        let mut sources = SmallVec::<[Source; 1]>::new();
         filter.for_output_input(names, |_, name| {
             sources.push(match positions.get(&name) {
                 Some(&col) => Source::Argument(col),
@@ -117,8 +119,8 @@ impl Relation {
         });
         Some(Self {
             layout,
-            inputs: inputs.into(),
-            sources: sources.into(),
+            inputs: inputs.into_boxed_slice(),
+            sources: sources.into_boxed_slice(),
             lower: *lower,
             width: names.len(),
         })
@@ -194,7 +196,7 @@ impl Relation {
     pub(super) fn compose(&self, g: &mut Graph, frame: &mut Instance<'_>) -> CallTarget {
         // Keep the value reached by the name separate from its labelled
         // argument occurrence. Only the latter receives the actual.
-        let mut entries = SmallVec::<[(Id, Id); 4]>::new();
+        let mut entries = SmallVec::<[(Id, Id); 4]>::with_capacity(self.inputs.len());
         for input in &self.inputs {
             let value = frame.value(g, input.name);
             if let Some(cap) = input.cap {

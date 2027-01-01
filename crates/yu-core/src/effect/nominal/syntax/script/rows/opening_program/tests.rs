@@ -95,6 +95,48 @@ fn same_actual_and_hole_bindings_do_not_reorder_new_names() {
 }
 
 #[test]
+fn wide_nested_calls_keep_sparse_bindings_and_source_order() {
+    for width in [1, 8, 9, 33] {
+        let keys: Vec<_> = (0..width).map(|i| Id::MAX - 37 * i).collect();
+        let nested = || {
+            keys.iter()
+                .fold(Ty::Output(keys.clone(), Bound::NEVER), |out, &key| {
+                    arrow(Ty::Input(key, None), out)
+                })
+        };
+        let dom = Arc::new(nested());
+        let cod = Arc::new(nested());
+        let row = ArrowRows::pure_application();
+        let mut builder = Builder::default();
+        builder.stage(&dom, &row, &cod, true);
+        let run = |compiled| {
+            let mut g = Graph::default();
+            let mut instance = Instance::default();
+            instance.values.insert(keys[0], g.port());
+            let stage = if compiled {
+                builder
+                    .program
+                    .execute(&mut g, &mut instance, &row, 1)
+                    .arrow(&g)
+                    .unwrap()
+                    .ordinary()
+            } else {
+                instance.open_stage(&mut g, &dom, &row, &cod, true)
+            };
+            let names: Vec<_> = keys.iter().map(|k| instance.values[k]).collect();
+            (
+                stage.input,
+                stage.output,
+                stage.latent,
+                names,
+                g.opening_trace(),
+            )
+        };
+        assert_eq!(run(false), run(true));
+    }
+}
+
+#[test]
 fn retained_sequence_preserves_original_arity_for_every_result() {
     let requests = [Requirement {
         carrier: 501,
