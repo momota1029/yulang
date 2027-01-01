@@ -44,6 +44,20 @@ pub(super) fn xspace(c: char, before: bool) -> bool {
     }
 }
 
+pub(in super::super) fn js_prose(p: &Paragraph) -> bool {
+    p.composition.js_text
+        && p.slide.is_none()
+        && matches!(
+            p.composition.role,
+            super::Role::Body
+                | super::Role::Statement
+                | super::Role::Summary
+                | super::Role::SummaryColumn
+        )
+        && p.composition.cell.is_none()
+        && p.composition.listing_line.is_none()
+}
+
 pub(in super::super) fn ideographic(text: &str) -> bool {
     kind(text).japanese()
 }
@@ -1577,6 +1591,12 @@ pub(in super::super) fn layout(
             }
         }
     }
+    // jsclasses still uses Western dash ligatures in Japanese prose.
+    // The explicit Japanese dash is excluded by latin::{before,after}_dash.
+    let js = js_prose(p);
+    let dash_penalty = tex_paragraph || p.composition.ptex_article || js;
+    let section_numbers = js && p.text.contains('§');
+    let mut piece_start = 0;
     let mut points = Vec::with_capacity(pieces.len() + 1);
     let math_margin = inline_margin.filter(|_| {
         article_prose
@@ -1588,6 +1608,31 @@ pub(in super::super) fn layout(
     });
     points.push(Boundary::default());
     for piece in pieces {
+        // Unicode keeps §2 together, but pTeX inserts breakable
+        // xkanjiskip after a Japanese section sign. The Latin \S
+        // stays attached to its number, as do signs inside labels.
+        if section_numbers {
+            for (offset, _) in p.text[piece_start..piece.visible].match_indices('§') {
+                let sign = piece_start + offset;
+                let byte = sign + '§'.len_utf8();
+                if byte >= label_end
+                    && p.text[byte..piece.visible].starts_with(|c: char| c.is_ascii_digit())
+                    && !p.script_mark_at(sign)
+                    && let Some(end) = g.boundary(byte)
+                    && end > 0
+                    && metrics[end - 1].class == Ja
+                {
+                    points.push(Boundary {
+                        byte,
+                        visible_byte: byte,
+                        end,
+                        visible: end,
+                        ..Boundary::default()
+                    });
+                }
+            }
+            piece_start = piece.end;
+        }
         // A \newblock preceded by an ordinary space is one break
         // opportunity. Keep the visible end before the space and resume
         // beyond the inserted glue, never with a gap at the left margin.
@@ -1767,8 +1812,7 @@ pub(in super::super) fn layout(
                 && !piece.hard
                 && piece.visible == piece.end
                 && (p.text[..piece.end].ends_with(['-', '‐'])
-                    || (tex_paragraph || p.composition.ptex_article)
-                        && super::super::latin::after_dash(p, piece.end)),
+                    || dash_penalty && super::super::latin::after_dash(p, piece.end)),
             dash: None,
         });
     }

@@ -4343,6 +4343,40 @@ def check_js_text_arrows(root, tool):
                 raise ValueError((pdf, c, x, d, u))
 
 
+def check_js_dash_breaks(root, tool):
+    # With 40 ideographs a dash lands at the margin. TeX can break
+    # after the ligature, never before it. A break just before the
+    # final line costs more than stretching the Japanese glue.
+    prefix = "甲" * 40
+    body = prefix + "Rose--Maryを使う。\n\n" + prefix + "Alpha---Betaを使う。"
+    tex = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\usepackage{amsmath}
+\begin{document}
+\pagestyle{empty}
+BODY
+\end{document}
+""".replace("BODY", body)
+    yu = YU.replace("margin=25, width=83,", 'size=11, folio="none",')
+    original, _, _ = typeset(root, tool, yu.replace("@", "0").replace("BODY", body), tex)
+    if [line for _, _, line in original] != [prefix, "Rose–Maryを使う。", prefix, "Alpha—Betaを使う。"]:
+        raise ValueError(original)
+    check_export_rows(root, original)
+
+
+def check_js_section_break(root, tool):
+    # Literal § occupies a full Japanese cell. Only its xkanjiskip
+    # before the number is breakable. The Latin \S stays with 2.1.
+    prefix = "甲" * 42
+    number = "2.1を使う。"
+    def body(sign):
+        return prefix + "§" + number + "\n\n" + prefix + sign + number + "\n"
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + body(r"\S") + r"\end{document}"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + body(r"\section_sign;")
+    original, _, _ = typeset(root, tool, yu, tex)
+    if [line for _, _, line in original] != [prefix + "§", number, prefix, "§" + number]:
+        raise ValueError(original)
+
+
 def check_ja_dash(root, tool):
     tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
 \section*{A–B}
@@ -4912,6 +4946,9 @@ def main():
         check_js_punctuation_bearings(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_text_arrows(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_dash_breaks(Path(folder), str(Path(tool).resolve()))
+        check_js_section_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))

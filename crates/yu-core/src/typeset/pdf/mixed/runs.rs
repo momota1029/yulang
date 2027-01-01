@@ -957,7 +957,8 @@ pub(super) fn reflow<'a>(
         0
     };
     let caption_margin = 2 * caption_side;
-    let tex_dash = tex_lines && p.text.contains(['–', '—']);
+    let tex_dash =
+        (tex_lines || super::japanese::horizontal::js_prose(p)) && p.text.contains(['–', '—']);
     if tex_dash {
         super::glue::join(&mut pieces, |end| super::latin::before_dash(p, end));
     }
