@@ -10,6 +10,29 @@ python3 -B tools/check-yumark-math-draft.py
 
 最後のコマンドは TeX から変換した原稿と、別に書いた Yumark 原稿を一時ディレクトリで組版し、結果を比較する。PDF が異なる場合は Poppler の `pdftoppm` で比較する。
 
+## 原本と複数の PDF の文字位置を比べる
+
+Python に PyMuPDF を入れ、原本の後に比較する PDF を並べる。検査時に組版や補正は行わない。
+
+```sh
+python3 -B tools/tex-layout/compare_positions.py original.pdf direct.pdf roundtrip.pdf --out results
+python3 -B tools/tex-layout/test_compare_positions.py
+```
+
+引数の順に `output1`、`output2` として集計する。`summary.csv` は文書単位、
+`per-page.csv` は原本のページ単位の件数で、本文やパスを含まない。
+PDF の文字を抽出順に NFKC 正規化し、英数字や漢字など `isalnum` を満たす文字をつなぐ。
+すべての PDF で一度だけ現れる連続 13 文字の中央を照合点とする。
+比較先を増やすと照合点が減ることがあるため、修正前後は同じコマンドに渡す。
+`common` が小さい場合は `reference_unique` と `output_unique` も確かめる。
+脱落した文章、図や文字の輪郭はこの方法だけでは検出できない。
+
+同じページで横位置・ベースラインの差が各 1 bp 以内、文字サイズの差が 0.1 bp 以内なら
+`match` と数える。それ以外はページの違い `page`、行の分割・結合の候補 `reflow`、
+文字サイズ `size`、縦位置 `vertical` の順に振り分ける。残る横ずれは
+行全体の移動 `horizontal`、行内で変わるずれ `spacing`、点が少ない行 `isolated` に分ける。
+これらは位置から見た分類で、一つの段落の改行が後続の多数の `vertical` を引き起こすこともある。
+
 ## 同じ原稿から PDF と LaTeX を書き出す
 
 `syntax,pdf` を有効にした CLI で、記事の書き出し先を `.tex` にすると、エディターと同じ
