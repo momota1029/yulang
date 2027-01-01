@@ -1,0 +1,98 @@
+helper,calls,ports,rows,file,text
+literal,36788,36788,0,rows.rs:2091:20,let id = g.literal(lower);
+arrow,32475,32475,0,rows.rs:2112:20,"let id = g.arrow(stage.input, stage.output, stage.latent);"
+arrow,26162,26162,0,rows/source.rs:711:26,"root = g.arrow(input, root, latent);"
+start_output,26126,26126,0,rows.rs:2076:26,"let id = Self::start_output(g, *lower, inputs.len());"
+callable,23625,13338,6669,rows/graph/direct.rs:80:33,"Self::Value(i) => g.callable(i).into(),"
+value,21330,12506,0,rows/opening_program.rs:269:35,"let id = instance.value(g, key);"
+literal,20831,20831,0,rows/graph.rs:706:22,let i = self.literal(Bound::scalar(b));
+value,14701,8472,0,rows.rs:2069:31,"let id = self.value(g, *i);"
+value,13306,7486,0,rows.rs:1382:38,"let value = instance.value(g, i);"
+value,12767,4643,0,rows.rs:2078:37,"let from = this.value(g, i);"
+number,12118,12118,0,rows/source.rs:2065:46,"K::IntegerLiteral => Some(self.g.number(Base::Int)),"
+materialize,11781,11781,0,rows.rs:2085:17,"Self::materialize(g, stage, row.block_document, pos)"
+arrow,8893,8893,0,rows/source/cells.rs:17:29,"let argument = self.arrow(center, center, latent);"
+literal,8726,8726,0,rows/opening_program.rs:110:39,"Step::Literal(b) => g.literal(*b),"
+number,8713,8713,0,rows/source.rs:2066:44,"K::FloatLiteral => Some(self.g.number(Base::Float)),"
+materialize,8587,8587,0,rows/opening_program.rs:157:21,"Instance::materialize(g, stage, false, *pos)"
+value,8291,5542,0,rows.rs:1693:25,"return self.value(g, id);"
+literal,8211,8211,0,rows/opening_program.rs:127:36,let id = g.literal(*lower);
+value,7143,7094,0,rows.rs:1375:36,"let carrier = instance.value(g, demand.carrier);"
+materialize,6220,6220,0,rows/opening_program.rs:163:21,"Instance::materialize(g, arrow, row.block_document, *pos)"
+materialize,5887,5887,0,rows/opening_program.rs:199:31,CallTarget::Value(Instance::materialize(
+callable,5602,0,0,rows.rs:2117:15,g.callable(id);
+start_output,5530,5530,0,rows/matched.rs:151:20,"let exit = Instance::start_output(g, self.lower, self.width);"
+value,5376,3811,0,rows.rs:1449:36,"let element = instance.value(g, demand.item);"
+arrow,5038,5038,0,rows/source/local.rs:475:22,"root = g.arrow(input, root, latent);"
+start_output,4598,4598,0,rows/opening_program.rs:103:30,"let id = Instance::start_output(g, *lower, *arity);"
+literal,4123,4123,0,rows/graph/operators.rs:132:14,self.literal(Bound::scalar(Base::Bool))
+value,4045,0,0,rows.rs:1881:43,"let center = self.value(g, *i);"
+arrow,3312,3312,0,rows/source.rs:1985:29,"output = self.g.arrow(input, output, row);"
+literal,2813,2813,0,rows/source.rs:2882:29,Some(self.g.literal(Bound::RANGE))
+literal,2782,2782,0,rows/source.rs:2082:29,Some(self.g.literal(Bound::scalar(Base::Str)))
+literal,2482,2482,0,rows/graph.rs:826:18,self.literal(Bound::scalar(Base::Bool))
+literal,2232,2232,0,rows/source/cells.rs:463:21,Some(self.g.literal(Bound::UNIT))
+literal,1980,1980,0,rows/source.rs:3474:35,let size = self.g.literal(Bound::scalar(Base::Int));
+literal,1963,1963,0,rows.rs:1695:24,let joined = g.literal(lower);
+literal,1945,1945,0,rows/source.rs:3441:37,let result = self.g.literal(Bound::NEVER);
+literal,1527,1527,0,rows/source.rs:2871:29,Some(self.g.literal(Bound::scalar(Base::Bool)))
+callable,1474,0,0,rows/graph/folds.rs:99:25,let seed = self.callable(result);
+callable,1474,6,3,rows/graph/folds.rs:100:25,let step = self.callable(seed.output);
+callable,1474,2948,1474,rows/graph/folds.rs:101:26,let first = self.callable(step.input);
+callable,1474,2948,1474,rows/graph/folds.rs:102:25,let last = self.callable(first.output);
+literal,1441,1441,0,rows/source.rs:2861:29,Some(self.g.literal(Bound::scalar(Base::Bool)))
+value,1321,0,0,rows.rs:1395:37,"let left = instance.value(g, a);"
+value,1321,0,0,rows.rs:1396:38,"let right = instance.value(g, b);"
+literal,1289,1289,0,rows/source/flow.rs:126:21,Some(self.g.literal(Bound::UNIT))
+value,1289,1138,0,rows.rs:1386:37,"let slot = instance.value(g, i);"
+literal,952,952,0,rows/source.rs:2474:32,return Some(self.g.literal(Bound::scalar(Base::Bool)));
+value,860,187,0,rows.rs:1697:30,"let value = self.value(g, i);"
+value,797,121,0,rows/matched.rs:176:31,"let value = frame.value(g, input.name);"
+start_output,534,534,0,rows/matched.rs:187:20,"let exit = Instance::start_output(g, self.lower, self.width);"
+literal,413,413,0,rows/source.rs:3287:32,return Some(self.g.literal(Bound::default()));
+literal,371,371,0,rows/source/products.rs:247:50,"Payload::Scalar(b) if provided => Some(g.literal(b)),"
+literal,279,279,0,rows/source/calls.rs:69:22,self.literal(Bound::scalar(ty))
+arrow,241,241,0,rows/source/calls.rs:117:27,"result = self.arrow(input, result, latent);"
+arrow,183,183,0,rows/source/cells.rs:60:29,"let argument = self.arrow(center, center, latent);"
+arrow,171,171,0,rows/graph/positions.rs:215:25,"let view = self.arrow(item, sink, row);"
+arrow,169,169,0,rows/source/data_fields.rs:367:21,"let fun = g.arrow(input, output, latent);"
+value,127,0,0,rows/matched.rs:191:49,"Source::External(name) => frame.value(g, name),"
+literal,95,95,0,rows/defaults.rs:254:29,let unit = self.literal(Bound::UNIT);
+arrow,95,95,0,rows/defaults.rs:255:29,"let from = self.arrow(unit, fallback, effects);"
+arrow,95,95,0,rows/defaults.rs:258:27,"let to = self.arrow(input, result, row);"
+callable,86,4,2,rows/source/handler.rs:201:32,let method = g.callable(self.result);
+arrow,71,71,0,rows/graph/arrays.rs:158:22,"self.arrow(source, result, row)"
+arrow,70,70,0,rows/source/enums.rs:384:32,"return Some(self.g.arrow(items[idx], out, row));"
+literal,59,59,0,rows/source/products.rs:1036:32,return Some(self.g.literal(Bound::UNIT));
+callable,52,0,0,rows/source/data_fields.rs:369:15,g.callable(fun);
+arrow,40,40,0,rows/graph/arrays.rs:180:33,"let tail = self.arrow(input, output, next);"
+arrow,40,40,0,rows/graph/arrays.rs:181:22,"self.arrow(state, tail, row)"
+literal,30,30,0,rows/graph/arrays.rs:162:35,let scalar = self.literal(Bound::scalar(Base::Int));
+arrow,30,30,0,rows/graph/arrays.rs:167:33,"let tail = self.arrow(b, scalar, next);"
+arrow,30,30,0,rows/graph/arrays.rs:168:22,"self.arrow(a, tail, row)"
+literal,27,27,0,rows/source/cells.rs:263:24,self.g.literal(Bound::scalar(*base))
+callable,24,0,0,rows/source/recursive_columns.rs:18:28,let next = s.g.callable(callee).output;
+callable,24,0,0,rows/source/recursive_columns.rs:19:22,Some(s.g.callable(next).input)
+literal,23,23,0,rows/source/calls.rs:135:31,"args.push((self.g.literal(Bound::UNIT), None, tail.clone()));"
+literal,12,12,0,rows/source/products.rs:392:49,"attached::Upper::Scalar(base) => Some(g.literal(Bound::scalar(base))),"
+literal,10,10,0,rows/source.rs:3602:28,self.g.literal(Bound::UNIT)
+arrow,9,9,0,rows/source/handler.rs:1291:45,"env.insert(&clause.k, g.arrow(reply, value, raw));"
+literal,9,9,0,rows/source.rs:3708:32,f = self.g.literal(Bound::RANGE);
+callable,8,16,8,rows/source/field_rows.rs:51:37,let stage = s.g.callable(id);
+literal,7,7,0,rows/source/handler.rs:437:45,"locals.insert(arm.label, self.g.literal(Bound::default()));"
+literal,6,6,0,rows/graph/arrays.rs:272:35,let result = self.literal(Bound::scalar(Base::Int));
+literal,4,4,0,rows/source/flow.rs:59:21,Some(self.g.literal(Bound::NEVER))
+arrow,4,4,0,rows/source/cells.rs:26:29,"let identity = self.arrow(center, center, empty);"
+arrow,4,4,0,rows/source/handler.rs:1142:31,"let shot = self.g.arrow(reply, value, action);"
+arrow,4,4,0,rows/source/handler.rs:1144:31,"let tail = self.g.arrow(state, result, now);"
+arrow,4,4,0,rows/source/handler.rs:1149:35,"let function = self.g.arrow(input, tail, stage);"
+literal,4,4,0,rows/product.rs:239:52,"Data::Scalar(b, _) => return Some(self.literal(Bound::scalar(*b))),"
+arrow,3,3,0,rows/source/calls.rs:101:27,"result = self.arrow(table, result, latent);"
+arrow,2,2,0,rows/source/equality.rs:123:22,"let root = g.arrow(input, out, now);"
+literal,2,2,0,rows/source/cells.rs:51:25,let unit = self.literal(Bound::UNIT);
+arrow,2,2,0,rows/source/cells.rs:52:14,"self.arrow(callback, unit, now)"
+callable,2,0,0,rows/source/handler.rs:227:28,let method = g.callable(self.result);
+arrow,1,1,0,rows/source/calls.rs:94:27,"result = self.arrow(range, result, row);"
+forced_value,1,1,0,rows/source.rs:2512:32,return Some(self.g.forced_value(p));
+callable,1,0,0,rows/source.rs:765:34,let input = source.g.callable(*root).input;
+forced_value,1,1,0,rows/source/handler.rs:1131:20,self.g.forced_value(value)

@@ -1,0 +1,71 @@
+events,first_open,repeat_open,outside_open,file,text
+161858,0,0,161858,rows/source.rs:3089:26,let row = self.g.row();
+24568,16888,7680,0,rows.rs:2186:24,let latent = g.row();
+18504,0,0,18504,rows/graph.rs:1182:26,"latent: self.row(),"
+14365,78,14287,0,rows/opening_program.rs:191:27,"latent: g.row(),"
+12397,0,0,12397,rows/source.rs:647:23,g.row()
+12305,0,0,12305,rows/source.rs:548:21,let now = g.row();
+11726,0,0,11726,rows/source.rs:2967:33,let mut action = self.g.row();
+8921,19,201,8701,rows/graph.rs:1376:22,let r = self.row();
+8587,30,8557,0,rows/opening_program.rs:155:35,"latent: g.row(),"
+7956,9,7,7940,rows/graph.rs:1020:22,let r = self.row();
+6860,0,0,6860,rows/source/cells.rs:77:27,let latent = self.row();
+6596,625,5971,0,rows/matched.rs:161:28,let latent = g.row();
+5604,1301,4303,0,rows/stored.rs:467:23,"None => g.row(),"
+5188,12,5176,0,rows/opening_program.rs:179:31,"latent: g.row(),"
+5038,0,0,5038,rows/source/local.rs:474:28,let latent = g.row();
+4971,0,0,4971,rows/graph.rs:956:24,let row = self.row();
+4880,1105,3775,0,rows.rs:1658:42,let repeated = g.row();
+3578,0,0,3578,rows/stored.rs:496:30,let pure = graph.row();
+3373,0,0,3373,rows/source.rs:1926:32,let stage = self.g.row();
+2024,0,0,2024,rows/source/cells.rs:151:29,let effect = self.g.row();
+1994,0,0,1994,rows/source/cells.rs:137:27,let body = self.g.row();
+1980,0,0,1980,rows/source.rs:3475:34,let row = self.g.row();
+1945,0,0,1945,rows/source.rs:3442:34,let row = self.g.row();
+1460,0,0,1460,rows/source.rs:640:72,"args.push((id, if f.params.is_empty() { now } else { g.row() }));"
+1350,0,0,1350,rows/source/flow.rs:111:29,let inside = self.g.row();
+824,0,0,824,rows/source.rs:2965:29,.map(|_| self.g.row())
+518,0,0,518,rows/source/calls.rs:113:31,let latent = self.row();
+488,169,319,0,rows/matched.rs:203:31,"latent: g.row(),"
+471,0,0,471,rows/source/result_calls.rs:307:29,let now = src.g.row();
+459,0,0,459,rows/source.rs:172:21,let now = g.row();
+444,56,388,0,rows.rs:1360:25,let row = g.row();
+422,0,0,422,rows/source/methods.rs:232:21,let now = g.row();
+220,19,201,0,rows/computation.rs:124:53,rows.extend((1..self.nodes.len()).map(|_| g.row()));
+220,19,201,0,rows/computation.rs:138:31,let r = g.row();
+183,0,0,183,rows/source/cells.rs:59:27,let latent = self.row();
+171,0,0,171,rows/graph/positions.rs:214:24,let row = self.row();
+169,0,0,169,rows/source/data_fields.rs:366:24,let latent = g.row();
+141,0,0,141,rows/graph/arrays.rs:132:24,let row = self.row();
+95,0,0,95,rows/source/products.rs:851:33,let row = g.row();
+95,0,0,95,rows/defaults.rs:256:28,let row = self.row();
+86,0,0,86,rows/graph.rs:1169:26,"latent: self.row(),"
+70,0,0,70,rows/source/enums.rs:383:30,let row = self.g.row();
+40,0,0,40,rows/graph/arrays.rs:179:33,let next = self.row();
+38,0,0,38,rows/source/handler.rs:1304:31,let body = self.g.row();
+30,0,0,30,rows/graph/arrays.rs:166:33,let next = self.row();
+29,0,0,29,rows/source/calls.rs:292:21,let now = g.row();
+15,0,0,15,rows/source/handler.rs:1056:29,let action = self.g.row();
+14,0,0,14,rows/source.rs:3119:33,let action = self.g.row();
+9,0,0,9,rows/source/handler.rs:1287:37,let raw = g.row();
+7,0,0,7,rows/source/local.rs:220:21,let now = g.row();
+7,0,0,7,rows/source/handler.rs:1088:20,self.g.row()
+5,0,0,5,rows/source/cells.rs:71:27,let latent = self.row();
+4,0,0,4,rows/source/flow.rs:89:29,let action = self.g.row();
+4,0,0,4,rows/source/cells.rs:25:26,let empty = self.row();
+4,0,0,4,rows/source/cells.rs:29:27,let latent = self.row();
+4,0,0,4,rows/source/handler.rs:1148:32,let stage = self.g.row();
+4,0,0,4,rows/source/field_rows.rs:200:35,let now = s.g.row();
+4,0,0,4,rows/source/field_rows.rs:49:36,let required = s.g.row();
+3,0,0,3,rows/source/calls.rs:100:31,let latent = self.row();
+3,0,0,3,rows/source.rs:565:23,let r = g.row();
+3,0,0,3,rows/source/handler.rs:1185:93,(clause.arm.guard.is_some() || clause.arm.pattern.is_some()).then(|| self.g.row());
+3,0,0,3,rows/graph/shots/dispatch.rs:97:26,let part = g.row();
+2,0,0,2,rows/source/equality.rs:88:21,let now = g.row();
+2,0,0,2,rows/source/cells.rs:46:24,let now = self.row();
+2,0,0,2,rows/source.rs:1615:19,let r = g.row();
+1,0,0,1,rows/source.rs:3455:34,let row = self.g.row();
+1,0,0,1,rows/source/calls.rs:93:28,let row = self.row();
+1,1,0,0,rows/graph/shots.rs:113:29,let body = self.row();
+1,1,0,0,rows/graph/shots.rs:114:29,let gate = self.row();
+1,0,0,1,rows/source/result_calls.rs:301:35,let mut now = outer.g.row();
