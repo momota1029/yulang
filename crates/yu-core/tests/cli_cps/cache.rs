@@ -483,3 +483,25 @@ test()"#,
     assert_eq!(run().stdout, b"1099511627796\n");
     assert_eq!(modified(&image), time);
 }
+
+#[test]
+fn a_split_image_requires_both_checks_and_matches_even_the_unused_text() {
+    let p = Project::new("my id x = x\nsay: id 41\nour spare x = id x\n");
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"41\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"41\n");
+    assert_eq!(modified(&image), time);
+    p.write(
+        "main.yu",
+        "my id x = x\nsay: id 41\nour spare x = id (1 2)\n",
+    );
+    for _ in 0..2 {
+        let result = run();
+        assert_eq!(result.stdout, b"41\n");
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("InconsistentTypes"));
+        assert_eq!(modified(&image), time);
+    }
+}

@@ -70,7 +70,7 @@ fn an_indexed_call_cannot_read_a_later_initializer() {
 }
 
 #[test]
-fn check_and_run_both_validate_unused_definitions_before_any_output() {
+fn check_and_run_both_validate_unused_definitions_but_only_run_emits_output() {
     for args in [&["check"][..], &["run", "--print-roots"]] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
             .args(args)
@@ -87,7 +87,14 @@ fn check_and_run_both_validate_unused_definitions_before_any_output() {
         .unwrap();
         let result = child.wait_with_output().unwrap();
         assert!(!result.status.success());
-        assert!(result.stdout.is_empty());
+        assert_eq!(
+            result.stdout,
+            if args[0] == "run" {
+                b"41\n".as_slice()
+            } else {
+                b""
+            }
+        );
         assert!(String::from_utf8_lossy(&result.stderr).contains("no_such_function"));
     }
     for suffix in ["", "\n42", "\nsay 42", "\n{my $a=42; $a}"] {
@@ -610,8 +617,18 @@ fn run_reports_an_independent_type_error_after_emitting_output_once() {
         "say 41\nmy bad(x:int):int = x + false\n42",
         "my bad(x:int):int = x + false\nsay 41\n42",
         "my f x = g x\nsay: f 40\nmy g x = x+1\nmy bad x = 1 2",
+        "say 41\npub bad(x:int):int = x + false",
+        "our id x = x\nsay: id 41\nour bad(x:int):int = id (x + false)",
+        "my id x = x\nmy f x = id x\nmy bad x = f (1 2)\nsay: id 41",
+        "say 41\nmy bad x = missing x",
     ] {
         let error = compile(source).err().unwrap();
+        let full = Prelude::standard()
+            .unwrap()
+            .check_at(source.into(), None, false)
+            .err()
+            .unwrap();
+        assert_eq!((&full.range, &full.cause), (&error.range, &error.cause));
         let result = run_cli(source);
         assert!(!result.status.success());
         assert_eq!(result.stdout, b"41\n");
@@ -647,8 +664,10 @@ fn roots_dependencies_and_initializers_are_checked_before_running() {
         "say 41\nmy a x = bad x\nmy bad(x:int):int = x + false\nmy y = a 1",
         "say 41\nmy x = 1 2\nmy other x = x",
         "say 41\nmy x = 1+2\nmy bad(y:int):int = x + false",
-        "say 41\npub bad(x:int):int = x + false",
         "say 41\nmy bad(x:int):int = x + false\nmy bad x = x",
+        "say 41\nmy n = 1+2\nmy f x = x+n\nmy bad x = f (1 2)",
+        "say 41\nour a x = b x\npub b x = x + false\na 1",
+        "say 41\nmy id x = x\nmy cycle x = if true: id (1 2) else: cycle x\nid 42",
     ] {
         assert!(compile(source).is_err(), "{source}");
         let result = run_cli(source);
@@ -656,6 +675,17 @@ fn roots_dependencies_and_initializers_are_checked_before_running() {
         assert!(result.stdout.is_empty(), "{source}");
         assert!(!result.stderr.is_empty(), "{source}");
     }
+}
+
+#[test]
+fn a_shared_provider_keeps_both_diagnostics_after_io() {
+    let source = "my id x = x\nsay: id 41\nbuiltin::abort \"stop\"\nmy bad x = id (1 2)";
+    let result = run_cli(source);
+    assert_eq!(result.stdout, b"41\n");
+    assert!(!result.status.success());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.starts_with("stop\n"), "{stderr}");
+    assert!(stderr.contains("56..64: InconsistentTypes"), "{stderr}");
 }
 
 #[test]

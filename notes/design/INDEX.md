@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [実行の根から型検査を分ける](2027-01-01-run-partition.md) — Draft。到達の向き、再帰の呼出規約、残りの検査と保存。
 - [局所関数への捕捉引数を直接渡す](2027-01-01-local-prefix.md) — Draft。段の消去、複数の使用位置と共通の下限。
 - [構造型の存在要求を集合のまま解く](2027-01-01-shared-requirements.md) — Draft。逆向きの伝搬、共有と遮蔽。
 - [構造の展開前に私有の中継点を射影する](2027-01-01-structural-cut.md) — Draft。入口、出口、各具体化の独立性。

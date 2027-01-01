@@ -2442,3 +2442,5 @@ import Yulang.SharedRequirements
 import Yulang.PrivateStructuralCut
 import Yulang.LocalPrefix
 import Yulang.SharedCaptures
+import Yulang.DemandCycles
+import Yulang.RunPartition
