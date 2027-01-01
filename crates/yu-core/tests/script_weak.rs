@@ -256,6 +256,22 @@ fn public_product_aliases_mark_only_the_weak_type_parameters() {
 }
 
 #[test]
+fn separate_exports_mark_their_own_captured_parameters() {
+    let src = r#"my keep x y = y
+my r = {p:keep (0+1),}
+my s = {p:keep (0+2),}
+pub first = (r, keep 1)
+pub second = (keep 2, s)"#;
+    let image = compile(src).unwrap();
+    let [(first, left), (second, right)] = image.schemes() else {
+        panic!("missing product schemes")
+    };
+    assert_eq!((first.as_str(), second.as_str()), ("first", "second"));
+    assert_eq!(left.to_string(), "({p: '_a -> '_a}, 'b -> 'b)");
+    assert_eq!(right.to_string(), "('a -> 'a, {p: '_b -> '_b})");
+}
+
+#[test]
 fn a_stored_product_keeps_the_latent_effect_without_replaying_the_initializer() {
     let src = r#"act ask:
     our get: () -> int

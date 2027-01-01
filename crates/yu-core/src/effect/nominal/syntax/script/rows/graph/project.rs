@@ -454,11 +454,19 @@ impl Graph {
         let weak_names = if self.weak_names.is_empty() {
             Box::default()
         } else {
-            let ports: HashSet<_> = self
-                .weak_names
-                .iter()
-                .map(|&i| self.value_root(i))
-                .collect();
+            // Module closure projects each export from the same graph.
+            // Only SCC collapse can change the keys of the weak set.
+            let normalized: HashSet<_>;
+            let ports = if self.value_roots.is_empty() {
+                &self.weak_names
+            } else {
+                normalized = self
+                    .weak_names
+                    .iter()
+                    .map(|&i| self.value_root(i))
+                    .collect();
+                &normalized
+            };
             let mut names: Vec<_> = env
                 .values
                 .iter()
