@@ -99,8 +99,15 @@ pub(in super::super) struct Need {
 // Impl prerequisites still require a decreasing dictionary head.
 pub(in super::super) struct BindingPremises<'a> {
     pub lib: &'a Prelude,
+    pub link: Option<&'a super::super::super::modules::Link>,
     pub operators: &'a mut Vec<(usize, Arithmetic)>,
     pub displays: &'a mut Vec<(usize, rows::Formatting)>,
+}
+
+struct WrittenGoal<'a> {
+    node: &'a Node,
+    name: String,
+    program_visible: bool,
 }
 
 #[derive(Default)]
@@ -192,20 +199,30 @@ impl Conditions {
         let mut parents = Vec::new();
         for clause in clauses {
             for (receiver, goal) in goals(&clause)? {
-                if !catalog.type_roles.is_empty()
-                    && catalog.type_roles.contains(&identifier(&goal)?)
-                {
+                let name = identifier(&goal)?;
+                let link = binding.as_ref().and_then(|b| b.link);
+                let program_visible = link.is_none_or(|l| l.can_name_role(&name, &goal));
+                if program_visible && catalog.type_roles.contains(&name) {
                     parents.push((receiver, goal));
                     continue;
                 }
-                conditions.add(
-                    catalog,
-                    effects,
-                    vars,
-                    receiver,
-                    &goal,
-                    binding.as_deref_mut(),
-                )?;
+                conditions
+                    .add(
+                        catalog,
+                        effects,
+                        vars,
+                        receiver,
+                        WrittenGoal {
+                            node: &goal,
+                            name,
+                            program_visible,
+                        },
+                        binding.as_deref_mut(),
+                    )
+                    .map_err(|e| match link {
+                        Some(l) => l.locate(&goal, e),
+                        None => e,
+                    })?;
             }
         }
         if !catalog.type_roles.is_empty() {
@@ -362,10 +379,28 @@ impl Conditions {
         effects: &effects::Catalog,
         vars: &HashMap<String, usize>,
         receiver: Option<Node>,
-        goal: &Node,
+        written: WrittenGoal<'_>,
         binding: Option<&mut BindingPremises<'_>>,
     ) -> Check<()> {
-        let name = identifier(goal)?;
+        let WrittenGoal {
+            node: goal,
+            name,
+            program_visible,
+        } = written;
+        // Resolve the name before inspecting its arguments when the program
+        // declaration is hidden: an unknown role has no arity or outputs.
+        let standard = if !program_visible {
+            let formatting = binding
+                .as_ref()
+                .and_then(|b| rows::Formatting::named(&name, b.lib));
+            let arithmetic = catalog.standard_operator_role(&name, goal);
+            if formatting.is_none() && arithmetic.is_none() {
+                return Err(error(goal, Cause::Unknown(name)));
+            }
+            Some((formatting, arithmetic))
+        } else {
+            None
+        };
         let (inputs, named) = arguments(receiver, goal)?;
         let parameter = |recv: &Node| {
             let var = bare_variable(recv).map_err(|_| mismatch(recv))?;
@@ -376,9 +411,10 @@ impl Conditions {
         // open_display adds nominal instances to the standard role.
         // Its table alone cannot discharge scalar or structural demands.
         let role = catalog.roles.get(&name).filter(|_| {
-            !(binding.is_some()
-                && catalog.standard_display
-                && name == rows::Formatting::Display.role())
+            program_visible
+                && !(binding.is_some()
+                    && catalog.standard_display
+                    && name == rows::Formatting::Display.role())
         });
         let Some(role) = role else {
             let Some(binding) = binding else {
@@ -393,9 +429,15 @@ impl Conditions {
                 }
                 parameter(recv)
             };
-            if let Some(mode) = rows::Formatting::named(&name, binding.lib) {
+            let (formatting, arithmetic) = standard.unwrap_or_else(|| {
+                (
+                    rows::Formatting::named(&name, binding.lib),
+                    catalog.operator_role(&name, goal),
+                )
+            });
+            if let Some(mode) = formatting {
                 binding.displays.push((input()?, mode));
-            } else if let Some(op) = catalog.operator_role(&name, goal) {
+            } else if let Some(op) = arithmetic {
                 binding.operators.push((input()?, op));
             } else {
                 return Err(error(goal, Cause::Unknown(name)));

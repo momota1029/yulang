@@ -103,13 +103,21 @@ pub(super) enum Collection {
 
 impl Driver<'_> {
     pub(super) fn open_collection(&self, ty: &Node) -> Option<(Vec<Collection>, Option<String>)> {
+        let (path, key, _) = self.open_collection_with_site(ty)?;
+        Some((path, key))
+    }
+
+    fn open_collection_with_site(
+        &self,
+        ty: &Node,
+    ) -> Option<(Vec<Collection>, Option<String>, Node)> {
         if ty.first_child().is_none_or(|t| t.kind() == K::BracketRow) {
             return None;
         }
         let mut path = Vec::new();
         let mut t = ty.clone();
         loop {
-            let arg = if self.is_list_annotation(&t) {
+            let arg = if kinds::standard_list_head(self, &t) {
                 let arg = self.annotation_list_argument(&t).ok()?;
                 path.push(Collection::List(t));
                 one(&arg, K::TypeExpression).ok()?
@@ -120,7 +128,7 @@ impl Driver<'_> {
             };
             t = lists::ungroup_element(arg).ok()?;
             if let Some(key) = open_argument(&t) {
-                return Some((path, key));
+                return Some((path, key, t));
             }
         }
     }
@@ -160,9 +168,21 @@ impl Driver<'_> {
         {
             return None;
         }
+        self.open_element_center(ty)
+    }
+
+    // Keep the original AST for lexical head resolution. A checked
+    // result may still carry its separately checked leading effect row.
+    fn open_element_center(&self, ty: &Node) -> Option<Option<String>> {
         let arg = self.annotation_list_argument(ty).ok()?;
         let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
         open_argument(&item)
+    }
+
+    fn open_dense_result(&self, ty: &Node) -> Option<bool> {
+        let matrix = dense::matrix_head(ty)?;
+        self.open_element_center(ty)?;
+        Some(matrix)
     }
 
     pub(super) fn standard_str_annotation(&self, ty: &Node) -> bool {
@@ -209,17 +229,7 @@ impl Driver<'_> {
             .children()
             .map(|component| {
                 let component = lists::ungroup_element(component).ok()?;
-                if self.standard_str_annotation(&component) {
-                    return Some(Base::Str);
-                }
-                if !super::super::aliases::atomic(&component)
-                    || !has_tokens(&component, [K::Identifier])
-                {
-                    return None;
-                }
-                self.types_at(&component)
-                    .aliases
-                    .primitive_at(&component, &identifier_text(&component).ok()?)
+                self.resolved_scalar_center(&component)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(bases.into())
@@ -249,7 +259,9 @@ impl Driver<'_> {
         let value = group.as_ref().unwrap_or(value);
         let declared = self.types_at(value).aliases.plain_at(value);
         let value = declared.as_ref().unwrap_or(value);
-        if self.is_list_annotation(value) {
+        // Only the resolved standard head supplies a sequence center.
+        // A lexical declaration with the same spelling has its own identity.
+        if kinds::standard_list_head(self, value) {
             let arg = self.annotation_list_argument(value).ok()?;
             let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
             let kind = match identifier(value).ok()?.as_str() {
@@ -265,17 +277,30 @@ impl Driver<'_> {
         if let Some(bases) = self.reference_tuple(value) {
             return Some(Center::FlatTuple(bases));
         }
+        self.resolved_scalar_center(value).map(Center::Scalar)
+    }
+
+    pub(super) fn resolved_scalar_center(&self, value: &Node) -> Option<Base> {
         if self.standard_str_annotation(value) {
-            return Some(Center::Scalar(Base::Str));
+            return Some(Base::Str);
         }
         if !atomic(value) || !has_tokens(value, [K::Identifier]) {
             return None;
         }
-        let center = self
-            .types_at(value)
-            .aliases
-            .primitive_at(value, &identifier_text(value).ok()?)?;
-        Some(Center::Scalar(center))
+        let name = identifier_text(value).ok()?;
+        let scope = self.types_at(value);
+        if super::super::aliases::has_path(value) {
+            return scope.aliases.primitive_at(value, &name);
+        }
+        // A resolved scalar alias is allowed; a non-scalar declaration
+        // must never become a builtin just because its spelling matches.
+        if let Some(base) = scope.aliases.linked_scalar_name(value, &name) {
+            return Base::from_name(base);
+        }
+        if scope.declared_type(&name) || self.declared_structure(value).is_some() {
+            return None;
+        }
+        Base::from_name(scope.aliases.scalar_endpoint_at(value, &name).ok()??)
     }
 
     pub(super) fn reference_annotation_arguments(
@@ -1183,19 +1208,27 @@ impl Driver<'_> {
                 && matches!(first.kind(), K::IdentifierPattern | K::ListPattern)
                 && self.annotation_open_list(&ty).is_some()
             {
-                // The list head is known even when its element center remains
-                // open. Do not pin a representation at this boundary.
-                arg = self.list_input(arg);
-                if !matches!(
-                    arg,
-                    Data::Sequence(_)
-                        | Data::List(_)
-                        | Data::Segments(_)
-                        | Data::Columns(_)
-                        | Data::Never(_)
-                ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
-                {
-                    return Err(mismatch(site));
+                // An open element center leaves the representation intact.
+                // Dense operands use their own invariant constructor, including
+                // the matrix row packet; a list cannot stand in for either.
+                if let Some(matrix) = dense::matrix_head(&ty) {
+                    if first.kind() != K::IdentifierPattern {
+                        return Err(mismatch(site));
+                    }
+                    arg = dense::checked_operand(arg, matrix, site)?;
+                } else {
+                    arg = self.list_input(arg);
+                    if !matches!(
+                        arg,
+                        Data::Sequence(_)
+                            | Data::List(_)
+                            | Data::Segments(_)
+                            | Data::Columns(_)
+                            | Data::Never(_)
+                    ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
+                    {
+                        return Err(mismatch(site));
+                    }
                 }
             } else if parameter
                 && first.kind() == K::IdentifierPattern
@@ -1479,6 +1512,12 @@ impl Driver<'_> {
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
             return self.expect_scoped(arg, &inner, site, header, owner);
         }
+        // A checked signature relates the element center across its
+        // inputs and result. Preserve the supplied numeric column; it
+        // is not a closed scalar target to convert or pin again.
+        if header && let Some(matrix) = self.open_dense_result(ty) {
+            return dense::checked_operand(arg, matrix, site);
+        }
         if header && let Some((path, _)) = self.open_collection(ty) {
             return self.checked_collection(arg, &path, site);
         }
@@ -1736,6 +1775,18 @@ impl Driver<'_> {
             return self.expect_group(arg, &group, site, header);
         }
         if ty.children().next().is_some() {
+            // A nominal field can take a closed sequence argument. If its
+            // element still refers to a parameter of the enclosing struct,
+            // point at that occurrence without treating the head as a list.
+            if let Some(shape) = owner {
+                for argument in kinds::direct_value_arguments(self, ty) {
+                    if let Some((_, Some(key), leaf)) = self.open_collection_with_site(&argument)
+                        && shape.slot(&key).is_some()
+                    {
+                        return Err(unsupported(&leaf));
+                    }
+                }
+            }
             return Err(unsupported(ty));
         }
         self.expect_named(arg, NameSource::Named(ty), site)
@@ -1935,6 +1986,9 @@ impl Driver<'_> {
             named_record_after_row(ty).or_else(|| self.types_at(ty).aliases.record(ty, true))
         {
             return self.annotated_record(arg, &record, site, header);
+        }
+        if header && let Some(matrix) = self.open_dense_result(ty) {
+            return dense::checked_operand(arg, matrix, site);
         }
         if let Some((_, base)) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);

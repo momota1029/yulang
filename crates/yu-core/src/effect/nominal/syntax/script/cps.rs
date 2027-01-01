@@ -243,6 +243,8 @@ pub(super) struct Source<'a> {
     bundled: &'a super::text::Modules,
     items: Option<&'a [Node]>,
     linked: Option<&'a Link>,
+    // Type names retain their defining scope even when execution needs no linked namespace.
+    annotation_link: Option<&'a Link>,
     flat: bool,
     declarations: Declarations<'a>,
 }
@@ -258,6 +260,7 @@ impl<'a> Source<'a> {
             bundled,
             items,
             linked: link.filter(|l| l.nested_scopes()),
+            annotation_link: link,
             flat: link.is_some_and(|l| l.flat),
             declarations: Declarations(globals),
         }

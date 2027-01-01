@@ -406,21 +406,12 @@ impl Driver<'_> {
 pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)> {
     let mut args = ty.children().peekable();
     args.next_if(|p| p.kind() == K::BracketRow);
-    let qualified_opt = d.qualified_opt_annotation(ty);
-    if qualified_opt {
-        for _ in 0..3 {
-            args.next()?;
-        }
+    let (owner, length) = d
+        .qualified_opt_annotation(ty)
+        .or_else(|| d.annotated_enum(ty))?;
+    for _ in 0..length {
+        args.next()?;
     }
-    let owner = if qualified_opt {
-        d.lib.exports.owner("opt")?
-    } else {
-        let (owner, length) = d.annotated_enum(ty)?;
-        for _ in 0..length {
-            args.next()?;
-        }
-        owner
-    };
     let arg = args.next().filter(|p| p.kind() == K::TypeApplyArgument)?;
     if args.next().is_some() {
         return None;

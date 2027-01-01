@@ -526,3 +526,124 @@ say: result()
         p.fails(&["run", "main.yu"], hint);
     }
 }
+
+#[test]
+fn a_written_binding_premise_names_a_role_in_its_own_band() {
+    let p = Project::new();
+    let library = include_str!("../fixtures/role-premise-library.yu");
+    let source = "use realm/ops::marker as token\nour get(x: 'a) =\n    where 'a: secret\n    x.readout\nsay: get 1\n";
+    let start = source.find(": secret").unwrap() + 1;
+    let diagnostic = format!(
+        "main.yu:{start}..{}: Unknown(\"secret\")",
+        start + " secret".len()
+    );
+    for keyword in ["our ", "my ", ""] {
+        p.write(
+            "ops.yu",
+            &library.replacen("our role", &format!("{keyword}role"), 1),
+        );
+        for entry in [
+            source.to_owned(),
+            source.replace("x.readout", "8"),
+            source.replace("say: get 1", "say 11"),
+        ] {
+            p.write("main.yu", &entry);
+            for cmd in ["check", "run"] {
+                p.fails(&[cmd, "main.yu"], &diagnostic);
+            }
+        }
+        // Applying a public binding does not spell its private premise again.
+        p.write("main.yu", "use realm/ops::inside as call\nsay: call 1\n");
+        assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+    }
+    p.write("ops.yu", &library.replacen("our role", "pub role", 1));
+    p.write("main.yu", source);
+    assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+    p.write("main.yu", include_str!("../fixtures/role-premise-child.yu"));
+    assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+    p.write("main.yu", &source.replace("'a: secret", "'a: absent"));
+    p.fails(&["check", "main.yu"], "Unknown(\"absent\")");
+
+    // A same-spelled hidden int-only role cannot replace standard Display
+    // on bool, but the very same clause in the library still names its role.
+    let display = library.replace("secret", "Display");
+    let outside = source
+        .replace("secret", "Display")
+        .replace("x.readout", "8")
+        .replace("get 1", "get true");
+    p.write("ops.yu", &display);
+    p.write("main.yu", &outside);
+    assert_eq!(p.ok(&["run", "main.yu"]), "8\n");
+    let (_, same_band) = outside.split_once('\n').unwrap();
+    p.write("main.yu", &(display + same_band));
+    p.fails(&["run", "main.yu"], "Unknown(\"Display\")");
+}
+
+#[test]
+fn implicit_method_selection_skips_roles_hidden_at_the_written_name() {
+    let p = Project::new();
+    let library = include_str!("../fixtures/role-premise-library.yu");
+    p.write("ops.yu", library);
+    let caller = "use realm/ops::marker\nour get x = x.readout\n";
+    // A hidden role cannot displace a structural field from an inferred use.
+    p.write(
+        "main.yu",
+        &(caller.to_owned() + "my item = {readout: 91,}\nsay: get item\n"),
+    );
+    assert_eq!(p.ok(&["run", "main.yu"]), "91\n");
+    let other =
+        "our role Other 'a:\n    pub a.readout: int\nimpl Other int:\n    our x.readout = 19\n";
+    p.write("main.yu", &(caller.to_owned() + other + "say: get 1\n"));
+    assert_eq!(p.ok(&["run", "main.yu"]), "19\n");
+    // The very same spelling in the library's body still selects its dictionary.
+    p.write("main.yu", "use realm/ops::inside\nsay: inside 1\n");
+    assert_eq!(p.ok(&["run", "main.yu"]), "7\n");
+}
+
+#[test]
+fn hidden_index_does_not_replace_an_open_standard_list_index() {
+    use yu_core::effect::nominal::syntax::Prelude;
+
+    let p = Project::new();
+    let file = p.root().join("main.yu");
+    let library = "our role Index 'container 'key:\n    type value\n    pub container.index: 'key -> value\nimpl Index int int:\n    type value = int\n    our x.index i = 77\npub marker = 1\n";
+    let std = include_str!("../../../../lib/std/prelude.yu");
+    let prelude = Prelude::load(format!("{std}\npub use std::list::*").into()).unwrap();
+
+    for source in [
+        "our at xs = xs.index 0\nat [42]",
+        "our at xs = xs[0]\nat [42]",
+    ] {
+        let source = format!("use realm/ops::marker\n{source}\n");
+        p.write("main.yu", &source);
+        for library in ["pub marker = 1\n", library] {
+            p.write("ops.yu", library);
+            let script = prelude
+                .compile_at(source.clone().into(), Some(&file), false)
+                .unwrap();
+            assert_eq!(
+                script.run(&mut Vec::new(), 128).unwrap().last().unwrap(),
+                "42"
+            );
+        }
+    }
+
+    for expr in ["(1).index(0)", "(1)[0]"] {
+        let source = format!("use realm/ops::marker\n{expr}\n");
+        p.write("main.yu", &source);
+        p.write("ops.yu", library);
+        assert!(
+            prelude
+                .compile_at(source.clone().into(), Some(&file), false)
+                .is_err()
+        );
+        p.write("ops.yu", &library.replacen("our role", "pub role", 1));
+        let script = prelude
+            .compile_at(source.into(), Some(&file), false)
+            .unwrap();
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap().last().unwrap(),
+            "77"
+        );
+    }
+}

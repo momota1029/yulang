@@ -1633,7 +1633,7 @@ impl Driver<'_> {
                     aliases,
                     mode,
                 }));
-            } else if let Some(plan) = symbols::Parameter::read(self.lib, self.link, &ty) {
+            } else if let Some(plan) = symbols::Parameter::read(self.sequence_scope(), &ty) {
                 // Apply the selected payload's grant before any generic
                 // hidden crossing can obscure this parameter's permission.
                 ParameterMode::Tagged(plan)

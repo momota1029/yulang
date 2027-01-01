@@ -1346,7 +1346,10 @@ fn annotate_scoped(
         }
     } else if let Some(name) = type_name
         && let Some(owner) = if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
-            let owner = d.closed_enum_annotation(ty);
+            let owner = d
+                .qualified_result_annotation(ty)
+                .map(|(owner, _)| owner)
+                .or_else(|| d.closed_enum_annotation(ty));
             if owner.is_some() {
                 while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
             }

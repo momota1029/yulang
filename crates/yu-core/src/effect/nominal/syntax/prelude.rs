@@ -546,6 +546,12 @@ impl Prelude {
         {
             return None;
         }
+        self.source_exports(key, module)
+    }
+
+    // Index declarations, not method names or names inherited from another
+    // module. Callers decide whether the source describes the entire namespace.
+    fn source_exports(&self, key: &'static str, module: Module) -> Option<Arc<DirectExports>> {
         let cached = self.modules.direct_exports.lock().ok()?.get(key).cloned();
         if let Some(exports) = cached {
             return exports;
@@ -595,6 +601,22 @@ impl Prelude {
         // a type declaration. Its other exports retain their own checks.
         if self.standard_entry && path == "std::text::str" && name == "ref" {
             return Some(false);
+        }
+        if self.standard_entry
+            && let Some((key, module @ (Module::Int | Module::Result))) = Module::values(path)
+            && key == path
+        {
+            // These leaf files define ordinary functions directly. Result
+            // also shares constructors with the prelude. Do not infer absence
+            // from this partial inventory, or use it for expression lookup.
+            let exports = self.source_exports(key, module)?;
+            return if exports.types.contains(name) {
+                Some(true)
+            } else if exports.names.contains(name) {
+                Some(false)
+            } else {
+                None
+            };
         }
         Some(self.direct_exports(path)?.types.contains(name))
     }
@@ -960,6 +982,31 @@ mod library_paths {
                 *seen += 1;
             }
         }
+    }
+
+    #[test]
+    fn partial_type_exports_do_not_close_the_module() {
+        let lib = Prelude::standard().unwrap();
+        for (path, value) in [
+            ("std::int", "div"),
+            ("std::int", "eq"),
+            ("std::data::result", "map"),
+            ("std::data::result", "and_then"),
+        ] {
+            assert_eq!(lib.direct_module_type_export(path, value), Some(false));
+            assert_eq!(lib.direct_module_export(path, value), None);
+            assert_eq!(lib.direct_module_type_export(path, "unlisted"), None);
+        }
+        assert_eq!(
+            lib.direct_module_type_export("std::data::result", "result"),
+            Some(true)
+        );
+        assert_eq!(
+            lib.direct_module_type_export("std::data::result", "ok"),
+            None
+        );
+        let custom = Prelude::load("".into()).unwrap();
+        assert_eq!(custom.direct_module_type_export("std::int", "div"), None);
     }
 
     // The lists of the compiler must follow the files of the library.

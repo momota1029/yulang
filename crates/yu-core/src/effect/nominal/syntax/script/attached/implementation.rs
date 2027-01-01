@@ -37,6 +37,23 @@ fn receiver_name(
     Ok(argument_name(site)?.unwrap_or_else(|| "_".into()))
 }
 
+// The projected pair's existing bare-pattern path is checked again by
+// the formal checker. Keep its diagnostics for already supported syntax;
+// a group newly lowered here must not mistake a literal or a constructor
+// for the name of a parameter.
+fn projected_argument_name(
+    pat: &Node,
+    argument_name: &impl Fn(&Node) -> Check<Option<String>>,
+) -> Check<String> {
+    let inner = super::super::super::branch::decision::pattern::ungroup(pat);
+    let binder = one(&inner, K::IdentifierPattern)?;
+    if &inner == pat {
+        identifier(&binder)
+    } else {
+        Ok(argument_name(&binder)?.unwrap_or_else(|| "_".into()))
+    }
+}
+
 fn parameters(ty: &Node, fields: &Shape) -> Check<HashMap<String, usize>> {
     let mut vars = HashMap::new();
     for arg in after_path(ty) {
@@ -506,6 +523,7 @@ impl Catalog {
             self.roles.insert(
                 name.clone(),
                 Role {
+                    access: RoleAccess::Members(Access::Open),
                     parents: Default::default(),
                     methods: HashMap::from([("index".into(), Contract::default())]),
                     defaults: Vec::new(),
@@ -856,7 +874,7 @@ impl Catalog {
                     .next_back()
                     .filter(|n| n.kind() == K::PatternMlApplicationTail)
                     .ok_or_else(|| error(&pat, Cause::Arity))?;
-                let name = identifier(&one(&one(&tail, K::Pattern)?, K::IdentifierPattern)?)?;
+                let name = projected_argument_name(&one(&tail, K::Pattern)?, argument_name)?;
                 if name == receiver {
                     return Err(unsupported(&pat));
                 }
@@ -900,6 +918,8 @@ impl Catalog {
                             .is_ok_and(|head| head.first_child().is_none() && !product::comma(&head));
                     let name = if unit {
                         "_".into()
+                    } else if declared.projected_pair {
+                        projected_argument_name(&arg, argument_name)?
                     } else {
                         let binder = one(&arg, K::IdentifierPattern)?;
                         if single_binder {

@@ -1,0 +1,16 @@
+role Parts 'f:
+    type item
+role Combine 'f:
+    where 'f: Parts(item = 'i)
+    type effects
+    our f.combine: 'i -> 'i -> [effects] 'i
+struct carrier { mark:int }
+impl Parts carrier:
+    type item = str
+impl Combine carrier:
+    type effects = []
+    our f.combine ((l)) ((r)) = l + "|" + r
+my c=carrier {mark:3,}
+my partial x=x.combine "first"
+say: c.combine "left" "right"
+say (partial c "second")

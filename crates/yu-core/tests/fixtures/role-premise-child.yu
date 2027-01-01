@@ -1,0 +1,9 @@
+our role secret 'a:
+    pub a.readout: int
+impl int: secret:
+    our x.readout = 7
+mod child:
+    pub get(x: 'a) =
+        where 'a: secret
+        x.readout
+say: child::get 1

@@ -76,6 +76,16 @@ impl Views {
 // its product shape. Strict callback views reuse the ordinary closure
 // and return machinery. They introduce no handler or permission.
 impl Compiler<'_> {
+    fn sequence_scope(&self) -> lists::SequenceScope<'_> {
+        lists::SequenceScope {
+            lib: self.lib,
+            link: self.annotation_link,
+            bundled: self.bundled,
+            types: &self.facts.types,
+            shapes: &self.facts.shapes,
+        }
+    }
+
     pub(super) fn argument_domain(&mut self, ty: &Node, depth: usize) -> Check<Option<Shape>> {
         if depth >= 96 {
             return Err(unsupported(ty));
@@ -109,8 +119,7 @@ impl Compiler<'_> {
                 .map(Shape::Number));
         };
         if group.kind() == K::TypePathTail
-            && let Some(arg) =
-                lists::list_argument(self.lib, self.namespace.map(|(link, _)| link), ty, false)
+            && let Some(arg) = self.sequence_scope().argument(ty, false)
         {
             let item = self.argument_shape(&one(&arg, K::TypeExpression)?, depth + 1)?;
             return Ok(item.map(|shape| Shape::List(Arc::new(shape))));
@@ -216,8 +225,7 @@ impl Compiler<'_> {
     }
 
     fn payload_grants(&mut self, ty: &Node, depth: usize) -> Check<PayloadGrants> {
-        let link = self.namespace.map(|(link, _)| link);
-        let Some(parameter) = symbols::Parameter::read(self.lib, link, ty) else {
+        let Some(parameter) = symbols::Parameter::read(self.sequence_scope(), ty) else {
             return Ok(Box::default());
         };
         if depth >= 96 {

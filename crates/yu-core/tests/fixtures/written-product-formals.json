@@ -46,5 +46,101 @@
   [
     "pub f((0:int,x))=x\nsay 2",
     "0"
+  ],
+  [
+    "pub f ({a:0}: {a:int})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:0}: {a:int})=7\nsay: f {a:1,}",
+    "0"
+  ],
+  [
+    "pub f ({a:true}: {a:bool})=7\nsay 2",
+    "true"
+  ],
+  [
+    "pub f ({a:1..}: {a:int})=7\nsay 2",
+    "1.."
+  ],
+  [
+    "pub f ({a:\"x\"}: {a:str})=7\nsay 2",
+    "\"x\""
+  ],
+  [
+    "pub f ({cfg:{a:0}}: {cfg:{a:int}})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:(0,x)}: {a:(int,int)})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f (({a:0},x):({a:int},int))=x\nsay 2",
+    "0"
+  ],
+  [
+    "type number=int\ntype fields={a:number}\npub f ({a:0}:fields)=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:0,b}: {a:int,b:int})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:0}: {a:int,b:(int,int)})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:19,b:7}: {b:int,a:int})=9\nsay 2",
+    "19"
+  ],
+  [
+    "pub f = \\({a:0}: {a:int}) -> 7\nsay 2",
+    "0"
+  ],
+  [
+    "type fields={a:bool}\npub f ({a:true}:fields)=7\nsay 2",
+    "true"
+  ],
+  [
+    "pub f((0,x):(int,list never))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:0}:{a:int,b?:never})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,list never))=7\nsay f((1,[]))",
+    "0"
+  ],
+  [
+    "pub f ({a:0}:{a:int,b?:never})=7\nsay: f {a:1,}",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,list (list never)))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,list (never,int)))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,list ({a:never})))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:0}:{a:int,b?:(never,int)})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,array (list never)))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,std::data::list::list (list never)))=7\nsay 2",
+    "0"
   ]
 ]

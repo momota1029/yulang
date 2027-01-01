@@ -1,0 +1,9 @@
+enum other 'a 'b = ok 'a | err 'b
+error bad:
+    gone
+my good=bad::wrap: 7
+my failed=bad::wrap: fail bad::gone
+say: case good: ok n if false -> 9, ok n -> n, _ -> 0
+say: case failed: ok n -> n, _ -> 5
+say: case good: whole -> whole
+say: case failed: whole -> {case whole: ok _ -> 0, err _ -> 13}
