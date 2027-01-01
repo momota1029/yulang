@@ -99,9 +99,10 @@ export async function checkInspection(preview) {
     await preview.locator("#filename").filter({hasText:"conclusion.yu"}).waitFor();
     assert.equal(await selection(), "\\books()");
     await tab("method");
-    // The parent imports both proof commands from mark::ams::theorem.
-    // The shorter name stays selected when both match the typed prefix.
-    await command(source, "\\proof(", "\\proo(", "proof", "proof_heading");
+    // The parent's two globs import proof and proof_heading from
+    // mark::ams::theorem and proof_period from mark::typeset (§2.4).
+    // The shortest name stays selected when all three match the prefix.
+    await command(source, "\\proof(", "\\proo(", "proof", "proof_heading", "proof_period");
     assert.equal(await input.inputValue(), source);
     const start = source.indexOf("experiment::results") + "experiment::".length;
     assert.equal(source.slice(start, start+7), "results");
