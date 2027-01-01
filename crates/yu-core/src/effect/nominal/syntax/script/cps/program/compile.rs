@@ -140,14 +140,14 @@ pub(super) fn script(
     // Keep the original return stack, register contents and loop visits
     // for the source debugger. The raw calls also handle primitives.
     if c.debug.is_some() {
-        return Ok(c.p);
+        return Ok(c.p.link());
     }
     exits::propagate(&mut c.p);
     primitives::select(&mut c.p);
     linear::select(&mut c.p);
     columns::select(&mut c.p, c.loops);
     consume::mark(&mut c.p);
-    Ok(c.p)
+    Ok(c.p.link())
 }
 
 struct Compiler<'a> {

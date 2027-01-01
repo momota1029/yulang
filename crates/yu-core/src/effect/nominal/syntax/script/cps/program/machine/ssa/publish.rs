@@ -94,7 +94,7 @@ impl<const T: bool> Machine<'_, T> {
                         self.pc = exit;
                     }
                     Finish::Return => {
-                        if let Err(err) = self.returned(value(slot)) {
+                        if let Err(err) = self.exit_with(Exit::Caller, value(slot)) {
                             return Some(Err(err));
                         }
                     }
