@@ -1,0 +1,24 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 1c2959002c..1a9dceabb4 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -96,0 +97,17 @@ impl Slot {
++        // Integer transfers dominate batches. Check the two kinds directly
++        // without branching on the integer payload or touching its digits.
++        if let Value::Num(from) = value
++            && let Self::Atom(Atom {
++                tag: None,
++                value: Value::Num(to),
++            }) = self
++        {
++            copy_integer(to, from);
++        } else {
++            self.copy_other_scalar(value);
++        }
++    }
++
++    #[cfg(feature = "syntax")]
++    #[inline(never)]
++    fn copy_other_scalar(&mut self, value: &Value) {
+@@ -107 +123,0 @@ impl Slot {
+-            (Value::Num(x), Value::Num(y)) => copy_integer(x, y),

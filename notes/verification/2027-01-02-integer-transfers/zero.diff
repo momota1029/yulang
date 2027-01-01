@@ -1,0 +1,18 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 1c2959002c..f3b069bc09 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -107 +107,12 @@ impl Slot {
+-            (Value::Num(x), Value::Num(y)) => copy_integer(x, y),
++            (Value::Num(x), Value::Num(y)) => {
++                use num_traits::Zero;
++                // Zero is a sign check even for a wide integer. Keep the
++                // digit buffer and never compare two nonzero magnitudes.
++                if y.is_zero() {
++                    if !x.is_zero() {
++                        x.set_zero();
++                    }
++                } else {
++                    copy_integer(x, y);
++                }
++            }

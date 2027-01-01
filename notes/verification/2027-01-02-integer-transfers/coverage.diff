@@ -1,0 +1,80 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/tests.rs b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+index 777058fc29..961e263095 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/tests.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+@@ -660,0 +661,75 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
++
++#[test]
++fn contiguous_and_overlapping_arms_read_live_inputs_and_keep_undo() {
++    use super::super::LiveTag;
++    let num = |n: i32| Expr::Literal(Value::Num(n.into()));
++    let mut bindings = vec![
++        Expr::Literal(Value::Bit(true)),
++        num(0),
++        num(2),
++        num(3),
++        num(4),
++    ];
++    // The true arm reads 1..5. The false arm reads 4..8 and must
++    // propagate the value at 4 through the whole output window 5..9.
++    for i in 0..4 {
++        bindings.push(Expr::Branch(
++            Box::new(Expr::Read(1)),
++            Box::new(Expr::Read(i + 2)),
++            Box::new(Expr::Read(i + 5)),
++        ));
++    }
++    let slots = (0..bindings.len()).map(Binding::Value).collect::<Vec<_>>();
++    let p = Program::module(
++        vec![Function {
++            bindings,
++            body: num(0),
++        }],
++        &slots,
++    )
++    .unwrap();
++    let mut steps = (5..9).map(Step::Eval).collect::<Vec<_>>();
++    p.group_selections(&mut steps, |_| true);
++    assert!(p.replay_assignments(&steps, |_| true).is_some());
++    let Step::Select(run) = &mut steps[0] else {
++        panic!()
++    };
++    assert_eq!(run.contiguous, [false, true]);
++    let mut cells = (0..9)
++        .map(|i| Slot::scalar(Value::Num(i.into())))
++        .collect::<Vec<_>>();
++    cells[1] = Slot::scalar(Value::Num(0.into()));
++    let values = |cells: &[Slot]| {
++        cells
++            .iter()
++            .map(|s| s.atom().unwrap().value.clone())
++            .collect::<Vec<_>>()
++    };
++    let old = values(&cells[5..]);
++    let mut choices = Choices::default();
++    for bit in [true, false] {
++        cells[0] = Slot::scalar(Value::Bit(bit));
++        choices.offer(0..2, 5, 9, true, 2, Default::default());
++        assert_eq!(run.execute(p.image(), &mut cells, &mut choices), Some(4));
++        let expected = if bit {
++            values(&cells[1..5])
++        } else {
++            vec![Value::Num(4.into()); 4]
++        };
++        assert_eq!(values(&cells[5..]), expected);
++        assert!(choices.resolve(2, true, &mut cells).is_none());
++        assert_eq!(values(&cells[5..]), old);
++    }
++    // Only the selected arm reads this tagged value.
++    cells[2].atom_mut().unwrap().tag = Some(LiveTag::Inline { owner: 1, tag: 0 });
++    assert_eq!(run.execute(p.image(), &mut cells, &mut choices), Some(4));
++    cells[0] = Slot::scalar(Value::Bit(true));
++    assert_eq!(run.execute(p.image(), &mut cells, &mut choices), None);
++    // The failure at the second source does not undo the first copy.
++    assert_eq!(
++        values(&cells[5..]),
++        [0, 4, 4, 4].map(|n| Value::Num(n.into()))
++    );
++    run.contiguous[0] = true;
++    assert!(p.replay_assignments(&steps, |_| true).is_none());
++}

@@ -1,0 +1,79 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 1c2959002c..6fd8ecedd4 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -71,0 +72,8 @@ fn copy_integer(to: &mut num_bigint::BigInt, from: &num_bigint::BigInt) {
++    // Compare a single magnitude word at most, including on wasm32.
++    if from.sign() == to.sign() {
++        let mut source = from.iter_u64_digits();
++        let mut target = to.iter_u64_digits();
++        if source.len() == 1 && target.len() == 1 && source.next() == target.next() {
++            return;
++        }
++    }
+@@ -107 +115,12 @@ impl Slot {
+-            (Value::Num(x), Value::Num(y)) => copy_integer(x, y),
++            (Value::Num(x), Value::Num(y)) => {
++                use num_traits::Zero;
++                // Zero is a sign check even for a wide integer. Keep the
++                // digit buffer and avoid scanning multiword magnitudes.
++                if y.is_zero() {
++                    if !x.is_zero() {
++                        x.set_zero();
++                    }
++                } else {
++                    copy_integer(x, y);
++                }
++            }
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index 10c90975ff..ae30734a53 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -38,0 +39 @@ pub(crate) struct Selection {
++    contiguous: [bool; 2],
+@@ -89,0 +91,5 @@ impl Assignment {
++                contiguous: if lists {
++                    [false; 2]
++                } else {
++                    contiguous_arms(self.to as usize, fields)
++                },
+@@ -273,0 +280,16 @@ impl Assignment {
++// Each arm can independently read a contiguous slice entirely before
++// the output window. Overlapping copies must see earlier writes.
++fn contiguous_arms(first: usize, fields: &[[Source; 2]]) -> [bool; 2] {
++    [0, 1].map(|b| {
++        let Some(Source::Cell(start)) = fields.first().map(|pair| pair[b]) else {
++            return false;
++        };
++        let start = start as usize;
++        start <= first
++            && fields.len() <= first - start
++            && fields.iter().enumerate().skip(1).all(
++                |(offset, pair)| matches!(pair[b], Source::Cell(i) if i as usize == start + offset),
++            )
++    })
++}
++
+@@ -282 +304 @@ impl Selection {
+-        if !self.lists {
++        if !self.lists || self.contiguous != [false; 2] {
+@@ -307,0 +330,15 @@ impl Selection {
++        if self.contiguous[b] {
++            let Source::Cell(start) = self.fields.first()?[b] else {
++                return None;
++            };
++            let (prefix, outputs) = cells.split_at_mut(self.first);
++            let inputs = prefix.get(start as usize..)?.get(..outputs.len())?;
++            for (src, dst) in inputs.iter().zip(outputs) {
++                let atom = src.atom()?;
++                if atom.tag.is_some() {
++                    return None;
++                }
++                dst.copy_scalar(&atom.value);
++            }
++            return Some(self.fields.len());
++        }
+@@ -349,0 +387,3 @@ impl Program {
++                    if run.contiguous != contiguous_arms(run.first, &run.fields) {
++                        return None;
++                    }
