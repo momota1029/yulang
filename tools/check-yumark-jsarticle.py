@@ -3633,6 +3633,30 @@ Test $\left(B_{i,j}\|X_k\|_p^2\right)^{1/2}$
             raise ValueError((pattern, out))
 
 
+def check_brace_spacing(root, tool):
+    # fontmath.ltx uses \mathop for both braces, even without a note.
+    # A period is Ord, a comma is Punct and the arrow stays a relation.
+    yu, tex = inline_article(145)
+    yu += r"""Test $ A underbrace(x+y) B overbrace(y+x) C $
+
+Test $ D underbrace(x+y,text=n) E overbrace(y+x,text=m) F $
+
+Test $ G underbrace(x+y,text=n), H overbrace(y+x,text=m). I $
+
+Test $ J underbrace(x+y,text=n) xrightarrow(space cal(M) space) underbrace(y+x,text=m). K $
+"""
+    tex += r"""Test $A\underbrace{x+y}B\overbrace{y+x}C$
+
+Test $D\underbrace{x+y}_{n}E\overbrace{y+x}^{m}F$
+
+Test $G\underbrace{x+y}_{n},H\overbrace{y+x}^{m}.I$
+
+Test $J\underbrace{x+y}_{n}\xrightarrow{\ \mathcal M\ }\underbrace{y+x}_{m}.K$
+\end{document}
+"""
+    compare_math_anchors(root, tool, yu, tex, list("ABCDEFGHIJK"), .08)
+
+
 def check_norm_spacing(root, tool):
     # The three TeX spellings have different atom classes. Check the
     # original class as well as the positions after both print paths.
@@ -4505,6 +4529,7 @@ def main():
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
         check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))
+        check_brace_spacing(Path(folder), str(Path(tool).resolve()))
         check_inner_product_glue(Path(folder), str(Path(tool).resolve()))
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))

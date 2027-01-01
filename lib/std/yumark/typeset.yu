@@ -2172,6 +2172,8 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
         my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
+            // Both LaTeX braces are math operators, with or without a limit.
+            else if f.tex and is_annotation p and (p.mark == "brace-note" or p.mark == "⏟" or p.mark == "⏞"): "op"
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
             else if f.tex and p.tag == "mrow" and p.atom == "inner" and p.cols == 1: "inner"
