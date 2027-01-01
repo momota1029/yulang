@@ -26,7 +26,7 @@ impl Items<'_> {
         (lo <= hi).then_some((lo, hi))
     }
 
-    pub fn apply(&self, reply: impl Fn(i64) -> Option<i64>) -> Option<V> {
+    pub fn apply(&self, cut: Option<i64>, reply: impl Fn(i64) -> Option<i64>) -> Option<V> {
         let Some(fold) = self.fold else {
             let mut out = Vec::new();
             out.try_reserve_exact(self.len).ok()?;
@@ -41,12 +41,23 @@ impl Items<'_> {
             && matches!(fold.op, Arithmetic::Add | Arithmetic::Sub)
             && let Word::Int(seed) = self.acc
         {
-            let sum = series::RangeSum {
+            let mut sum = series::RangeSum {
                 first: self.bounds()?.0,
                 len: self.len,
                 seed,
                 subtract: fold.op == Arithmetic::Sub,
             };
+            if let Some(cut) = cut {
+                let left = usize::try_from(cut.checked_sub(sum.first)?).ok()?;
+                let right = sum.len.checked_sub(left)?;
+                sum.len = left;
+                sum = series::RangeSum {
+                    seed: sum.checked(&reply)?,
+                    first: cut,
+                    len: right,
+                    subtract: fold.op == Arithmetic::Sub,
+                };
+            }
             return sum.checked(reply).map(V::Small);
         }
         fold.apply(

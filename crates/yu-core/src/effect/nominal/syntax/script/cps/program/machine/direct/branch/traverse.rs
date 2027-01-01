@@ -323,14 +323,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && match &fold {
                 Some(join) => {
                     join.operands.is_none()
-                        && matches!(
-                            self.p.code[self.p.functions[join.callee as usize].pc],
-                            Instr::Enter(..)
-                        )
+                        && self
+                            .p
+                            .starts_request(self.p.functions[join.callee as usize].pc)
                 }
-                None => matches!(self.p.code[f.pc], Instr::Enter(..)),
+                None => self.p.starts_request(f.pc),
             };
-        let min = if local || fold.as_ref().is_some_and(|f| f.operands.is_some()) {
+        let min = if local {
+            8
+        } else if fold.as_ref().is_some_and(|f| f.operands.is_some()) {
             64
         } else {
             128
@@ -382,8 +383,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 fold: fold.as_ref(),
                 acc,
             };
-            let answer = self.local_replies(target, root, budget, len, || input.bounds())?;
-            let value = input.apply(|x| answer.at(x))?;
+            let answer = self.local_replies(target, root, budget, len, || {
+                let (lo, hi) = input.bounds()?;
+                Some((lo, hi, matches!(xs, Source::Range(_))))
+            })?;
+            let value = input.apply(answer.cut(), |x| answer.at(x))?;
             // A failed endpoint, element or prefix check publishes nothing.
             self.serial = answer.serial;
             self.activation = answer.activation;

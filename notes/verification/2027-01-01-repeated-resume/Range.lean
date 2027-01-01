@@ -148,3 +148,52 @@ theorem replay (row : Int → Row) (lo hi a d : Int) (g need serial activation :
 
 #print axioms replay
 end LocalRange
+
+namespace LocalRange
+
+/-- The right segment sees the accumulator and both counters left by
+    the first. Either segment may fail its own depth check. -/
+theorem splitRun (row : Int → Row) (first : Int) (s : State) (sub : Bool)
+    (depth left right : Nat) :
+    run row first s sub depth (left + right) =
+      (run row first s sub depth left).bind fun t =>
+        run row (first + left) t sub depth right := by
+  induction right with
+  | zero => cases run row first s sub depth left <;> rfl
+  | succ right ih =>
+    rw [Nat.add_succ, run, ih, Int.natCast_add, ← Int.add_assoc]
+    cases run row first s sub depth left <;> rfl
+
+/-- The split is the first input in the second segment, clipped to the
+    range. Equality is on the left for x > b and on the right for x < b. -/
+def cut (first b : Int) (len : Nat) (gt : Bool) :=
+  min len (((if gt then b+1 else b) - first).toNat)
+
+theorem boundary (first b : Int) (len : Nat) (gt : Bool) :
+    let k := cut first b len gt
+    k + (len-k) = len ∧
+    (∀ i : Nat, i < k → if gt then first + i ≤ b else first + i < b) ∧
+    (∀ j : Nat, j < len-k → if gt then first + k + j > b else first + k + j ≥ b) := by
+  cases gt <;> simp only [cut, Bool.false_eq_true, ↓reduceIte] <;>
+    exact ⟨by omega, fun _ _ => by omega, fun _ _ => by omega⟩
+
+/-- Each nonempty segment has its own affine formula, budget and grants. -/
+theorem twoSegments (row : Int → Row) (first a d b e : Int) (s : State) (sub : Bool)
+    (depth n m g h p q : Nat)
+    (left : ∀ i : Nat, i ≤ n → row (first + i) = ⟨a + i*d, g, p⟩)
+    (right : ∀ j : Nat, j ≤ m → row (first + ↑(n+1 : Nat) + j) = ⟨b + j*e, h, q⟩) :
+    run row first s sub depth ((n+1) + (m+1)) =
+      if p ≤ depth ∧ q ≤ depth then
+        let t := advance s (((n+1 : Int) * (signed sub a + signed sub (a + n*d))) / 2) (n+1) g
+        some (advance t (((m+1 : Int) * (signed sub b + signed sub (b + m*e))) / 2) (m+1) h)
+      else none := by
+  rw [splitRun, aggregate row first a d s sub n g p depth left]
+  by_cases fits : p ≤ depth
+  · simp only [fits, true_and, ↓reduceIte, Option.bind_some]
+    exact aggregate row _ b e _ sub m h q depth right
+  · simp [fits]
+
+#print axioms splitRun
+#print axioms boundary
+#print axioms twoSegments
+end LocalRange
