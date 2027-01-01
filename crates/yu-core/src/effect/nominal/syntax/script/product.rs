@@ -1144,13 +1144,13 @@ impl Driver<'_> {
     }
 
     pub(super) fn checked_enum_header(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
-        if self.open_enum_parameter(ty).is_none() {
-            return Err(unsupported(ty));
-        }
+        let written = self
+            .checked_enum_header_type(ty)
+            .ok_or_else(|| unsupported(ty))?;
         match arg {
             Data::Never(_) => Ok(arg),
             Data::Choice(i) => self.each_member(i, site, |d, v| d.checked_enum_header(v, ty, site)),
-            Data::Symbol(..) | Data::Variant(..) => self.check_tag_type(arg, ty, site, true),
+            Data::Symbol(..) | Data::Variant(..) => self.check_tag_type(arg, &written, site, true),
             _ => Err(mismatch(site)),
         }
     }
@@ -1242,7 +1242,7 @@ impl Driver<'_> {
             // the arrow. A value binding cannot introduce this binder.
             if context == BindingSite::CheckedEnumFormal
                 && first.kind() == K::IdentifierPattern
-                && self.open_enum_parameter(&ty).is_some()
+                && self.checked_enum_header_type(&ty).is_some()
             {
                 arg = self.checked_enum_header(arg, &ty, site)?;
             } else if parameter

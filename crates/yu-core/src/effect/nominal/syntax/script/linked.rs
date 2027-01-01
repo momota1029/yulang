@@ -197,6 +197,19 @@ impl<'link> Driver<'link> {
         Some((owner, product::parameter_variable(&item)?))
     }
 
+    // Runtime validation of an already checked ordinary function header.
+    // Keep the original inner syntax node (and hence its lexical scope).
+    // Only a transparent, row-free group naming the same direct enum may
+    // take this route; aliases, products and tuple groups keep their own.
+    pub(super) fn checked_enum_header_type(&self, ty: &Node) -> Option<Node> {
+        if self.open_enum_parameter(ty).is_some() {
+            return Some(ty.clone());
+        }
+        let inner = product::transparent_type_group(ty, false)?;
+        let (owner, _) = self.open_enum_parameter(&inner)?;
+        (kinds::direct_enum_owner(self, &inner) == Some(owner)).then_some(inner)
+    }
+
     // The prelude re-exports std::io's net module. An explicit local
     // declaration takes precedence over this short namespace.
     pub(super) fn qualified(&self, path: &str, name: &str, site: &Node) -> Option<&Data> {

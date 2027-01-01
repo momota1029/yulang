@@ -149,3 +149,83 @@ fn a_scalar_enum_argument_does_not_make_the_other_binder_nonrigid() {
         assert_eq!(direct.run(65536).unwrap(), output, "{src}");
     }
 }
+
+#[test]
+fn whole_type_groups_preserve_the_checked_unary_enum_header() {
+    let lib = Prelude::standard().unwrap();
+    for (input, result) in [
+        ("(box 'a)", "box 'a"),
+        ("box 'a", "((box 'a))"),
+        ("((box 'a))", "(box 'a)"),
+        ("(box (('a)))", "((box ('a)))"),
+    ] {
+        let src = format!(
+            "enum box 'a=one 'a\nour keep(x:{input}):{result}=x\nsay:keep(box::one 7)\nsay:keep(box::one false)"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [("keep".to_owned(), Some("box 'a -> box 'a".to_owned()))],
+            "{src}"
+        );
+        let mut out = Vec::new();
+        script.run(&mut out, 65536).unwrap();
+        assert_eq!(out, b"one 7\none false\n", "{src}");
+        let direct = lib
+            .compile_cps_program_at(src.clone().into(), None)
+            .unwrap();
+        assert_eq!(direct.run(65536).unwrap(), out, "{src}");
+    }
+    // Resolve the enum at the written header, not at its caller.
+    let src = "mod inner:\n    pub enum box 'a=one 'a\n    pub take(x:((box 'a))):'a=case x: box::one v -> v\nsay:inner::take(inner::box::one 3)";
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [("inner::take".to_owned(), Some("box 'a -> 'a".to_owned()))]
+    );
+    let mut out = Vec::new();
+    script.run(&mut out, 65536).unwrap();
+    assert_eq!(out, b"3\n");
+    // Module declarations are outside the experimental CPS subset,
+    // regardless of whether the enum header is grouped.
+    for src in [src.to_owned(), src.replace("((box 'a))", "box 'a")] {
+        let Err(Error::OutsideSubset(issue)) = lib.compile_cps_program_at(src.into(), None) else {
+            panic!("the unchanged CPS module boundary was not reported");
+        };
+        assert_eq!(
+            issue.cause,
+            yu_core::effect::nominal::syntax::Cause::Unsupported(
+                yu_syntax::SyntaxKind::ModDeclaration
+            )
+        );
+    }
+}
+
+#[test]
+fn whole_type_groups_do_not_create_a_new_header_or_waive_rigidity() {
+    let lib = Prelude::standard().unwrap();
+    let decl = "enum box 'a=one 'a\nenum other 'a=one 'a\n";
+    for body in [
+        "our bad(x:(box 'a)):(box 'a)=box::one true",
+        "our bad(x:(box 'a)):(box 'a)=box::one true\nsay:bad(box::one 7)",
+        "our take(x:(box 'a)):'a=case x: box::one v -> v\nsay:take(other::one 7)",
+        "our take(x:(box 'a,))=7\nsay:take(box::one 7)",
+        "my v:(box 'a)=box::one 7\nsay:v",
+        // The local alias must not be interpreted as the outer enum.
+        "mod inner:\n    pub type box 'a=list 'a\n    pub take(x:(box 'a))=7\nsay:inner::take(box::one 7)",
+    ] {
+        let src = format!("{decl}{body}");
+        let err = lib.inspect_script(src.clone().into()).err().expect(&src);
+        assert_eq!(
+            lib.compile_script(src.clone().into()).err().as_ref(),
+            Some(&err),
+            "{src}"
+        );
+        let Err(Error::Script(direct)) = lib.compile_cps_program_at(src.clone().into(), None)
+        else {
+            panic!("the CPS checker accepted a nonconforming header: {src}");
+        };
+        assert_eq!(direct.cause, err.cause, "{src}");
+        assert_eq!(direct.range, err.range, "{src}");
+    }
+}

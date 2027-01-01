@@ -703,7 +703,8 @@ impl Driver<'_> {
                     && shape.head.kind() == K::IdentifierPattern
                     && references::key(&shape.head).is_none()
                     && shape.annotation.as_ref().is_some_and(|ty| {
-                        rows::annotation(ty).is_none() && self.open_enum_parameter(ty).is_some()
+                        rows::annotation(ty).is_none()
+                            && self.checked_enum_header_type(ty).is_some()
                     })
                 {
                     let arg = self.hidden_callback(scope.argument, arg);
@@ -821,7 +822,7 @@ impl Driver<'_> {
                 if f.inferred.get().is_some()
                     && f.receiver.is_none()
                     && f.clauses.is_empty()
-                    && self.open_enum_parameter(t).is_some() =>
+                    && self.checked_enum_header_type(t).is_some() =>
             {
                 self.writes(t, site, &f.body, |d| d.checked_enum_header(v, t, site))
             }

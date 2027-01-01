@@ -342,5 +342,62 @@
         "duo int any -> 'a -> ('a | int)"
       ]
     ]
+  },
+  {
+    "name": "whole type grouped formal",
+    "source": "enum box 'a=one 'a\nour keep(x:(box 'a)):box 'a=x\nsay:keep(box::one 7)\nsay:keep(box::one false)",
+    "stdout": "one 7\none false\n",
+    "types": [
+      [
+        "keep",
+        "box 'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "whole type grouped result",
+    "source": "enum box 'a=one 'a\nour keep(x:box 'a):((box 'a))=x\nsay:keep(box::one 7)\nsay:keep(box::one false)",
+    "stdout": "one 7\none false\n",
+    "types": [
+      [
+        "keep",
+        "box 'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "whole type grouped both",
+    "source": "enum box 'a=one 'a\nour keep(x:((box 'a))):(box 'a)=x\nsay:keep(box::one 7)\nsay:keep(box::one false)",
+    "stdout": "one 7\none false\n",
+    "types": [
+      [
+        "keep",
+        "box 'a -> box 'a"
+      ]
+    ]
+  },
+  {
+    "name": "whole type group retains module owner",
+    "source": "mod inner:\n    pub enum box 'a=one 'a\n    pub take(x:((box 'a))):'a=case x: box::one v -> v\nsay:inner::take(inner::box::one 3)",
+    "stdout": "3\n",
+    "types": [
+      [
+        "inner::take",
+        "box 'a -> 'a"
+      ]
+    ]
+  },
+  {
+    "name": "whole type group retains rigid output",
+    "source": "enum box 'a=one 'a\nour bad(x:(box 'a)):(box 'a)=box::one true\nsay:bad(box::one 7)",
+    "span": "box::one true",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "whole type group rejects foreign owner",
+    "source": "enum box 'a=one 'a\nenum other 'a=one 'a\nour take(x:(box 'a)):'a=case x: box::one v -> v\nsay:take(other::one 7)",
+    "span": "say:take(other::one 7)",
+    "error": "InconsistentTypes",
+    "shape_detail": "type shape `other` is not compatible with required shape `box`"
   }
 ]
