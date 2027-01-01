@@ -171,6 +171,8 @@ pub(crate) struct Part<'a> {
     pub text: String,
     pub target: Option<&'a Label<'a>>,
     pub separate_initial: bool,
+    // Byte offset of the upright equation tag within a possibly linked name.
+    upright_from: Option<usize>,
 }
 
 impl<'a> Part<'a> {
@@ -179,7 +181,21 @@ impl<'a> Part<'a> {
             text,
             target,
             separate_initial: false,
+            upright_from: None,
         }
+    }
+
+    pub fn runs(&self, face: usize) -> impl Iterator<Item = (&str, usize)> {
+        // amsmath and cleveref apply \textup to the parentheses and
+        // number only. Keep the name, weight and link boundaries intact.
+        let split = match (face, self.upright_from) {
+            (2, Some(at)) => at,
+            _ => self.text.len(),
+        };
+        let (name, tag) = self.text.split_at(split);
+        [(name, face), (tag, 0)]
+            .into_iter()
+            .filter(|(s, _)| !s.is_empty())
     }
 }
 
@@ -252,18 +268,24 @@ fn append<'a>(
         } else {
             format!("{prefix}{number}")
         };
-        out.push(Part::new(text, Some(target)));
+        let mut part = Part::new(text, Some(target));
+        part.upright_from = parens.then_some(prefix.len());
+        out.push(part);
         return;
     }
     if !prefix.is_empty() {
         out.push(Part::new(prefix, None));
     }
+    let start = out.len();
     if parens {
         out.push(Part::new("(".into(), None));
     }
     out.push(Part::new(number.clone(), Some(target)));
     if parens {
         out.push(Part::new(")".into(), None));
+        for part in &mut out[start..] {
+            part.upright_from = Some(0);
+        }
     }
 }
 
@@ -425,6 +447,37 @@ fn literal_conjunctions_keep_live_ranges_and_family_boundaries() {
     assert!(names.read("ref-style\tpair=again").is_err());
     assert!(names.read("ref-style\texternal=bad").is_err());
     assert!(names.read("ref-style\trange=text\nextra").is_err());
+}
+
+#[test]
+fn only_equation_tags_in_italic_references_are_upright() {
+    let mut labels = Index::read("paragraph\nanchor equation e\ntag (5)\ndisplay x\n").unwrap();
+    let runs = |labels: &Index<'_>, op, face| {
+        let mut result = (String::new(), String::new());
+        for part in labels.parts(op, "e").unwrap() {
+            for (s, slot) in part.runs(face) {
+                if slot == face {
+                    result.0.push_str(s);
+                } else {
+                    assert_eq!(slot, 0);
+                    result.1.push_str(s);
+                }
+            }
+        }
+        result
+    };
+    assert_eq!(runs(&labels, "paren-ref", 2), ("".into(), "(5)".into()));
+    assert_eq!(runs(&labels, "cref", 2), ("eq.\u{a0}".into(), "(5)".into()));
+    assert_eq!(runs(&labels, "number-ref", 2), ("5".into(), "".into()));
+    labels.names.read("ref-style linked full").unwrap();
+    assert_eq!(
+        runs(&labels, "Cref", 2),
+        ("Equation\u{a0}".into(), "(5)".into())
+    );
+    assert_eq!(
+        runs(&labels, "Cref", 1),
+        ("Equation\u{a0}(5)".into(), "".into())
+    );
 }
 
 #[test]

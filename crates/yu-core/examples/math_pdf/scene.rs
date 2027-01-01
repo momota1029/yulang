@@ -1492,10 +1492,10 @@ impl Scene {
                 } else {
                     face
                 };
-                for part in labels.parts(op, value).map_err(|e| fail(&e))? {
-                    let (mut text, target) = (part.text, part.target);
+                for mut part in labels.parts(op, value).map_err(|e| fail(&e))? {
+                    let target = part.target;
                     if op == "ref" {
-                        layout.contents_number(paragraph, &mut text);
+                        layout.contents_number(paragraph, &mut part.text);
                     }
                     let color = match (links, target) {
                         (_, None) => ink,
@@ -1512,7 +1512,9 @@ impl Scene {
                     p.set_ink(color);
                     if let Some(class) = &article {
                         let start = p.byte_len();
-                        class.text(p, &text, face, size, target.map(|to| to.paragraph));
+                        for (text, slot) in part.runs(face) {
+                            class.text(p, text, slot, size, target.map(|to| to.paragraph));
+                        }
                         if target.is_some_and(|to| to.family == "tex-bib") {
                             p.boxed_bibliography_from(start);
                         } else if op == "paren-ref" {
@@ -1525,10 +1527,14 @@ impl Scene {
                         if part.separate_initial {
                             p.isolate_initial(start);
                         }
-                    } else if let Some(to) = target {
-                        p.reference(&text, ref_face, size, to.paragraph);
                     } else {
-                        p.styled_text(&text, ref_face, size);
+                        for (text, slot) in part.runs(ref_face) {
+                            if let Some(to) = target {
+                                p.reference(text, slot, size, to.paragraph);
+                            } else {
+                                p.styled_text(text, slot, size);
+                            }
+                        }
                     }
                 }
             } else if let Some(text) = line
