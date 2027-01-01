@@ -353,6 +353,26 @@ fn ordinary_fences_allow_line_breaks_and_terminate_control_words() {
 }
 
 #[test]
+fn literal_bars_preserve_spacing_before_named_operators() {
+    let op = "<mo form='prefix' movablelimits='false'>arctan</mo>";
+    let bars = format!("<mo>|</mo>{op}<mi>u</mi><mo>|</mo>");
+    assert_eq!(formula(&bars).unwrap(), r"|\arctan u|");
+    assert_eq!(
+        formula(&bars.replace('|', "‖")).unwrap(),
+        r"\Vert\arctan u\Vert"
+    );
+    let sub = format!("<msub>{op}<mi>i</mi></msub>");
+    assert_eq!(
+        formula(&bars.replace(op, &sub)).unwrap(),
+        r"|\arctan_{i} u|"
+    );
+    let fixed = bars.replace("<mo>|", "<mo stretchy='false'>|");
+    assert_eq!(formula(&fixed).unwrap(), r"\lvert\arctan u\rvert");
+    let stretchy = fixed.replace("stretchy='false'", "stretchy='true'");
+    assert_eq!(formula(&stretchy).unwrap(), r"\left| \arctan u \right|");
+}
+
+#[test]
 fn separate_absolute_values_and_ordinary_accents_can_break_at_relations() {
     let row = "<mo>|</mo><mi>x</mi><mo>|</mo><mo>≤</mo><msqrt><mi>n</mi></msqrt><mo>|</mo><mi>y</mi><mo>|</mo>";
     assert_eq!(

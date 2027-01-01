@@ -437,6 +437,22 @@ fn separate_bars(items: &[Element<'_>], bar: &str) -> Option<Vec<(usize, usize)>
     }
 }
 
+// A literal bar has class Ord in TeX. Keep the thin space before a
+// named operator, just like bar_before_operator in direct PDF layout.
+fn starts_with_operator(items: &[Element<'_>]) -> bool {
+    let Some(&first) = items.first() else {
+        return false;
+    };
+    let mut base = first;
+    while matches!(base.tag_name().name(), "msub" | "msup" | "msubsup") {
+        let Some(child) = base.first_element_child() else {
+            return false;
+        };
+        base = child;
+    }
+    base.has_tag_name("mo") && base.attribute("form") == Some("prefix")
+}
+
 fn fenced(items: &[Element<'_>]) -> Tex {
     if let [body, right] = items
         && evaluation_bar(*body, *right)
@@ -525,6 +541,13 @@ fn fenced(items: &[Element<'_>]) -> Tex {
         return Ok(format!("\\left{l} {body} \\right{r}"));
     }
     let (l, r) = match l {
+        "|" | "\\Vert"
+            if !left.has_attribute("stretchy")
+                && !right.has_attribute("stretchy")
+                && starts_with_operator(middle) =>
+        {
+            (l, r)
+        }
         "|" => (r"\lvert", r"\rvert"),
         "\\Vert" => (r"\lVert", r"\rVert"),
         _ => (l, r),
