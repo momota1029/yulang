@@ -2460,6 +2460,41 @@ $$ fixed((x/y))^2 + fixed([frac(x,y)]) + fixed(|| x/y ||) + fixed(| x/y |) + fix
 }
 
 #[test]
+fn final_conjunction_exports_with_cleverefs_last_name() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+\ref_style(pair="および", middle="、", final="、および", range="から")
+
+#:sec_a 甲
+
+\cref("sec_a, sec_b, sec_c")を参照。
+
+#:sec_b 乙
+
+#:sec_c 丙
+"#,
+    );
+    for expected in [
+        r"\newcommand{\crefpairconjunction}{および}",
+        r"\newcommand{\crefmiddleconjunction}{、}",
+        r"\newcommand{\creflastconjunction}{、および}",
+        r"\newcommand{\crefrangeconjunction}{から}",
+        r"\cref{sec_a,sec_b,sec_c}",
+    ] {
+        assert!(tex.contains(expected), "{expected} in {tex}");
+    }
+    assert!(!tex.contains(r"\creffinalconjunction"));
+}
+
+#[test]
 fn js_list_dimensions_are_em_values_not_fixed_coordinates() {
     let tex = render_latex(
         r#"use std::mark::format::*

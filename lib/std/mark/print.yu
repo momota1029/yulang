@@ -373,14 +373,15 @@ my ref_conjunction(key: str, value: str) =
         builtin::abort "invalid reference conjunction"
     else: "\t"+key+"="+value
 pub ref_style({linked = false, capitalize = false, full = false, sort = true, compress = true,
-    pair = "", middle = "", last = "", range = ""}) =
+    pair = "", middle = "", final = "", range = ""}) =
     my target = if linked: " linked" else: ""
     my capital = if capitalize: " capitalize" else: ""
     my length = if full: " full" else: ""
     my order = if sort: "" else: " unsorted"
     my ranges = if compress: "" else: " uncompressed"
     my joins = ref_conjunction("pair",pair)+ref_conjunction("middle",middle)
-    my ends = ref_conjunction("last",last)+ref_conjunction("range",range)
+    // The layout protocol uses cleveref's name for \creflastconjunction.
+    my ends = ref_conjunction("last",final)+ref_conjunction("range",range)
     my tag = "ref-style"+target+capital+length+order+ranges+joins+ends
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" tag}],}
 
