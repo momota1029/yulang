@@ -104,3 +104,72 @@ say: one 3"#,
     );
     assert_eq!((t.captures, t.resumes, t.consumed), (1, 2, 1));
 }
+
+#[test]
+fn the_arm_can_use_the_payload_after_resuming() {
+    for (body, answer) in [
+        ("ask::get i", &b"7\n"[..]),
+        ("ask::get i * 2", b"11\n"),
+        ("step i", b"12\n"),
+    ] {
+        let t = check(
+            &format!(
+                r#"act ask:
+    our get: int -> int
+my step i = ask::get i * 2 + 1
+my one i = catch ({body}):
+    ask::get x, k -> k (x+1) + x
+say: one 3"#
+            ),
+            answer,
+            1,
+        );
+        assert_eq!(t.captures, 0);
+    }
+}
+
+#[test]
+fn a_named_but_unread_shot_needs_no_snapshot() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my one i = catch (ask::get i + 1):
+    ask::get x, k -> x
+say: one 3"#,
+        b"3\n",
+        0,
+    );
+    assert_eq!((t.captures, t.resumes), (0, 0));
+}
+
+#[test]
+fn a_call_that_receives_the_shot_can_resume_it_twice() {
+    let t = check(
+        r#"act ask:
+    our get: int -> int
+my both f x = f x + f (x+1)
+my one i = catch (ask::get i + 1):
+    ask::get x, k -> both k x
+say: one 3"#,
+        b"9\n",
+        0,
+    );
+    assert_eq!((t.captures, t.resumes), (1, 2));
+}
+
+#[test]
+fn a_younger_cell_moves_and_an_older_cell_stays_shared() {
+    check(
+        r#"act ask:
+    our get: int -> int
+my one i = {
+    my $old = 5
+    my result = catch ({my $new = 2; my v = ask::get i; &new = $new + v; &old = $old + v; $new}):
+        ask::get x, k -> k x
+    result*10 + $old
+}
+say: one 3"#,
+        b"58\n",
+        1,
+    );
+}

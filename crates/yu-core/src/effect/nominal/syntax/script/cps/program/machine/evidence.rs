@@ -396,7 +396,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if TRACE {
             self.report.chosen.push((key, table, installation))
         }
-        let k = if arm.keep {
+        let k = 'capture: {
+            if !arm.keep {
+                break 'capture V::Unit;
+            }
             let height = at.base + width as usize;
             self.regs.truncate(self.base + dest as usize);
             let skip = self.detached(i, at, width);
@@ -417,10 +420,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if !self.debugging
                 && boundaries == 0
                 && interrupted == 0
-                && let Some(reply) = &arm.shallow
-                && self.shallow_reply(i, skip, arm, reply, &payload)?
+                && let Some(use_) = arm.shallow.as_deref()
             {
-                return Ok(());
+                match use_ {
+                    linear::Shallow::Discard(w) if *w == width => break 'capture V::Unit,
+                    linear::Shallow::Once(reply)
+                        if self.shallow_reply(i, skip, arm, reply, &payload)? =>
+                    {
+                        return Ok(());
+                    }
+                    _ => (),
+                }
             }
             let fork = plan.filter(|t| t.retained);
             let marks = self.marks[i + 1..]
@@ -469,8 +479,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 return Ok(());
             }
             k
-        } else {
-            V::Unit
         };
         while self.marks.len() > i {
             self.pop().ok_or(Invalid)?;

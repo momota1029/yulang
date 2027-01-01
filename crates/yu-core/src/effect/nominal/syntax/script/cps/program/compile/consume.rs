@@ -241,6 +241,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn taking_a_callee_requires_the_actual_and_the_suffix_to_release_it() {
+        let callee = |tail, actual, after| {
+            let mut p = Program::default();
+            p.operands.push(actual);
+            p.code.extend([
+                Instr::Call {
+                    dest: 4,
+                    function: Shot(2),
+                    args: Args { first: 0, count: 1 },
+                    tail,
+                    edge: Edge::Ordinary,
+                },
+                after,
+            ]);
+            mark(&mut p);
+            let Instr::Call { function, .. } = p.code[0] else {
+                unreachable!()
+            };
+            function
+        };
+        for tail in [true, false] {
+            assert_eq!(callee(tail, Shot(2), Return(Local(4))), Shot(2));
+            assert_eq!(callee(tail, Local(1), Return(Local(4))), Take(2));
+        }
+        assert_eq!(callee(false, Local(1), Return(Shot(2))), Shot(2));
+        assert_eq!(callee(false, Local(1), Jump(0)), Shot(2));
+    }
+
     fn operands(end: &[Instr]) -> (Src, Src) {
         let mut p = Program::default();
         p.code.extend([

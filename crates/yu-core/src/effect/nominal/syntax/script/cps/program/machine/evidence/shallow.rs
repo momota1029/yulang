@@ -8,7 +8,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         i: usize,
         skip: usize,
         arm: &Arm,
-        plan: &linear::Shallow,
+        plan: &linear::Reply,
         payload: &V,
     ) -> Run<bool> {
         let Mark::Handler {
@@ -43,6 +43,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             self.pop().ok_or(Invalid)?;
             self.restore(at, width);
+            if plan.pending {
+                self.regs.extend([payload.clone(), V::Unit]);
+            }
             self.regs.push(reply);
             self.pc = plan.after;
             return Ok(true);
@@ -51,15 +54,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Preserve the suspended window in place. A detached caller
         // returns straight to Leave and never reads the owner slots.
         // Otherwise the resumed code needs its own copy of the prefix.
-        let n = width as usize;
-        if skip == 0 && n != 0 {
+        let height = at.base + width as usize;
+        let old = self.regs.len();
+        if plan.pending {
+            self.regs.extend([payload.clone(), V::Unit]);
+        }
+        if skip == 0 {
+            self.regs.extend_from_within(at.base..height);
+        }
+        let shift = self.regs.len() - old;
+        if shift != 0 {
             let to = Origin {
-                base: at.base + n,
+                base: at.base + shift,
                 ..at
             };
-            self.regs.extend_from_within(at.base..to.base);
-            self.regs[at.base..].rotate_right(n);
-            self.base += n;
+            self.regs[height..].rotate_right(shift);
+            self.base += shift;
             for mark in &mut self.marks[i + 1..] {
                 *mark = mark.rebase(at, to);
             }
@@ -67,7 +77,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.remove_last_handler(i, table);
         self.marks[i] = Mark::Join {
             at,
-            width,
+            width: if plan.pending { width + 2 } else { width },
             pc: plan.after,
             boundaries: 0,
         };
@@ -81,7 +91,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         &self,
         base: usize,
         pc: usize,
-        plan: &linear::Shallow,
+        plan: &linear::Reply,
         payload: &V,
     ) -> Option<V> {
         let w = plan.width;

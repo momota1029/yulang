@@ -1,15 +1,22 @@
-//! A raw one-shot reply, without reinstalling the owner. The arm
-//! evaluates only strict, local inputs, then passes the result of
-//! calling its shot straight to the exit of the catch.
+//! Determine demand for the current shot from a bounded straight-line
+//! prefix. Leave other arms on the general packet path.
 use super::*;
 
 #[derive(Debug)]
-pub(in super::super) struct Shallow {
+pub(in super::super) enum Shallow {
+    Discard(u32),
+    Once(Reply),
+}
+
+#[derive(Debug)]
+pub(in super::super) struct Reply {
     pub width: u32,
     pub call: usize,
     pub input: Src,
     pub tail: bool,
     pub after: usize,
+    // Preserve payload and the dead shot slot for the rest of this arm.
+    pub pending: bool,
 }
 
 impl Shallow {
@@ -29,11 +36,13 @@ impl Shallow {
                 _ => true,
             };
             let dst = match op {
+                Instr::Return(x) | Instr::Leave(x) if safe(x) => return Some(Self::Discard(width)),
+                Instr::Copy(d, x) if d == width && safe(x) => return Some(Self::Discard(width)),
                 Instr::Copy(d, x) | Instr::Not(d, x) if safe(x) => d,
                 Instr::Binary(d, _, x, y) if safe(x) && safe(y) => d,
                 Instr::Call {
                     dest,
-                    function: Src::Shot(i) | Src::Take(i),
+                    function: f @ (Src::Shot(i) | Src::Take(i)),
                     args,
                     tail,
                     edge: Edge::Ordinary,
@@ -45,10 +54,10 @@ impl Shallow {
                     let call = pc + offset;
                     // Exit propagation can turn both the copy and the
                     // following jump into returns (or delimiter exits).
-                    let after = match code.get(call + 1..)? {
-                        _ if dest == width => call + 1,
+                    let (after, pending) = match code.get(call + 1..)? {
+                        _ if dest == width => (call + 1, false),
                         [Instr::Copy(w, Src::Local(x)), ..] if *w == width && *x == dest => {
-                            call + 2
+                            (call + 2, false)
                         }
                         [
                             Instr::Return(Src::Local(x)),
@@ -58,17 +67,21 @@ impl Shallow {
                         | [Instr::Leave(Src::Local(x)), Instr::Leave(Src::Local(w)), ..]
                             if *x == dest && *w == width =>
                         {
-                            call + 2
+                            (call + 2, false)
                         }
+                        // Only Take proves the shot dead after the call.
+                        // No computed temporary may survive at this join.
+                        _ if dest == start && matches!(f, Src::Take(_)) => (call + 1, true),
                         _ => return None,
                     };
-                    return Some(Self {
+                    return Some(Self::Once(Reply {
                         width,
                         call,
                         input,
                         tail,
                         after,
-                    });
+                        pending,
+                    }));
                 }
                 _ => return None,
             };
