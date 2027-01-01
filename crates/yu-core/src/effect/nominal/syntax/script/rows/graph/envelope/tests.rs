@@ -702,3 +702,85 @@ fn writes_through_aliased_cells_and_arrow_polarities_keep_the_original_edges() {
     }
     assert!(WRITES.get() > 512);
 }
+
+#[test]
+fn write_cuts_keep_the_parent_and_retry_from_the_original_equations() {
+    for fail in [false, true] {
+        let mut g = Graph::default();
+        let (a, b, alias) = (g.port(), g.port(), g.port());
+        let xs = g.list(a, true);
+        let ys = g.list(b, false);
+        g.flow(xs, ys);
+        g.flow(ys, alias);
+        let index = g.literal(Bound::scalar(if fail { Base::Str } else { Base::Int }));
+        let rhs = g.literal(Bound::scalar(Base::Int));
+        g.write_element(alias, index, rhs, None);
+
+        let initial = g.clone();
+        let mut reference = g.clone();
+        DISABLED.set(true);
+        let expected = reference.solve();
+        DISABLED.set(false);
+        assert_eq!(expected, Some(!fail));
+        let mut open = g.snapshot();
+        let mut plan = open.prepare_literals();
+        let Some(ShapeWork::BeforeWrites(model)) = &plan else {
+            panic!("expected an unmodified write cut")
+        };
+        assert!(model.independent_writes(&open));
+        WRITES.take();
+        assert_eq!(
+            open.solve_cut_from(plan.as_mut(), &mut None, Some(CutOrigin::Saved(&g))),
+            expected
+        );
+        assert_eq!(WRITES.take(), usize::from(!fail));
+        same_graph(&open, &reference);
+        same_graph(&g, &initial);
+
+        let mut probe = g.decision_probe();
+        let mut ordinary = probe.clone();
+        assert_eq!(ordinary.solve(), expected);
+        WRITES.take();
+        assert_eq!(ReceiverCut::default().solve(&mut probe, &mut g), expected);
+        assert_eq!(WRITES.take(), usize::from(!fail));
+        assert!(probe.decision_only && probe.probing);
+        same_graph(&probe, &ordinary);
+        same_graph(&g, &initial);
+        assert_eq!(g.indexed_writes.len(), 1);
+
+        // Now the write belongs to a cut with a real continuation.
+        let target = g.port();
+        g.alternative(rhs, target);
+        let mut reference = g.decision_probe();
+        let mut probe = g.decision_probe();
+        DISABLED.set(true);
+        let ordinary = reference.solve();
+        DISABLED.set(false);
+        assert_eq!(ordinary, expected);
+        assert_eq!(ReceiverCut::default().solve(&mut probe, &mut g), ordinary);
+        same_graph(&probe, &reference);
+        assert_eq!(
+            probe.failed_bound.is_some(),
+            reference.failed_bound.is_some()
+        );
+        assert_eq!(
+            probe.product_error.is_some(),
+            reference.product_error.is_some()
+        );
+        assert_eq!(
+            probe.reference_operator_error.is_some(),
+            reference.reference_operator_error.is_some()
+        );
+        assert_eq!(probe.undeclared.is_some(), reference.undeclared.is_some());
+        let defaults = |graph: &Graph| {
+            graph
+                .defaults
+                .iter()
+                .map(|d| (d.from, d.to, d.thunk, d.missing.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(defaults(&probe), defaults(&reference));
+        assert_eq!(defaults(&g), [(rhs, target, false, None)]);
+        assert_eq!(g.indexed_writes.len(), 1);
+    }
+}
