@@ -1,0 +1,2 @@
+identical reports 6
+same output 6

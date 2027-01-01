@@ -1,0 +1,2 @@
+identical reports 18
+same output 18

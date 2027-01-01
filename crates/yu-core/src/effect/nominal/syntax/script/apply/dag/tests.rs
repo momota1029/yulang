@@ -4,6 +4,7 @@ use std::cell::Cell;
 thread_local! {
     pub(super) static EXECUTE: Cell<bool> = const { Cell::new(false) };
     pub(super) static SCALARS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static MAX_ROWS: Cell<usize> = const { Cell::new(0) };
     pub(super) static HITS: Cell<usize> = const { Cell::new(0) };
     pub(super) static PREPARATIONS: Cell<usize> = const { Cell::new(0) };
     pub(super) static EXPANSIONS: Cell<usize> = const { Cell::new(0) };
@@ -130,7 +131,8 @@ fn empty_lists_do_not_inherit_a_previous_layout() {
 }
 
 #[test]
-fn a_duplicated_product_is_not_flattened_without_a_bound() {
+fn a_duplicated_product_needs_one_row_per_level() {
+    MAX_ROWS.set(0);
     let lib = Prelude::standard().unwrap();
     HITS.set(0);
     EXPANSIONS.set(0);
@@ -140,8 +142,9 @@ fn a_duplicated_product_is_not_flattened_without_a_bound() {
     }
     s.push_str("say: (f7 1).0.0.0.0.0.0.0");
     lib.check_at(s.into(), None, false).unwrap();
-    assert!(HITS.get() > 0);
-    assert!(EXPANSIONS.get() > 8);
+    assert_eq!(MAX_ROWS.get(), 7);
+    assert_eq!(HITS.get(), 7);
+    assert_eq!(EXPANSIONS.get(), 8);
 }
 
 #[test]
@@ -400,4 +403,141 @@ fn an_equal_constant_does_not_certify_an_argument_coordinate() {
     let source = "my f x = (1,x+1)\nsay: (f 1,f 2)";
     lib.check_at(source.into(), None, true).unwrap();
     assert_eq!(HITS.get(), 0);
+}
+
+#[test]
+fn wide_forwarding_observes_the_product_once_per_definition() {
+    let lib = Prelude::standard().unwrap();
+    let tuple = (0..72).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    for n in [2, 6, 10] {
+        HITS.set(0);
+        EXPANSIONS.set(0);
+        let s = doubling(n, false).replace("[7]", &format!("({tuple})"));
+        lib.check_at(s.into(), None, false).unwrap();
+        assert_eq!(HITS.get(), n);
+        assert_eq!(EXPANSIONS.get(), n + 1);
+    }
+}
+
+#[test]
+fn wide_aliases_do_not_identify_two_independent_parent_coordinates() {
+    let tuple = (0..20).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let s = format!(
+        "my pick a b c d = b.0\nmy via x y = pick x y x y\nmy p = ({tuple})\nmy q = (88,{})\nsay: (via p p,via p q,via q p)",
+        &tuple[2..]
+    );
+    assert!(compare(&s) > 0);
+}
+
+#[test]
+fn shared_arguments_and_different_values_are_rebound() {
+    let mut s = String::from("my flip p = (p.1,p.0)\nmy a0 = (1,1)\nmy b0 = (2,3)\n");
+    for i in 0..6 {
+        for name in ["a", "b"] {
+            s.push_str(&format!("my {name}{} = ({name}{i},{name}{i})\n", i + 1));
+        }
+    }
+    s.push_str("say: ((flip a6).0.0.0.0.0.0,(flip b6).1.0.0.0.0.0)");
+    assert!(compare(&s) > 0);
+}
+
+#[test]
+fn a_primitive_body_has_only_input_requirements_on_recheck() {
+    let lib = Prelude::standard().unwrap();
+    for (body, seed) in [
+        ("builtin::str_trim x", r#"" hello ""#),
+        ("builtin::str_trim (builtin::str_trim x)", r#"" hello ""#),
+        ("builtin::int_mod x 17", "99"),
+    ] {
+        for n in [2, 5, 9] {
+            let source = arithmetic(n, "x", body, seed);
+            SCALARS.set(0);
+            EXPANSIONS.set(0);
+            lib.check_at(source.into(), None, false).unwrap();
+            assert_eq!(EXPANSIONS.get(), 2 * n + 1, "{body} at {n}");
+            assert!(SCALARS.get() >= n - 1, "{body}");
+        }
+    }
+}
+
+#[test]
+fn receiver_and_local_observations_are_checked_at_each_layout() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"our first = " a ".trim
+our second = " b ".trim"#,
+        r#"my outer a =
+    my shift x = x+a
+    (shift 1,shift 2,shift 4)
+our first = outer 2
+our second = outer 2.0"#,
+    ] {
+        let ordinary = lib.inspect_at(src.into(), None).unwrap().1;
+        SCALARS.set(0);
+        let (_, types) = lib.check_at(src.into(), None, true).unwrap();
+        assert_eq!(types.len(), 2, "{types:?}");
+        assert!(types.iter().all(|(_, t)| t.is_some()), "{types:?}");
+        if src.contains("shift") {
+            assert_ne!(types[0].1, types[1].1, "{types:?}");
+        }
+        assert_eq!(types, ordinary);
+        assert!(SCALARS.get() > 0, "{src}");
+    }
+}
+
+#[test]
+fn a_later_mismatch_after_primitive_calls_keeps_its_diagnostic() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        r#"my f x = builtin::str_trim x
+say: (f " a ", f " b ", f true)"#,
+        "my f x = builtin::int_mod x 17\nsay: f 3\nmy bad:bool = f 9",
+        "my f x = (x,builtin::int_mod x 17)\nsay: f 3\nmy bad:bool = (f 9).1",
+    ] {
+        let expected = lib.compile_script(source.into()).err().expect(source);
+        for types in [false, true] {
+            assert_eq!(
+                lib.check_at(source.into(), None, types).unwrap_err(),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
+fn primitive_products_rebind_external_leaves_and_share_internal_slots() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"my f x = builtin::str_partition x "."
+our first = f "a.b"
+our second = f "none""#,
+        "my f x = (builtin::int_mod x.0 17,x.1)\nour first = f (9,9)\nour second = f (34,11)",
+    ] {
+        let (script, expected) = lib.inspect_at(src.into(), None).unwrap();
+        SCALARS.set(0);
+        let (warnings, types) = lib.check_at(src.into(), None, true).unwrap();
+        assert_eq!(warnings, script.warnings());
+        assert_eq!(types, expected);
+        assert_eq!(types.len(), 2);
+        assert!(SCALARS.get() > 0, "{src}");
+    }
+}
+
+#[test]
+fn lists_and_interpolations_stay_out_of_fixed_scalar_checks() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"my f x = builtin::str_split x "."
+our first = f "a.b"
+our second = f "none""#,
+        r#"my f x = builtin::str_trim " %{x} "
+our first = f "a"
+our second = f "b""#,
+    ] {
+        let (_, expected) = lib.inspect_at(src.into(), None).unwrap();
+        SCALARS.set(0);
+        let (_, types) = lib.check_at(src.into(), None, true).unwrap();
+        assert_eq!(types, expected);
+        assert_eq!(SCALARS.get(), 0, "{src}");
+    }
 }

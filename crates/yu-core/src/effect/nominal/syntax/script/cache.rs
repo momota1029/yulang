@@ -123,8 +123,24 @@ impl<'a> Request<'a> {
         self.manifest(link)?.check(&self.path, self.text)
     }
 
-    pub(super) fn publish(self, link: &Link, program: &cps::Program) -> Option<()> {
-        let manifest = self.manifest(link)?;
+    pub(super) fn publish(&self, link: &Link, program: &cps::Program) -> Option<()> {
+        self.store(self.manifest(link)?, program)
+    }
+
+    // Both views of a partitioned, unlinked entry were checked. Match the
+    // whole text on replay, including the declarations absent from the image.
+    pub(super) fn publish_flat(&self, program: &cps::Program) -> Option<()> {
+        let manifest = Manifest {
+            path: self.path.clone(),
+            resolved: self.path.canonicalize().ok()?,
+            text: self.text,
+            modules: Vec::new(),
+            searches: Vec::new(),
+        };
+        self.store(manifest, program)
+    }
+
+    fn store(&self, manifest: Manifest<'_>, program: &cps::Program) -> Option<()> {
         let mut body = Buffer(VERSION.to_vec());
         postcard::to_io(&manifest, &mut body).ok()?;
         program.encode(&mut body)?;

@@ -127,7 +127,7 @@ fn pending_call_and_list_layout_belong_to_their_own_graph() {
     });
     let old = f.callable(&mut copy);
     assert_eq!(old.input, 0);
-    assert_eq!(old.output, 1);
+    assert_eq!(old.output, CallTarget::Value(1));
     assert!(copy.ordered_items().eq([old.input]));
     assert!(copy.ordered_joins().eq([2]));
 }
@@ -182,7 +182,7 @@ fn aligned_owners_change_once_even_when_their_items_are_lists() {
     let saved = g.snapshot();
     let mut centers = lists::Centers::default();
     centers
-        .align(&mut g, one, two, low, &mut ExpandedPorts::new())
+        .align(&mut g, one, two, low, &mut Expansion::default())
         .unwrap();
     assert!(centers.finish(&mut g));
     assert_eq!(g.list_center(alias), Some(low));
@@ -190,4 +190,131 @@ fn aligned_owners_change_once_even_when_their_items_are_lists() {
     assert_eq!(g.list_center(nest), Some(two));
     assert_eq!(saved.list_center(alias), Some(high));
     assert_eq!(g.list_heads, saved.list_heads);
+}
+
+#[test]
+fn builtin_applications_consume_the_known_prefix() {
+    let lib = Prelude::standard().unwrap();
+    for expr in [
+        "builtin::str_trim x",
+        "builtin::str_trim(x)",
+        "builtin::str_trim: x",
+        "builtin::length x",
+        "builtin::int_mod x 17",
+    ] {
+        ELIDED.set(0);
+        let source = format!("our f x = {expr}");
+        lib.check_at(source.into(), None, true).unwrap();
+        let stages = if expr == "builtin::int_mod x 17" {
+            2
+        } else {
+            1
+        };
+        assert!(ELIDED.get() >= stages, "{expr}");
+    }
+}
+
+#[test]
+fn projected_demands_and_column_gaps_share_physical_offsets() {
+    let mut g = Graph::default();
+    let a = g.port();
+    g.omit_columns(2);
+    let mut earlier = g.snapshot();
+    assert!(!g.has_projected_demands());
+    g.reserve_projection_gap(3);
+    g.omit_columns(4);
+    let b = g.port();
+    g.omit_columns(1);
+    let c = g.port();
+    g.omit_columns(3);
+    assert!(g.has_projected_demands());
+    assert_eq!([a, b, c].map(|i| g.logical_id(i)), [0, 10, 12]);
+    assert_eq!(g.structural_budget(), TREE_LIMIT + 4 * 16);
+    let d = earlier.port();
+    assert!(!earlier.has_projected_demands());
+    assert_eq!(earlier.logical_id(d), 3);
+    assert_eq!(earlier.structural_budget(), TREE_LIMIT + 4 * 4);
+}
+
+#[test]
+fn saved_and_immediate_arguments_leave_only_the_escaping_arrows() {
+    use crate::inference::ValuePrefix;
+    for saved in 0..=3 {
+        let mut ty = Ty::Output(vec![0, 2], Bound::NEVER);
+        for i in (0..3).rev() {
+            ty = Ty::Arrow(
+                Arc::new(Ty::Input(i, None)),
+                Arc::new(ArrowRows::pure_application()),
+                Arc::new(ty),
+            );
+        }
+        let mut g = Graph::default();
+        let values: Vec<_> = (0..saved).map(|_| g.port()).collect();
+        let local = stored::Local {
+            scheme: Arc::new(Scheme::scalar_function(ty, None, Box::default())),
+            arguments: values.iter().map(|&i| (i, None, None)).collect(),
+            prefix: ValuePrefix::new([true; 3].into_iter()),
+            // The first argument, if present, is a capture.
+            applied: values.len().saturating_sub(1),
+            lambda_value: true,
+        };
+        for written in 0..=3 - saved {
+            let start = g.next_port();
+            let skipped = g.direct.stages.len();
+            let mut result = local.instantiate_target(&mut g, None, written);
+            assert_eq!(g.direct.stages.len() - skipped, saved + written);
+            // Three fresh formals, one result and every unapplied arrow.
+            assert_eq!(g.next_port() - start, 4 + 3 - (saved + written));
+            for (n, &value) in values.iter().enumerate() {
+                assert!(g.pending.contains(&(value, start + n)));
+            }
+            let now = g.row();
+            for _ in 0..written {
+                assert!(result.value().is_none());
+                let arg = g.port();
+                result = g.apply_stage(result, arg, None, now, None);
+            }
+            let mut out = result.expect_value();
+            for _ in saved + written..3 {
+                out = g.arrow_at(out).unwrap().output;
+            }
+            assert_eq!(out, start + 3);
+        }
+    }
+}
+
+#[test]
+fn selected_receiver_consumes_the_first_arrow_with_fresh_type_parameters() {
+    let lib = Prelude::standard().unwrap();
+    let source = "struct box 'a {value:'a} with:
+    our b.getter = b.value
+my a = (box {value:3}).getter
+my b = (box {value:true}).getter";
+    ELIDED.set(0);
+    lib.check_at(source.into(), None, true).unwrap();
+    assert!(ELIDED.get() >= 2);
+    let partial = "struct box 'a {value:'a} with:
+    our b.pair x = (b.value,x)
+my hold = (box {value:5}).pair
+say: (hold 9,(box {value:true}).pair 7)";
+    let mut output = Vec::new();
+    lib.compile_script(partial.into())
+        .unwrap()
+        .run(&mut output, 4096)
+        .unwrap();
+    assert_eq!(output, b"((5, 9), (true, 7))\n");
+}
+
+#[test]
+fn selected_receiver_includes_the_latent_effect_at_the_dot() {
+    let lib = Prelude::standard().unwrap();
+    let source = "act ask:
+    our get: int -> int
+struct cell {v:int} with:
+    our c.read = ask::get c.v
+say: (cell {v:1}).read";
+    let error = lib.check_at(source.into(), None, false).err().unwrap();
+    assert!(matches!(error.cause, Cause::Unhandled(_)));
+    assert_eq!(error.operation.as_deref(), Some("ask::get"));
+    assert_eq!(&source[error.range], "ask");
 }

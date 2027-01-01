@@ -8,6 +8,7 @@ mod receivers;
 mod roles;
 mod supplied;
 mod tagged;
+mod tuple_projection;
 
 enum Values {
     Catch,
@@ -121,9 +122,19 @@ pub(super) fn method_rows(
     rows
 }
 
+// DirectArrow.consume_iff. Selection fixes the first actual argument,
+// even if the result is a function that will escape. Instantiate the
+// domain, result and row separately at each use. Preserve the value
+// boundary for casts, open recursion and non-projectable schemes.
+impl Scheme {
+    fn receiver_target(&self, g: &mut Graph) -> CallTarget {
+        self.instantiate_target(g, None, usize::from(!g.has_casts()))
+    }
+}
+
 impl Graph {
-    fn apply_method(&mut self, method: Id, value: Id, result: Id, now: Id) {
-        let output = self.call(method, value, None, now);
+    fn apply_method(&mut self, method: CallTarget, value: Id, result: Id, now: Id) {
+        let output = self.apply_argument(method, value, None, now, None);
         self.select_method(result, output);
         self.flow(output, result);
     }
@@ -146,7 +157,7 @@ impl Dot {
         g.include(self.action, self.now);
     }
 
-    fn apply_method(&self, g: &mut Graph, method: Id) {
+    fn apply_method(&self, g: &mut Graph, method: CallTarget) {
         g.apply_method(method, self.value, self.result, self.now);
         g.include(self.action, self.now);
     }
@@ -1483,14 +1494,80 @@ pub(super) fn solve_body(
     d: &Driver<'_>,
     locals: &HashMap<*const Definition, Id>,
     g: &mut Graph,
-    mut dots: Vec<Dot>,
+    dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
-    g.plan_constructions(d, None);
+    collected_body(
+        d,
+        locals,
+        g,
+        dots,
+        schedule,
+        &mut recollect::Trial::Preserve,
+    )
+}
+
+pub(super) fn collected_body(
+    d: &Driver<'_>,
+    locals: &HashMap<*const Definition, Id>,
+    g: &mut Graph,
+    dots: Vec<Dot>,
+    schedule: &mut Schedule,
+    trial: &mut recollect::Trial,
+) -> Option<bool> {
+    solve_in(Body::Shared(d), locals, g, dots, schedule, trial)
+}
+
+// Only a run expression owns the driver. An open function component
+// instead adds the selected edge to its enclosing schedule.
+enum Body<'a, 'link> {
+    Shared(&'a Driver<'link>),
+    Entry(&'a mut Driver<'link>),
+}
+
+impl<'link> Body<'_, 'link> {
+    fn driver(&self) -> &Driver<'link> {
+        match self {
+            Body::Shared(d) => d,
+            Body::Entry(d) => d,
+        }
+    }
+}
+
+pub(super) fn resolve_entry(
+    d: &mut Driver<'_>,
+    locals: &HashMap<*const Definition, Id>,
+    g: &mut Graph,
+    dots: Vec<Dot>,
+    schedule: &mut Schedule,
+) -> Option<bool> {
+    let valid = solve_in(
+        Body::Entry(d),
+        locals,
+        g,
+        dots,
+        schedule,
+        &mut recollect::Trial::Preserve,
+    )?;
+    if valid {
+        check_defaults(d, g, schedule)?;
+    }
+    Some(valid)
+}
+
+fn solve_in(
+    mut body: Body<'_, '_>,
+    locals: &HashMap<*const Definition, Id>,
+    g: &mut Graph,
+    mut dots: Vec<Dot>,
+    schedule: &mut Schedule,
+    trial: &mut recollect::Trial,
+) -> Option<bool> {
+    g.plan_constructions(body.driver(), None);
     let mut positions = Vec::new();
     let mut reads = Vec::new();
     let mut chain = companion_chain::Attempt::default();
-    let mut supplied = supplied::Attempt::default();
+    let mut supplied = supplied::Attempt::new(matches!(trial, recollect::Trial::Replaying));
     // Each shortcut commits a graph that has already passed the final solve.
     let mut finished = false;
     // No selection of the previous wave could add a member any more.
@@ -1502,6 +1579,7 @@ pub(super) fn solve_body(
         || !reads.is_empty()
         || !g.pending_reads.is_empty()
     {
+        let d = body.driver();
         reads.append(&mut g.pending_reads);
         positions.append(&mut g.positions);
         // A name with no possible competing method already determines a
@@ -1559,13 +1637,14 @@ pub(super) fn solve_body(
             }
             break;
         }
+        let cut = graph::ReceiverCut::default();
         if reads.is_empty()
             && positions.is_empty()
             && g.pending_infix.is_empty()
-            && let Some(fields) = fields::wave(d, g, &dots, schedule)
+            && let Some(fields) = fields::wave(d, g, &dots, schedule, &cut)
         {
             for (dot, field) in dots.iter().zip(fields) {
-                field.connect(d, g, dot, false)?;
+                field.connect(d, g, dot)?;
             }
             break;
         }
@@ -1573,17 +1652,34 @@ pub(super) fn solve_body(
             // Resolve only a whole wave. An earlier projection in a
             // mixed wave can change what a later one sees.
             let plan = match (dots.is_empty(), reads.is_empty()) {
-                (true, false) => supplied.reads(d, g, &reads),
-                (false, true) => supplied
-                    .finish(d, g, &dots, schedule)
-                    .or_else(|| fields::through_inputs(d, g, &dots, schedule)),
+                (true, false) => supplied.reads(d, g, &reads, &cut),
+                (false, true) => {
+                    let plan = supplied.finish(d, g, &dots, schedule, &cut, trial);
+                    if matches!(trial, recollect::Trial::Failed) {
+                        return None;
+                    }
+                    plan.or_else(|| fields::through_inputs(d, g, &dots, schedule))
+                }
                 _ => None,
             };
             if plan.is_some() {
                 finished = true;
                 break;
             }
+            if reads.is_empty()
+                && let Some(progress) = chain.start(d, g, &dots, schedule, locals)
+            {
+                if matches!(progress, companion_chain::Progress::Solved) {
+                    finished = true;
+                    break;
+                }
+                // The method signature itself can open deferred reads.
+                dots.clear();
+                continue;
+            }
         }
+        // From here on a retry would have to reproduce earlier choices.
+        *trial = recollect::Trial::Preserve;
         #[cfg(test)]
         roles::tests::probe(&dots);
         let mut solved = g.decision_probe();
@@ -1601,7 +1697,7 @@ pub(super) fn solve_body(
             solved.tuple_reads.push(slot.input);
             solved.position_input(slot.result);
         }
-        match solved.solve() {
+        match cut.solve(&mut solved, g) {
             Some(true) => {
                 // Even a matching initializer gives no field or companion
                 // on any (CompanionInputs.any_iff). Do not defer these
@@ -1668,6 +1764,15 @@ pub(super) fn solve_body(
                 return None;
             }
         }
+        if dots.len() > 1
+            && reads.is_empty()
+            && positions.is_empty()
+            && g.pending_infix.is_empty()
+            && tuple_projection::finish(g, &solved, &dots, schedule).is_some()
+        {
+            finished = true;
+            break;
+        }
         let mut facts = solved.receiver_facts();
         let wave = receivers::Wave::new(
             d,
@@ -1716,14 +1821,21 @@ pub(super) fn solve_body(
             }
             projected |= reads.len() < count;
         }
+        let mut infix = Vec::new();
+        let mut methods = Vec::new();
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
                 && let Some(method) = d.methods.get(owner, call.op.method()?)
                 && method.visible_at(&call.node, &d.attached.bands)
             {
                 g.enter_module(&call.node);
-                let method = schedule.reference(g, locals, call.owner, method, None)?;
-                let fun = g.call(method, call.left, None, call.now);
+                if schedule.sleeping(d, method) {
+                    infix.push((method.clone(), call));
+                    projected = true;
+                    continue;
+                }
+                let method = schedule.receiver_target(g, locals, call.owner, method)?;
+                let fun = g.apply_argument(method, call.left, None, call.now, None);
                 let output = g.call(fun, call.right, None, call.now);
                 g.flow(output, call.result);
                 projected = true;
@@ -1931,7 +2043,12 @@ pub(super) fn solve_body(
                 && (d.bundled.defining_scope(owner, &dot.node)
                     || schedule.candidate(method).is_some())
             {
-                let method = schedule.reference(g, locals, dot.owner, method, None)?;
+                if schedule.sleeping(d, method) {
+                    methods.push((method.clone(), dot, false));
+                    projected = true;
+                    continue;
+                }
+                let method = schedule.receiver_target(g, locals, dot.owner, method)?;
                 dot.apply_method(g, method);
                 projected = true;
                 continue;
@@ -1943,7 +2060,7 @@ pub(super) fn solve_body(
             {
                 let scheme = scheme.as_deref()?;
                 companions.push((dot.result, scheme));
-                let method = scheme.instantiate(g);
+                let method = scheme.receiver_target(g);
                 dot.apply_method(g, method);
                 projected = true;
                 continue;
@@ -2030,14 +2147,19 @@ pub(super) fn solve_body(
                     projected = true;
                     continue;
                 }
-                if let Some(f) = d.open_method(name, &dot.node)
-                    && let Some(scheme) = schedule.published(f)
-                {
-                    let method = scheme.instantiate(g);
-                    dot.apply_method(g, method);
-                    g.display_sites.push(dot.node);
-                    projected = true;
-                    continue;
+                if let Some(f) = d.open_method(name, &dot.node) {
+                    if schedule.sleeping(d, f) {
+                        methods.push((f.clone(), dot, true));
+                        projected = true;
+                        continue;
+                    }
+                    if let Some(scheme) = schedule.published(f) {
+                        let method = scheme.receiver_target(g);
+                        dot.apply_method(g, method);
+                        g.display_sites.push(dot.node);
+                        projected = true;
+                        continue;
+                    }
                 }
             }
             let default = d.fold_default(name, &dot.node);
@@ -2111,8 +2233,8 @@ pub(super) fn solve_body(
                         let (module, name) = default.rsplit_once("::")?;
                         d.interfaces.as_ref()?.get(module)?.functions.get(name)?
                     };
-                    let callee = scheme.instantiate(g);
-                    let output = g.call(callee, dot.value, None, dot.now);
+                    let callee = scheme.receiver_target(g);
+                    let output = g.apply_argument(callee, dot.value, None, dot.now, None);
                     g.flow(output, dot.result);
                     g.include(dot.action, dot.now);
                 } else {
@@ -2260,7 +2382,9 @@ pub(super) fn solve_body(
                 break;
             }
         }
-        if !companions.is_empty()
+        if methods.is_empty()
+            && infix.is_empty()
+            && !companions.is_empty()
             && !pending.is_empty()
             && selected.is_empty()
             && !waiting
@@ -2289,8 +2413,49 @@ pub(super) fn solve_body(
             let out = source.handle(h, dot.action, dot.value, dot.now, Site::Named)?;
             g.flow(out, dot.result);
         }
+        // Keep every selection in this wave on the same solved graph.
+        // After selection all requested declarations can be checked as
+        // one group, including cycles through a peer in the same wave.
+        drop(companions);
+        if !infix.is_empty() || !methods.is_empty() {
+            let Body::Entry(entry) = &mut body else {
+                for (method, call) in infix {
+                    schedule.defer(call.owner, Rc::as_ptr(&method));
+                }
+                for (method, dot, _) in methods {
+                    schedule.defer(dot.owner, Rc::as_ptr(&method));
+                }
+                return None;
+            };
+            let group = infix
+                .iter()
+                .map(|(f, _)| f)
+                .chain(methods.iter().map(|(f, _, _)| f))
+                .filter_map(|f| entry.sleeping.remove(&Rc::as_ptr(f)))
+                .collect();
+            if let Err(e) = entry.solve_requested(group) {
+                schedule.invalid = Some(e);
+                return None;
+            }
+            for (method, call) in infix {
+                g.enter_module(&call.node);
+                let method = schedule.receiver_target(g, locals, call.owner, &method)?;
+                let fun = g.apply_argument(method, call.left, None, call.now, None);
+                let output = g.call(fun, call.right, None, call.now);
+                g.flow(output, call.result);
+            }
+            for (method, dot, display) in methods {
+                g.enter_module(&dot.node);
+                let method = schedule.receiver_target(g, locals, dot.owner, &method)?;
+                dot.apply_method(g, method);
+                if display {
+                    g.display_sites.push(dot.node);
+                }
+            }
+        }
         dots = pending;
     }
+    let d = body.driver();
     if (!finished && !finish_graph(g, &positions)?)
         || g.explicit_display
             .iter()

@@ -56,6 +56,10 @@ pub(super) struct Sample {
     comparisons: Vec<bool>,
 }
 
+pub(super) fn recording() -> bool {
+    LOG.with_borrow(Option::is_some) || history::active()
+}
+
 pub(super) fn begin(g: &Graph) -> Option<Sample> {
     let sample = LOG.with_borrow(Option::is_some);
     (sample || history::active()).then(|| {

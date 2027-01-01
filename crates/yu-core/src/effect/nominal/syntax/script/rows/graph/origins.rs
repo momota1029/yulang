@@ -234,7 +234,7 @@ impl Graph {
     pub(super) fn undeclared_effect(&self) -> Option<Operation> {
         if !self.check_row_scopes()
             || !self.pure_rows.iter().all(|&r| self.covered(r, &[]))
-            || !self.ports.iter().all(Port::accepts_lower)
+            || !self.capped_ports().all(|(_, p)| p.accepts_lower())
         {
             return None;
         }
@@ -318,6 +318,10 @@ impl Graph {
 }
 
 impl DemandSite {
+    pub(in super::super) fn matches_bound(&self, cap: Option<Bound>) -> bool {
+        cap == Some(self.bound)
+    }
+
     // Reattach an annotation to this exact file revision on a cache hit.
     // A demand from a different declaration file needs a separate identity.
     #[cfg(not(target_family = "wasm"))]
@@ -366,7 +370,12 @@ impl DemandSite {
         }
     }
 
-    fn new(d: &Driver<'_>, node: &Node, kind: OriginKind, bound: Bound) -> Option<Self> {
+    pub(in super::super) fn new(
+        d: &Driver<'_>,
+        node: &Node,
+        kind: OriginKind,
+        bound: Bound,
+    ) -> Option<Self> {
         let source = d.link?.source_of(node)?;
         Some(Self {
             source,

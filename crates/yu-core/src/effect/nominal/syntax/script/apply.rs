@@ -7,7 +7,9 @@ use super::{
 };
 
 mod dag;
+mod sites;
 pub(super) use dag::Calls;
+pub(super) use sites::{Operands, Site, View};
 
 // A pipe's left side can be either parsed or cached. Keep a borrow
 // through synchronous calls and handlers. Only suspending it needs a copy.
@@ -94,19 +96,29 @@ enum Actual {
 }
 
 impl Driver<'_> {
-    pub(super) fn c_call(&mut self, env: &mut Env, mut callee: Data, tail: &Node) -> Check<Data> {
+    pub(super) fn c_call(&mut self, env: &mut Env, callee: Data, tail: &Node) -> Check<Data> {
+        self.c_call_at(env, callee, Site::fresh(tail))
+    }
+
+    pub(super) fn c_call_at(
+        &mut self,
+        env: &mut Env,
+        mut callee: Data,
+        site: Site<'_>,
+    ) -> Check<Data> {
+        let tail = site.tail;
         if let Data::Handler(spec, bound) = callee {
             return self.invoke_handler(env, spec, bound, &mut std::slice::from_ref(tail), tail);
         }
         if let Some(slot) = self.before_arguments(&callee, true) {
             return self.invoke_targets(slot, env, &callee, tail, effects::Invocation::C);
         }
-        let call = Arguments::read(tail)?;
+        let call = site.arguments()?;
         #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
         if self.lib.render_site.is_some() {
             self.record_panel_call(env, &callee, tail, &call);
         }
-        let mut args = call.items.into_iter();
+        let mut args = call.items.iter().cloned();
         if call.named_end != 0 {
             // Later named fields must still run after preceding strict
             // arguments. Only buffer up to the last such field.
@@ -250,10 +262,6 @@ impl Driver<'_> {
             };
         }
         Ok(callee)
-    }
-
-    pub(super) fn single_call(&mut self, env: &mut Env, f: Data, tail: &Node) -> Check<Data> {
-        self.single_argument(env, f, single(tail)?, tail)
     }
 
     pub(super) fn single_argument(
@@ -724,6 +732,7 @@ impl Driver<'_> {
         value: Data,
         site: &Node,
     ) -> Check<Data> {
+        self.require_method(&f)?;
         let mut part = Partial::new(f);
         let receiver = part
             .def
@@ -1261,6 +1270,7 @@ impl Domain {
 
 // §3.3 and ScriptRows.Defaults.positional. Classify the entire list
 // once, preserving source order for both checking and execution.
+#[derive(Clone)]
 pub(super) struct Arguments {
     pub named_end: usize,
     // The same argument reader serves inference and emission. Keep

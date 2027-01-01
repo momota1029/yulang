@@ -7,6 +7,7 @@ use super::*;
 mod binders;
 #[cfg(test)]
 mod origins;
+mod products;
 mod row_origins;
 mod scalars;
 use scalars::{Reader, Series};
@@ -15,6 +16,12 @@ mod spreads;
 mod structural;
 mod sweep;
 use sweep::collapse;
+
+// Direct reads of these roots cost at most two edges per request.
+fn shallow(g: &Graph, root: Id) -> bool {
+    let inputs = &g.before[root];
+    inputs.len() <= 2 && inputs.iter().all(|&i| g.before[i].is_empty())
+}
 
 // SequenceScheme.field_check_iff. Retain the suppliers of a row
 // crossing a sequence boundary. A shared field may itself be the
@@ -115,7 +122,11 @@ impl Graph {
         self.before.install(edges);
         for i in 0..self.ports.len() {
             let j = self.value_roots[i];
-            self.ports[j].lower = self.ports[j].lower.join(self.ports[i].lower);
+            let lower = self.ports[i].lower;
+            self.ports[j].lower = self.ports[j].lower.join(lower);
+            if i != j && lower != Bound::NEVER {
+                self.bound_support.supply(j);
+            }
         }
         // Removing an operation can break an otherwise strongly
         // connected component. Keep the edges for the per-key probes.
@@ -459,6 +470,7 @@ impl Graph {
             names.into_boxed_slice()
         };
         Some(Scheme {
+            program: Default::default(),
             higher: None,
             constructor_demands: (!demands.is_empty()).then(|| demands.into()),
             // Even a closed choice has a body-relative evidence plan.
@@ -593,6 +605,7 @@ pub(super) struct Boundary {
     appended: PortSet,
     origins: HashMap<Id, Vec<Id>>,
     spread_scans: spreads::Scans,
+    product_reads: products::Reads,
     alternatives: HashMap<Id, Vec<Id>>,
     captures: Option<Box<PortSet>>,
     values: HashMap<Id, Vec<Id>>,
@@ -1159,19 +1172,8 @@ impl Boundary {
                     .push(g.named_values.get(&i).copied().unwrap_or(i));
             }
         } else if !g.product_bounds.is_empty() {
-            let mut products = Vec::new();
-            visit(
-                g.value_root(i),
-                |k| &g.before[k],
-                |k| {
-                    if let Some(ids) = g.product_bounds.get(&k) {
-                        products.extend_from_slice(ids);
-                    }
-                },
-            );
+            let products = self.product_reads.read(g, g.value_root(i));
             if !products.is_empty() {
-                products.sort_unstable();
-                products.dedup();
                 for &id in &products {
                     self.scan_with(series, id, true, left, depth + 1)?;
                 }

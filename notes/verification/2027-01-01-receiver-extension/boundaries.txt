@@ -1,0 +1,3 @@
+identical reports 90
+rejected 36
+same output 54

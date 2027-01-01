@@ -3,6 +3,8 @@
 //! checks preserve argument leaves and allocate distinct private cells.
 use super::*;
 
+use crate::recursive::branch::primitive::Op as Primitive;
+
 mod origin;
 use origin::Origin;
 
@@ -149,7 +151,7 @@ impl Input {
         end: Position,
         numeric: Option<Rc<rows::arithmetic::Selection>>,
     ) -> Option<Rc<Summary>> {
-        if !self.shape.scalars() {
+        if self.wide || !self.shape.scalars() {
             return None;
         }
         let candidate = Candidate::inspect(d, result, f.result.as_ref(), start, end)?;
@@ -159,11 +161,12 @@ impl Input {
             start,
             end,
             position: start,
+            primitives: smallvec::SmallVec::new(),
             remaining: MAX_TRACE,
         };
         let mut frames = 1;
         for child in children {
-            if !child.summary.input.scalars() {
+            if child.summary.wide || !child.summary.input.scalars() {
                 return None;
             }
             code.until(d, child.start)?;
@@ -172,6 +175,8 @@ impl Input {
         }
         code.until(d, end)?;
         let mut syntax = Syntax {
+            position: f.position,
+            primitives: code.primitives.iter(),
             parameters: &self.parameters,
             inputs: matches!(candidate, Candidate::Product { trace: true, .. })
                 .then(|| Origin::inputs(&self.shape)),
@@ -180,11 +185,13 @@ impl Input {
             remaining: MAX_TRACE,
         };
         let origin = syntax.expr(d, &f.body)?;
-        if syntax.children.next().is_some() {
+        if syntax.children.next().is_some() || syntax.primitives.next().is_some() {
             return None;
         }
         let output = candidate.certify(&self.leaves, start, origin)?;
         Some(Rc::new(Summary {
+            inferred: f.inferred.get().is_some(),
+            wide: false,
             _owner: f.clone(),
             input: self.shape,
             numeric,
@@ -199,7 +206,7 @@ impl Shape {
         match self {
             Self::Read(_) | Self::Literal(_) => true,
             Self::Tuple(ts) => ts.iter().all(Self::scalars),
-            Self::List(_) | Self::Empty => false,
+            Self::List(_) | Self::Empty | Self::Shared(_) => false,
         }
     }
 }
@@ -211,6 +218,7 @@ struct Private<'a> {
     start: Position,
     end: Position,
     position: Position,
+    primitives: smallvec::SmallVec<[Primitive; 2]>,
     remaining: usize,
 }
 
@@ -255,6 +263,30 @@ impl Private<'_> {
                     self.expr(cells.next()?)?;
                     self.position.cell += 1;
                 }
+                // Primitive inputs are zero-based slots. Its contiguous
+                // outputs have private typed initializers and no Eval.
+                Step::Primitive(call) if call.result == self.position.cell => {
+                    let op = call.op;
+                    let (args, outputs) = op.signature();
+                    if op.list_result()
+                        || op.source_arity() != args.len()
+                        || args
+                            .iter()
+                            .enumerate()
+                            .any(|(i, _)| op.list_input(i) || !self.read(call.args[i] + 1))
+                    {
+                        return None;
+                    }
+                    for _ in outputs {
+                        if !matches!(d.publish.get(self.position.cell), Some(Event::Private))
+                            || !matches!(cells.next()?, Expr::Literal(_))
+                        {
+                            return None;
+                        }
+                        self.position.cell += 1;
+                    }
+                    self.primitives.push(op);
+                }
                 Step::Unless { test, target }
                     if forward.contains(target) && self.read(*test + 1) =>
                 {
@@ -273,6 +305,8 @@ impl Private<'_> {
 // applications. Every nested call must have its own certificate at the
 // same site. In particular a cached lowering cannot hide its depth.
 struct Syntax<'a> {
+    position: Option<usize>,
+    primitives: std::slice::Iter<'a, Primitive>,
     parameters: &'a [Formal],
     inputs: Option<Origin>,
     locals: Vec<(String, Origin)>,
@@ -286,9 +320,24 @@ impl Syntax<'_> {
         match n.kind() {
             K::OperatorChain => match &*d.chains.get(n)? {
                 expression::Chain::Group(g) => self.group(d, g),
-                expression::Chain::Application { nodes, .. } => self.application(d, nodes),
+                expression::Chain::Application { nodes, primitive } => {
+                    if let Some(op) = primitive.get().and_then(|p| p.at(self.position)) {
+                        // BodyRequirements.compose. The resolver saved
+                        // the entire application. Validate each child
+                        // before matching its parent's actual transfer.
+                        if nodes.len() != op.source_arity() + 2 {
+                            return None;
+                        }
+                        for i in 2..nodes.len() {
+                            self.expr(d, &nodes.at(i).single().ok()?)?;
+                        }
+                        return (*self.primitives.next()? == op).then_some(Origin::Unknown);
+                    }
+                    self.application(d, View::Saved(nodes))
+                }
             },
             K::IntegerLiteral | K::FloatLiteral => Some(Origin::Unknown),
+            K::StringLiteral if d.fixed_string(n) => Some(Origin::Unknown),
             K::IdentifierExpression => {
                 let name = plain_identifier(n)?;
                 if let Some((_, value)) = self.locals.iter().rev().find(|(s, _)| s == name) {
@@ -362,7 +411,7 @@ impl Syntax<'_> {
     fn group(&mut self, d: &Driver<'_>, group: &SavedGroup) -> Option<Origin> {
         self.remaining = self.remaining.checked_sub(1)?;
         match group {
-            Tree::Operand(nodes) => self.application(d, nodes),
+            Tree::Operand(nodes) => self.application(d, View::Plain(nodes)),
             Tree::Binary(op, left, right) if op.method().is_some() => {
                 self.group(d, left)?;
                 self.group(d, right)?;
@@ -372,7 +421,8 @@ impl Syntax<'_> {
         }
     }
 
-    fn application(&mut self, d: &Driver<'_>, nodes: &[Node]) -> Option<Origin> {
+    fn application(&mut self, d: &Driver<'_>, view: View<'_>) -> Option<Origin> {
+        let nodes = view.nodes();
         let (head, tail) = nodes.split_first()?;
         // Numeric selectors from a tuple have no method dispatch. The
         // producer was checked at this shape, including every argument.
@@ -385,7 +435,7 @@ impl Syntax<'_> {
             args = rest;
         }
         let mut value = if let Some(last) = args.last() {
-            self.call(d, head, args, last)?
+            self.call(d, view, args, last)?
         } else {
             self.expr(d, head)?
         };
@@ -395,27 +445,33 @@ impl Syntax<'_> {
         Some(value)
     }
 
-    fn call(&mut self, d: &Driver<'_>, head: &Node, args: &[Node], last: &Node) -> Option<Origin> {
-        plain_identifier(head)?;
+    fn call(
+        &mut self,
+        d: &Driver<'_>,
+        view: View<'_>,
+        args: &[Node],
+        last: &Node,
+    ) -> Option<Origin> {
+        plain_identifier(view.nodes().first()?)?;
         let mut arity = 0;
         let mut origins = Vec::new();
-        for node in args {
+        for (i, node) in args.iter().enumerate() {
             match node.kind() {
                 K::MlArgument => {
-                    let value = self.expr(d, &single(node).ok()?)?;
+                    let value = self.expr(d, &view.at(i + 1).single().ok()?)?;
                     if self.inputs.is_some() {
                         origins.push(value);
                     }
                     arity += 1;
                 }
                 K::CallTail => {
-                    let supplied = Arguments::read(node).ok()?;
+                    let supplied = view.at(i + 1).arguments().ok()?;
                     if supplied.named_end != 0 || supplied.items.is_empty() {
                         return None;
                     }
                     arity += supplied.items.len();
-                    for (_, arg) in supplied.items {
-                        let value = self.expr(d, &arg)?;
+                    for (_, arg) in &supplied.items {
+                        let value = self.expr(d, arg)?;
                         if self.inputs.is_some() {
                             origins.push(value);
                         }

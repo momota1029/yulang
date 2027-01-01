@@ -30,6 +30,29 @@ impl Required {
         }
     }
 
+    // Index a wide layout once at its first transfer. Shared recipients
+    // may face independently allocated overlapping demands. Keeping a
+    // tree there would add a logarithmic lookup per colliding key.
+    pub(super) fn index_for_relay(&mut self) -> bool {
+        if let Self::Layout(fields) = self
+            && fields.len() > 1
+        {
+            *self = Self::Keys(Rc::new(fields.keys().cloned().collect()));
+            return true;
+        }
+        false
+    }
+
+    // Equality of handles is sufficient. Different handles need not
+    // disagree on any key; the residual walk handles that case too.
+    pub(super) fn shared_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Layout(a), Self::Layout(b)) => a.shares_table(b),
+            (Self::Keys(a), Self::Keys(b)) => Rc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
     // A single field is transferred as one unit. The recipient may
     // share this snapshot until another field becomes mandatory.
     pub(super) fn singleton(&self) -> bool {

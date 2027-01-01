@@ -8,6 +8,11 @@ pub(super) enum Missing {
     #[default]
     None,
     Blocked(usize),
+    // A selection outside the current group. Only a committed request
+    // remains valid across repartitioning, never across group growth.
+    Outside {
+        queued: bool,
+    },
     Retry,
 }
 
@@ -31,6 +36,20 @@ impl Driver<'_> {
 }
 
 impl Schedule {
+    // A sleeping declaration is queued for the end of the wave. Once
+    // admitted, that same lookup can suspend the wave immediately. Even
+    // if another lookup blocks first, a new group must repeat the read.
+    pub(super) fn sleeping(&mut self, d: &Driver<'_>, f: &Rc<Definition>) -> bool {
+        if self.discover.is_some() && d.sleeping.contains_key(&Rc::as_ptr(f)) {
+            self.blocker = match self.blocker {
+                Missing::None | Missing::Outside { .. } => Missing::Outside { queued: false },
+                _ => Missing::Retry,
+            };
+            return true;
+        }
+        false
+    }
+
     // An optional lookup can change the path to a later blocking read.
     // Do not infer a dependency edge from a method that wasn't selected.
     pub(super) fn published<'a>(&mut self, f: &'a Definition) -> Option<&'a Arc<Scheme>> {
@@ -50,9 +69,9 @@ impl Schedule {
     }
 }
 
-// Only the linked header pass and its initializer cuts share this
-// table. Immutable slots keep all recorded definitions alive. A group
-// index is not stable between cuts, so retain the actual declaration.
+// A table belongs either to linked headers and their initializer cuts
+// or to a single solve_requested. Keep the declaration, not its index.
+// Immutable slots or the growing group keep the readers alive.
 #[derive(Default)]
 pub(in super::super) struct LinkedWaits {
     definitions: rustc_hash::FxHashMap<*const Definition, Held<Rc<Definition>>>,
@@ -159,6 +178,11 @@ impl<'a> Suspensions<'a> {
                 group[*target].inferred.get().is_none()
             }
             Some((Missing::None, was)) if *was == recursive => true,
+            Some((Missing::Outside { queued: true }, was)) if *was == recursive => {
+                #[cfg(test)]
+                tests::QUEUED.update(|n| n + 1);
+                true
+            }
             _ => {
                 let Some(held) = self
                     .linked
@@ -177,6 +201,10 @@ impl<'a> Suspensions<'a> {
                     // Replay a required read in this group's numbering.
                     // It may close a cycle and wake both components.
                     if held.requested {
+                        #[cfg(test)]
+                        if schedule.discover.is_some() {
+                            tests::REPLAYED.update(|n| n + 1);
+                        }
                         schedule.defer(*i, Rc::as_ptr(target));
                     }
                 }
@@ -195,26 +223,53 @@ impl<'a> Suspensions<'a> {
         component: &[usize],
         group: &[Rc<Definition>],
         schedule: &Schedule,
-        missed_slot: bool,
+        d: &Driver<'_>,
     ) {
         let [i] = component else { return };
         let f = &group[*i];
         let recursive = f.recursive.get();
+        // Requests stay queued until solve_with returns. Their first
+        // occurrences already fix the order of admission.
+        let blocker = match schedule.blocker {
+            Missing::Outside { queued }
+                if !queued
+                    || d.missed_slot.get()
+                    || schedule.invalid.is_some()
+                    || schedule.missing.is_some()
+                    || !stable_reader(d, f) =>
+            {
+                Missing::Retry
+            }
+            other => other,
+        };
         if self.targets.is_empty() {
-            if matches!(schedule.blocker, Missing::Retry) {
+            if matches!(blocker, Missing::Retry) {
                 return;
             }
             self.targets.resize(group.len(), (Missing::Retry, false));
         }
-        self.targets[*i] = (schedule.blocker, recursive);
-        if !missed_slot
-            && f.module_binding
+        self.targets[*i] = (blocker, recursive);
+        if !d.missed_slot.get()
             && let Some(set) = &mut self.linked
         {
+            if schedule.discover.is_some() {
+                // Every unresolved observation must name this one
+                // in-group declaration, including optional lookups.
+                if !schedule.requested
+                    || !matches!(schedule.blocker, Missing::Blocked(_))
+                    || schedule.invalid.is_some()
+                    || schedule.missing.is_some()
+                    || !stable_reader(d, f)
+                {
+                    return;
+                }
+            } else if !f.module_binding {
+                return;
+            }
             let missing = match schedule.blocker {
                 Missing::None => None,
                 Missing::Blocked(target) => Some(group[target].clone()),
-                Missing::Retry => return,
+                Missing::Outside { .. } | Missing::Retry => return,
             };
             set.definitions.insert(
                 Rc::as_ptr(f),
@@ -228,6 +283,36 @@ impl<'a> Suspensions<'a> {
     }
 }
 
+// MethodDemand.selection_fixed. In a flat method expression with no
+// free references or extra obligations, selection and infix dispatch
+// go through this schedule. Do not carry nested solves across rounds.
+fn stable_reader(d: &Driver<'_>, f: &Definition) -> bool {
+    d.selections.is_none()
+        && d.lib.standard_entry
+        && !d.stored.active()
+        && d.casts.is_empty()
+        && !f.recursive.get()
+        && f.receiver
+            .as_ref()
+            .is_some_and(|r| !r.owner.is_empty() && r.inherited.is_empty())
+        && f.params.iter().all(|p| p.plain_binder().is_some())
+        && f.result.is_none()
+        && f.local_loop.is_none()
+        && f.clauses.is_empty()
+        && f.references.is_empty()
+        && f.body.kind() == K::OperatorChain
+        && f.body.children().all(|part| {
+            matches!(
+                part.kind(),
+                K::IdentifierExpression
+                    | K::IntegerLiteral
+                    | K::FloatLiteral
+                    | K::FieldTail
+                    | K::InfixOperatorUse
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +320,67 @@ mod tests {
 
     thread_local! {
         pub(super) static SKIPPED: Cell<usize> = const { Cell::new(0) };
+        pub(super) static QUEUED: Cell<usize> = const { Cell::new(0) };
+        pub(super) static REPLAYED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn an_expanding_method_chain_replays_waits_until_publication() {
+        let lib = Prelude::standard().unwrap();
+        let mut source = String::from("struct box {v:int} with:\n");
+        for i in 0..12 {
+            source.push_str(&format!("    our x.m{i} = x.m{}\n", i + 1));
+        }
+        source.push_str("    our x.m12 = x.v\nsay: (box {v:41}).m0");
+        REPLAYED.take();
+        QUEUED.take();
+        let mut out = Vec::new();
+        lib.run_at(source.into(), None, &mut out, 4096, Host::Native, &[])
+            .unwrap();
+        assert_eq!(out, b"41\n");
+        assert!(REPLAYED.take() > 12);
+        assert!(QUEUED.take() > 0);
+    }
+
+    #[test]
+    fn a_field_and_two_reads_in_the_same_wave_can_share_a_wait() {
+        let lib = Prelude::standard().unwrap();
+        let mut source = String::from("struct box {v:int} with:\n");
+        for i in 0..8 {
+            let k = i + 1;
+            source.push_str(&format!("    our x.m{i} = x.v+x.m{k}+x.m{k}\n"));
+        }
+        source.push_str("    our x.m8 = x.v\nsay: (box {v:1}).m0");
+        REPLAYED.take();
+        let mut out = Vec::new();
+        lib.run_at(source.into(), None, &mut out, 65536, Host::Native, &[])
+            .unwrap();
+        assert_eq!(out, b"511\n");
+        assert!(REPLAYED.take() > 8);
+    }
+
+    #[test]
+    fn a_waiting_chain_reports_the_original_failed_body_before_execution() {
+        use crate::effect::nominal::syntax::script::ScriptError;
+        let lib = Prelude::standard().unwrap();
+        let source = "struct box {v:int} with:
+    our x.first = x.second
+    our x.second = x.third
+    our x.third = x.last
+    our x.last = 1 2
+say 41
+say: (box {v:0}).first";
+        let expected = lib.check_at(source.into(), None, false).err().unwrap();
+        REPLAYED.take();
+        let mut out = Vec::new();
+        let result = lib.run_at(source.into(), None, &mut out, 4096, Host::Native, &[]);
+        let Err(ScriptError::Compile(actual)) = result else {
+            panic!("{result:?}");
+        };
+        assert!(out.is_empty());
+        assert_eq!(actual.range, expected.range);
+        assert_eq!(actual.cause, expected.cause);
+        assert!(REPLAYED.take() > 0);
     }
 
     #[test]
@@ -300,7 +446,7 @@ say (v.left 2,v.right 2)"#;
             if requested {
                 first.defer(0, Rc::as_ptr(&group[1]));
             }
-            Suspensions::new(Some(&mut waits)).record(&[0], &group, &first, false);
+            Suspensions::new(Some(&mut waits)).record(&[0], &group, &first, &d);
             group.swap(0, 1);
             let mut next = schedule(&group);
             let suspended = Suspensions::new(Some(&mut waits));
@@ -359,6 +505,12 @@ say (v.left 2,v.right 2)"#;
 
     #[test]
     fn more_than_one_missing_interface_invalidates_the_shortcut() {
+        // Even a queued discovery cannot mask an in-group dependency.
+        for queued in [false, true] {
+            let mut mixed = Missing::Outside { queued };
+            mixed.wait(3);
+            assert!(matches!(mixed, Missing::Retry));
+        }
         let mut probe = Missing::None;
         probe.wait(3);
         probe.wait(3);

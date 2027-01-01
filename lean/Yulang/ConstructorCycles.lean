@@ -126,4 +126,38 @@ theorem exact_iff (u : Unique s) (c : Covered s e) :
     obtain ⟨i,a⟩ := start c h
     exact ⟨i,project c h a a⟩
 
+/-- A prefix of the constructor table is already a strict ranking.
+    There is no ordering requirement on the remaining children. -/
+def Ranked (e : Edges) (k : Nat) := ∀ ⦃x y⦄, e x y → x < k → y < x
+
+def residual (e : Edges) (k : Nat) : Edges :=
+  fun x y => k ≤ x ∧ k ≤ y ∧ e x y
+
+variable {k x y : Nat}
+
+theorem Ranked.descend (r : Ranked e k) (w : Walk e x y) (hx : x < k) : y < x := by
+  induction w with
+  | single a => exact r a hx
+  | step a _ ih =>
+    have h := r a hx
+    exact Nat.lt_trans (ih (Nat.lt_trans h hx)) h
+
+theorem Ranked.remains (r : Ranked e k) (w : Walk e x y) (hy : k ≤ y) :
+    k ≤ x ∧ Walk (residual e k) x y := by
+  induction w with
+  | single a =>
+    have hx := Nat.le_of_not_lt (fun h => Nat.not_lt_of_ge hy (Nat.lt_trans (r a h) h))
+    exact ⟨hx, .single ⟨hx, hy, a⟩⟩
+  | step a _ ih =>
+    obtain ⟨hz, rest⟩ := ih hy
+    have hx := Nat.le_of_not_lt (fun h => Nat.not_lt_of_ge hz (Nat.lt_trans (r a h) h))
+    exact ⟨hx, .step ⟨hx, hz, a⟩ rest⟩
+
+theorem Ranked.exact (r : Ranked e k) : Loop (residual e k) ↔ Loop e := by
+  constructor
+  · exact later id fun _ _ a => a.2.2
+  · rintro ⟨i, w⟩
+    have hi : k ≤ i := Nat.le_of_not_lt (fun h => Nat.lt_irrefl i (r.descend w h))
+    exact ⟨i, (r.remains w hi).2⟩
+
 end Yulang.UnifiedInference.ConstructorCycles

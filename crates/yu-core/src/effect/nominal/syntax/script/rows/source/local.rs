@@ -212,7 +212,7 @@ impl Source<'_, '_> {
             &mut g,
             &mut scope,
             self.params,
-            &self.d.lambda_references.get(self.d.link, node),
+            &self.d.body_reads.get(self.d.link, node),
         )?;
         self.capture_shapes(&scope, &mut g, &Owners::new())?;
         let mut dots = Vec::new();
@@ -311,10 +311,16 @@ impl Source<'_, '_> {
                 self.capture_references(&mut g, &mut scope, env, &f.references)?;
             }
             self.capture_shapes(&scope, &mut g, &owners)?;
-            let Component::Exported(schemes) =
-                solve_component(self.d, &members, self.schedule, &mut g, Some(&scope))?
-                    .map_err(|err| self.schedule.invalid = Some(err))
-                    .ok()?
+            let Component::Exported(schemes) = solve_component(
+                self.d,
+                &members,
+                self.schedule,
+                &mut g,
+                Some(&scope),
+                &mut recollect::Trial::Preserve,
+            )?
+            .map_err(|err| self.schedule.invalid = Some(err))
+            .ok()?
             else {
                 return None;
             };
@@ -588,8 +594,15 @@ impl Source<'_, '_> {
         let mut scope = Scope::new(self.owner);
         self.capture_references(&mut g, &mut scope, self.params, &f.references)?;
         self.capture_shapes(&scope, &mut g, &Owners::new())?;
-        let Component::Exported(mut schemes) =
-            solve_component(self.d, &[f], self.schedule, &mut g, Some(&scope))?.ok()?
+        let Component::Exported(mut schemes) = solve_component(
+            self.d,
+            &[f],
+            self.schedule,
+            &mut g,
+            Some(&scope),
+            &mut recollect::Trial::Preserve,
+        )?
+        .ok()?
         else {
             return None;
         };

@@ -57,7 +57,9 @@ impl Graph {
                 }
             }
             for a in self.all_arrows() {
-                hidden.remove(&a.output);
+                if let Some(output) = a.output.value() {
+                    hidden.remove(&output);
+                }
             }
             for slot in &self.positions {
                 hidden.remove(&slot.result);
@@ -272,6 +274,14 @@ impl Graph {
         Some(ok)
     }
 
+    pub(in super::super) fn read_only_positions(&self) -> bool {
+        !self.has_top
+            && self.field_writes.is_empty()
+            && self.spreads.is_empty()
+            && !self.has_casts()
+            && self.pending_calls.is_empty()
+    }
+
     // Alias only the requested slot. The other product variables are
     // fresh, so a sibling contributes neither a type nor a latent row.
     // The probe provides a width only. Its port IDs are private to it.
@@ -361,6 +371,21 @@ mod tests {
         let id = g.port();
         g.product(id, fields, supplied);
         id
+    }
+
+    #[test]
+    fn projected_demands_without_other_product_edges_still_require_all_columns() {
+        let mut g = Graph::default();
+        let source = tuple(&mut g, 8, true);
+        let first = g.next_port();
+        let budget = g.structural_budget();
+        g.tuple_reads.extend([source, source, source]);
+        g.reserve_projection_gap(24);
+        assert_eq!(g.logical_id(first - 1), first - 1);
+        assert_eq!(g.logical_id(first), first + 24);
+        assert_eq!(g.structural_budget(), budget + 4 * 24);
+        assert_eq!(g.solve(), Some(true));
+        assert_eq!(g.required[&source].iter().count(), 8);
     }
 
     #[test]

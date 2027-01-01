@@ -22,7 +22,7 @@ impl UpperDelta {
 
     pub(super) fn finish(mut self, g: &mut Graph) {
         if self.0.is_none() {
-            g.propagate_upper_bounds();
+            g.path_bounds::<false>();
         } else {
             self.close(g);
         }
@@ -40,19 +40,31 @@ impl UpperDelta {
     }
 
     pub(super) fn close(&mut self, g: &mut Graph) {
-        let Some(work) = self.seeds() else {
-            *self = g.start_upper::<true>();
-            return;
-        };
+        if self.0.is_none() {
+            *self = g.path_bounds::<true>();
+        } else {
+            self.resume(g, |_| {});
+        }
+    }
+
+    // Observe only actual changes on edges. Callers that watch the
+    // result also observe their own direct demands between passes.
+    pub(super) fn resume(&mut self, g: &mut Graph, changed: impl FnMut(Id)) {
+        let work = self.seeds().expect("resuming a canonical upper pass");
         #[cfg(test)]
         let before = g.ports.iter().map(|p| p.upper).collect();
         self.0 = Some(g.send_upper(
             work,
+            changed,
             #[cfg(test)]
             None,
         ));
         #[cfg(test)]
-        upper_probe::compare_resumed(g, before);
+        {
+            // A cold replay could itself register a missing cap.
+            g.assert_support();
+            upper_probe::compare_resumed(g, before);
+        }
     }
 }
 

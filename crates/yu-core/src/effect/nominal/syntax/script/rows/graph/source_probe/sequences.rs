@@ -11,6 +11,10 @@ thread_local! {
     static ACTIVE: RefCell<Option<(String, Vec<Ends>)>> = const { RefCell::new(None) };
 }
 
+pub(super) fn recording() -> bool {
+    ACTIVE.with_borrow(Option::is_some)
+}
+
 pub(super) fn record(f: &Definition, scheme: &Scheme) {
     ACTIVE.with_borrow_mut(|slot| {
         let Some((source, reports)) = slot else {

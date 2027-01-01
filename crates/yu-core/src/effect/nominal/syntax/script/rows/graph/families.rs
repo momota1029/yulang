@@ -2,6 +2,7 @@
 //! sender's payload and the continuation's demand as separate positions.
 //! Fresh.Interval.UnionFlow.FamilyRows.links and .reopen.
 use super::*;
+mod channels;
 pub(super) mod count;
 mod suffix;
 
@@ -62,10 +63,7 @@ impl Graph {
     pub(super) fn family_shapes(&self) -> bool {
         self.families
             .as_ref()
-            .is_some_and(|f| !f.arms.is_empty() && !f.requests.is_empty())
-            && (!self.list_heads.is_empty()
-                || !self.products.is_empty()
-                || !self.variants.is_empty())
+            .is_some_and(|f| self.has_structured_bounds() && f.may_link_values())
     }
 
     // A listener on the input of a generalized function must be

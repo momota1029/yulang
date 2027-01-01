@@ -653,7 +653,7 @@ impl FieldInputs {
 }
 
 impl Graph {
-    fn stable_field_inputs(&self) -> bool {
+    pub(super) fn stable_field_inputs(&self) -> bool {
         self.pending_calls.is_empty()
             && self.indexed_writes.is_empty()
             && self.casts.is_none()

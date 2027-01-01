@@ -1,0 +1,8 @@
+{"sample": 0, "case": "callwrite_512", "build": "baseline", "cpu": 10, "cpu_ns": 140971131, "wall_ns": 141126671, "count": 4}
+{"sample": 0, "case": "callwrite_512", "build": "candidate", "cpu": 10, "cpu_ns": 148284729, "wall_ns": 148335587, "count": 4}
+{"sample": 1, "case": "callwrite_512", "build": "baseline", "cpu": 10, "cpu_ns": 128828506, "wall_ns": 128942233, "count": 4}
+{"sample": 1, "case": "callwrite_512", "build": "candidate", "cpu": 10, "cpu_ns": 127333774, "wall_ns": 127403203, "count": 4}
+{"sample": 2, "case": "callwrite_512", "build": "baseline", "cpu": 10, "cpu_ns": 128702533, "wall_ns": 128749983, "count": 4}
+{"sample": 2, "case": "callwrite_512", "build": "candidate", "cpu": 10, "cpu_ns": 128267478, "wall_ns": 128342607, "count": 4}
+{"sample": 3, "case": "callwrite_512", "build": "baseline", "cpu": 10, "cpu_ns": 137580845, "wall_ns": 137703098, "count": 4}
+{"sample": 3, "case": "callwrite_512", "build": "candidate", "cpu": 10, "cpu_ns": 135646354, "wall_ns": 135746198, "count": 4}

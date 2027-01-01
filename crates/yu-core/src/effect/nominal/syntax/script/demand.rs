@@ -1,6 +1,5 @@
-//! §2.1. Keep a whole connected set of declarations together. The
-//! partition is only an optimization. Both halves use the ordinary
-//! compiler, on the original nodes and at their original source offsets.
+//! §2.1. Check the dependencies of executable roots before running.
+//! Both views use the ordinary compiler at the original source offsets.
 use super::*;
 use crate::effect::nominal::syntax::{binders, modules};
 use std::{collections::HashSet, path::Path};
@@ -64,7 +63,7 @@ pub(super) fn whole(surface: &super::super::surface::Surface) -> bool {
 }
 
 impl Prelude {
-    /// Execute once, then validate independent private declarations.
+    /// Execute once, then validate the remaining declarations.
     /// A compile error may therefore follow externally visible effects.
     /// Use compile_at first when the entire script must pass before I/O.
     pub fn run_at(
@@ -207,7 +206,7 @@ impl<'a> RunInput<'a> {
         self
     }
 
-    /// Report the advice of the checker before the program starts.
+    /// Report advice as each phase completes, before execution for the first view.
     #[must_use]
     pub fn warn(mut self, report: &'a mut dyn FnMut(&Warning)) -> Self {
         self.warn = Some(report);
@@ -284,7 +283,7 @@ impl<'a> RunInput<'a> {
             lib
         };
         // The partitioner has no edges for a file's infix bindings.
-        let split = if locking || surface.sites.infixes.active() {
+        let split = if locking || link.is_some() || surface.sites.infixes.active() {
             None
         } else {
             Partition::read(&surface.root)
@@ -292,6 +291,7 @@ impl<'a> RunInput<'a> {
         #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
         let capture = (print_cache && split.is_none() && literals.is_some())
             .then(cache::print::Capture::default);
+        let methods = rows::RunHeaders::new(split.as_ref().map_or(&[], |p| p.shared.as_slice()));
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let reuse = items.map(Reuse::Items);
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
@@ -320,7 +320,22 @@ impl<'a> RunInput<'a> {
             }
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
             let reuse = reuse.or_else(|| capture.as_ref().map(|c| Reuse::Print(c, None)));
-            let entry = Entry::new(file, Some(text));
+            let mut entry = Entry::new(file, Some(text));
+            // The CLI also asks about rendering for regular files. Use
+            // the actual document and link, not the caller's capability.
+            if (!matches!(inspection, Some(Inspection::Check(_)))
+                || methods.remaining.get()
+                || methods.sharing())
+                && !locking
+                && !surface.sites.infixes.active()
+                && link.is_none()
+                && !surface
+                    .root
+                    .last_child()
+                    .is_some_and(|n| n.kind() == K::Manuscript)
+            {
+                entry.run = Some(&methods);
+            }
             let compiled = lib.compile_body(
                 surface.clone(),
                 &link,
@@ -334,15 +349,16 @@ impl<'a> RunInput<'a> {
                 .map(|script| (script, entry.warnings.take()))
                 .map_err(|e| entry.publish(e))
         };
-        let result = {
-            let mut program = None;
+        let mut program = None;
+        let mut warn = warn;
+        let (result, reported) = {
             // Skip source capture for services with no register implementation.
             // The operation catalogue decides eligibility for remaining requests.
             let eligible = prefer_registers && literals.is_none() && registers(&surface);
             let inspection = eligible.then_some(Inspection::Cps(cps::Target::Prefer(&mut program)));
             let (script, warnings) = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
                 .map_err(ScriptError::Compile)?;
-            if let Some(warn) = warn {
+            if let Some(warn) = warn.as_deref_mut() {
                 warnings.iter().for_each(warn);
             }
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
@@ -361,7 +377,8 @@ impl<'a> RunInput<'a> {
             #[cfg(not(target_family = "wasm"))]
             if split.is_none()
                 && warnings.is_empty()
-                && let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), &program)
+                && let (Some(request), Some(link), Some(image)) =
+                    (request.as_ref(), link.as_ref(), &program)
             {
                 let _ = request.publish(link, image);
             }
@@ -370,10 +387,49 @@ impl<'a> RunInput<'a> {
                 (None, Some(s)) => RunTarget::Script(s, literals),
                 _ => unreachable!("exactly one image is prepared"),
             };
-            execute(target)
+            (execute(target), warnings)
         };
         // No fallback past the execution boundary, including on abort.
-        let check = split.and_then(|p| compile(Some(&p.later), None).err());
+        // Check the remaining declarations without generating a second
+        // executable. Only a successful check can authorize a future hit.
+        methods.checking.set(true);
+        let check = (split.is_some() || methods.remaining.get())
+            .then(|| match split {
+                Some(p) => p.later,
+                None => methods.declarations.take(),
+            })
+            .and_then(|later| {
+                let warnings = match compile(later.as_deref(), Some(Inspection::Check(None))) {
+                    Ok((_, warnings)) => warnings,
+                    Err(e) => return Some(e),
+                };
+                if let Some(warn) = warn {
+                    // Some advice inspects the whole syntax tree, and a
+                    // provider may be checked in both views.
+                    let mut previous = reported.iter().peekable();
+                    for warning in &warnings {
+                        while previous
+                            .next_if(|w| w.range.start < warning.range.start)
+                            .is_some()
+                        {}
+                        if !previous
+                            .clone()
+                            .take_while(|w| w.range.start == warning.range.start)
+                            .any(|w| w == warning)
+                        {
+                            warn(warning);
+                        }
+                    }
+                }
+                #[cfg(not(target_family = "wasm"))]
+                if reported.is_empty()
+                    && warnings.is_empty()
+                    && let (Some(request), Some(image)) = (request, &program)
+                {
+                    let _ = request.publish_flat(image);
+                }
+                None
+            });
         match (result, check) {
             (Ok(values), None) => Ok(values),
             (Ok(_), Some(e)) => Err(ScriptError::AfterRun(e)),
@@ -383,128 +439,173 @@ impl<'a> RunInput<'a> {
     }
 }
 
+// SharedProviders.overlap_exact. Both environments contain every
+// provider reached across the cut. The executable keeps the first view.
 struct Partition {
     now: Vec<Node>,
-    later: Vec<Node>,
+    shared: Vec<Node>,
+    later: Option<Vec<Node>>,
 }
 
 impl Partition {
     fn read(root: &Node) -> Option<Self> {
         let mut names = HashMap::new();
+        let mut values = HashSet::new();
         let mut items = Vec::new();
         let mut strict = Vec::new();
+        let mut structures = false;
         for item in root.children() {
             let i = items.len();
             match item.kind() {
-                K::BindingStatement if modules::function(&item) && !exports::public(&item) => {
+                K::BindingStatement => {
                     let header = item.first_child()?;
-                    if tokens(&header).next()?.kind() != K::MyKw {
+                    if !matches!(
+                        tokens(&header).next()?.kind(),
+                        K::MyKw | K::OurKw | K::PubKw
+                    ) {
                         return None;
                     }
-                    let binder = header.first_child()?.first_child()?;
-                    let name = plain_identifier(&binder)?;
-                    if binder.kind() != K::IdentifierPattern
-                        || names.insert(name.to_owned(), i).is_some()
-                    {
+                    let pattern = header.first_child()?;
+                    if pattern.children().any(|n| n.kind() == K::PatternFieldTail) {
                         return None;
+                    }
+                    if modules::function(&item) {
+                        let binder = pattern.first_child()?;
+                        let name = plain_identifier(&binder)?;
+                        if binder.kind() != K::IdentifierPattern
+                            || names.insert(name.to_owned(), i).is_some()
+                        {
+                            return None;
+                        }
+                    } else {
+                        values.extend(binders::names(&pattern).ok()?);
+                        strict.push(i);
                     }
                 }
-                K::BindingStatement
-                | K::OperatorChain
-                | K::ForStatement
-                | K::PostfixIfExpression => strict.push(i),
-                // Keep linked modules, roles, operator declarations and
-                // manuscript rendering in their original shared scope.
+                // Keep all type headers and any ordinary function named
+                // by their methods. The receiver solver will only open
+                // the methods selected by these roots.
+                K::StructDeclaration => {
+                    structures = true;
+                    strict.push(i);
+                }
+                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => strict.push(i),
                 _ => return None,
             }
             items.push(item);
         }
-        if names.is_empty() || strict.is_empty() {
+        if names.is_empty() || strict.is_empty() || values.iter().any(|v| names.contains_key(v)) {
             return None;
         }
         let mut graph = Demand::new(items.len());
-        let mut params = HashSet::new();
-        // Look at the roots first. Most scripts use all of their helpers,
-        // so stop as soon as there is nothing left to defer.
-        for &i in &strict {
-            graph.require(i);
-        }
+        let mut needed = vec![false; items.len()];
+        let mut remaining = names.len();
         for i in strict {
-            graph.scan(i, &items[i], &names, &params)?;
-            if graph.work.len() == items.len() {
-                return None;
-            }
-        }
-        for &i in names.values() {
-            let item = &items[i];
-            params.clear();
-            if !graph.required[i] {
-                for part in item.first_child()?.first_child()?.children().skip(1) {
-                    if matches!(
-                        part.kind(),
-                        K::PatternCallTail | K::PatternMlApplicationTail
-                    ) {
-                        for arg in part.children() {
-                            binders::extend(&arg, &mut params).ok()?;
-                        }
+            needed[i] = true;
+            graph.scan(i, &items[i], &names, &values, false)?;
+            // Strict statements only occur in the first view. Their
+            // direct reads are roots, not candidates for recursion.
+            for j in graph.edges[i].drain(..) {
+                if !std::mem::replace(&mut needed[j], true) {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return None;
                     }
                 }
             }
-            graph.scan(i, item, &names, &params)?;
         }
-        graph.close();
-        if graph.required.iter().all(|x| *x) {
+        for &i in names.values() {
+            graph.scan(i, &items[i], &names, &values, true)?;
+        }
+        let edges = graph.dependencies(&mut needed);
+        close(&edges, &mut needed);
+        if needed.iter().all(|&b| b) {
             return None;
         }
+        // Walk only edges leaving the as yet unchecked functions,
+        // then close their boundary inside the already reached graph.
+        // No need to construct or walk a second graph after execution.
+        let mut overlap = vec![false; items.len()];
+        if structures {
+            // The late view needs the original type headers and captures.
+            for i in names.into_values() {
+                overlap[i] = needed[i];
+            }
+        } else {
+            for (i, targets) in edges.iter().enumerate() {
+                if !needed[i] {
+                    for &j in targets {
+                        overlap[j] = needed[j];
+                    }
+                }
+            }
+            close(&edges, &mut overlap);
+        }
         let mut now = Vec::new();
-        let mut later = Vec::new();
-        for (item, needed) in items.into_iter().zip(graph.required) {
-            if needed {
-                now.push(item);
-            } else {
-                later.push(item);
+        let mut shared = Vec::new();
+        let mut later = (!structures).then(Vec::new);
+        for (i, item) in items.into_iter().enumerate() {
+            if overlap[i] {
+                shared.push(item.clone());
+            }
+            if needed[i] {
+                now.push(item.clone());
+            }
+            if (!needed[i] || overlap[i])
+                && let Some(rest) = &mut later
+            {
+                rest.push(item);
             }
         }
-        Some(Self { now, later })
+        Some(Self { now, shared, later })
+    }
+}
+
+fn close(edges: &[Vec<usize>], marked: &mut [bool]) {
+    let mut work: Vec<_> = marked
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &b)| b.then_some(i))
+        .collect();
+    while let Some(i) = work.pop() {
+        for &j in &edges[i] {
+            if !std::mem::replace(&mut marked[j], true) {
+                work.push(j);
+            }
+        }
     }
 }
 
 struct Demand {
     edges: Vec<Vec<usize>>,
-    required: Vec<bool>,
-    work: Vec<usize>,
+    captures: Vec<bool>,
+    cases: Vec<bool>,
 }
 
 impl Demand {
     fn new(n: usize) -> Self {
         Self {
             edges: vec![Vec::new(); n],
-            required: vec![false; n],
-            work: Vec::new(),
+            captures: vec![false; n],
+            cases: vec![false; n],
         }
     }
 
-    fn require(&mut self, i: usize) {
-        if !std::mem::replace(&mut self.required[i], true) {
-            self.work.push(i);
-        }
-    }
-
-    // Include *all* occurrences of candidate names, even pattern binders,
-    // labels and shadowing declarations. A false edge can only move work
-    // earlier. An unresolved global or computed capture keeps its reader
-    // in the original scope. Avoid creating red nodes for token visits.
+    // Overapproximate reads, including labels, shadowed occurrences and
+    // parameters. Skip only the defining name itself: treating that as a
+    // self-call would classify every function as recursive.
     fn scan(
         &mut self,
         i: usize,
         item: &Node,
         names: &HashMap<String, usize>,
-        params: &HashSet<String>,
+        values: &HashSet<String>,
+        mut defining: bool,
     ) -> Option<()> {
         let green = item.green();
-        let mut stack = smallvec::SmallVec::<[(_, _); 12]>::new();
-        stack.push((green.kind(), green.children()));
-        while let Some((kind, rest)) = stack.last_mut() {
+        let mut stack = smallvec::SmallVec::<[_; 12]>::new();
+        stack.push(green.children());
+        while let Some(rest) = stack.last_mut() {
             match rest.next() {
                 None => {
                     stack.pop();
@@ -517,47 +618,76 @@ impl Demand {
                     {
                         return None;
                     }
-                    stack.push((n.kind(), n.children()));
+                    self.cases[i] |= n.kind() == K::CaseExpression.into();
+                    stack.push(n.children());
                 }
                 Some(rowan::NodeOrToken::Token(t)) => {
                     if t.kind() == K::SigilIdentifier.into() {
-                        self.require(i);
+                        self.captures[i] = true;
                     }
                     if t.kind() != K::Identifier.into() && t.kind() != K::Operator.into() {
                         continue;
                     }
                     if let Some(&j) = names.get(t.text()) {
-                        if self.required[i] {
-                            self.require(j);
-                        } else if self.required[j] {
-                            self.require(i);
-                        } else if i != j {
+                        if defining && i == j {
+                            defining = false;
+                        } else {
                             self.edges[i].push(j);
-                            self.edges[j].push(i);
                         }
-                    } else if (*kind == K::IdentifierExpression.into()
-                        || *kind == K::PrefixOperatorUse.into()
-                        || *kind == K::NullfixOperatorUse.into())
-                        && t.kind() == K::Identifier.into()
-                        && !self.required[i]
-                        && !matches!(t.text(), "true" | "false")
-                        && !params.contains(t.text())
-                    {
-                        self.require(i);
+                    } else if !values.is_empty() && values.contains(t.text()) {
+                        self.captures[i] = true;
                     }
                 }
             }
         }
-        Some(())
+        (!defining).then_some(())
     }
 
-    fn close(&mut self) {
-        while let Some(i) = self.work.pop() {
+    fn dependencies(mut self, needed: &mut [bool]) -> Vec<Vec<usize>> {
+        let mut readers = vec![Vec::new(); self.edges.len()];
+        for (i, targets) in self.edges.iter().enumerate() {
+            for &j in targets {
+                readers[j].push(i);
+            }
+        }
+        // branch/recursion.rs selects a compiled calling convention from
+        // cycles and lifted cases downwards. Peel off nodes with no
+        // remaining readers, counting a case owner as its own reader.
+        let mut counts: Vec<_> = readers
+            .iter()
+            .zip(self.cases)
+            .map(|(r, case)| r.len() + usize::from(case))
+            .collect();
+        let mut work: Vec<_> = counts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &n)| (n == 0).then_some(i))
+            .collect();
+        while let Some(i) = work.pop() {
             for &j in &self.edges[i] {
-                if !std::mem::replace(&mut self.required[j], true) {
-                    self.work.push(j);
+                counts[j] -= 1;
+                if counts[j] == 0 {
+                    work.push(j);
                 }
             }
         }
+        for (i, targets) in self.edges.iter_mut().enumerate() {
+            targets.extend(readers[i].iter().copied().filter(|&j| counts[j] != 0));
+        }
+        // Computed bindings and cells can carry weak variables. Keep
+        // transitive readers in the same driver as initialization, even
+        // through a dependency introduced by a calling convention.
+        if self.captures.iter().any(|&b| b) {
+            for (i, targets) in self.edges.iter().enumerate() {
+                if counts[i] != 0 {
+                    readers[i].extend(targets);
+                }
+            }
+            close(&readers, &mut self.captures);
+            for (n, capture) in needed.iter_mut().zip(self.captures) {
+                *n |= capture;
+            }
+        }
+        self.edges
     }
 }

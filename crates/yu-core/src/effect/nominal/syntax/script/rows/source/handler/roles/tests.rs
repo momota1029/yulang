@@ -209,3 +209,18 @@ say: (f v,g v,g {item:{label:7,},})"#;
     script.run(&mut output, 64).unwrap();
     assert_eq!(output, b"(true, dog, 7)\n");
 }
+
+#[test]
+fn declared_fields_and_brackets_can_share_the_first_wave() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"struct sample {scores:list int, bias:int}
+my read (m:sample) i = (m.scores[i],m.bias,m.scores[0])
+say: read (sample {scores:[3,7],bias:5}) 1"#;
+    WATCH.set(Some("scores"));
+    let result = lib.inspect_script(source.into());
+    WATCH.set(None);
+    let (script, _) = result.unwrap();
+    let mut out = Vec::new();
+    script.run(&mut out, 64).unwrap();
+    assert_eq!(out, b"(7, 5, 3)\n");
+}

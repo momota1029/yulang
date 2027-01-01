@@ -492,6 +492,45 @@ def inspect (cache : Cache Key Programs) (i : Input) :
 
 variable {library : Key → Programs}
 
+/-- Library inputs read along the old execution. A field can denote an
+ordered set of declarations or a lookup whose answer can be absence.
+The next field may depend on earlier answers. -/
+def observed {Field Value : Type} (read : Field → Value) :
+    Demand.Client Field Value Programs → List Field
+  | .done _ => []
+  | .read j next => j :: observed read (next (read j))
+
+/-- Matching just the old observations forces the same choices on the
+new client. Even previously present fields outside this slice can change. -/
+theorem eager_of_observed {Field Value : Type} (before after : Field → Value)
+    (program : Demand.Client Field Value Programs)
+    (same : ∀ j ∈ observed before program, before j = after j) :
+    Demand.eager before program = Demand.eager after program := by
+  induction program with
+  | done => rfl
+  | read j next ih =>
+    simp only [observed] at same
+    rw [Demand.eager, Demand.eager, ← same j List.mem_cons_self]
+    exact ih (before j) fun k hk => same k (List.mem_cons_of_mem _ hk)
+
+/-- The library solve must factor through its reader. An accepted key can
+then differ anywhere outside the validated projection. Saving a solved
+prefix and resuming the current entry remain independent obligations. -/
+theorem Sound.of_projection {Field Value : Type} (read : Key → Field → Value)
+    (program : Demand.Client Field Value Programs)
+    (factor : ∀ k, library k = Demand.eager (read k) program)
+    (validated : ∀ k i, p.accept k i → ∀ j ∈ observed (read k) program,
+      read k j = read (p.context i) j)
+    (project : ∀ i r s, p.check i = .ok r → p.project i r = some s →
+      s = library (p.context i))
+    (resume : ∀ k i, p.accept k i → p.resume (library (p.context i)) i = p.check i) :
+    Sound p library where
+  context k i hit := by
+    rw [factor k, factor (p.context i)]
+    exact eager_of_observed _ _ program (validated k i hit)
+  project := project
+  resume := resume
+
 theorem step (sound : Sound p library) (cache : Cache Key Programs)
     (valid : Valid library cache) (i : Input) :
     let next := inspect p cache i

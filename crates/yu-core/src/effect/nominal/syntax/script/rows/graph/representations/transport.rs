@@ -179,23 +179,40 @@ impl Graph {
         root: CallTarget,
         bindings: &Bindings,
         values: &Values,
+        offsets: Option<super::super::super::matched::Frame<'_>>,
     ) {
-        if values.is_empty() {
-            return;
-        }
+        self.bind_values(site, root.value(), bindings, values, offsets);
+    }
+
+    pub(in super::super::super) fn bind_values(
+        &mut self,
+        site: &Node,
+        root: Option<Id>,
+        bindings: &Bindings,
+        values: &Values,
+        offsets: Option<super::super::super::matched::Frame<'_>>,
+    ) {
         let cache = &bindings.cache;
-        let mut names: Box<[_]> = values
-            .iter()
-            .filter_map(|(&dst, &src)| (dst < cache.after.len()).then_some((src, dst)))
-            .collect();
-        // The map keys are distinct formal ports. Send flags in that
-        // order so equivalent openings compare equal across call sites.
-        names.sort_unstable_by_key(|&(_, formal)| formal);
+        // Frames share the formal order, including across probes with
+        // different caller port numbers. Only the absolute IDs escape.
+        let names: Box<[_]> = if let Some(frame) = offsets {
+            frame.bindings(cache.after.len())
+        } else {
+            if values.is_empty() {
+                return;
+            }
+            let mut names: Box<[_]> = values
+                .iter()
+                .filter_map(|(&dst, &src)| (dst < cache.after.len()).then_some((src, dst)))
+                .collect();
+            names.sort_unstable_by_key(|&(_, formal)| formal);
+            names
+        };
         if !names.is_empty() {
             self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
-                    root: root.value().unwrap_or(Links::CONSUMED),
+                    root: root.unwrap_or(Links::CONSUMED),
                     callee: Arc::downgrade(cache),
                     names,
                 },

@@ -1,0 +1,7 @@
+case,target,bodies_old,bodies_replay,bodies_new,decisions_old,decisions_replay,decisions_new,snapshots_old,snapshots_replay,snapshots_new,snapshot_ports_old,snapshot_ports_replay,snapshot_ports_new,checks_old,checks_replay,checks_new,open_old,open_replay,open_new
+composed001,registers,19,20,19,3,3,3,6,4,5,101,52,80,23,23,23,7,7,7
+composed016,registers,17,33,17,16,16,16,32,16,32,896,448,896,49,49,49,1,1,1
+composed064,registers,65,129,65,64,64,64,128,64,128,3584,1792,3584,193,193,193,1,1,1
+parallel001,registers,2,2,2,0,0,0,1,0,0,32,0,0,2,2,2,2,2,2
+parallel016,registers,17,17,17,0,0,0,16,0,0,512,0,0,17,17,17,2,2,2
+parallel064,registers,65,65,65,0,0,0,64,0,0,2048,0,0,65,65,65,2,2,2

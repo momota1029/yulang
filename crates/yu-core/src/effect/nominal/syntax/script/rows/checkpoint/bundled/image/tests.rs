@@ -20,6 +20,14 @@ fn a_fresh_client_can_use_a_checked_stats_import() {
     image.run(&mut out, 65536).unwrap();
     assert_eq!(out, b"3.0\n");
     LAST.take();
+    let annotated = lib
+        .compile_script("use std::stats::*\nmy g (x:float) = mean [x,2.0]\nsay: g 6".into())
+        .unwrap();
+    assert!(INSTALLED.take() > 0);
+    out.clear();
+    annotated.run(&mut out, 65536).unwrap();
+    assert_eq!(out, b"4.0\n");
+    LAST.take();
     let wrong = || compile("\"bad\"").err().expect("number required");
     let restored = wrong();
     assert!(INSTALLED.take() > 0);
@@ -91,6 +99,32 @@ fn delayed_stats_checks_keep_initializers_and_client_diagnostics() {
 }
 
 #[test]
+fn a_warm_prefix_restarts_delayed_checks_without_decoding_another_image() {
+    install("use std::stats::*\nsay 1", false);
+    let lib = Prelude::standard().unwrap();
+    let compile =
+        |arg: &str| lib.compile_script(format!("use std::stats::*\nsay: mean [2,{arg}]").into());
+    let first = compile("4").unwrap();
+    assert!(INSTALLED.take() > 0);
+    let replay = delayed::REPLAYED.take();
+    assert!(replay.1 > 0);
+
+    // A fresh decode could not use the original owners. A client error
+    // must neither evict the record nor advance the next client's cursor.
+    generate::TEST.replace(Some(Rc::from(&[][..])));
+    assert!(compile("\"bad\"").is_err());
+    assert!(delayed::REPLAYED.take().1 > 0);
+    let next = compile("8").unwrap();
+    assert_eq!(delayed::REPLAYED.take(), replay);
+    assert_eq!(INSTALLED.take(), 0);
+    for (program, expected) in [(first, b"3.0\n"), (next, b"5.0\n")] {
+        let mut out = Vec::new();
+        program.run(&mut out, 65536).unwrap();
+        assert_eq!(&out[..], expected);
+    }
+}
+
+#[test]
 fn new_client_reference_keys_do_not_reuse_old_binder_numbers() {
     install("use std::stats::*\nsay: {my $x = 1; &x = $x+1; $x}", false);
     let lib = Prelude::standard().unwrap();
@@ -133,16 +167,28 @@ fn prechecked_distribution_reads_real_clients_from_an_empty_cache() {
     ] {
         for run in [false, true] {
             LAST.take();
-            if run {
-                lib.run_selected(source.into(), None, true, true, |_| Ok(Vec::new()))
-                    .unwrap();
-            } else {
-                lib.compile_script(source.into()).unwrap();
-            }
+            let compile = || {
+                if run {
+                    lib.run_selected(source.into(), None, true, true, |_| Ok(Vec::new()))
+                        .unwrap();
+                } else {
+                    lib.compile_script(source.into()).unwrap();
+                }
+            };
+            compile();
             assert!(INSTALLED.take() > 0, "{name} run={run}");
             let (components, functions) = delayed::REPLAYED.take();
             eprintln!("{name} run={run}: {components} delayed components, {functions} functions");
             assert!(functions > 0, "{name} run={run}");
+            if name == "stationarity" {
+                compile();
+                assert_eq!(INSTALLED.take(), 0, "warm run={run}");
+                assert_eq!(
+                    delayed::REPLAYED.take(),
+                    (components, functions),
+                    "warm run={run}"
+                );
+            }
         }
     }
 }

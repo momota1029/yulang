@@ -1239,6 +1239,11 @@ impl Prelude {
             Some(Inspection::Editor(_, query, _) | Inspection::Completion(query)) => Some(*query),
             _ => None,
         };
+        // The flat link is now available to operator lookup. A body
+        // read against a missing link must not supply this pass.
+        if d.link.is_none() {
+            d.body_reads = Default::default();
+        }
         d.link = Some(scope);
         // The surface scan includes every identifier named `any`, even
         // in type positions. The lightweight file scope has no sites.
@@ -1445,22 +1450,20 @@ impl Prelude {
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
-        if sites.needs_site_checks
+        let check_sites = sites.needs_site_checks
             || link.as_ref().is_some_and(|l| l.needs_site_checks)
-            || d.opens_constructors()
-        {
+            || d.opens_constructors();
+        if check_sites {
             // The active declaration stream includes unused bodies. Even there,
             // a binding must be total independently of specializing calls, and
             // a written type must name a declaration.
             // Without a module table the nominal declarations are not among
             // the items, and every declaration is in this file.
             if link.is_none() {
-                d.check_binding_patterns(&root)?;
-                d.check_written_type_names(&root)?;
+                d.check_written_sites(&root)?;
             } else {
                 for item in scope.headers.iter().chain(statements.all()) {
-                    d.check_binding_patterns(item)?;
-                    d.check_written_type_names(item)?;
+                    d.check_written_sites(item)?;
                 }
             }
         }
@@ -1525,7 +1528,7 @@ impl Prelude {
         // fixed for all the bodies checked by this driver.
         d.branches = control::Branches::start();
         let mut programs = (standard_check && !test && tests.is_none() && revision.is_none())
-            .then(|| rows::ProgramPass::begin(&d, scope, &surface))
+            .then(|| rows::ProgramPass::begin(&d, scope, &surface, check_sites))
             .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,
@@ -1738,6 +1741,12 @@ impl Prelude {
             .map(|(label, key)| (label, d.export_scheme(&key).cloned()))
             .collect();
         d.finish_stored(&root, &public)?;
+        // A script that used every method needs no second pass.
+        if let Some(run) = entry.run
+            && !matches!(report, Some(Inspection::CellLayouts(..)))
+        {
+            run.finish_methods(&d, &root);
+        }
         entry
             .warnings
             .replace(d.entry_warnings(&root, sites.case_blocks)?);
@@ -2140,11 +2149,12 @@ struct Driver<'a> {
     branches: Option<control::Branches>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
-    lambda_references: bindings::LambdaReferences,
+    body_reads: bindings::Bodies,
     evidence: Option<Rc<rows::Evidence>>,
     shapes: Shapes,
     attached: attached::Catalog,
     methods: bindings::Methods,
+    sleeping: rustc_hash::FxHashMap<*const bindings::Definition, Rc<bindings::Definition>>,
     bundled: text::Modules,
     casts: Rc<Casts>,
     /// The module whose conversions apply, when it is not that of the site.

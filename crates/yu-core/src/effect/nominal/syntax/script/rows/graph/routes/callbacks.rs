@@ -21,12 +21,13 @@ impl Graph {
                 continue;
             }
             let mut returned = HashSet::new();
-            if !self.leaf(a.output) {
-                self.value_arrows(a.output, |r| {
-                    returned.insert(r.latent);
+            if !a.output.value().is_some_and(|i| self.leaf(i)) {
+                self.result_rows(a.output, |r| {
+                    returned.insert(r);
                 });
             }
-            self.scan_arrows(a.input, false, |q| {
+            self.scan_arrows(a.input.into(), false, |q| {
+                let q = q.ordinary();
                 let active = returned.is_empty() || self.called_before_return(q.latent, &returned);
                 #[cfg(test)]
                 trace.mark(q, active);
@@ -35,7 +36,7 @@ impl Graph {
                 }
             });
             #[cfg(test)]
-            trace.seed(a, declared, &returned, &work);
+            trace.seed(self, a, declared, &returned, &work);
         }
         let mut seen = HashSet::new();
         let mut cuts = Vec::<(Arrow, Vec<Id>)>::new();
@@ -52,8 +53,8 @@ impl Graph {
             let mut results = HashSet::new();
             if !self.leaf(q.output) {
                 let mut returned = HashSet::new();
-                self.value_arrows(result, |r| {
-                    returned.insert(r.latent);
+                self.result_rows(result, |r| {
+                    returned.insert(r);
                 });
                 self.value_arrows(q.output, |r| {
                     results.insert(r.latent);
@@ -90,22 +91,22 @@ impl Graph {
                     self.value_arrows(f.input, |x| {
                         #[cfg(test)]
                         trace.nested(x);
-                        work.push((owner, x, f.output, declared));
+                        work.push((owner, x, f.output.into(), declared));
                         if x.latent < declared {
-                            work.push((x.latent, x, f.output, declared));
+                            work.push((x.latent, x, f.output.into(), declared));
                         }
                     });
                 });
             }
             #[cfg(test)]
-            trace.visit((owner, q, result, declared), glob, &work);
+            trace.visit(self, (owner, q, result, declared), glob, &work);
         }
         for (f, mut grants) in cuts {
             grants.sort_unstable();
             grants.dedup();
             #[cfg(test)]
             trace.cut(f, &grants);
-            self.parameter_boundary(f, &grants, listeners);
+            self.parameter_boundary(f.into(), &grants, listeners);
         }
         #[cfg(test)]
         trace.finish(self);

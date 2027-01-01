@@ -32,6 +32,14 @@ impl<'a> IntoIterator for &'a FieldPorts {
 }
 
 impl FieldPorts {
+    pub(in super::super) fn shares_table(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     pub(in super::super) fn edit(&mut self) -> &mut Product<Id> {
         Rc::make_mut(self.0.get_or_insert_with(Rc::default))
     }

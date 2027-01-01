@@ -143,3 +143,39 @@ theorem agree (left right : Run g a) (x : V)
       exact ⟨e, h, (same e h).symm ▸ obs⟩
 
 end Yulang.UnifiedInference.OperatorFold
+
+/-! Reuse the address index across separate traversals, including
+speculative branches that reuse the same port numbers. Only positions
+pointing back to the requested port are hits. -/
+namespace Yulang.UnifiedInference.OperatorFold.Scratch
+
+variable {A : Type}
+
+structure Table (A : Type) where
+  index : Nat → Nat
+  rows : List (Nat × A)
+
+def lookup (t : Table A) (i : Nat) : Option A :=
+  match t.rows[t.index i]? with
+  | some (j, a) => if j = i then some a else none
+  | none => none
+
+def push (t : Table A) (i : Nat) (a : A) : Table A :=
+  ⟨fun j => if i = j then t.rows.length else t.index j, t.rows ++ [(i, a)]⟩
+
+theorem reset (index : Nat → Nat) (i : Nat) :
+    lookup (A := A) ⟨index, []⟩ i = none := by
+  simp [lookup]
+
+theorem update (t : Table A) (i : Nat) (a : A) (j : Nat) :
+    lookup (push t i a) j = if i = j then some a else lookup t j := by
+  by_cases e : i = j
+  · subst j
+    simp [push, lookup]
+  simp only [push, lookup, ite_eq_right e]
+  by_cases h : t.index j < t.rows.length
+  · rw [List.getElem?_append_left h]
+  rw [List.getElem?_append_right (by omega), List.getElem?_eq_none (by omega : t.rows.length ≤ t.index j)]
+  cases t.index j - t.rows.length <;> simp [e]
+
+end Yulang.UnifiedInference.OperatorFold.Scratch

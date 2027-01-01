@@ -48,6 +48,36 @@ impl Cell {
     }
 }
 
+// A slot keeps its DFS seed beside the discriminant, without a
+// separate vector. Products acquire children through spreads. Check
+// them even when the initial field list supplied no ascending edge.
+#[derive(Clone, Copy)]
+enum Slot {
+    Unknown,
+    Arrow(Id, Id, bool),
+    List(Id, bool),
+    Product(Option<usize>),
+    Variant(usize, bool),
+    Conflict,
+}
+
+impl Slot {
+    fn mark(&mut self) {
+        match self {
+            Self::Arrow(_, _, seed) | Self::List(_, seed) | Self::Variant(_, seed) => *seed = true,
+            Self::Product(_) | Self::Conflict | Self::Unknown => {}
+        }
+    }
+
+    fn starts_walk(&self) -> bool {
+        match *self {
+            Self::Arrow(_, _, seed) | Self::List(_, seed) | Self::Variant(_, seed) => seed,
+            Self::Product(Some(_)) | Self::Conflict => true,
+            Self::Product(None) | Self::Unknown => false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Classes<V = (Head, Id)> {
     parent: Vec<Cell>,
@@ -55,7 +85,7 @@ pub(super) struct Classes<V = (Head, Id)> {
     option_owner: Option<usize>,
     // Product(None) is an empty record, distinct from an unknown
     // head. Only a product with children needs a side-table slot.
-    shape: Vec<Shape<Option<usize>>>,
+    shape: Vec<Slot>,
     products: Vec<product::FieldPorts>,
     variants: Vec<V>,
 }
@@ -192,18 +222,22 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         for &(i, a) in arrows.entries {
             debug_assert_eq!(parent[i], Cell::FREE);
             parent[i] = Cell::known(shape.len());
-            shape.push(Shape::Arrow(a.input, a.output));
+            shape.push(Slot::Arrow(
+                a.input,
+                a.output,
+                a.input >= i || a.output >= i,
+            ));
         }
         let mut install = |i: Id, head| {
             if let Some(slot) = parent[i].slot() {
-                shape[slot] = Shape::Conflict;
+                shape[slot] = Slot::Conflict;
             } else {
                 parent[i] = Cell::known(shape.len());
                 shape.push(head);
             }
         };
         for (i, child) in lists {
-            install(i, Shape::List(child));
+            install(i, Slot::List(child, child >= i));
         }
         let mut fields = Vec::new();
         for (&i, p) in products {
@@ -212,11 +246,11 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                 fields.push(p.clone());
                 slot
             });
-            install(i, Shape::Product(slot));
+            install(i, Slot::Product(slot));
         }
         let mut heads = Vec::with_capacity(variants.len());
         for (&i, v) in variants {
-            install(i, Shape::Variant(heads.len()));
+            install(i, Slot::Variant(heads.len(), v.1 >= i));
             heads.push(store(v));
         }
         Self {
@@ -286,7 +320,12 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     ) -> Option<Self> {
         for (source, demand, item, rhs) in writes {
             let root = self.root(source);
-            let slot = self.list(root)?;
+            let index = self.slot(root)?;
+            let Slot::List(child, seed) = &mut self.shape[index] else {
+                return None;
+            };
+            *seed = true;
+            let slot = *child;
             if item == self.len() {
                 self.parent.push(Cell::FREE);
             }
@@ -326,8 +365,8 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     }
 
     #[inline]
-    fn value(&self, i: Id) -> Shape<Option<usize>> {
-        self.slot(i).map_or(Shape::Unknown, |j| self.shape[j])
+    fn value(&self, i: Id) -> Slot {
+        self.slot(i).map_or(Slot::Unknown, |j| self.shape[j])
     }
 
     // Expose the closed head with its borrowed payload, keeping the
@@ -335,12 +374,12 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     #[inline]
     pub fn head(&self, i: Id) -> Shape<&Product<Id>, &(Head, Id)> {
         match self.value(i) {
-            Shape::Unknown => Shape::Unknown,
-            Shape::Conflict => Shape::Conflict,
-            Shape::Arrow(a, b) => Shape::Arrow(a, b),
-            Shape::List(k) => Shape::List(k),
-            Shape::Product(slot) => Shape::Product(self.fields(slot)),
-            Shape::Variant(slot) => Shape::Variant(self.variants[slot].borrow()),
+            Slot::Unknown => Shape::Unknown,
+            Slot::Conflict => Shape::Conflict,
+            Slot::Arrow(a, b, _) => Shape::Arrow(a, b),
+            Slot::List(k, _) => Shape::List(k),
+            Slot::Product(slot) => Shape::Product(self.fields(slot)),
+            Slot::Variant(slot, _) => Shape::Variant(self.variants[slot].borrow()),
         }
     }
 
@@ -358,7 +397,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
 
     pub fn product(&self, i: Id) -> Option<&Product<Id>> {
         match self.value(i) {
-            Shape::Product(slot) => Some(self.fields(slot)),
+            Slot::Product(slot) => Some(self.fields(slot)),
             _ => None,
         }
     }
@@ -366,7 +405,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     // Spreading into an empty record materializes only the receiver.
     fn receiving_fields(&mut self, i: Id) -> Option<&mut product::FieldPorts> {
         let j = self.slot(i)?;
-        let Shape::Product(slot) = &mut self.shape[j] else {
+        let Slot::Product(slot) = &mut self.shape[j] else {
             return None;
         };
         let index = slot.get_or_insert_with(|| {
@@ -378,14 +417,14 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
 
     pub fn list(&self, i: Id) -> Option<Id> {
         match self.value(i) {
-            Shape::List(child) => Some(child),
+            Slot::List(child, _) => Some(child),
             _ => None,
         }
     }
 
     pub fn variant(&self, i: Id) -> Option<&(Head, Id)> {
         match self.value(i) {
-            Shape::Variant(slot) => Some(self.variants[slot].borrow()),
+            Slot::Variant(slot, _) => Some(self.variants[slot].borrow()),
             _ => None,
         }
     }
@@ -536,25 +575,32 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         // ConstructorCycles.unique. No other root can name either slot.
         debug_assert_ne!(x, y);
         let other = std::mem::replace(&mut self.parent[y], Cell::link(x));
-        let Some(right) = other.slot() else {
+        // DemandCycles.History.singleton. Even a free child joining its
+        // known parent can close a cycle, in either merge direction.
+        let left = self.parent[x].slot();
+        let right = other.slot();
+        if let Some(i) = left.or(right) {
+            self.shape[i].mark();
+        }
+        let Some(right) = right else {
             return Some(());
         };
-        let Some(keep) = self.parent[x].slot() else {
+        let Some(keep) = left else {
             self.parent[x] = other;
             return Some(());
         };
-        let head = std::mem::replace(&mut self.shape[right], Shape::Unknown);
+        let head = std::mem::replace(&mut self.shape[right], Slot::Unknown);
         match (self.shape[keep], head) {
-            (Shape::Arrow(a_in, a_out), Shape::Arrow(b_in, b_out)) => {
+            (Slot::Arrow(a_in, a_out, _), Slot::Arrow(b_in, b_out, _)) => {
                 work.push_back((a_in, b_in));
                 work.push_back((a_out, b_out));
             }
-            (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
-            (Shape::Variant(a), Shape::Variant(b)) => {
+            (Slot::List(a, _), Slot::List(b, _)) => work.push_back((a, b)),
+            (Slot::Variant(a, _), Slot::Variant(b, _)) => {
                 let (other, left) = self.variants[a].borrow();
                 let (head, right) = self.variants[b].borrow();
                 if head.owner != other.owner {
-                    self.shape[keep] = Shape::Conflict;
+                    self.shape[keep] = Slot::Conflict;
                     return None;
                 }
                 // opt any still requires the same constructor family. As
@@ -564,42 +610,42 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                     && (self.top[*left] || self.top[*right])
                 {
                     if self.top[*right] {
-                        self.shape[keep] = Shape::Variant(b);
+                        self.shape[keep] = Slot::Variant(b, true);
                     }
                 } else {
                     work.push_back((*left, *right));
                 }
             }
-            (Shape::Product(None), Shape::Product(None)) => {}
-            (Shape::Product(None), Shape::Product(Some(slot)))
-            | (Shape::Product(Some(slot)), Shape::Product(None)) => {
+            (Slot::Product(None), Slot::Product(None)) => {}
+            (Slot::Product(None), Slot::Product(Some(slot)))
+            | (Slot::Product(Some(slot)), Slot::Product(None)) => {
                 if product::tuple(&self.products[slot]) {
-                    self.shape[keep] = Shape::Conflict;
+                    self.shape[keep] = Slot::Conflict;
                     return None;
                 }
-                self.shape[keep] = Shape::Product(Some(slot));
+                self.shape[keep] = Slot::Product(Some(slot));
             }
-            (Shape::Product(Some(a)), Shape::Product(Some(b))) => {
+            (Slot::Product(Some(a)), Slot::Product(Some(b))) => {
                 let right = std::mem::take(&mut self.products[b]);
                 if self.products[a]
                     .merge_shape(right, &self.top, work)
                     .is_none()
                 {
-                    self.shape[keep] = Shape::Conflict;
+                    self.shape[keep] = Slot::Conflict;
                     return None;
                 }
             }
             _ => {
-                self.shape[keep] = Shape::Conflict;
+                self.shape[keep] = Slot::Conflict;
                 return None;
             }
         }
         Some(())
     }
 
-    // ConstructorCycles.exact_iff. Only live constructor slots can be
-    // on a cycle. A child with no slot ends the walk immediately.
-    // The common case (an arrow between two leaves) needs no iterator.
+    // DemandCycles.check_iff. Edges between unmarked heads strictly
+    // decrease the original port number. Start only at marked slots,
+    // then follow all children. An isolated conflict is always a start.
     pub(super) fn acyclic(&self) -> Option<()> {
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum Mark {
@@ -617,11 +663,14 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             Output,
             Fields,
         }
+        let Some(first) = self.shape.iter().position(Slot::starts_walk) else {
+            return Some(());
+        };
         let mut marks = vec![Mark::New; self.shape.len()];
         let mut path = Vec::new();
         let mut fields = Vec::new();
-        for (start, head) in self.shape.iter().enumerate() {
-            if matches!(head, Shape::Unknown | Shape::Product(None)) || marks[start] == Mark::Done {
+        for (start, head) in self.shape.iter().enumerate().skip(first) {
+            if !head.starts_walk() || marks[start] == Mark::Done {
                 continue;
             }
             let mut i = start;
@@ -631,12 +680,12 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                 let pending = |child: Id| {
                     let j = self.slot(child)?;
                     (marks[j] != Mark::Done
-                        && !matches!(self.shape[j], Shape::Unknown | Shape::Product(None)))
+                        && !matches!(self.shape[j], Slot::Unknown | Slot::Product(None)))
                     .then_some(j)
                 };
                 let next = match (resume, self.shape[i]) {
                     (Resume::Finish, _) => None,
-                    (_, Shape::Arrow(a, b)) => {
+                    (_, Slot::Arrow(a, b, _)) => {
                         if resume == Resume::Start
                             && let Some(j) = pending(a)
                         {
@@ -645,11 +694,11 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                             pending(b).map(|j| (j, Resume::Finish))
                         }
                     }
-                    (_, Shape::List(b)) => pending(b).map(|j| (j, Resume::Finish)),
-                    (_, Shape::Variant(slot)) => {
+                    (_, Slot::List(b, _)) => pending(b).map(|j| (j, Resume::Finish)),
+                    (_, Slot::Variant(slot, _)) => {
                         pending(self.variants[slot].borrow().1).map(|j| (j, Resume::Finish))
                     }
-                    (_, Shape::Product(Some(slot))) => {
+                    (_, Slot::Product(Some(slot))) => {
                         let mut children = if resume == Resume::Fields {
                             fields.pop().unwrap()
                         } else {
@@ -664,8 +713,8 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                             }
                         })
                     }
-                    (_, Shape::Conflict) => return None,
-                    (_, Shape::Unknown | Shape::Product(None)) => unreachable!(),
+                    (_, Slot::Conflict) => return None,
+                    (_, Slot::Unknown | Slot::Product(None)) => unreachable!(),
                 };
                 if let Some((child, rest)) = next {
                     if marks[child] == Mark::Active {
@@ -1056,6 +1105,57 @@ mod slot_tests {
         assert_eq!(Cell::link(Cell::LINK - 1).parent(), Some(Cell::LINK - 1));
     }
 
+    #[test]
+    fn descending_heads_need_no_start_until_a_leaf_is_identified() {
+        assert!(size_of::<Slot>() <= size_of::<Shape<Option<usize>>>());
+        // Arrows get slots before lists. Port order, not slot order,
+        // certifies the chain 3 -> 2 -> 1 -> 0.
+        let arrow = Arrow {
+            input: 2,
+            output: 2,
+            latent: 0,
+        };
+        let seed = Classes::new(
+            [None, None, None, Some(arrow)].into_iter(),
+            &PortMap::default(),
+            &[(2, 1), (1, 0)].into_iter().collect(),
+            &PortMap::default(),
+        );
+        assert!(!seed.shape.iter().any(Slot::starts_walk));
+        assert!(seed.acyclic().is_some());
+        for edge in [(0, 3), (3, 0)] {
+            let mut graph = seed.clone();
+            assert!(graph.close([edge].into(), &BTreeMap::new()).is_none());
+            assert_eq!(graph.shape.iter().filter(|s| s.starts_walk()).count(), 1);
+        }
+    }
+
+    #[test]
+    fn spread_can_close_a_cycle_through_an_initially_empty_product() {
+        let products = [
+            (0, Default::default()),
+            (1, [(product::Field::Name("x".into()), 0)].into()),
+        ]
+        .into_iter()
+        .collect();
+        let mut g = Classes::new(
+            [None; 2].into_iter(),
+            &products,
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        assert!(g.acyclic().is_some());
+        let spreads = [(
+            0,
+            product::Spread {
+                tail: 1,
+                fixed: Default::default(),
+            },
+        )]
+        .into();
+        assert!(g.close(VecDeque::new(), &spreads).is_none());
+    }
+
     // A separate dense oracle. Union is a relabeling of the whole
     // partition. Repeatedly equate all pairs of children in a class.
     fn relabel(classes: &mut [usize; 4], a: usize, b: usize) {
@@ -1100,7 +1200,10 @@ mod slot_tests {
 
     #[test]
     fn cycles_and_unresolved_targets_agree_with_dense_closure_across_two_waves() {
-        let pairs = [(0, 1), (2, 0), (0, 3), (1, 2), (3, 1), (2, 3)];
+        // No-op and every directed pair, including the orientation
+        // where a live slot moves to a previously free parent.
+        let mut pairs = vec![(0, 0)];
+        pairs.extend((0..4).flat_map(|i| (0..4).filter(move |&j| j != i).map(move |j| (i, j))));
         for input in 0..5usize.pow(4) {
             let children =
                 std::array::from_fn(|i| (input / 5usize.pow(i as u32) % 5).checked_sub(1));
@@ -1116,8 +1219,8 @@ mod slot_tests {
                 &PortMap::default(),
             );
             assert_eq!(seed.shape.len(), lists.len());
-            for first in pairs {
-                for second in pairs {
+            for &first in &pairs {
+                for &second in &pairs {
                     let (sets, cycle) = dense(&children, [first, second]);
                     let mut forest = seed.clone();
                     forest.begin_readers([first].into_iter()).unwrap();
@@ -1130,6 +1233,11 @@ mod slot_tests {
                         cycle,
                         "{children:?} {first:?} {second:?}"
                     );
+                    // The full walk uses every live constructor as a start.
+                    for head in &mut forest.shape {
+                        head.mark();
+                    }
+                    assert_eq!(forest.acyclic().is_none(), cycle);
                     for i in 0..4 {
                         let mut seen = None;
                         for j in 0..4 {

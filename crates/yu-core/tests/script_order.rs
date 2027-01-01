@@ -70,7 +70,7 @@ fn an_indexed_call_cannot_read_a_later_initializer() {
 }
 
 #[test]
-fn check_and_run_both_validate_unused_definitions_before_any_output() {
+fn check_and_run_both_validate_unused_definitions_but_only_run_emits_output() {
     for args in [&["check"][..], &["run", "--print-roots"]] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
             .args(args)
@@ -87,7 +87,14 @@ fn check_and_run_both_validate_unused_definitions_before_any_output() {
         .unwrap();
         let result = child.wait_with_output().unwrap();
         assert!(!result.status.success());
-        assert!(result.stdout.is_empty());
+        assert_eq!(
+            result.stdout,
+            if args[0] == "run" {
+                b"41\n".as_slice()
+            } else {
+                b""
+            }
+        );
         assert!(String::from_utf8_lossy(&result.stderr).contains("no_such_function"));
     }
     for suffix in ["", "\n42", "\nsay 42", "\n{my $a=42; $a}"] {
@@ -610,8 +617,18 @@ fn run_reports_an_independent_type_error_after_emitting_output_once() {
         "say 41\nmy bad(x:int):int = x + false\n42",
         "my bad(x:int):int = x + false\nsay 41\n42",
         "my f x = g x\nsay: f 40\nmy g x = x+1\nmy bad x = 1 2",
+        "say 41\npub bad(x:int):int = x + false",
+        "our id x = x\nsay: id 41\nour bad(x:int):int = id (x + false)",
+        "my id x = x\nmy f x = id x\nmy bad x = f (1 2)\nsay: id 41",
+        "say 41\nmy bad x = missing x",
     ] {
         let error = compile(source).err().unwrap();
+        let full = Prelude::standard()
+            .unwrap()
+            .check_at(source.into(), None, false)
+            .err()
+            .unwrap();
+        assert_eq!((&full.range, &full.cause), (&error.range, &error.cause));
         let result = run_cli(source);
         assert!(!result.status.success());
         assert_eq!(result.stdout, b"41\n");
@@ -647,8 +664,10 @@ fn roots_dependencies_and_initializers_are_checked_before_running() {
         "say 41\nmy a x = bad x\nmy bad(x:int):int = x + false\nmy y = a 1",
         "say 41\nmy x = 1 2\nmy other x = x",
         "say 41\nmy x = 1+2\nmy bad(y:int):int = x + false",
-        "say 41\npub bad(x:int):int = x + false",
         "say 41\nmy bad(x:int):int = x + false\nmy bad x = x",
+        "say 41\nmy n = 1+2\nmy f x = x+n\nmy bad x = f (1 2)",
+        "say 41\nour a x = b x\npub b x = x + false\na 1",
+        "say 41\nmy id x = x\nmy cycle x = if true: id (1 2) else: cycle x\nid 42",
     ] {
         assert!(compile(source).is_err(), "{source}");
         let result = run_cli(source);
@@ -656,6 +675,17 @@ fn roots_dependencies_and_initializers_are_checked_before_running() {
         assert!(result.stdout.is_empty(), "{source}");
         assert!(!result.stderr.is_empty(), "{source}");
     }
+}
+
+#[test]
+fn a_shared_provider_keeps_both_diagnostics_after_io() {
+    let source = "my id x = x\nsay: id 41\nbuiltin::abort \"stop\"\nmy bad x = id (1 2)";
+    let result = run_cli(source);
+    assert_eq!(result.stdout, b"41\n");
+    assert!(!result.status.success());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.starts_with("stop\n"), "{stderr}");
+    assert!(stderr.contains("56..64: InconsistentTypes"), "{stderr}");
 }
 
 #[test]
@@ -774,4 +804,174 @@ say id.show"#;
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn run_demands_a_method_by_owner_and_name_and_checks_its_peers_afterward() {
+    use yu_core::effect::nominal::syntax::script::{Host, ScriptError};
+    let lib = Prelude::standard().unwrap();
+    let defs = "struct left { v: int } with:
+    our x.pick = x.v+1
+    our x.next = x.pick+1
+struct right { v: int } with:
+    our x.pick = 1 2";
+    for (expr, late) in [
+        ("say: (left {v:40}).pick", true),
+        ("say: (left {v:39}).next", true),
+        ("say: (left {v:19}).pick + (left {v:19}).next", true),
+        ("say: (left {v:19}).pick + (left {v:20}).pick", true),
+        ("my f (x:left) = x.next\nsay: f (left {v:39})", true),
+        ("say 41\nsay: (right {v:0}).pick", false),
+        (
+            "say 41\nmy f (x:right) = x.pick\nsay: f (right {v:0})",
+            false,
+        ),
+    ] {
+        let text = format!("{defs}\n{expr}");
+        let err = lib
+            .check_at(text.clone().into(), None, false)
+            .err()
+            .unwrap();
+        assert_eq!(&text[err.range.clone()], "1 2");
+        let mut out = Vec::new();
+        let result = lib.run_at(text.clone().into(), None, &mut out, 100, Host::Native, &[]);
+        let actual = match result {
+            Err(ScriptError::AfterRun(e)) if late => e,
+            Err(ScriptError::Compile(e)) if !late => e,
+            other => panic!("{text}: {other:?}"),
+        };
+        assert_eq!(out, if late { b"41\n".as_slice() } else { b"" }, "{text}");
+        assert_eq!(actual.range, err.range, "{text}");
+        assert_eq!(actual.cause, err.cause, "{text}");
+        let result = run_cli(&text);
+        assert_eq!(result.stdout, out, "{text}");
+        assert!(!result.status.success());
+    }
+}
+
+#[test]
+fn run_demands_a_method_from_a_universal_impl() {
+    let defs = "pub role Test 's:
+    pub s.good = s+1
+    pub s.broken = 1 2
+impl Test 's";
+    for (expr, expected) in [
+        ("say: (40).good", "41\n"),
+        ("my f (x:int) = x.good\nsay: f 40", "41\n"),
+        ("say 41\nsay: (40).broken", ""),
+        ("say 41\nmy f (x:int) = x.broken\nsay: f 40", ""),
+    ] {
+        let text = format!("{defs}\n{expr}");
+        let out = run_cli(&text);
+        assert!(!out.status.success(), "{expr}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{expr}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn a_separate_impl_can_read_a_universal_method_before_execution() {
+    let source = "pub role Test 's:
+    pub s.good = s+1
+impl Test 's
+role R 'r:
+    our r.go: int
+impl R int:
+    our r.go = r.good
+say 41";
+    let out = run_cli(source);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"41\nrun roots [()]\n");
+}
+
+#[test]
+fn a_wave_can_select_a_universal_method_and_its_dependency_in_either_order() {
+    for (expr, expected) in [
+        ("say: ((40).good,(40).next)", "(41, 42)\nrun roots [()]\n"),
+        ("say: ((40).next,(40).good)", "(42, 41)\nrun roots [()]\n"),
+    ] {
+        let text = format!(
+            "pub role Test 's:
+    pub s.next = s.good+1
+    pub s.good = s+1
+impl Test 's
+{expr}"
+        );
+        let out = run_cli(&text);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn a_struct_method_keeps_its_provider_but_unused_functions_can_wait() {
+    for (expr, expected) in [
+        ("my unused x = 1 2\nsay: (left {v:40}).pick", "41\n"),
+        (
+            "say: (left {v:40}).pick\nmy unused (x:left) = x.broken",
+            "41\n",
+        ),
+        (
+            "say 41\nmy unused (x:left) = x.broken\nsay: unused (left {v:0})",
+            "",
+        ),
+    ] {
+        let text = format!(
+            "struct left {{v:int}} with:
+    our x.pick = add x.v
+    our x.broken = 1 2
+my add n = n+1
+{expr}"
+        );
+        let out = run_cli(&text);
+        assert!(!out.status.success(), "{expr}");
+        assert_eq!(
+            out.stdout,
+            expected.as_bytes(),
+            "{expr}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn an_expression_selected_method_cannot_hide_a_deferred_function() {
+    let source = "struct box {v:int} with:
+    our x.pick = x.v+1
+    our x.other = x.v+2
+say: (box {v:40}).pick
+my bad x = 1 2";
+    let out = run_cli(source);
+    assert_eq!(out.stdout, b"41\n");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("InconsistentTypes"));
+}
+
+#[test]
+fn a_layout_query_does_not_consume_the_shared_providers_of_the_outer_run() {
+    let source = "my helper x = x+1
+my $p:list any=[..(1..3),(4,5),true]
+for i in 0..2: &p[i] = $p[i+1]
+say: helper 40
+my bad x = helper (1 2)";
+    let out = run_cli(source);
+    assert_eq!(out.stdout, b"41\n");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("InconsistentTypes"), "{stderr}");
 }

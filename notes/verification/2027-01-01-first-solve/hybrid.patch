@@ -1,0 +1,89 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -195 +195 @@
+-    ports: ports::Ports<Port>,
++    ports: ports::Buffer<Port>,
+@@ -291 +291 @@
+-    ports: ports::Ports<Port>,
++    ports: ports::Buffer<Port>,
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/ports.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/ports.rs
+@@ -14 +14 @@
+-struct Buffer<T> {
++pub(super) struct Buffer<T> {
+@@ -28,0 +29,4 @@
++    pub(super) fn enable_reuse(&mut self) {
++        self.spare.get_or_insert_with(Default::default);
++    }
++
+@@ -102,0 +107,23 @@
++// Port bounds and flags change during nearly every solve. Give them
++// an independent array at the fork so reads and writes stay direct.
++impl Deref for Buffer<super::Port> {
++    type Target = Vec<super::Port>;
++
++    fn deref(&self) -> &Self::Target {
++        &self.values
++    }
++}
++
++impl DerefMut for Buffer<super::Port> {
++    fn deref_mut(&mut self) -> &mut Self::Target {
++        &mut self.values
++    }
++}
++
++#[cfg(test)]
++impl<T: std::fmt::Debug> std::fmt::Debug for Buffer<T> {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        self.values.fmt(f)
++    }
++}
++
+@@ -114 +141 @@
+-            buffer.spare.get_or_insert_with(Default::default);
++            buffer.enable_reuse();
+@@ -164 +191,12 @@
+-        &mut self.0.edit().values
++        // After the first write retain a private vector. Subsequent
++        // writes require no reference count check until the next fork.
++        if matches!(self.0, SiteTable::Shared(_)) {
++            let SiteTable::Shared(shared) = std::mem::take(&mut self.0) else {
++                unreachable!()
++            };
++            self.0 = SiteTable::Local(Rc::unwrap_or_clone(shared));
++        }
++        let SiteTable::Local(buffer) = &mut self.0 else {
++            unreachable!()
++        };
++        &mut buffer.values
+@@ -235 +273 @@
+-    fn many_live_probes_share_even_the_spilled_rows_until_a_real_edit() {
++    fn many_live_probes_share_the_spilled_rows_until_a_real_edit() {
+@@ -255 +293 @@
+-            assert_eq!(probe.ports.as_ptr(), g.ports.as_ptr());
++            assert_ne!(probe.ports.as_ptr(), g.ports.as_ptr());
+@@ -267 +305 @@
+-            assert_eq!(probe.ports.as_ptr(), g.ports.as_ptr());
++            assert_ne!(probe.ports.as_ptr(), g.ports.as_ptr());
+@@ -287 +325 @@
+-                assert_eq!(g.ports.as_ptr(), other.ports.as_ptr());
++                assert_ne!(g.ports.as_ptr(), other.ports.as_ptr());
+@@ -292 +330 @@
+-            // Write the parent first. Its siblings still share all arrays.
++            // Write the parent first. The two probes still share the topology.
+@@ -298 +336 @@
+-            assert_eq!(child.ports.as_ptr(), grandchild.ports.as_ptr());
++            assert_ne!(child.ports.as_ptr(), grandchild.ports.as_ptr());
+@@ -356 +394 @@
+-            assert_eq!(next.ports.as_ptr(), g.ports.as_ptr());
++            assert_ne!(next.ports.as_ptr(), g.ports.as_ptr());
+@@ -358 +395,0 @@
+-            next.ports.reserve(0);
+@@ -381 +418 @@
+-            assert_eq!(probe.ports.as_ptr(), g.ports.as_ptr());
++            assert_ne!(probe.ports.as_ptr(), g.ports.as_ptr());
+@@ -384 +420,0 @@
+-            probe.ports.reserve(0);
+@@ -388 +423,0 @@
+-            nested.ports.reserve(0);

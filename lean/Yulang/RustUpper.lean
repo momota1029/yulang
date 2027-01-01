@@ -13,6 +13,8 @@ the same loop with a smaller initial stack. The Rust caller is responsible
 for recording every new demand or edge that can still send a cap.
 UpperSinks accounts for discarding initial senders with no outgoing edge.
 Cold trace collection retains these no-op visits in their original order.
+BoundSupport.senders supplies the cold filter. Recording a newly capped
+port extends the support for later passes without changing the stack.
 -/
 namespace Yulang.UnifiedInference.SccProjection.Upper.Rust
 
@@ -181,7 +183,11 @@ private def Flag.rust : Flag → String
 private def Flag.both (f : Flag) := "self." ++ f.rust ++ " && other." ++ f.rust
 
 private def Update.rust (pad : String) : Update → String
-  | .store => pad ++ "self.ports[j].upper = merged;\n" ++
+  | .store => pad ++ "if old.is_none() {\n" ++
+    pad ++ "    self.bound_support.cap(j);\n" ++
+    pad ++ "}\n" ++
+    pad ++ "self.ports[j].upper = merged;\n" ++
+    pad ++ "changed(j);\n" ++
     pad ++ "#[cfg(test)]\n" ++
     pad ++ "if let Some(t) = &mut trace {\n" ++
     pad ++ "    t.writes.push((i, j, old, sent, self.ports[j].upper));\n" ++
@@ -236,7 +242,9 @@ def source : String :=
   "        let replay = false;\n" ++
   "        let mut work = Vec::new();\n" ++
   "        let mut canonical = RESUME;\n" ++
-  "        for (i, port) in self.ports.iter().enumerate() {\n" ++
+  "        #[cfg(test)]\n" ++
+  "        self.assert_support();\n" ++
+  "        for (i, port) in self.capped_ports() {\n" ++
   "            if let Some(cap) = port.upper {\n" ++
   "                canonical = canonical && cap.scalars == cap.scalars.canonical();\n" ++
   "                if replay || !self.before[i].is_empty() {\n" ++
@@ -246,6 +254,7 @@ def source : String :=
   "        }\n" ++
   "        let work = self.send_upper(\n" ++
   "            work,\n" ++
+  "            |_| {},\n" ++
   "            #[cfg(test)]\n" ++
   "            trace,\n" ++
   "        );\n" ++
@@ -255,6 +264,7 @@ def source : String :=
   "    pub(super) fn send_upper(\n" ++
   "        &mut self,\n" ++
   "        mut work: Vec<Id>,\n" ++
+  "        mut changed: impl FnMut(Id),\n" ++
   "        #[cfg(test)] mut trace: Option<upper_probe::Sample>,\n" ++
   "    ) -> Vec<Id> {\n" ++
   "        while let Some(i) = work.pop() {\n" ++

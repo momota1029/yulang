@@ -1,24 +1,28 @@
 [
   {
     "name": "direct",
+    "emitted": "3\n",
     "source": "pub f(x:ref _ int)=x.missing\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "qualified",
+    "emitted": "3\n",
     "source": "pub f(x:std::prelude::ref _ int)=x.missing\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "grouped",
+    "emitted": "3\n",
     "source": "pub f(x:(ref _ int))=x.missing\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "compatibility",
+    "emitted": "3\n",
     "source": "pub f(x:std::control::var::ref _ int)=x.missing\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
@@ -37,18 +41,21 @@
   },
   {
     "name": "plain alias",
+    "emitted": "3\n",
     "source": "pub f(x:ref _ int)={my a=x;a.missing}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "dormant arm",
+    "emitted": "3\n",
     "source": "pub f(x:ref _ int)=if false: x.missing else: 3\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "local named",
+    "emitted": "3\n",
     "source": "pub f()={my g(x:ref _ int)=x.missing;3}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
@@ -67,12 +74,14 @@
   },
   {
     "name": "application",
+    "emitted": "3\n",
     "source": "pub f(x:ref _ int)=x.missing()\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "projection",
+    "emitted": "3\n",
     "source": "pub f(x:ref _ int)=x.(get,missing)\nsay 3",
     "span": "missing",
     "error": "Unknown(\"missing\")"
@@ -197,6 +206,7 @@
   },
   {
     "name": "captured reference in unused named function",
+    "emitted": "3\n",
     "source": "pub f(p:ref _ int)={my g()=p.missing;3}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
@@ -209,36 +219,42 @@
   },
   {
     "name": "captured reference in returned named function",
+    "emitted": "3\n",
     "source": "pub f(p:ref _ int)={my g()=p.missing;g}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "captured qualified reference",
+    "emitted": "3\n",
     "source": "pub f(p:std::prelude::ref _ int)={my g()=p.missing;3}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "captured aliased reference",
+    "emitted": "3\n",
     "source": "pub f(p:ref _ int)={my alias=p;my g()=alias.missing;3}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "captured reference in lifted lambda",
+    "emitted": "3\n",
     "source": "pub f(p:ref _ int)={my g=\\()->p.missing;3}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "captured reference member call",
+    "emitted": "3\n",
     "source": "pub f(p:ref _ int)={my g()=p.missing();3}\nsay 3",
     "span": ".missing",
     "error": "Unknown(\"missing\")"
   },
   {
     "name": "captured reference projection",
+    "emitted": "3\n",
     "source": "pub f(p:ref _ int)={my g()=p.(get,missing);3}\nsay 3",
     "span": "missing",
     "error": "Unknown(\"missing\")"

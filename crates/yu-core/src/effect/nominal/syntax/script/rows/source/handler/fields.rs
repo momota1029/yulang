@@ -208,7 +208,7 @@ fn methods(
             g.flow(source, row);
             break;
         };
-        let method = scheme.instantiate(g);
+        let method = scheme.receiver_target(g);
         let now = g.row();
         g.apply_method(method, source, result, now);
     }
@@ -277,18 +277,52 @@ impl Dot {
     }
 }
 
-// RoleAtUse.declared_fields. Alignment can add nominal heads, but
-// cannot replace an existing one in a successful solve. Only decide
-// a complete wave, before changing any of the graph's edges.
+pub(super) enum Projection<'a> {
+    Named(Declared<'a>),
+    Index(Option<(&'a Arc<attached::Signature>, &'a attached::Contract)>),
+}
+
+impl Projection<'_> {
+    pub(super) fn connect(self, d: &Driver<'_>, g: &mut Graph, dot: &Dot) -> Option<()> {
+        match self {
+            Self::Named(field) => field.connect(d, g, dot, false),
+            Self::Index(signature) => dot.select_keyed(g, signature, &d.attached),
+        }
+    }
+}
+
+// RoleAtUse.declared_fields. Alignment cannot replace an existing
+// owner. ReceiverSupport also rules out a competing index field on a
+// still open receiver or a list. Choose every site before connecting any.
 pub(super) fn wave<'a>(
     d: &'a Driver<'_>,
     g: &Graph,
     dots: &[Dot],
     schedule: &Schedule,
-) -> Option<smallvec::SmallVec<[Declared<'a>; 4]>> {
+    cut: &graph::ReceiverCut,
+) -> Option<smallvec::SmallVec<[Projection<'a>; 4]>> {
     let mut fields = smallvec::SmallVec::new();
+    let mut support = None;
     for dot in dots {
-        fields.push(dot.declared(d, g, schedule)?);
+        if dot.index.is_none() {
+            fields.push(Projection::Named(dot.declared(d, g, schedule)?));
+            continue;
+        }
+        if !d.casts.is_empty()
+            || g.field_writes.contains(&dot.result)
+            || schedule.frozen.contains_key(&dot.site)
+        {
+            return None;
+        }
+        let signature = d.attached.explicit_index(&dot.node);
+        if signature.is_some_and(|(_, c)| c.wrapper.is_some()) {
+            return None;
+        }
+        if support.is_none() {
+            support = Some(g.receiver_support(cut)?);
+        }
+        support.as_ref()?.collection(dot.value)?;
+        fields.push(Projection::Index(signature));
     }
     Some(fields)
 }

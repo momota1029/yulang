@@ -4,11 +4,13 @@
 use super::*;
 use rustc_hash::FxHashMap;
 
+mod circuit;
 mod project;
+use circuit::Projection;
 mod scalar;
 
-// Bound the extra work of flattening products and following nested
-// projections. Decline larger candidates without limiting source programs.
+// Keep flat scalar certification bounded. Pure projections can also
+// read larger products using explicit references to shared subtuples.
 const MAX_SHAPE: usize = 64;
 const MAX_TRACE: usize = 128;
 
@@ -97,10 +99,16 @@ impl Driver<'_> {
             self.calls.as_mut().unwrap().recording = None;
             return self.expand_call(f, local, bound, site);
         };
+        // A receiver or a captured binding belongs to this invocation.
+        // Its caller did not record those extra arguments.
+        if input.isolated {
+            self.calls.as_mut().unwrap().recording = None;
+        }
         let start = Position::here(self);
         let key = (Rc::as_ptr(f), input.shape.clone());
         let table = self.calls.as_mut().unwrap();
         if let Some(saved) = table.ready.get(&key)
+            && saved.inferred == f.inferred.get().is_some()
             && saved.numeric == local.numeric
             && self.depth + saved.frames <= bindings::CALL_LIMIT
         {
@@ -136,10 +144,10 @@ impl Driver<'_> {
         let state = |d: &Self| (d.effects.pending(), d.weak.ties.len());
         let numeric = local.numeric.clone();
         let before = state(self);
-        let value = self.expand_call(f, local, bound, site);
+        let mut value = self.expand_call(f, local, bound, site);
         let children = self.calls.as_mut().unwrap().recording.take();
         let end = Position::here(self);
-        let saved = match (children, &value) {
+        let saved = match (children, &mut value) {
             (Some(children), Ok(v)) if before == state(self) => {
                 if start == end && numeric.is_none() {
                     input.close(self, f, children, v)
@@ -162,6 +170,8 @@ impl Driver<'_> {
 }
 
 struct Summary {
+    inferred: bool,
+    wide: bool,
     _owner: Rc<Definition>,
     input: Rc<Shape>,
     numeric: Option<Rc<rows::arithmetic::Selection>>,
@@ -180,17 +190,14 @@ enum Shape {
     List(Option<Base>),
     Empty,
     Tuple(Vec<Shape>),
+    // The wide signature numbers complete tuples in postorder.
+    Shared(usize),
 }
 
 enum Output {
     Project(Projection),
     Scalar(Base),
     Product(Box<scalar::Product>),
-}
-
-struct Projection {
-    shape: Shape,
-    slots: Vec<usize>,
 }
 
 impl Shape {
@@ -201,23 +208,59 @@ impl Shape {
         budget: &mut usize,
     ) -> Option<Self> {
         *budget = budget.checked_sub(1)?;
-        let leaf = match value {
-            Data::Tuple(fields) => {
-                return fields
-                    .iter()
-                    .map(|v| Self::input(d, v, leaves, budget))
-                    .collect::<Option<_>>()
-                    .map(Self::Tuple);
-            }
+        if let Data::Tuple(fields) = value {
+            return fields
+                .iter()
+                .map(|v| Self::input(d, v, leaves, budget))
+                .collect::<Option<_>>()
+                .map(Self::Tuple);
+        }
+        let leaf = Self::atom(d, value)?;
+        leaves.push(value.clone());
+        Some(leaf)
+    }
+
+    fn atom(d: &Driver<'_>, value: &Data) -> Option<Self> {
+        Some(match value {
             // A polymorphic [] can instantiate columns at a use site.
             Data::Sequence(i) if d.general_empty(*i) => Self::Empty,
             Data::Sequence(i) => Self::List(d.fixed_list(*i)),
             Data::Scalar(b, Expr::Read(_)) => Self::Read(*b),
             Data::Scalar(b, Expr::Literal(_)) => Self::Literal(*b),
             _ => return None,
+        })
+    }
+
+    // Keep the actuals alive while recording pointer identities.
+    // Only prior tuple numbers become part of the key.
+    fn wide(
+        d: &Driver<'_>,
+        value: &Data,
+        leaves: &mut Vec<Data>,
+        tuples: &mut FxHashMap<*const [Data], usize>,
+        depth: usize,
+        remaining: &mut usize,
+    ) -> Option<Self> {
+        *remaining = remaining.checked_sub(1)?;
+        let Data::Tuple(fields) = value else {
+            let leaf = Self::atom(d, value)?;
+            leaves.push(value.clone());
+            return Some(leaf);
         };
-        leaves.push(value.clone());
-        Some(leaf)
+        let key = Rc::as_ptr(fields);
+        if let Some(&i) = tuples.get(&key) {
+            return Some(Self::Shared(i));
+        }
+        let next = depth.checked_sub(1)?;
+        if fields.len() > *remaining {
+            return None;
+        }
+        let fields = fields
+            .iter()
+            .map(|v| Self::wide(d, v, leaves, tuples, next, remaining))
+            .collect::<Option<_>>()?;
+        tuples.insert(key, tuples.len());
+        Some(Self::Tuple(fields))
     }
 
     fn width(&self) -> usize {
@@ -247,7 +290,7 @@ impl Shape {
                     && d.is_list_annotation(ty)
                     && d.annotation_scalar_element(ty).ok() == Some(*base)
             }
-            Self::List(None) | Self::Empty => false,
+            Self::List(None) | Self::Empty | Self::Shared(_) => false,
             Self::Read(base) | Self::Literal(base) => bare_scalar(ty) == Some(*base),
             Self::Tuple(fields) => single(ty).is_ok_and(|group| {
                 group.kind() == K::ParenthesizedTypeGroup
@@ -289,13 +332,36 @@ enum Annotation {
 }
 
 impl Parameters {
-    fn read(f: &Rc<Definition>) -> Self {
+    fn read(f: &Rc<Definition>, local: &Env, isolated: bool) -> Self {
         #[cfg(test)]
         tests::PREPARATIONS.update(|k| k + 1);
         Self {
             _owner: f.clone(),
-            plan: f.params.iter().map(Formal::read).collect(),
+            plan: if isolated {
+                Self::scope(f, local)
+            } else {
+                f.params.iter().map(Formal::read).collect()
+            },
         }
+    }
+
+    // Keep the names, never the cells or the order of a hash table.
+    // Later applications must supply all names and the same cardinality.
+    fn scope(f: &Definition, local: &Env) -> Option<Rc<[Formal]>> {
+        let mut names = f
+            .params
+            .iter()
+            .map(Formal::read)
+            .collect::<Option<Vec<_>>>()?;
+        for name in local.names.keys() {
+            if !names.iter().any(|p| p.name == name) {
+                names.push(Formal {
+                    name: name.to_owned(),
+                    annotation: Annotation::None,
+                });
+            }
+        }
+        (names.len() == local.names.len()).then(|| names.into())
     }
 }
 
@@ -340,6 +406,8 @@ fn bare_scalar(ty: &Node) -> Option<Base> {
 }
 
 struct Input {
+    isolated: bool,
+    wide: bool,
     parameters: Rc<[Formal]>,
     shape: Rc<Shape>,
     leaves: Vec<Data>,
@@ -347,23 +415,22 @@ struct Input {
 
 impl Input {
     fn bind(d: &mut Driver<'_>, f: &Rc<Definition>, local: &Env) -> Option<Self> {
-        if !f.module_binding
-            || !(f.body.kind() == K::OperatorChain
-                || (d.calls.as_ref()?.check_only
-                    && matches!(
-                        f.body.kind(),
-                        K::IndentedStatementBlock | K::BracedStatementBlockExpression
-                    )))
+        let isolated = !f.module_binding || f.receiver.is_some();
+        if !(f.body.kind() == K::OperatorChain
+            || (d.calls.as_ref()?.check_only
+                && matches!(
+                    f.body.kind(),
+                    K::IndentedStatementBlock | K::BracedStatementBlockExpression
+                )))
             || f.recursive.get()
-            || f.receiver.is_some()
+            || f.local_loop.is_some()
             || f.erased().is_some()
             || !f.clauses.is_empty()
             || !d.casts.is_empty()
             || d.cps.is_some()
             || d.effects.in_box
-            || local.names.len() != f.params.len()
-            || f.params.is_empty()
-            // Shape::input spends at least one unit per parameter.
+            || local.names.is_empty()
+            || local.names.len() > MAX_SHAPE
             || f.params.len() > MAX_SHAPE
             || local.role_slots.is_some()
             || (local.numeric.is_some() && !d.calls.as_ref()?.check_only)
@@ -372,6 +439,24 @@ impl Input {
             || local.slot_stamp.is_some()
             || local.marker.is_some()
             || local.result_choices.is_some()
+        {
+            return None;
+        }
+        if isolated {
+            if !d.calls.as_ref()?.check_only
+                || f.lifted.get().is_some()
+                || f.inferred.get().is_some_and(|s| {
+                    !s.pure_call(f.params.len() + usize::from(f.receiver.is_some()))
+                })
+                || local.position != f.position
+                || !local
+                    .names
+                    .values()
+                    .all(|v| matches!(v, Data::Scalar(_, Expr::Read(_) | Expr::Literal(_))))
+            {
+                return None;
+            }
+        } else if local.names.len() != f.params.len()
             || !f.inferred.get()?.pure_call(f.params.len())
         {
             return None;
@@ -381,17 +466,53 @@ impl Input {
             .as_mut()?
             .parameters
             .entry(Rc::as_ptr(f))
-            .or_insert_with(|| Parameters::read(f))
+            .or_insert_with(|| Parameters::read(f, local, isolated))
             .plan
             .clone()?;
-        // Tuple data can itself be a DAG. Bound expansion of a shared
-        // product before reading any of its leaves. Larger values retain
-        // their original Rc representation on the ordinary path.
+        if parameters.len() != local.names.len() {
+            return None;
+        }
+        // Ordinary calls keep the small signature without a tuple table.
+        // At the flat limit restart on a graph of the current arguments.
         let mut budget = MAX_SHAPE;
         let mut leaves = Vec::new();
         let mut params = Vec::with_capacity(parameters.len());
         for p in parameters.iter() {
-            let shape = Shape::input(d, local.get(&p.name)?, &mut leaves, &mut budget)?;
+            let Some(shape) = Shape::input(d, local.get(&p.name)?, &mut leaves, &mut budget) else {
+                if budget != 0
+                    || f.body.kind() != K::OperatorChain
+                    || local.numeric.is_some()
+                    || f.result.is_some()
+                    || !parameters
+                        .iter()
+                        .all(|p| matches!(p.annotation, Annotation::None))
+                {
+                    return None;
+                }
+                let mut tuples = FxHashMap::default();
+                let mut remaining = rows::TREE_LIMIT;
+                leaves.clear();
+                let shapes = parameters
+                    .iter()
+                    .map(|p| {
+                        Shape::wide(
+                            d,
+                            local.get(&p.name)?,
+                            &mut leaves,
+                            &mut tuples,
+                            MAX_SHAPE,
+                            &mut remaining,
+                        )
+                    })
+                    .collect::<Option<_>>()?;
+                return Some(Self {
+                    isolated,
+                    parameters,
+                    shape: Rc::new(Shape::Tuple(shapes)),
+                    leaves,
+                    wide: true,
+                });
+            };
             match (&p.annotation, &shape) {
                 (Annotation::None, _) => (),
                 (Annotation::Scalar(base), Shape::Read(b) | Shape::Literal(b)) if b == base => (),
@@ -401,8 +522,10 @@ impl Input {
             params.push(shape);
         }
         Some(Self {
+            isolated,
             parameters,
             shape: Rc::new(Shape::Tuple(params)),
+            wide: false,
             leaves,
         })
     }
@@ -412,37 +535,28 @@ impl Input {
         d: &Driver<'_>,
         f: &Rc<Definition>,
         children: Vec<Child>,
-        result: &Data,
+        result: &mut Data,
     ) -> Option<Rc<Summary>> {
-        // A tiny input may duplicate into a large shared result. Check
-        // both bounds before constructing or cloning a composed plan.
-        let mut leaves = Vec::new();
-        let mut budget = MAX_SHAPE;
-        let observed = Shape::input(d, result, &mut leaves, &mut budget)?;
-        let mut trace = project::Trace {
-            parameters: &self.parameters,
-            shape: &self.shape,
-            remaining: MAX_TRACE,
-            calls: children.into_iter(),
-            nested: 0,
-        };
-        let output = trace.project(d, &f.body)?;
-        if trace.calls.next().is_some()
-            || output.shape != observed
-            || output.slots.len() != leaves.len()
-            || !output
-                .slots
-                .iter()
-                .zip(&leaves)
-                .all(|(&i, y)| same_leaf(&self.leaves[i], y))
-            || f.result
-                .as_ref()
-                .is_some_and(|ty| !output.shape.exact(d, ty))
-        {
+        // An explicit annotation still needs the bounded, exact shape
+        // check. Never infer a conversion by looking at the first value.
+        if let Some(ty) = &f.result {
+            let mut budget = MAX_SHAPE;
+            let shape = Shape::input(d, result, &mut Vec::new(), &mut budget)?;
+            if !shape.exact(d, ty) {
+                return None;
+            }
+        }
+        let mut trace = project::Trace::new(&self.parameters, &self.shape, children)?;
+        let root = trace.project(d, &f.body)?;
+        if trace.calls.next().is_some() {
             return None;
         }
+        let output = trace.builder.finish(root);
+        output.verify(d, &self.leaves, result, &trace.kinds)?;
         let frames = trace.nested + 1;
         Some(Rc::new(Summary {
+            inferred: f.inferred.get().is_some(),
+            wide: self.wide,
             _owner: f.clone(),
             input: self.shape,
             numeric: None,

@@ -13,67 +13,23 @@ mod sites;
 
 use crate::effect::nominal::syntax::script::STANDARD_HEADERS as IMAGE;
 
-type Owners = Vec<(String, Arc<Scheme>)>;
-
-// Preserve the environment before solving: after the pass the globals
-// also include the very schemes that the reader has yet to restore.
-fn owners(d: &Driver<'_>) -> Owners {
-    let mut values: Owners = d
-        .globals
-        .names
-        .iter()
-        .filter_map(|(name, value)| {
-            let scheme = value.row_definition()?.inferred.get()?;
-            scheme.dispatch.as_ref()?;
-            Some((name.to_owned(), scheme.clone()))
-        })
-        .collect();
-    values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    values
+// A cursor belongs to a single check. The shared steps carry the original
+// schemes, while syntax and local groups are rebound in the current driver.
+pub(super) struct Replay {
+    external: Vec<std::sync::Weak<Scheme>>,
+    steps: Vec<delayed::Stage>,
 }
 
-#[derive(Serialize)]
-struct Key {
-    preamble: Vec<usize>,
-    roles: Vec<String>,
-    programs: Vec<(usize, usize)>,
-    local: Vec<String>,
-    libraries: Vec<String>,
-    features: [bool; 16],
-    manuscript: bool,
-    waits: bool,
-    render: Option<(String, String)>,
-    owners: Vec<String>,
-}
-
-impl Key {
-    fn new(d: &Driver<'_>, key: &Context, owners: &Owners) -> Option<Self> {
-        // Each bundled module has its own namespace. Selection/aliasing
-        // in the client affects the client only. ProgramPass excludes
-        // user types, casts, handlers, custom operators and file modules.
-        let link = d.link?;
-        let programs = link.program_ids();
-        if !programs
-            .iter()
-            .map(|p| p.0)
-            .eq(key.programs.iter().map(|p| p.0))
-        {
-            return None;
-        }
-        // Opening a declaration-only header can shift every following
-        // nominal ID even if the executable modules are unchanged.
-        Some(Self {
-            preamble: link.preamble_ids(),
-            roles: link.preamble.named_roles.clone(),
-            programs,
-            local: key.local.iter().map(|s| s.to_string()).collect(),
-            libraries: key.libraries.iter().map(|s| s.to_string()).collect(),
-            features: key.features,
-            manuscript: key.manuscript,
-            waits: key.waits,
-            render: key.render.map(|(a, b)| (a.to_owned(), b.to_owned())),
-            owners: owners.iter().map(|(n, _)| n.clone()).collect(),
-        })
+impl Replay {
+    pub(super) fn matches(&self, current: &Owners) -> bool {
+        // A delayed call can name a prelude owner absent from the first
+        // publication. A matching name alone cannot validate that link.
+        self.external.len() == current.len()
+            && self
+                .external
+                .iter()
+                .zip(current)
+                .all(|(old, (_, s))| std::ptr::eq(old.as_ptr(), Arc::as_ptr(s)))
     }
 }
 
@@ -119,10 +75,10 @@ impl Stored {
         })
     }
 
-    fn read(self, d: &Driver<'_>, key: &Context) -> Option<Published> {
+    fn read(&self, d: &Driver<'_>, key: &Context, waits: retry::SavedWaits) -> Option<Published> {
         let headers = self
             .headers
-            .into_iter()
+            .iter()
             .map(|h| {
                 Some(Header {
                     body: h.body.read(key)?,
@@ -130,7 +86,7 @@ impl Stored {
                     entry: h.entry,
                     initial: h.initial,
                     recursive: h.recursive,
-                    scheme: h.scheme,
+                    scheme: h.scheme.clone(),
                 })
             })
             .collect::<Option<_>>()?;
@@ -138,7 +94,7 @@ impl Stored {
             headers,
             plans: self.plans.read(d, key)?,
             live_calls: self.live_calls,
-            waits: self.waits,
+            waits,
         })
     }
 }
@@ -146,25 +102,26 @@ impl Stored {
 pub(super) fn read(
     key: &Context,
     d: &Driver<'_>,
+    owners: Owners,
     later: &mut Delayed,
-) -> Option<(Published, Delayed)> {
-    if generate::recording(d, key) {
+) -> Option<Saved> {
+    if generate::recording() {
+        generate::INPUT.replace(Some(owners));
         *later = Delayed::Recording { verified: 0 };
         return None;
     }
     #[cfg(test)]
     if let Some(bytes) = generate::test_image() {
-        return find(&bytes, key, d);
+        return find(&bytes, key, d, &owners);
     }
-    find(IMAGE, key, d)
+    find(IMAGE, key, d, &owners)
 }
 
-fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<(Published, Delayed)> {
+fn find(bytes: &[u8], key: &Context, d: &Driver<'_>, owners: &Owners) -> Option<Saved> {
     if bytes.is_empty() {
         return None;
     }
-    let owners = owners(d);
-    let wanted = postcard::to_stdvec(&Key::new(d, key, &owners)?).ok()?;
+    let wanted = postcard::to_stdvec(key).ok()?;
     // Borrow each payload, decoding only the matching program group.
     let mut rest = bytes;
     while !rest.is_empty() {
@@ -172,9 +129,18 @@ fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<(Published, Delay
             postcard::take_from_bytes::<(&[u8], &[u8])>(rest).ok()?;
         if candidate == wanted {
             let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
-            let (first, later): (Stored, Vec<delayed::Stage>) =
+            let (mut first, steps): (Stored, Vec<delayed::Stage>) =
                 dispatch::decode(&external, payload, |b| postcard::from_bytes(b).ok())?;
-            return Some((first.read(d, key)?, Delayed::from(later)));
+            let waits = std::mem::take(&mut first.waits);
+            return Some(Saved {
+                first: first.read(d, key, waits)?,
+                later: (!steps.is_empty()).then(|| {
+                    Rc::new(Replay {
+                        external: external.into_iter().map(Arc::downgrade).collect(),
+                        steps,
+                    })
+                }),
+            });
         }
         rest = next;
     }

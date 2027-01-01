@@ -56,6 +56,32 @@ fn statistical_functions_recheck_the_client_and_keep_the_last_good_prefix() {
     assert!(LAST.with_borrow(Option::is_none));
 }
 
+#[test]
+fn only_the_library_survives_a_change_of_imports_and_client_headers() {
+    let lib = Prelude::standard().unwrap();
+    let compile = |source: &str| lib.compile_script(source.into());
+    let old = compile("use std::stats::*\nmy old x = mean [x,2]\nsay: old 4").unwrap();
+    assert_eq!(HIT.take().0, 0);
+    let new =
+        compile("use std::stats::mean\nmy g (x:float) = mean [x,6.0]\nmy h x = g x\nsay: h 8")
+            .unwrap();
+    assert!(HIT.take().0 > 0);
+    assert_eq!(run(&new), b"7.0\n");
+    assert_eq!(run(&old), b"3.0\n");
+    // The old entry is not a provider in the current one.
+    let wrong = || {
+        compile("use std::stats::*\nmy fresh x = old x\nsay: fresh 1")
+            .err()
+            .unwrap()
+    };
+    let warm = wrong();
+    assert!(HIT.take().0 > 0);
+    LAST.take();
+    DISABLED.set(true);
+    assert_eq!(format!("{warm:?}"), format!("{:?}", wrong()));
+    DISABLED.set(false);
+}
+
 pub(super) fn paper(number: usize) -> Arc<str> {
     format!(
         r#"use std::mark::format::*

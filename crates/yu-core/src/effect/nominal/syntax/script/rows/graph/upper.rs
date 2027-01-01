@@ -40,7 +40,9 @@ impl Graph {
         let replay = false;
         let mut work = Vec::new();
         let mut canonical = RESUME;
-        for (i, port) in self.ports.iter().enumerate() {
+        #[cfg(test)]
+        self.assert_support();
+        for (i, port) in self.capped_ports() {
             if let Some(cap) = port.upper {
                 canonical = canonical && cap.scalars == cap.scalars.canonical();
                 if replay || !self.before[i].is_empty() {
@@ -50,6 +52,7 @@ impl Graph {
         }
         let work = self.send_upper(
             work,
+            |_| {},
             #[cfg(test)]
             trace,
         );
@@ -59,6 +62,7 @@ impl Graph {
     pub(super) fn send_upper(
         &mut self,
         mut work: Vec<Id>,
+        mut changed: impl FnMut(Id),
         #[cfg(test)] mut trace: Option<upper_probe::Sample>,
     ) -> Vec<Id> {
         while let Some(i) = work.pop() {
@@ -71,7 +75,11 @@ impl Graph {
                 let old = self.ports[j].upper;
                 let merged = Port::meet(old, sent);
                 if merged != old {
+                    if old.is_none() {
+                        self.bound_support.cap(j);
+                    }
                     self.ports[j].upper = merged;
+                    changed(j);
                     #[cfg(test)]
                     if let Some(t) = &mut trace {
                         t.writes.push((i, j, old, sent, self.ports[j].upper));

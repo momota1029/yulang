@@ -29,6 +29,10 @@ thread_local! {
     static REPORT: RefCell<Option<Report>> = const { RefCell::new(None) };
 }
 
+pub(super) fn recording() -> bool {
+    REPORT.with_borrow(Option::is_some)
+}
+
 pub(super) fn record(g: &Graph, table: Option<&Table>) -> Option<String> {
     REPORT.with_borrow_mut(|report| {
         let r = report.as_mut()?;

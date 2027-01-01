@@ -16,13 +16,14 @@ pub(super) use stored::Stamp;
 #[cfg(not(target_family = "wasm"))]
 mod bundled_scheme;
 mod checkpoint;
-pub(super) use checkpoint::{CheckedHeaders, HeaderPass, LayoutHeaders, ProgramPass};
+pub(super) use checkpoint::{CheckedHeaders, HeaderPass, LayoutHeaders, ProgramPass, RunHeaders};
 mod computation;
 #[cfg(test)]
 mod context;
 mod defaults;
 pub(super) mod floats;
 mod frontier;
+mod head_demand;
 pub(super) mod integers;
 use defaults::{Choice, Layout, Template};
 mod display;
@@ -42,8 +43,10 @@ pub(super) use incremental::{Deferred, Evidence, Revision};
 pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
+mod matched;
 mod nominal;
 mod opening;
+mod opening_program;
 mod output_inputs;
 #[cfg(not(target_family = "wasm"))]
 mod portable;
@@ -300,6 +303,9 @@ impl Formatting {
 )]
 #[derive(Debug)]
 pub struct Scheme {
+    // Derived from the completed type and arithmetic requirements only.
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    program: opening_program::Cache,
     result_requirements: Option<Arc<[source::ResultRequirement]>>,
     higher: Option<Arc<graph::constructors::Header>>,
     constructor_demands: Option<Arc<[Vec<(kinds::Term, Ty)>]>>,
@@ -1310,12 +1316,12 @@ impl Scheme {
     }
 
     fn instantiate_at(&self, g: &mut Graph, site: Option<&Node>) -> Id {
-        self.instantiate_target(g, site, false)
+        self.instantiate_target(g, site, 0)
             .value()
             .expect("value opening")
     }
 
-    fn instantiate_target(&self, g: &mut Graph, site: Option<&Node>, direct: bool) -> CallTarget {
+    fn instantiate_target(&self, g: &mut Graph, site: Option<&Node>, direct: usize) -> CallTarget {
         let value = self.open_target(g, false, site, direct);
         g.instantiated(value);
         if let CallTarget::Value(root) = value
@@ -1329,7 +1335,7 @@ impl Scheme {
     }
 
     fn open(&self, g: &mut Graph, preserve_boundary: bool, site: Option<&Node>) -> Id {
-        self.open_target(g, preserve_boundary, site, false)
+        self.open_target(g, preserve_boundary, site, 0)
             .value()
             .expect("value opening")
     }
@@ -1339,7 +1345,7 @@ impl Scheme {
         g: &mut Graph,
         preserve_boundary: bool,
         site: Option<&Node>,
-        direct: bool,
+        direct: usize,
     ) -> CallTarget {
         let mut instance = Instance {
             arithmetic: &self.arithmetic,
@@ -1467,7 +1473,7 @@ impl Scheme {
         }
         // DirectArrow.project_iff. The outer declaration has no other
         // consumer. Argument, result and effect variables stay fresh.
-        let target = if direct
+        let eligible = direct != 0
             && self.template.is_none()
             && self.captures.is_none()
             && self.stored.is_none()
@@ -1476,17 +1482,40 @@ impl Scheme {
             && self.constructor_demands.is_none()
             && self.higher.is_none()
             && self.value_record_presence.is_none()
-            && exposure.is_none()
-            && let Ty::Arrow(dom, row, cod) = &self.ty
-            && !row.block_document
-        {
-            let stage = instance.open_stage(g, dom, row, cod, true);
-            g.direct_stage(stage)
-        } else {
-            CallTarget::Value(match self.template.as_deref() {
-                Some(t) => t.instantiate(g, &mut instance, &self.ty),
-                None => instance.open(g, &self.ty, true),
-            })
+            && exposure.is_none();
+        let mut offsets = None;
+        let target = match (&self.template, &self.ty) {
+            (Some(t), ty) => CallTarget::Value(t.instantiate(g, &mut instance, ty)),
+            (None, Ty::Arrow(dom, row, cod)) => {
+                let direct = if eligible && !row.block_document {
+                    direct
+                } else {
+                    0
+                };
+                if direct != 0
+                    && site.is_some()
+                    && matches!(dom.as_ref(), Ty::Input(..))
+                    && (direct > 1 || !matches!(cod.as_ref(), Ty::Arrow(..)))
+                    && let Some(relation) = self.program.relation(self, direct)
+                {
+                    if instance.values.is_empty()
+                        && self.forwarding.is_none()
+                        && let Some(frame) = relation.frame(g)
+                    {
+                        offsets = Some(frame);
+                        relation.link(g, frame)
+                    } else {
+                        relation.compose(g, &mut instance)
+                    }
+                } else if let Some(program) = self.program.get(dom, row, cod, &self.arithmetic) {
+                    program.execute(g, &mut instance, row, direct)
+                } else if direct != 0 {
+                    instance.open_consumed(g, dom, row, cod, direct)
+                } else {
+                    CallTarget::Value(instance.open(g, &self.ty, true))
+                }
+            }
+            (None, ty) => CallTarget::Value(instance.open(g, ty, true)),
         };
         #[cfg(test)]
         {
@@ -1519,7 +1548,7 @@ impl Scheme {
             }
         }
         if let (Some(bindings), Some(at)) = (&self.dispatch, site) {
-            g.bind_arguments(at, target, bindings, &instance.values);
+            g.bind_arguments(at, target, bindings, &instance.values, offsets);
         } else if let (Some(links), Some(at)) = (&self.forwarding, site) {
             g.rebind_arguments(at, target, links, &instance.values);
         }
@@ -1542,13 +1571,17 @@ impl Scheme {
                 g.result_record_views.insert(root, view.clone());
             }
         }
+        let value = |key: &Id| match offsets {
+            Some(frame) => frame.lookup(*key),
+            None => instance.values.get(key).copied(),
+        };
         for (key, site) in &self.demands {
-            if let Some(&id) = instance.values.get(key) {
+            if let Some(id) = value(key) {
                 g.record_demand(id, site.clone());
             }
         }
         for id in &self.weak_names {
-            if let Some(&value) = instance.values.get(id) {
+            if let Some(value) = value(id) {
                 g.weak_names.insert(value);
             }
         }
@@ -2040,45 +2073,57 @@ impl Instance<'_> {
                 id
             }
             Ty::Output(inputs, lower) => {
-                let id = g.literal(*lower);
-                // Reopening a polymorphic join must not turn one
-                // positive argument into a demand on the others.
-                if inputs.len() > 1 && *lower == Bound::NEVER {
-                    g.note_branch_join(id);
-                }
-                // Keep the original arity for branch joins and forwarding.
-                // A derived result already receives its operands when the
-                // requirement opens. A second edge can force a product
-                // shape before dictionary selection.
+                let id = Self::start_output(g, *lower, inputs.len());
                 self.for_output_input(inputs, |this, i| {
                     let from = this.value(g, i);
-                    if *lower == Bound::default() {
-                        g.flow(from, id);
-                        if inputs.len() == 1 {
-                            g.forwarded_output(id, from);
-                        }
-                    } else {
-                        g.alternative(from, id);
-                    }
+                    Self::connect_output(g, id, from, *lower, inputs.len());
                 });
                 id
             }
             Ty::Arrow(dom, row, cod) => {
-                let graph::Arrow {
-                    input,
-                    output,
-                    latent,
-                } = self.open_stage(g, dom, row, cod, pos);
-                let id = g.arrow(input, output, latent);
-                if row.block_document {
-                    g.mark_block_document(id);
-                }
-                if !pos {
-                    g.callable(id);
-                }
-                id
+                let stage = self.open_stage(g, dom, row, cod, pos);
+                Self::materialize(g, stage, row.block_document, pos)
             }
         }
+    }
+
+    fn start_output(g: &mut Graph, lower: Bound, arity: usize) -> Id {
+        let id = g.literal(lower);
+        // Preserve the original arity even when some sources reach this
+        // result through an arithmetic carrier.
+        if arity > 1 && lower == Bound::NEVER {
+            g.note_branch_join(id);
+        }
+        id
+    }
+
+    fn connect_output(g: &mut Graph, id: Id, from: Id, lower: Bound, arity: usize) {
+        if lower == Bound::NEVER {
+            g.flow(from, id);
+            if arity == 1 {
+                g.forwarded_output(id, from);
+            }
+        } else {
+            g.alternative(from, id);
+        }
+    }
+
+    fn materialize(g: &mut Graph, stage: graph::Arrow, block_document: bool, pos: bool) -> Id {
+        let id = g.arrow(stage.input, stage.output, stage.latent);
+        if block_document {
+            g.mark_block_document(id);
+        }
+        if !pos {
+            g.callable(id);
+        }
+        id
+    }
+
+    fn named_input(g: &mut Graph, input: Id) -> Id {
+        let occurrence = g.port();
+        g.bind_named_value(occurrence, input);
+        g.declared_input(occurrence, input);
+        occurrence
     }
 
     fn open_stage(
@@ -2091,16 +2136,52 @@ impl Instance<'_> {
     ) -> graph::Arrow {
         let mut input = self.open(g, dom, !pos);
         if row.named_input {
-            let occurrence = g.port();
-            g.bind_named_value(occurrence, input);
-            g.declared_input(occurrence, input);
-            input = occurrence;
+            input = Self::named_input(g, input);
         }
         let output = self.open(g, cod, pos);
+        self.finish_stage(g, input, row, output)
+    }
+
+    // SpineProjection.project_iff. The uncompiled interpreter and
+    // shared program both retain the first escaping result. Only a
+    // syntactically declared arrow can be another consumed stage.
+    fn open_consumed(
+        &mut self,
+        g: &mut Graph,
+        dom: &Ty,
+        row: &ArrowRows,
+        cod: &Ty,
+        direct: usize,
+    ) -> CallTarget {
+        let mut input = self.open(g, dom, false);
+        if row.named_input {
+            input = Self::named_input(g, input);
+        }
+        let output = if direct > 1
+            && row.output_record_presence.is_none()
+            && let Ty::Arrow(next, rows, rest) = cod
+            && !rows.block_document
+        {
+            self.open_consumed(g, next, rows, rest, direct - 1)
+        } else {
+            self.open(g, cod, true).into()
+        };
+        let stage = self.finish_stage(g, input, row, output);
+        g.direct_stage(stage)
+    }
+
+    fn finish_stage<Out: Copy + Into<CallTarget>>(
+        &mut self,
+        g: &mut Graph,
+        input: Id,
+        row: &ArrowRows,
+        output: Out,
+    ) -> graph::Arrow<Out> {
         if let Some(view) = &row.output_record_presence {
             // The codomain is already an opened occurrence.
             // Do not replace any producer edges with the view.
-            g.result_record_views.insert(output, view.clone());
+            g.result_record_views
+                .insert(output.into().expect_value(), view.clone());
         }
         let latent = g.row();
         if let Some(last) = row.last {
@@ -2182,11 +2263,60 @@ impl Driver<'_> {
         group: &[Rc<Definition>],
         linked_waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
+        if !self.sleeping.is_empty() && !group.is_empty() {
+            // An initializer can settle a receiver after header checking.
+            return self.solve_requested(group.to_vec());
+        }
         // Linked values and their projected schemes use the same
         // immutable slot keys. Restricted bindings also have evidence
         // indexed by a separate weak key, outside that table.
         let linked_waits = linked_waits.filter(|_| !self.stored.active());
         self.solve_with(group, &mut Schedule::default(), None, linked_waits)
+    }
+
+    // MethodDemand.selection_fixed. Keep the complete table for name
+    // resolution, and register nominal bodies without solving them.
+    pub(super) fn start_methods(&mut self, group: &[Rc<Definition>]) -> Check<()> {
+        let mut roots = Vec::new();
+        for f in group {
+            if f.receiver.is_some() && !self.bundled.in_console(&f.body) {
+                self.sleeping.insert(Rc::as_ptr(f), f.clone());
+            } else {
+                roots.push(f.clone());
+            }
+        }
+        self.solve_requested(roots)
+    }
+
+    // MethodDemand.Rounds.bound. Each new round removes at least one
+    // declaration from the index. Keep every reached member in the group:
+    // an unseen edge can close a cycle through a previous caller.
+    fn solve_requested(&mut self, mut group: Vec<Rc<Definition>>) -> Check<()> {
+        // The lookup table is fixed throughout this expansion. Carry only
+        // the selected waits, never the previous partition or its order.
+        let mut waits = LinkedWaits::default();
+        while !group.is_empty() {
+            let mut schedule = Schedule {
+                discover: Some(Vec::new()),
+                ..Schedule::default()
+            };
+            let result = self.solve_with(&group, &mut schedule, None, Some(&mut waits));
+            if !schedule.collect_methods(&mut self.sleeping, &mut group) {
+                return result;
+            }
+        }
+        // A computed capture may still be waiting for its initializer.
+        // The ordinary publication and use sites enforce completeness.
+        Ok(())
+    }
+
+    // An executable expression has no enclosing inference component.
+    // Its resolved method is the sole additional root.
+    pub(super) fn require_method(&mut self, f: &Rc<Definition>) -> Check<()> {
+        if let Some(method) = self.sleeping.remove(&Rc::as_ptr(f)) {
+            self.solve_requested(vec![method])?;
+        }
+        Ok(())
     }
 
     pub(super) fn infer_revision(
@@ -2291,7 +2421,17 @@ impl Driver<'_> {
                 if schedule.delayed.is_some() && schedule.restore_delayed(component, group, self) {
                     continue;
                 }
-                if let Some(schemes) = source::component(self, &members, schedule, &mut buffers) {
+                let solved = if suspend
+                    && schedule.frozen.is_empty()
+                    && let [owner] = component
+                    && let Some(target) = head_demand::missing(self, group, schedule, *owner)
+                {
+                    schedule.defer(*owner, Rc::as_ptr(&group[target]));
+                    None
+                } else {
+                    source::component(self, &members, schedule, &mut buffers)
+                };
+                if let Some(schemes) = solved {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
                             Some(rev) => rev.intern(s),
@@ -2310,7 +2450,7 @@ impl Driver<'_> {
                 {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
-                    suspended.record(component, group, schedule, self.missed_slot.get());
+                    suspended.record(component, group, schedule, self);
                 }
                 #[cfg(not(target_family = "wasm"))]
                 if let Some(delayed) = schedule.delayed.as_mut() {
@@ -2374,6 +2514,10 @@ struct Schedule {
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.
     shape_only: bool,
+    // A solved component may have written evidence outside Decisions.
+    transferring: bool,
+    // Record only required, resolved reads outside the current group.
+    discover: Option<Vec<*const Definition>>,
     members_only: bool,
     reentry: Option<source::Reentry>,
     invalid: Option<Diagnostic>,
@@ -2390,17 +2534,29 @@ struct Schedule {
 }
 
 impl Schedule {
+    fn collect_methods(
+        &mut self,
+        pending: &mut rustc_hash::FxHashMap<*const Definition, Rc<Definition>>,
+        group: &mut Vec<Rc<Definition>>,
+    ) -> bool {
+        let old = group.len();
+        for key in self.discover.iter_mut().flat_map(|reads| reads.drain(..)) {
+            if let Some(f) = pending.remove(&key) {
+                group.push(f);
+            }
+        }
+        group.len() != old
+    }
+
     // A direct call and a selected method have the same SCC dependency.
-    fn reference(
+    fn receiver_target(
         &mut self,
         g: &mut Graph,
         locals: &HashMap<*const Definition, Id>,
         owner: usize,
-        f: &Rc<Definition>,
-        at: Option<&Node>,
-    ) -> Option<Id> {
-        self.reference_target(g, locals, owner, f, at, false)?
-            .value()
+        method: &Rc<Definition>,
+    ) -> Option<CallTarget> {
+        self.reference_target(g, locals, owner, method, None, usize::from(!g.has_casts()))
     }
 
     fn reference_target(
@@ -2410,7 +2566,7 @@ impl Schedule {
         owner: usize,
         f: &Rc<Definition>,
         at: Option<&Node>,
-        direct: bool,
+        direct: usize,
     ) -> Option<CallTarget> {
         if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
             return Some(g.reference(id).into());
@@ -2435,8 +2591,14 @@ impl Schedule {
 
     fn defer(&mut self, owner: usize, target: *const Definition) {
         let Some(&to) = self.ids.get(&target) else {
+            if let Some(requests) = &mut self.discover {
+                requests.push(target);
+            }
             self.waiting = true;
-            self.blocker = retry::Missing::Retry;
+            self.blocker = match self.blocker {
+                retry::Missing::Outside { .. } => retry::Missing::Outside { queued: true },
+                _ => retry::Missing::Retry,
+            };
             return;
         };
         self.requested = true;

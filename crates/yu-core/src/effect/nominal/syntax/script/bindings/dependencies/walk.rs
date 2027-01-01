@@ -63,6 +63,10 @@ impl<'a> Walk<'a> {
         }
     }
 
+    pub(super) fn depth(&self) -> usize {
+        self.path.len()
+    }
+
     pub(super) fn skip_subtree(&mut self) {
         self.path.pop();
     }

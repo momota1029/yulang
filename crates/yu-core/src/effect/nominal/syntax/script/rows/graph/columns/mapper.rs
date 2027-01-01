@@ -52,6 +52,49 @@ impl Selection {
     }
 }
 
+impl Graph {
+    // Specialize column_domains + Selection::read to a projected scalar
+    // body. Only a reachable choice can produce an open captured mapper.
+    pub(in super::super::super) fn direct_mapper(
+        &mut self,
+        f: &Definition,
+        params: &LexicalPorts,
+        ty: &Ty,
+    ) {
+        if params.len() < 2 || !joined_inputs(ty) {
+            return;
+        }
+        let Some(Param::Pattern { node, .. }) = f.params.last() else {
+            return;
+        };
+        let item = params.len() - 1;
+        let mapper = Selection::Open(Rc::new(Mapper {
+            ty: match ty {
+                Ty::Output(ids, lower) => Ty::Output(ids.clone(), *lower),
+                _ => unreachable!(),
+            },
+            input: Some(item),
+            option: self.option_owner,
+        }));
+        let plan = mapper.bind(|| {
+            params
+                .iter()
+                .map(|(name, &i)| {
+                    (
+                        i,
+                        if i == item {
+                            Origin::Item
+                        } else {
+                            Origin::Binding(name.to_owned())
+                        },
+                    )
+                })
+                .collect()
+        });
+        self.column_plans.push((node.clone(), plan));
+    }
+}
+
 impl Mapper {
     pub(super) fn position(
         &self,

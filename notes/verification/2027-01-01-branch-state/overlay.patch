@@ -1,0 +1,169 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -196 +196 @@
+-    ports: ports::Ports<Port>,
++    ports: ports::Vertices,
+@@ -291 +291 @@
+-    ports: ports::Ports<Port>,
++    ports: ports::Vertices,
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/ports.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/ports.rs
+@@ -244,0 +245,142 @@
++
++// ValueCheckpoint.Overlay. The first snapshot freezes the dense prefix.
++// Each descendant owns a map of changed vertices and its own dense tail.
++#[derive(Default, Clone)]
++pub(super) struct Vertices {
++    prefix: usize,
++    base: Option<Rc<Ports<super::Port>>>,
++    changes: super::PortMap<super::Port>,
++    tail: Ports<super::Port>,
++}
++
++impl Vertices {
++    pub(super) fn enable_reuse(&mut self) {
++        self.tail.enable_reuse();
++        if self.base.is_none() && !self.tail.is_empty() {
++            self.prefix = self.tail.len();
++            let fresh = Ports {
++                values: Vec::new(),
++                spare: self.tail.spare.clone(),
++            };
++            self.base = Some(Rc::new(std::mem::replace(&mut self.tail, fresh)));
++        }
++    }
++
++    #[inline]
++    pub(super) fn len(&self) -> usize {
++        self.prefix + self.tail.len()
++    }
++
++    pub(super) fn is_empty(&self) -> bool {
++        self.len() == 0
++    }
++
++    pub(super) fn iter(
++        &self,
++    ) -> impl DoubleEndedIterator<Item = &super::Port> + ExactSizeIterator + Clone {
++        (0..self.len()).map(|i| &self[i])
++    }
++
++    pub(super) fn get(&self, i: usize) -> Option<&super::Port> {
++        (i < self.len()).then(|| &self[i])
++    }
++
++    pub(super) fn push(&mut self, p: super::Port) {
++        self.tail.push(p);
++    }
++
++    pub(super) fn truncate(&mut self, len: usize) {
++        self.tail.truncate(len.saturating_sub(self.prefix));
++        self.prefix = self.prefix.min(len);
++    }
++
++    pub(super) fn clear(&mut self) {
++        self.prefix = 0;
++        self.changes.clear();
++        if let Some(base) = self.base.take()
++            && let Ok(b) = Rc::try_unwrap(base)
++            && self.tail.capacity() < b.capacity()
++        {
++            self.tail = b;
++        }
++        self.tail.clear();
++    }
++
++    #[cfg(test)]
++    pub(super) fn as_ptr(&self) -> *const super::Port {
++        self.tail.as_ptr()
++    }
++
++    #[cfg(test)]
++    pub(super) fn capacity(&self) -> usize {
++        self.tail.capacity()
++    }
++
++    #[cfg(test)]
++    pub(super) fn reserve(&mut self, n: usize) {
++        self.tail.reserve(n);
++    }
++}
++
++impl std::ops::Index<usize> for Vertices {
++    type Output = super::Port;
++
++    #[inline]
++    fn index(&self, i: usize) -> &Self::Output {
++        if i >= self.prefix {
++            &self.tail[i - self.prefix]
++        } else {
++            self.changes
++                .get(&i)
++                .unwrap_or_else(|| &self.base.as_ref().unwrap()[i])
++        }
++    }
++}
++
++impl std::ops::IndexMut<usize> for Vertices {
++    #[inline]
++    fn index_mut(&mut self, i: usize) -> &mut super::Port {
++        if i >= self.prefix {
++            &mut self.tail[i - self.prefix]
++        } else {
++            self.changes
++                .entry(i)
++                .or_insert_with(|| self.base.as_ref().unwrap()[i])
++        }
++    }
++}
++
++#[cfg(test)]
++mod overlay_tests {
++    use super::super::{Base, Bound, Graph};
++    use std::rc::Rc;
++
++    #[test]
++    fn siblings_share_untouched_vertices_and_can_reuse_a_truncated_number() {
++        let mut parent = Graph::default();
++        for _ in 0..4097 {
++            parent.port();
++        }
++        let mut a = parent.snapshot();
++        let mut b = parent.snapshot();
++        assert!(Rc::ptr_eq(
++            parent.ports.base.as_ref().unwrap(),
++            b.ports.base.as_ref().unwrap()
++        ));
++        assert!(std::ptr::eq(&a.ports[4096], &b.ports[4096]));
++        a.require(4096, Bound::scalar(Base::Str));
++        a.require(4096, Bound::scalar(Base::Int));
++        assert_eq!(a.ports.changes.len(), 1);
++        let mut nested = a.snapshot();
++        nested.ports.truncate(4096);
++        assert_eq!(nested.port(), 4096);
++        assert_eq!(nested.ports[4096].upper, None);
++        assert_eq!(a.ports[4096].upper, Some(Bound::NEVER));
++        parent.supply(2, Bound::scalar(Base::Bool));
++        b.supply(2, Bound::scalar(Base::Rat));
++        drop(parent);
++        assert_eq!(a.ports[2].lower, Bound::NEVER);
++        assert_eq!(b.ports[2].lower, Bound::scalar(Base::Rat));
++        assert_eq!(b.ports[4096].upper, None);
++    }
++}
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/flags.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/flags.rs
+@@ -77 +77 @@
+-        ports: &mut [Port],
++        ports: &mut super::ports::Vertices,
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/arrays/heads.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/arrays/heads.rs
+@@ -206 +206 @@
+-    fn positive(&mut self, ports: &[Port], todo: &mut Vec<usize>) -> bool {
++    fn positive(&mut self, ports: &super::super::ports::Vertices, todo: &mut Vec<usize>) -> bool {
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_probe.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper_probe.rs
+@@ -86 +86,2 @@
+-    for (p, cap) in g.ports.iter_mut().zip(&mut before) {
++    for (i, cap) in before.iter_mut().enumerate() {
++        let p = &mut g.ports[i];

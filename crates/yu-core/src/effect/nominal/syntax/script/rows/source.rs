@@ -19,14 +19,17 @@ mod errors;
 mod field_rows;
 mod flow;
 mod handler;
+mod immediate_rows;
 mod local;
 mod members;
 mod methods;
 mod result_calls;
 #[cfg(test)]
 mod returned_views;
+mod symbolic;
 mod symbols;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
+mod recollect;
 mod recursive_columns;
 mod rules;
 pub(super) use members::Selection;
@@ -166,7 +169,29 @@ impl Driver<'_> {
         position: Option<usize>,
         root: Node,
         cast: Option<(&casts::Rule, &Node, &Node)>,
-        prefix: Option<stored::Prefix>,
+        mut prefix: Option<stored::Prefix>,
+    ) -> Check<()> {
+        // A root can select a method before specialization reaches
+        // Driver::receiver. Never publish the provisional graph or
+        // treat a pending body as a failed lookup.
+        loop {
+            let mut requests = Vec::new();
+            self.check_expression_once(item, position, &root, cast, &mut prefix, &mut requests)?;
+            if requests.is_empty() {
+                return Ok(());
+            }
+            self.solve_requested(requests)?;
+        }
+    }
+
+    fn check_expression_once(
+        &mut self,
+        item: &Node,
+        position: Option<usize>,
+        root: &Node,
+        cast: Option<(&casts::Rule, &Node, &Node)>,
+        prefix: &mut Option<stored::Prefix>,
+        requests: &mut Vec<Rc<Definition>>,
     ) -> Check<()> {
         let mut g = Graph::with_casts(self, item);
         let now = g.row();
@@ -184,7 +209,10 @@ impl Driver<'_> {
             params.insert(&rule.param, arg);
             demand = Some(result);
         }
-        let mut schedule = Schedule::default();
+        let mut schedule = Schedule {
+            discover: (!self.sleeping.is_empty()).then(Vec::new),
+            ..Schedule::default()
+        };
         let locals = HashMap::new();
         let mut dots = Vec::new();
         let mut source = Source {
@@ -202,7 +230,7 @@ impl Driver<'_> {
         let mut bindings = LexicalPorts::new();
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
-            source.initializer(pattern.as_ref(), &root, now).map(|id| {
+            source.initializer(pattern.as_ref(), root, now).map(|id| {
                 let id = source.g.alias(id);
                 if let Some(pattern) = pattern {
                     source.declaration_ports(&pattern, id, now, &mut bindings);
@@ -219,10 +247,13 @@ impl Driver<'_> {
                 id
             })
         } else {
-            source.expr(&root, now)
+            source.expr(root, now)
         };
+        if schedule.waiting && schedule.collect_methods(&mut self.sleeping, requests) {
+            return Ok(());
+        }
         if output.is_none() && schedule.waiting && self.selections.is_some() && cast.is_none() {
-            self.probe_members(&root, position);
+            self.probe_members(root, position);
         }
         let result = match output {
             Some(id) => id,
@@ -230,7 +261,7 @@ impl Driver<'_> {
                 return Err(schedule
                     .invalid
                     .or(schedule.missing)
-                    .unwrap_or_else(|| unsupported(&root)));
+                    .unwrap_or_else(|| unsupported(root)));
             }
             None if schedule.waiting && !g.shared.is_empty() => g.port(),
             None => {
@@ -257,7 +288,14 @@ impl Driver<'_> {
                 }),
             );
         }
-        let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
+        let valid = if self.sleeping.is_empty() {
+            handler::resolve(self, &locals, &mut g, dots, &mut schedule)
+        } else {
+            handler::resolve_entry(self, &locals, &mut g, dots, &mut schedule)
+        };
+        if schedule.collect_methods(&mut self.sleeping, requests) {
+            return Ok(());
+        }
         if let Some(err) = schedule.invalid {
             return Err(err);
         }
@@ -272,14 +310,14 @@ impl Driver<'_> {
             .selection_error
             .take_if(|e| explicit || matches!(e, SelectionError::Unary(..)))
         {
-            return Err(self.locate(&root, issue.diagnostic(&root)));
+            return Err(self.locate(root, issue.diagnostic(root)));
         }
         if cast.is_some() {
             if valid.is_none() {
-                return Err(unsupported(&root));
+                return Err(unsupported(root));
             }
             if !g.visible(now).is_empty() || g.selection_error.is_some() || !g.covered(now, &[]) {
-                return Err(mismatch(&root));
+                return Err(mismatch(root));
             }
         }
         // A closed call reports the tuple arity at the use site.
@@ -287,22 +325,22 @@ impl Driver<'_> {
         if valid == Some(false)
             && let Some(conflict) = g.product_error.take()
         {
-            return Err(self.locate(&root, g.explain(self, conflict.diagnostic(self, &root))));
+            return Err(self.locate(root, g.explain(self, conflict.diagnostic(self, root))));
         }
         if valid == Some(false)
             && (!g.shared.is_empty() || g.has_script_family(self.lib.exports.acts.len()))
         {
-            return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
+            return Err(self.locate(root, g.explain(self, stored::inconsistent(root))));
         }
         if valid == Some(false) {
-            let issue = g.explain(self, mismatch(&root));
-            return Err(self.locate(&root, g.narrow_reference_operator(&root, issue)));
+            let issue = g.explain(self, mismatch(root));
+            return Err(self.locate(root, g.narrow_reference_operator(root, issue)));
         }
         if valid == Some(true) {
             g.close_uses();
             g.check_binding_arrow_rows(self)?;
-            g.finish_result_initializer(self, position, &root, &bindings)?;
-            g.share_cell(&root, &mut self.stored, &mut self.weak);
+            g.finish_result_initializer(self, position, root, &bindings)?;
+            g.share_cell(root, &mut self.stored, &mut self.weak);
             g.mark_weak_projections();
             // §6.3. A closed expression has no caller to supply an
             // unresolved Eq premise. Weak captures are reopened with
@@ -312,7 +350,7 @@ impl Driver<'_> {
                 && g.members.is_empty()
                 && g.operators.iter().any(|&(_, _, op)| op == Arithmetic::Eq)
             {
-                return Err(self.locate(&root, error(&root, Cause::Ambiguous("Eq".into()))));
+                return Err(self.locate(root, error(root, Cause::Ambiguous("Eq".into()))));
             }
             let mut retained = false;
             let mut arrow_names = Vec::new();
@@ -324,7 +362,7 @@ impl Driver<'_> {
                 let weak = (item.kind() == K::BindingStatement
                     && !bindings.is_empty()
                     && g.product_has_callable_field(result)
-                    && !self.initializer_is_value(&Env::at(position), &root))
+                    && !self.initializer_is_value(&Env::at(position), root))
                 .then(|| self.weak.shared_center());
                 let mut split = weak
                     .is_none()
@@ -339,7 +377,7 @@ impl Driver<'_> {
                     let view = split.as_mut().and_then(|parts| parts.remove(&port));
                     if let Some(mut s) =
                         self.stored
-                            .project(&mut g, port, item, &root, Some(name), view)
+                            .project(&mut g, port, item, root, Some(name), view)
                     {
                         s.stored = weak;
                         let s = Arc::new(s);
@@ -352,10 +390,10 @@ impl Driver<'_> {
             if (!retained || !arrow_names.is_empty())
                 && (!g.shared.is_empty()
                     || (item.kind() == K::BindingStatement && g.is_arrow(result)))
-                && let Some(scheme) = self.stored.project(&mut g, result, item, &root, None, None)
+                && let Some(scheme) = self.stored.project(&mut g, result, item, root, None, None)
             {
                 self.stored.initializer(item, arrow_names, scheme);
-                if let Some(key) = prefix {
+                if let Some(key) = prefix.take() {
                     // A curried argument is only a candidate until solving.
                     // Only actual site-specific plans prevent prefix reuse.
                     g.resolve_column_plans(self);
@@ -472,10 +510,13 @@ pub(super) fn component(
     buffers: &mut graph::Buffers,
 ) -> Option<Check<Vec<Scheme>>> {
     buffers.use_for(Graph::with_casts(d, &fs[0].body), |graph| {
-        match solve_component(d, fs, schedule, graph, None)? {
+        match recollect::collect(d, fs, schedule, graph)? {
             Err(e) => Some(Err(e)),
             Ok(Component::Exported(schemes)) => {
                 if schedule.preview.is_none() {
+                    if schedule.transferring && !graph.can_record(d) {
+                        schedule.transferring = false;
+                    }
                     #[cfg(not(target_family = "wasm"))]
                     if schedule
                         .delayed
@@ -538,7 +579,14 @@ fn solve_component(
     schedule: &mut Schedule,
     g: &mut Graph,
     lexical: Option<&local::Scope>,
+    trial: &mut recollect::Trial,
 ) -> Option<Check<Component>> {
+    if lexical.is_none()
+        && let [f] = fs
+        && let Some(scheme) = symbolic::direct(d, f, schedule, g)
+    {
+        return Some(Ok(Component::Exported(vec![scheme])));
+    }
     let mut locals = HashMap::new();
     let mut bodies = Vec::new();
     let mut checks = Vec::new();
@@ -767,8 +815,9 @@ fn solve_component(
             source.handle(h.clone(), action, input, *now, handler::Site::Function)?
         } else if f.clauses.is_empty() {
             #[cfg(test)]
-            let _capture =
-                (fs.len() == 1 && lexical.is_none()).then(|| events::begin(source.g, f, *root));
+            let _capture = (fs.len() == 1 && lexical.is_none())
+                .then(|| events::begin(source.g, f, *root))
+                .flatten();
             source.expr(&f.body, *now)?
         } else {
             let mut statements = f
@@ -797,7 +846,7 @@ fn solve_component(
         g.body_result(checked, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
-    let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
+    let valid = handler::collected_body(d, &locals, g, dots, schedule, trial)?;
     if valid {
         // The last expression can itself be a call whose argument plan
         // was just settled. Export its origin with the result arrow.
@@ -1941,7 +1990,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.expr_with(n, |source| source.expression(n, now))
     }
 
-    fn expr_with(&mut self, n: &Node, collect: impl FnOnce(&mut Self) -> Option<Id>) -> Option<Id> {
+    fn expr_with<T: Copy + Into<CallTarget>>(
+        &mut self,
+        n: &Node,
+        collect: impl FnOnce(&mut Self) -> Option<T>,
+    ) -> Option<T> {
         self.g.erase_source_closure(n);
         let id = collect(self)?;
         if self.g.source_closures_enabled() {
@@ -1961,7 +2014,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         #[cfg(test)]
         events::literal(self.g, n);
-        self.g.expression_site(id, n);
+        // An immediate, private arrow has neither a scalar
+        // representation nor an empty-list occurrence.
+        if let CallTarget::Value(port) = id.into() {
+            self.g.expression_site(port, n);
+        }
         Some(id)
     }
 
@@ -2413,7 +2470,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         && node.kind() == K::LambdaExpression
                         && let arity @ (1 | 2) = lambda::parameters(node).count()
                     {
-                        let refs = s.d.lambda_references.get(s.d.link, node);
+                        let refs = s.d.body_reads.get(s.d.link, node);
                         let names = refs
                             .iter()
                             .filter(|t| bindings::local_name(t))
@@ -2544,11 +2601,22 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn local_name(&mut self, name: &str, p: Id, site: &Node, now: Id) -> Option<Id> {
+        self.local_target(name, p, site, now, |_| 0)?.value()
+    }
+
+    fn local_target(
+        &mut self,
+        name: &str,
+        p: Id,
+        site: &Node,
+        now: Id,
+        prefix: impl FnOnce(&Graph) -> usize,
+    ) -> Option<CallTarget> {
         self.g.mention(name, p);
         self.g.read_local(site);
         if let Some(local) = self.g.locals.get(&p).cloned() {
             let before = self.g.operators.len();
-            let opened = local.instantiate_at(self.g, Some(site));
+            let opened = local.instantiate_target(self.g, Some(site), prefix(self.g));
             // The slot numbering belongs to the complete closure. A
             // stored partial already carries a supplied value prefix.
             if local.lambda_value && local.applied == 0 {
@@ -2558,6 +2626,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return Some(opened);
         }
+        self.read_port(p, now).map(Into::into)
+    }
+
+    fn read_port(&mut self, p: Id, now: Id) -> Option<Id> {
         if self.g.field_uses.contains_key(&p) {
             let use_site = self.g.port();
             self.g.field_uses.get_mut(&p)?.reads.push(use_site);
@@ -2612,14 +2684,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
-        self.global_target(value, site, false)?.value()
+        self.global_target(value, site, 0)?.value()
     }
 
     fn global_target(
         &mut self,
         value: &Data,
         site: Option<&Node>,
-        direct: bool,
+        direct: usize,
     ) -> Option<CallTarget> {
         if matches!(value, Data::Function(f) if !f.params.is_empty())
             && let Some(site) = site
@@ -2859,7 +2931,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     || self.d.global_at(self.position, name, op).ok()?.is_some()
                 {
                     let f = self.name(name, op, now)?;
-                    return self.application(f, now, |s, r| s.group(*arg, r));
+                    return self.application(f, now, *arg);
                 }
                 let method = self.d.lib.projections.get(name)?.clone();
                 let action = self.g.row();
@@ -2883,8 +2955,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let f = self.lazy_argument(f, *left, now)?;
                     self.lazy_argument(f, *right, now)
                 } else {
-                    let f = self.application(f, now, |s, r| s.group(*left, r))?;
-                    self.application(f, now, |s, r| s.group(*right, r))
+                    let f = self.application(f, now, *left)?;
+                    self.application(f, now, *right)
                 }
             }
             Group::Prelude(op, first, second) => {
@@ -2900,7 +2972,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = if lazy {
                         self.lazy_argument(f, *operand, now)?
                     } else {
-                        self.application(f, now, |s, r| s.group(*operand, r))?
+                        self.application(f, now, *operand)?
                     };
                 }
                 Some(f)
@@ -2931,11 +3003,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             Group::Binary(Infix::Pipe, arg, callee) => {
                 let f = self.group(*callee, now)?;
-                self.application(f, now, |source, row| source.group(*arg, row))
+                self.application(f, now, *arg)
             }
             Group::Binary(Infix::Inclusive | Infix::HalfOpen, start, end) => {
                 for endpoint in [*start, *end] {
-                    let value = self.ordered(now, |s, r| s.group(endpoint, r))?;
+                    let value = self.ordered_operand(endpoint, None, now)?;
                     self.g.require(value, Bound::scalar(Base::Int));
                 }
                 Some(self.g.literal(Bound::RANGE))
@@ -2943,8 +3015,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Group::Binary(op, left, right) if op.method().is_some() => {
                 let site = right.start();
                 let origin = right.first_node().clone();
-                let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
-                let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
+                let a = self.ordered_operand(*left, Some(op), now)?;
+                let b = self.ordered_operand(*right, Some(op), now)?;
                 let out = self.infix_result(op, &origin, site, a, b, now)?;
                 if op == Infix::Add
                     && self.d.may_use_any
@@ -3117,23 +3189,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
         result
     }
 
-    fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<Id> {
+    fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<CallTarget> {
         let node = single(tail).ok()?;
-        let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
+        let (value, row) = self.actual_computation(&node, now)?;
         let input = self.g.constructor_argument(f, value, &node);
-        let result = self.g.call_from_source(f, input, row, now, tail);
+        let result = self.g.call_stage_from_source(f, input, row, now, tail);
         self.g.argument_site(f, &node);
         self.g.call_site(f, value, tail);
         Some(result)
     }
 
-    fn application(
-        &mut self,
-        f: Id,
-        now: Id,
-        argument: impl FnOnce(&mut Self, Id) -> Option<Id>,
-    ) -> Option<Id> {
-        let (x, arg) = self.computation(argument)?;
+    fn application(&mut self, f: Id, now: Id, argument: Group<'_>) -> Option<Id> {
+        let (x, arg) = self.operand_computation(argument, now)?;
         Some(self.g.call(f, x, arg, now))
     }
 
@@ -3161,7 +3228,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         &mut self,
         value: &Data,
         head: &Node,
-        mut parts: impl ExactSizeIterator<Item = Node>,
+        mut parts: impl ExactSizeIterator<Item = Node> + Clone,
         now: Id,
     ) -> Option<Id> {
         if parts.len() == 1
@@ -3192,14 +3259,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         let before = self.g.operators.len();
         let mut parts = parts.peekable();
-        let direct = matches!(value, Data::Function(_))
-            && !self.g.has_casts()
-            && parts.peek().is_some_and(|p| {
-                matches!(
-                    p.kind(),
-                    K::MlArgument | K::ColonApplicationTail | K::CallTail
-                )
-            });
+        let direct = if matches!(value, Data::Function(_)) {
+            self.g.consumed_prefix(&mut parts)
+        } else {
+            0
+        };
+        if direct > 0
+            && direct == parts.len()
+            && parts.peek().is_some_and(symbolic::closed_candidate)
+            && let Some(result) = self.closed_call(value, head, parts.clone())
+        {
+            return Some(result);
+        }
         let Some(f) = self.global_target(value, Some(head), direct) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
@@ -3395,8 +3466,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // The head is already decoded. Keep the expression sites and
                 // instantiate each read, but reuse the lexical lookup.
                 if let Some(&p) = self.params.get(name) {
-                    let f = self.expr_with(head, |source| source.local_name(name, p, head, now))?;
-                    return self.arguments(f, parts, now);
+                    let f = self.expr_with(head, |source| {
+                        source.local_target(name, p, head, now, |g| g.consumed_prefix(&mut parts))
+                    })?;
+                    return self.target_arguments(f, parts, now);
                 }
                 if let Some(link) = self.d.link
                     && link.imports_reference(self.position, name, head).ok()?
@@ -3502,8 +3575,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.g.require(message, Bound::scalar(Base::Str));
                 let result = self.g.literal(Bound::NEVER);
                 let row = self.g.row();
-                let callee = self.g.arrow(message, result, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(message, result, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin" && name == "list_view_raw" {
                 let types = &self.d.types;
@@ -3514,8 +3588,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     .g
                     .enumeration(owner, types.enum_name(owner), &[center], true);
                 let row = self.g.row();
-                let callee = self.g.arrow(input, out, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(input, out, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin" && name == "defer_text" {
                 let unit = self.g.literal(Bound::UNIT);
@@ -3524,16 +3599,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let build = self.g.arrow(unit, text, effects);
                 let id = self.g.literal(Bound::scalar(Base::Int));
                 let row = self.g.row();
-                let callee = self.g.arrow(build, id, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(build, id, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin" && name == "length" {
                 let center = self.g.port();
                 let input = self.g.list(center, false);
                 let size = self.g.literal(Bound::scalar(Base::Int));
                 let row = self.g.row();
-                let callee = self.g.arrow(input, size, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(input, size, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin"
                 && let Some((owner, parse)) = self.d.json_primitive(&name, head)
@@ -3547,14 +3624,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let result = self.d.lib.exports.owner("result")?;
                 let out = self.g.enumeration(result, "result", &[output, error], true);
                 let row = self.g.row();
-                let callee = self.g.arrow(input, out, row);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.direct_call(parts.peek());
+                let callee = self.g.builtin_head(input, out, row, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if owner == "builtin"
                 && let Some(op) = self.d.resolve_primitive(&name, head)
             {
-                let callee = self.g.primitive(op);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.consumed_prefix(&mut parts);
+                let callee = self.g.primitive(op, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if let Some(key) = self.d.library_structure(&owner, &name, head) {
                 let layout = self.d.attached.layouts.get(&key)?;
@@ -3588,8 +3667,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 .and_then(|all| all.get(owner.as_str()))
                 .and_then(|ts| ts.functions.get(&name))
             {
-                let callee = scheme.instantiate(self.g);
-                return self.arguments(callee, parts, now);
+                let direct = self.g.consumed_prefix(&mut parts);
+                let callee = scheme.instantiate_target(self.g, None, direct);
+                return self.target_arguments(callee, parts, now);
             }
             if let Some(value) = self.d.qualified(&owner, &name, head) {
                 return self.global_call(value, head, parts, now);
@@ -3743,18 +3823,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
         mut parts: impl Iterator<Item = Node>,
         now: Id,
     ) -> Option<Id> {
-        let result = match f {
-            CallTarget::Value(i) => i,
-            CallTarget::Direct(_) => {
-                let first = parts.next()?;
-                match first.kind() {
-                    K::MlArgument | K::ColonApplicationTail => self.argument(f, &first, now)?,
-                    K::CallTail => self.c_call(f, &first, now)?,
-                    _ => unreachable!("only positional function heads are opened directly"),
-                }
-            }
-        };
-        self.arguments(result, parts, now)
+        let mut target = f;
+        while let CallTarget::Direct(_) = target {
+            let first = parts.next()?;
+            target = match first.kind() {
+                K::MlArgument | K::ColonApplicationTail => self.argument(target, &first, now)?,
+                K::CallTail => self.c_call(target, &first, now)?.into(),
+                _ => unreachable!("only positional function heads are opened directly"),
+            };
+        }
+        self.arguments(target.expect_value(), parts, now)
     }
 
     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
@@ -3765,7 +3843,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.literal(Bound::RANGE);
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    f = self.argument(f.into(), &arg, now)?;
+                    f = self.argument(f.into(), &arg, now)?.expect_value();
                 }
                 K::CallTail => f = self.c_call(f.into(), &arg, now)?,
                 K::IndexTail => {

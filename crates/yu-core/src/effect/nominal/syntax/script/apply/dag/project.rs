@@ -1,68 +1,114 @@
 //! Compose projections from calls observed in evaluation order.
 use super::*;
+use circuit::{Builder, Slot};
 
-impl Projection {
-    fn select(shape: &Shape, i: usize) -> Option<Self> {
-        let Shape::Tuple(fields) = shape else {
-            return None;
-        };
-        let field = fields.get(i)?;
-        let first = fields[..i].iter().map(Shape::width).sum::<usize>();
-        Some(Self {
-            shape: field.clone(),
-            slots: (first..first + field.width()).collect(),
-        })
-    }
-
-    fn field(self, i: usize) -> Option<Self> {
-        let Shape::Tuple(fields) = self.shape else {
-            return None;
-        };
-        let field = fields.get(i)?;
-        let first = fields[..i].iter().map(Shape::width).sum::<usize>();
-        Some(Self {
-            shape: field.clone(),
-            slots: self.slots.get(first..first + field.width())?.to_vec(),
-        })
-    }
-
-    pub(super) fn read(&self, input: &[Data]) -> Data {
-        self.shape
-            .assemble(&mut self.slots.iter().map(|&i| input[i].clone()))
-    }
-}
+type Coordinates = smallvec::SmallVec<[Slot; 2]>;
 
 pub(super) struct Trace<'a> {
-    pub(super) parameters: &'a [Formal],
-    pub(super) shape: &'a Shape,
-    pub(super) remaining: usize,
+    parameters: &'a [Formal],
+    args: Vec<Slot>,
+    pub(super) builder: Builder,
+    pub(super) kinds: Vec<&'a Shape>,
+    remaining: usize,
     pub(super) calls: std::vec::IntoIter<Child>,
     pub(super) nested: usize,
 }
 
-impl Trace<'_> {
+impl<'a> Trace<'a> {
+    pub(super) fn new(
+        parameters: &'a [Formal],
+        shape: &'a Shape,
+        children: Vec<Child>,
+    ) -> Option<Self> {
+        let Shape::Tuple(formals) = shape else {
+            return None;
+        };
+        let mut trace = Self {
+            parameters,
+            args: Vec::with_capacity(formals.len()),
+            builder: Builder::default(),
+            kinds: Vec::new(),
+            remaining: MAX_TRACE,
+            calls: children.into_iter(),
+            nested: 0,
+        };
+        let mut tuples = Coordinates::new();
+        for shape in formals {
+            let value = trace.input(shape, &mut tuples)?;
+            trace.args.push(value);
+        }
+        Some(trace)
+    }
+
+    // Allocate coordinates by position even if two values were equal.
+    fn input(&mut self, shape: &'a Shape, tuples: &mut Coordinates) -> Option<Slot> {
+        match shape {
+            Shape::Shared(i) => tuples.get(*i).copied(),
+            Shape::Tuple(fields) => {
+                let items = fields
+                    .iter()
+                    .map(|f| self.input(f, tuples))
+                    .collect::<Option<_>>()?;
+                let slot = self.builder.tuple(items);
+                tuples.push(slot);
+                Some(slot)
+            }
+            _ => {
+                let index = self.kinds.len();
+                self.kinds.push(shape);
+                Some(Slot::Input(index))
+            }
+        }
+    }
+
+    // Rebuild a child's coordinate substitution. A shared input must
+    // be the very same symbolic value, not merely have the right shape.
+    fn bind(
+        &self,
+        shape: &Shape,
+        actual: Slot,
+        tuples: &mut Coordinates,
+        slots: &mut Coordinates,
+    ) -> Option<()> {
+        match shape {
+            Shape::Shared(i) => (*tuples.get(*i)? == actual).then_some(())?,
+            Shape::Tuple(fields) => {
+                let args = self.builder.fields(actual)?;
+                if fields.len() != args.len() {
+                    return None;
+                }
+                for (field, &part) in fields.iter().zip(args) {
+                    self.bind(field, part, tuples, slots)?;
+                }
+                tuples.push(actual);
+            }
+            _ => {
+                let Slot::Input(i) = actual else { return None };
+                if self.kinds[i] != shape {
+                    return None;
+                }
+                slots.push(actual);
+            }
+        }
+        Some(())
+    }
+
     // Use the operand group selected by normal resolution. Each call
     // must have returned its own summary at precisely this argument site.
-    pub(super) fn project(&mut self, d: &Driver<'_>, expr: &Node) -> Option<Projection> {
+    pub(super) fn project(&mut self, d: &Driver<'_>, expr: &Node) -> Option<Slot> {
         self.remaining = self.remaining.checked_sub(1)?;
         match expr.kind() {
             K::IdentifierExpression => {
                 let name = plain_identifier(expr)?;
                 let index = self.parameters.iter().position(|p| p.name == name)?;
-                Projection::select(self.shape, index)
+                self.args.get(index).copied()
             }
             K::ParenthesizedExpression if product::comma(expr) => {
-                let mut shape = Vec::new();
-                let mut slots = Vec::new();
-                for child in expr.children() {
-                    let part = self.project(d, &child)?;
-                    shape.push(part.shape);
-                    slots.extend(part.slots);
-                }
-                Some(Projection {
-                    shape: Shape::Tuple(shape),
-                    slots,
-                })
+                let fields = expr
+                    .children()
+                    .map(|child| self.project(d, &child))
+                    .collect::<Option<_>>()?;
+                Some(self.builder.tuple(fields))
             }
             K::ParenthesizedExpression | K::MlArgument => self.project(d, &single(expr).ok()?),
             K::OperatorChain => {
@@ -81,14 +127,18 @@ impl Trace<'_> {
                         let mut args = Vec::new();
                         while let [a, after @ ..] = rest {
                             match a.kind() {
-                                K::MlArgument => args.push(self.project(d, &single(a).ok()?)?),
+                                K::MlArgument => args.push(self.project(
+                                    d,
+                                    &nodes.at(nodes.len() - rest.len()).single().ok()?,
+                                )?),
                                 K::CallTail => {
-                                    let supplied = Arguments::read(a).ok()?;
+                                    let supplied =
+                                        nodes.at(nodes.len() - rest.len()).arguments().ok()?;
                                     if supplied.named_end != 0 || supplied.items.is_empty() {
                                         return None;
                                     }
-                                    for (_, arg) in supplied.items {
-                                        args.push(self.project(d, &arg)?);
+                                    for (_, arg) in &supplied.items {
+                                        args.push(self.project(d, arg)?);
                                     }
                                 }
                                 _ => break,
@@ -107,19 +157,16 @@ impl Trace<'_> {
                         let Shape::Tuple(parameters) = called.input.as_ref() else {
                             return None;
                         };
-                        if site != *last || !args.iter().map(|p| &p.shape).eq(parameters) {
+                        if site != *last || args.len() != parameters.len() {
                             return None;
                         }
                         self.nested = self.nested.max(called.frames);
-                        let parts: Vec<_> = args.into_iter().flat_map(|p| p.slots).collect();
-                        let slots = result.slots.iter().map(|&i| parts[i]).collect();
-                        (
-                            Projection {
-                                shape: result.shape.clone(),
-                                slots,
-                            },
-                            rest,
-                        )
+                        let mut tuples = Coordinates::new();
+                        let mut slots = Coordinates::new();
+                        for (shape, arg) in parameters.iter().zip(args) {
+                            self.bind(shape, arg, &mut tuples, &mut slots)?;
+                        }
+                        (self.builder.call(result, &slots), rest)
                     }
                     _ => (self.project(d, head)?, tail),
                 };
@@ -127,7 +174,7 @@ impl Trace<'_> {
                     if field.kind() != K::FieldTail {
                         return None;
                     }
-                    value = value.field(product::index(field)?)?;
+                    value = *self.builder.fields(value)?.get(product::index(field)?)?;
                 }
                 Some(value)
             }

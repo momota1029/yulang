@@ -1,0 +1,8 @@
+act ask:
+    our get: int -> int
+my ping n k a = if n == 0: k a else: pong (a+1) (n-1) k
+my pong a n k = if n == 0: k a else: ping (n-1) k (a+2)
+my one i n = catch ({my j = ask::get i; \y -> j+y}):
+    ask::get x, k -> ping n k x
+say: (one 3 8) 4
+say: (one 3 48) 4

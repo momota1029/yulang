@@ -10,6 +10,7 @@ mod bundled;
 pub(super) use bundled::Pass;
 pub(in super::super) use bundled::ProgramPass;
 mod programs;
+mod providers;
 #[cfg(test)]
 mod tests;
 
@@ -150,6 +151,130 @@ pub(in super::super) enum HeaderPass<'a> {
 
 #[derive(Default)]
 pub(in super::super) struct LayoutHeaders(std::cell::Cell<Option<Box<Published>>>);
+
+/// A single execution may have a following check on the very same tree.
+/// Only this pair sees the provisional headers. Never install them into
+/// a different entry, an editor, a layout query or a saved program.
+#[derive(Default)]
+pub(in super::super) struct RunHeaders {
+    pub remaining: std::cell::Cell<bool>,
+    pub checking: std::cell::Cell<bool>,
+    providers: providers::Shared,
+    pending: std::cell::Cell<Option<Box<PendingMethods>>>,
+    pub declarations: std::cell::Cell<Option<Vec<Node>>>,
+    early: std::cell::Cell<Option<Box<Published>>>,
+}
+
+struct PendingMethods {
+    group: Vec<Rc<Definition>>,
+    inputs: Vec<bool>,
+}
+
+impl RunHeaders {
+    pub fn start(&self, d: &mut Driver<'_>, group: &[Rc<Definition>]) -> Check<()> {
+        let inputs = Published::eligible(d, group).then(|| initial_flags(group));
+        d.start_methods(group)?;
+        if d.sleeping.is_empty() {
+            return Ok(());
+        }
+        // A file of methods may select every one of them. Postpone
+        // the snapshot until the execution image has checked its roots.
+        let Some(inputs) = inputs else {
+            return Ok(());
+        };
+        if group
+            .iter()
+            .all(|f| f.receiver.as_ref().is_some_and(|r| !r.owner.is_empty()))
+        {
+            self.pending.set(Some(Box::new(PendingMethods {
+                group: group.to_vec(),
+                inputs,
+            })));
+            return Ok(());
+        }
+        if d.arrays.is_empty()
+            && !d.stored.active()
+            && d.cps.as_ref().is_none_or(|c| c.empty_header_evidence())
+            && let Some(saved) = Published::capture(d, group, inputs, None, true)
+        {
+            self.early.set(Some(Box::new(saved)));
+        }
+        Ok(())
+    }
+
+    // A methods-only view has no computed bindings or user functions
+    // that could tie the remaining headers to an expression's state.
+    // Keep just its declaration sites, never the caller's decisions.
+    pub fn finish_methods(&self, d: &Driver<'_>, root: &Node) {
+        let pending = self.pending.take();
+        if d.sleeping.is_empty() {
+            return;
+        }
+        self.remaining.set(true);
+        let Some(pending) = pending else {
+            return;
+        };
+        let mut declarations = Vec::new();
+        for item in root.children() {
+            match item.kind() {
+                K::StructDeclaration => declarations.push(item),
+                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => (),
+                _ => return,
+            }
+        }
+        if declarations.is_empty()
+            || d.stored.active()
+            || !d.arrays.is_empty()
+            || !d.decisions.reference_keys.borrow().is_empty()
+            || pending.group.iter().any(|f| {
+                f.inferred.get().is_none() != d.sleeping.contains_key(&Rc::as_ptr(f))
+                    || f.lifted.get().is_some()
+            })
+        {
+            return;
+        }
+        self.declarations.set(Some(declarations));
+        if pending.group.len() == d.sleeping.len() {
+            return;
+        }
+        let Some(plans) = d
+            .decisions
+            .project(|site| site.ancestors().any(|n| n.kind() == K::StructDeclaration))
+        else {
+            return;
+        };
+        if plans.local_groups.is_empty()
+            && let Some(saved) = Published::freeze(
+                &pending.group,
+                pending.inputs,
+                None,
+                std::borrow::Cow::Owned(plans),
+            )
+        {
+            self.early.set(Some(Box::new(saved)));
+        }
+    }
+
+    pub fn resume(&self, d: &mut Driver<'_>, group: &[Rc<Definition>]) -> bool {
+        if let Some(saved) = self.early.take()
+            && Published::eligible(d, group)
+            && saved.matches(group)
+            && graph::representations::closed_calls(
+                saved
+                    .headers
+                    .iter()
+                    .filter_map(|h| h.scheme.as_ref())
+                    .chain(local_schemes(&saved.plans)),
+                &saved.plans,
+            )
+        {
+            saved.install(group, None);
+            d.decisions = saved.plans;
+            return true;
+        }
+        false
+    }
+}
 
 impl HeaderPass<'_> {
     pub fn check(

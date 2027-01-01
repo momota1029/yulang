@@ -6,18 +6,20 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+mod bound_support;
 mod cones;
 pub(super) mod constructors;
 mod envelope;
 use cones::Cones;
-pub(super) use envelope::ShapeWork;
+pub(super) use envelope::{ShapeWork, support::ReceiverCut};
 mod default_members;
 #[cfg(test)]
 mod default_probe;
 mod default_reads;
 mod default_shapes;
+pub(super) use default_shapes::CutOrigin;
 mod direct;
-pub(super) use direct::CallTarget;
+pub(super) use direct::{CallTarget, Stage};
 mod flags;
 mod incoming;
 mod inputs;
@@ -25,7 +27,9 @@ mod origins;
 mod ports;
 mod positions;
 mod receiver_facts;
+mod receiver_sites;
 pub(super) use receiver_facts::{Collection, ReceiverFacts};
+pub(super) use receiver_sites::{Receiver, ReceiverSites};
 mod sites;
 mod slots;
 mod visits;
@@ -63,9 +67,9 @@ type Predecessors = smallvec::SmallVec<[Id; 2]>;
 type Successors = smallvec::SmallVec<[Id; 2]>;
 
 #[derive(Clone, Copy)]
-pub(super) struct Arrow {
+pub(super) struct Arrow<Out = Id> {
     pub input: Id,
-    pub output: Id,
+    pub output: Out,
     pub latent: Id,
 }
 
@@ -192,7 +196,7 @@ pub(super) struct Buffers {
     ports: ports::Ports<Port>,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
-    stages: ports::Ports<(Id, Arrow)>,
+    stages: ports::Ports<(Id, Stage)>,
     rows: inputs::Rows,
     pending: VecDeque<(Id, Id)>,
 }
@@ -285,6 +289,7 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
+    bound_support: bound_support::Support,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
     direct: direct::Direct,
@@ -605,9 +610,15 @@ impl Graph {
 
     // Keep the legacy discovery order for clients which retain a sequence.
     // Use mark_interface for sets of positions (Sparse.Report.unchanged).
-    fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {
-        let mut work: smallvec::SmallVec<[(Id, bool); 4]> =
-            roots.into_iter().map(|i| (i, true)).collect();
+    fn interface(&self, roots: impl IntoIterator<Item = Id>, each: impl FnMut(Id, bool)) {
+        self.signed_interface(roots.into_iter().map(|i| (i, true)).collect(), each)
+    }
+
+    fn signed_interface(
+        &self,
+        mut work: smallvec::SmallVec<[(Id, bool); 4]>,
+        mut each: impl FnMut(Id, bool),
+    ) {
         // Each port has two independent visits. As in mark_interface,
         // the storage for the ports bounds the encoded index.
         const { assert!(size_of::<Port>() >= 2) }
@@ -687,6 +698,9 @@ impl Graph {
     pub fn literal(&mut self, x: Bound) -> Id {
         let i = self.port();
         self.ports[i].lower = x;
+        if x != Bound::NEVER {
+            self.bound_support.supply(i);
+        }
         i
     }
 
@@ -702,7 +716,10 @@ impl Graph {
         let value = self.port();
         #[cfg(test)]
         self.upper_uses.copy(input, value);
-        self.ports[value].upper = self.ports[input].upper;
+        if let Some(cap) = self.ports[input].upper {
+            self.bound_support.cap(value);
+            self.ports[value].upper = Some(cap);
+        }
         self.flow(input, value);
         value
     }
@@ -848,6 +865,7 @@ impl Graph {
     // use, which every exported alias would otherwise traverse.
     pub fn supply(&mut self, i: Id, b: Bound) {
         self.ports[i].lower = self.ports[i].lower.join(b);
+        self.bound_support.supply(i);
     }
 
     pub fn unconstrained(&self, id: Id) -> bool {
@@ -860,6 +878,7 @@ impl Graph {
         #[cfg(test)]
         self.upper_uses.add(i, b);
         let p = &mut self.ports[i];
+        self.bound_support.cap(i);
         p.upper = Port::meet(p.upper, Some(b));
     }
 
@@ -869,6 +888,7 @@ impl Graph {
         self.require(i, b);
         let port = &mut self.ports[i];
         port.lower = port.lower.join(b);
+        self.bound_support.annotate(i);
         port.set_annotated(true);
     }
 
@@ -1131,6 +1151,7 @@ impl Graph {
     pub(super) fn annotate_top(&mut self, id: Id) {
         self.has_top = true;
         self.ports[id].set_top(true);
+        self.bound_support.annotate(id);
         self.ports[id].set_annotated(true);
     }
 
@@ -1178,6 +1199,29 @@ impl Graph {
         self.operations.len()
     }
 
+    // A plain lexical read can neither force a computation nor reopen a
+    // stored or recursive signature. No fresh row can escape the read.
+    pub(super) fn immediate_locals(&self) -> bool {
+        self.locals.is_empty() && self.signatures.is_empty() && self.computations.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn argument_state(&self, now: Id) -> [usize; 3] {
+        [self.rows.len(), self.rows[now].len(), self.emissions()]
+    }
+
+    #[cfg(test)]
+    pub(super) fn immediate_argument(&self) {
+        routes::observations::application::argument(
+            self,
+            self.rows.len(),
+            self.emissions(),
+            false,
+            &[],
+            None,
+        );
+    }
+
     pub fn empty_receiver(&self, row: Id) -> bool {
         self.rows[row].is_empty() && !self.operations.iter().any(|(id, _)| *id == row)
     }
@@ -1215,6 +1259,18 @@ impl Graph {
         now: Id,
         site: &Node,
     ) -> Id {
+        self.call_stage_from_source(f, x, arg, now, site)
+            .expect_value()
+    }
+
+    pub fn call_stage_from_source(
+        &mut self,
+        f: CallTarget,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: &Node,
+    ) -> CallTarget {
         if let Some(arrow) = f.arrow(self) {
             self.note_source_product_domain(arrow.input, site);
             if self.ports[arrow.input].arrow.is_some()
@@ -1234,7 +1290,7 @@ impl Graph {
         {
             self.record_call(supplied.input, Some(site));
         }
-        let result = self.apply_argument(f, x, arg, now, Some(site));
+        let result = self.apply_stage(f, x, arg, now, Some(site));
         // A staged fold may have received its seed in an earlier
         // graph. Its shape can first appear on the callback domain,
         // once the application and its back edge have both been solved.
@@ -1267,11 +1323,22 @@ impl Graph {
         now: Id,
         site: Option<&Node>,
     ) -> Id {
+        self.apply_stage(f, x, arg, now, site).expect_value()
+    }
+
+    pub(super) fn apply_stage(
+        &mut self,
+        f: CallTarget,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: Option<&Node>,
+    ) -> CallTarget {
         #[cfg(test)]
         let source = routes::observations::application::start(self, f, x, arg, now);
         let a = f.callable(self);
         let checked = match f {
-            CallTarget::Value(id) => self.expected_argument(id, x, a, site),
+            CallTarget::Value(id) => self.expected_argument(id, x, a.ordinary(), site),
             // A direct opening has no casts or method boundary to settle.
             CallTarget::Direct(_) => Some(x),
         };
@@ -1296,10 +1363,19 @@ impl Graph {
                 self.consume(arg, a.latent, Permission::Glob, now);
             }
         }
-        let result = self.call_result(a.output);
-        if site.is_some() && checked == Some(x) {
-            self.note_forwarded(a, x, result);
-        }
+        // Only a live value can be pending, return an empty list,
+        // or escape into a contextual cast. A private result is the
+        // declaration of the next, already required, application.
+        let result = match a.output {
+            CallTarget::Direct(_) => a.output,
+            CallTarget::Value(out) => {
+                let value = self.call_result(out);
+                if site.is_some() && checked == Some(x) {
+                    self.note_forwarded(a.ordinary(), x, value);
+                }
+                value.into()
+            }
+        };
         #[cfg(test)]
         if let Some(before) = before {
             before.finish(self, result);
@@ -1316,7 +1392,7 @@ impl Graph {
                 .cloned();
             local.arguments.push((x, arg, site));
             local.applied += 1;
-            self.locals.insert(result, template);
+            self.locals.insert(result.expect_value(), template);
         }
         result
     }
@@ -1451,49 +1527,7 @@ impl Graph {
             self.product_error = evidence.product_error;
             return Some(false);
         }
-        let text = Bound::scalar(Base::Str);
-        // A second assignment can constrain the same cell or key. Drain
-        // all forced string writes before emitting the list obligations.
-        // Each productive pass removes at least one pending write.
-        let mut upper = UpperDelta::default();
-        let mut lower = write_bounds::WriteBounds::new(&evidence);
-        loop {
-            upper.close(&mut evidence);
-            let before = writes.len();
-            writes.retain(|&(center, index, rhs, old, _)| {
-                if lower.read(&evidence, index) == Bound::RANGE
-                    || evidence.ports[index].upper == Some(Bound::RANGE)
-                    || lower.read(&evidence, center) == text
-                    || evidence.ports[center].upper == Some(text)
-                {
-                    // The reference access already contributed its latent row.
-                    // The splice callback reads str and writes str on every call.
-                    for graph in [&mut *self, &mut evidence] {
-                        if let Some(read) = old {
-                            graph.annotate(read, text);
-                        }
-                        graph.require(index, Bound::RANGE);
-                        graph.require(rhs, text);
-                        graph.require(center, text);
-                        graph.supply(center, text);
-                    }
-                    lower.supply_text(center, old);
-                    // As before, wait until the next round before sending
-                    // the new caps. Later writes still see direct demands.
-                    for id in [index, rhs, center].into_iter().chain(old) {
-                        upper.changed(&evidence, id);
-                    }
-                    false
-                } else {
-                    true
-                }
-            });
-            if writes.is_empty() || writes.len() == before {
-                break;
-            }
-        }
-        drop(lower);
-        drop(upper);
+        write_wave::force_text(self, &mut evidence, &mut writes);
         // After removing forced text writes, a reduced probe must
         // establish each remaining receiver independently of the RHS.
         if deferred && writes.iter().any(|(id, ..)| !evidence.has_list(*id)) {
@@ -1606,9 +1640,8 @@ impl Graph {
     }
 
     fn solve_constraints(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
-        // A family may transfer a list from a producer to an as yet
-        // unshaped receiver. Only in this case can new value edges
-        // require another structural closure.
+        // FamilyChannels.snapshot_exact. Only a possible value link
+        // can require structural replay. Row routing still runs.
         let original = self.family_shapes().then(|| self.snapshot());
         if !self.prepare_shapes(prefix)? {
             return Some(false);
@@ -1839,6 +1872,9 @@ impl Graph {
         // may add ports beyond the cached shape table.
         let prefix = prefix.filter(|_| !self.deferred_sequences());
         if prefix.is_none() && self.only_scalar_edges() {
+            if let Some(info) = cut {
+                info.observe_scalar(self);
+            }
             if !self.pending.is_empty() {
                 self.before.prepare(self.ports.len());
             }
@@ -1952,9 +1988,9 @@ impl Graph {
         // The original ports already index the closed skeleton. Only the
         // appended ports need a mapping to the child they materialize.
         debug_assert_eq!(self.ports.len(), shapes.len());
-        let mut expanded = ExpandedPorts::new();
+        let mut expanded = Expansion::new(self, shapes);
         if !self.spreads.is_empty() {
-            width.spreads(self, shapes, &mut expanded)?;
+            width.spreads(self, shapes, &mut expanded.ports)?;
         }
         let mut incoming = Incoming::new(self.ports.len());
         if !self.pending.is_empty() {
@@ -1971,7 +2007,7 @@ impl Graph {
             let source = if s < shapes.len() {
                 s
             } else {
-                expanded[s - shapes.len()]
+                expanded.ports[s - shapes.len()]
             };
             use shape::Shape;
             match shapes.head(source) {
@@ -1980,11 +2016,11 @@ impl Graph {
                         if self.ports[v].arrow.is_none() {
                             // A shared shape can expand exponentially. This is
                             // an optional finite-tree projection, like exports.
-                            if expanded.len() > TREE_LIMIT {
+                            if expanded.charged() > TREE_LIMIT {
                                 return None;
                             }
                             let fresh = self.materialize(v);
-                            expanded.extend([input, output]);
+                            expanded.ports.extend([input, output]);
                             // Keep the same invariant as variant() when an
                             // alias acquires its reference shape through flow.
                             if reference_payloads.remove(&v) {
@@ -2015,11 +2051,11 @@ impl Graph {
                         if let Some(&(_, child)) = self.variants.get(&i) {
                             return Some(child);
                         }
-                        if expanded.len() >= TREE_LIMIT {
+                        if expanded.charged() >= TREE_LIMIT {
                             return None;
                         }
                         let child = self.port();
-                        expanded.push(*item);
+                        expanded.ports.push(*item);
                         if head.owner == Nominal::Reference {
                             reference_payloads.insert(child);
                         }
@@ -2041,7 +2077,7 @@ impl Graph {
                 Shape::Conflict => return None,
             }
         }
-        debug_assert_eq!(self.ports.len(), shapes.len() + expanded.len());
+        debug_assert_eq!(self.ports.len(), shapes.len() + expanded.ports.len());
         if !centers.finish(self) {
             return Some(false);
         }
@@ -2094,7 +2130,7 @@ impl Graph {
                 let port = &self.ports[result];
                 port.upper.is_some() && port.arrow.is_some()
             }) || self.product_demands(Some(incoming)).conflict()
-                || self.collection_conflict(shapes, Some(&expanded)))
+                || self.collection_conflict(shapes, Some(&expanded.ports)))
             .then_some(false);
         }
         Some(true)
@@ -2189,6 +2225,7 @@ impl Graph {
             for &to in &next[id] {
                 if !self.ports[to].top() {
                     self.ports[to].set_top(true);
+                    self.bound_support.supply(to);
                     work.push(to);
                 }
             }
@@ -2273,20 +2310,23 @@ impl Graph {
             self.undeclared = self.undeclared_effect();
             return Some(false);
         }
-        for (id, p) in self.ports.iter().enumerate() {
-            if (p.top() && p.upper.is_some()) || !p.accepts_lower() {
-                self.failed_bound = self.bound_failure(id);
-                if p.list_pin() {
-                    self.product_error = Some(ProductError::Type);
-                }
-                return Some(false);
+        #[cfg(test)]
+        self.assert_support();
+        let failure = self.opposed_ports().find_map(|(id, p)| {
+            ((p.top() && p.upper.is_some()) || !p.accepts_lower()).then_some(id)
+        });
+        if let Some(id) = failure {
+            self.failed_bound = self.bound_failure(id);
+            if self.ports[id].list_pin() {
+                self.product_error = Some(ProductError::Type);
             }
+            return Some(false);
         }
         if !self.decision_only {
             self.trace_demands();
         }
-        for (i, p) in self.ports.iter().enumerate() {
-            if p.annotated() {
+        for i in self.bound_support.annotations(self.ports.len()) {
+            if self.ports[i].annotated() {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the
                 // signed row graph and the producers' checks intact.
@@ -2331,9 +2371,11 @@ mod signature;
 pub(super) mod source_probe;
 mod stages;
 pub(super) use shots::ClausePath;
+mod frontier;
 mod upper;
 mod upper_delta;
 mod write_bounds;
+mod write_wave;
 use upper_delta::UpperDelta;
 #[cfg(test)]
 mod upper_probe;
@@ -2341,6 +2383,7 @@ mod upper_probe;
 use upper_probe::weak as weak_probe;
 mod weak_displays;
 mod width;
+use width::Expansion;
 
 // SccProjection.Sweep.Bitset.mark_insert. Keep membership independent
 // of traversal order. High indices stay sparse in a module-wide graph.
@@ -2786,7 +2829,7 @@ mod alignment_tests {
                 shape.insert(Field::Name(format!("f{i}")), if i % 2 == 0 { a } else { b });
             }
             let original = shape.clone();
-            let mut expanded = ExpandedPorts::new();
+            let mut expanded = Expansion::default();
             let offset = g.ports.len();
             let mut width = width::Width::new(&mut g);
             width
@@ -2795,6 +2838,7 @@ mod alignment_tests {
             assert_eq!(shape, original);
             assert!(
                 expanded
+                    .ports
                     .iter()
                     .eq(original.values().chain(original.values()))
             );
@@ -2822,7 +2866,6 @@ pub(in super::super) fn merge_float_cells(
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 impl Graph {
     // Only the decision tables are transportable. A register check, a
     // specialized result or a CPS selection must run in the new driver.

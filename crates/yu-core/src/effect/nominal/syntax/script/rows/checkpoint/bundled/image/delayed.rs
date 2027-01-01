@@ -11,13 +11,7 @@ pub(in super::super) enum Delayed {
     Recording {
         verified: usize,
     },
-    Replay(std::vec::IntoIter<Stage>),
-}
-
-impl From<Vec<Stage>> for Delayed {
-    fn from(stages: Vec<Stage>) -> Self {
-        Self::Replay(stages.into_iter())
-    }
+    Replay(Rc<Replay>, usize),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,8 +81,8 @@ impl Delayed {
                 plans: None,
                 records: Vec::new(),
             },
-            Self::Replay(steps) => {
-                let Some(step) = steps.next().filter(|s| {
+            Self::Replay(replay, next) => {
+                let Some(step) = replay.steps.get(*next).filter(|s| {
                     s.cut == cut
                         && s.group == slots
                         && s.restricted == restricted
@@ -97,10 +91,11 @@ impl Delayed {
                     *self = Self::Ordinary;
                     return d.infer_linked_rows(group, waits);
                 };
+                *next += 1;
                 expected = step.visits;
                 let records = step
                     .records
-                    .into_iter()
+                    .iter()
                     .map(|r| {
                         Some(Record {
                             prior: r
@@ -110,7 +105,9 @@ impl Delayed {
                                 .collect::<Option<_>>()?,
                             visit: r.visit,
                             references: r.references,
-                            changes: r.changes.read(d, key)?,
+                            // Waits belong to the initial prefix. A delayed
+                            // component is frozen and installed without them.
+                            changes: r.changes.read(d, key, Default::default())?,
                         })
                     })
                     .collect::<Option<_>>();

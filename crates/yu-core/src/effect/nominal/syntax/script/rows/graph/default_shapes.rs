@@ -13,6 +13,14 @@ pub(super) struct Cut {
 }
 
 impl Cut {
+    // No generated equations. Adding edges between leaves keeps
+    // only_scalar_edges true, even with isolated function declarations.
+    pub(super) fn observe_scalar(&mut self, g: &Graph) {
+        self.leaves =
+            g.shared.values.is_empty() && g.defaults.iter().all(|d| g.leaf(d.from) && g.leaf(d.to));
+        self.common_model = self.leaves;
+    }
+
     pub(super) fn observe(&mut self, g: &Graph, shapes: &shape::Classes) {
         // resolve_elements may rebuild the skeleton for a compound Fold
         // result. Otherwise it only adds equations. Two final leaves were
@@ -78,6 +86,29 @@ impl Closed {
     }
 }
 
+// DecisionOrigin.defer. A saved graph is already projected. A collector
+// supplies the same input stream but its operators are absent in the cut.
+pub(in super::super) enum CutOrigin<'a> {
+    Saved(&'a Graph),
+    Decision(&'a mut Graph),
+}
+
+impl CutOrigin<'_> {
+    fn base(&self) -> &Graph {
+        match self {
+            Self::Saved(g) => g,
+            Self::Decision(g) => g,
+        }
+    }
+
+    fn restore(self) -> Graph {
+        match self {
+            Self::Saved(g) => g.clone(),
+            Self::Decision(g) => g.decision_probe(),
+        }
+    }
+}
+
 impl Graph {
     #[cfg(test)]
     fn solve_cut(
@@ -92,7 +123,7 @@ impl Graph {
         &mut self,
         mut prefix: Option<&mut ShapeWork>,
         aligned: &mut Option<Alignment>,
-        original: Option<&mut Graph>,
+        original: Option<CutOrigin<'_>>,
     ) -> Option<bool> {
         // Keep phases that can rewrite the initial stream, observe
         // class identity or require another closure on the ordinary
@@ -141,12 +172,12 @@ impl Graph {
                 && self.optional.is_empty());
         if cut.leaves && same_width && self.product_bounds.is_empty() {
             if cut.common_model
-                && let Some(base) = original
-                && let Some(mut targets) = self.separated(base)
+                && let Some(origin) = original
+                && let Some(mut targets) = self.separated(&origin)
             {
                 #[cfg(test)]
                 let mut reference = self.clone();
-                self.replay_defaults(base, initial, &mut targets);
+                self.replay_defaults(origin.base(), initial, &mut targets);
                 if self.finish_values() == Some(true) {
                     #[cfg(test)]
                     assert_eq!(reference.finish_values(), Some(true));
@@ -154,7 +185,7 @@ impl Graph {
                 }
                 // Only the successful result implies acceptance of
                 // the cut. Restore its diagnostic priority exactly.
-                *self = base.clone();
+                *self = origin.restore();
                 // A common model borrows its closed classes immutably.
                 return self.solve_cut_from(prefix, aligned, None);
             }
@@ -216,9 +247,11 @@ impl Graph {
         let mut caps: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
         #[cfg(test)]
         let mut history = self.upper_uses.clone();
-        let mut delta = self.start_upper::<true>();
-        let ok =
-            self.ports.iter().all(|p| !p.top() && p.accepts_lower()) && self.numeric_elements();
+        let mut delta = self.path_bounds::<true>();
+        let ok = self
+            .opposed_ports()
+            .all(|(_, p)| !p.top() && p.accepts_lower())
+            && self.numeric_elements();
         for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
             std::mem::swap(&mut port.upper, cap);
         }
@@ -275,7 +308,9 @@ impl Graph {
                 upper = UpperDelta::default();
             }
             upper.finish(self);
-            self.ports.iter().all(|p| !p.top() && p.accepts_lower()) && self.numeric_elements()
+            self.opposed_ports()
+                .all(|(_, p)| !p.top() && p.accepts_lower())
+                && self.numeric_elements()
         };
 
         debug_assert_eq!(self.ports.len(), saved.len());
@@ -427,8 +462,10 @@ impl Graph {
     // ShapeQueue.batchReplay. For each affected leaf, the old
     // alignment has D(initial ++ children). Replay initial ++ added
     // once, then the saved row, keeping the first copy of each edge.
-    // Only empty rows of the original graph may be used as scratch.
-    fn replay_defaults(&mut self, base: &mut Graph, initial: usize, affected: &mut [bool]) {
+    // Keep scratch private. Even truncation can leave a promoted row
+    // and a larger backing table in a long-lived collector.
+    fn replay_defaults(&mut self, base: &Graph, initial: usize, affected: &mut [bool]) {
+        let mut scratch = inputs::Inputs::default();
         let mut seen = Incoming::new(self.ports.len());
         let added = self
             .defaults
@@ -437,21 +474,20 @@ impl Graph {
             .map(|d| (d.from, d.to));
         for (s, t) in base.pending.range(..initial).copied().chain(added.clone()) {
             if affected[t] && seen.insert(s, t) {
-                base.before.push(t, s);
+                scratch.push(t, s);
             }
         }
         for (_, t) in added {
             if std::mem::take(&mut affected[t]) {
                 for &s in &self.before[t] {
                     if seen.insert(s, t) {
-                        base.before.push(t, s);
+                        scratch.push(t, s);
                     }
                 }
                 self.before.truncate(t, 0);
-                for &s in &base.before[t] {
+                for &s in &scratch[t] {
                     self.before.push(t, s);
                 }
-                base.before.truncate(t, 0);
             }
         }
         self.defaults.clear();
@@ -531,6 +567,44 @@ mod tests {
             true,
         );
         (g, value, output)
+    }
+
+    #[test]
+    fn a_projected_cut_matches_a_saved_cut_and_leaves_the_collector_intact() {
+        for cap in [Base::Int, Base::Str] {
+            for source in [Base::Int, Base::Str] {
+                for shared in [false, true] {
+                    let (mut parent, value, output) = graph();
+                    let alt = parent.literal(Bound::scalar(source));
+                    parent.require(output, Bound::scalar(cap));
+                    parent.alternative(alt, output);
+                    parent.operators.push((output, value, Arithmetic::Eq));
+                    if shared {
+                        parent.shared.values.insert((0, output), output);
+                    }
+                    let saved = parent.clone();
+                    let mut reference = parent.decision_probe();
+                    let mut probe = parent.decision_probe();
+                    let expected = reference.solve();
+                    assert_eq!(expected, Some(cap == Base::Int && source == Base::Int));
+                    assert_eq!(probe.solve_from(Some(&mut parent)), expected);
+                    assert_values(&probe, &reference);
+                    assert_eq!(probe.pending, reference.pending);
+                    assert_eq!(probe.defaults.len(), reference.defaults.len());
+                    assert_eq!(
+                        probe.failed_bound.is_some(),
+                        reference.failed_bound.is_some()
+                    );
+                    assert_eq!(
+                        probe.product_error.is_some(),
+                        reference.product_error.is_some()
+                    );
+                    assert_values(&parent, &saved);
+                    assert_eq!(parent.pending, saved.pending);
+                    assert_eq!(parent.defaults.len(), saved.defaults.len());
+                }
+            }
+        }
     }
 
     #[test]
@@ -643,7 +717,7 @@ mod tests {
             let mut open = g.snapshot();
             let mut plan = None;
             assert_eq!(
-                open.solve_cut_from(None, &mut plan, Some(&mut g)),
+                open.solve_cut_from(None, &mut plan, Some(CutOrigin::Saved(&g))),
                 Some(true)
             );
             assert_eq!(open.defaults.is_empty(), !demanded);
@@ -700,7 +774,7 @@ mod tests {
             let mut trial = g.snapshot();
             let mut plan = None;
             let actual = trial
-                .solve_cut_from(None, &mut plan, Some(&mut g))
+                .solve_cut_from(None, &mut plan, Some(CutOrigin::Saved(&g)))
                 .and_then(|ok| {
                     if !ok {
                         return Some(false);
@@ -720,6 +794,97 @@ mod tests {
             }
         }
         assert!(count > 0 && count < 512, "fused {count}");
+    }
+
+    #[test]
+    fn product_free_defaults_match_two_fresh_solves() {
+        // Vary the structural pass, row visibility, display check,
+        // range read and whether a value depends on the new edge.
+        let mut combined = [0; 2];
+        for bits in 0..256 {
+            let mut g = Graph::default();
+            let arg = g.literal(if bits & 2 == 0 {
+                Bound::RANGE
+            } else {
+                Bound::scalar(Base::Int)
+            });
+            let source = g.literal(if bits & 4 == 0 {
+                Bound::RANGE
+            } else {
+                Bound::scalar(Base::Str)
+            });
+            let target = g.port();
+            let item = g.port();
+            let row = g.row();
+            if bits & 1 != 0 {
+                g.variant(
+                    Head {
+                        owner: Nominal::Enum(0),
+                        name: "choice".into(),
+                        layout: None,
+                    },
+                    item,
+                    true,
+                );
+            }
+            if bits & 8 != 0 {
+                g.elements
+                    .push((if bits & 16 == 0 { arg } else { target }, None, item));
+            }
+            if bits & 32 != 0 {
+                g.emit(
+                    Operation {
+                        parent: 1,
+                        op: 1,
+                        name: "op".into(),
+                    },
+                    row,
+                );
+            }
+            g.pure_rows.push(row);
+            let display = if bits & 64 == 0 {
+                target
+            } else {
+                g.arrow(arg, item, row)
+            };
+            g.displays.push((display, Formatting::Debug));
+            if bits & 128 != 0 {
+                g.flow(arg, target);
+            }
+            g.alternative(source, target);
+            let mut reference = g.clone();
+            let mut cut = g.snapshot();
+            let expected = cut.solve_inner(None).and_then(|ok| {
+                if ok {
+                    reference.solve_continuation(cut, None, None)
+                } else {
+                    Some(false)
+                }
+            });
+            let mut trial = g.snapshot();
+            let mut plan = None;
+            let actual = trial
+                .solve_cut_from(None, &mut plan, Some(CutOrigin::Saved(&g)))
+                .and_then(|ok| {
+                    if !ok {
+                        return Some(false);
+                    }
+                    if trial.defaults.is_empty() {
+                        combined[bits & 1] += 1;
+                        g = trial;
+                        Some(true)
+                    } else {
+                        g.solve_continuation(trial, None, plan)
+                    }
+                });
+            assert_eq!(actual, expected, "graph {bits}");
+            if actual == Some(true) {
+                assert_values(&g, &reference);
+                assert_eq!(g.visible(row), reference.visible(row));
+                assert_eq!(g.elements.len(), reference.elements.len());
+            }
+        }
+        assert!(combined.into_iter().all(|n| n > 0), "{combined:?}");
     }
 
     #[test]

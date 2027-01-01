@@ -1,0 +1,153 @@
+events,first_open,repeat_open,outside_open,file,text
+101436,15348,40288,45800,rows/graph.rs:697:22,let i = self.port();
+77148,11472,21003,44673,rows/graph.rs:1032:22,let i = self.port();
+51000,17944,33056,0,rows/stored.rs:461:23,"None => g.port(),"
+42078,11466,23593,7019,rows/graph/lists.rs:1456:23,let id = self.port();
+41770,0,0,41770,rows/graph/width.rs:72:28,*child = g.port();
+22412,0,0,22412,rows/graph.rs:805:28,let carrier = self.port();
+20843,1636,2142,17065,rows/graph.rs:2115:23,let id = self.port();
+18504,0,0,18504,rows/graph.rs:1180:25,"input: self.port(),"
+18504,0,0,18504,rows/graph.rs:1181:26,"output: self.port(),"
+14860,0,0,14860,rows/source.rs:1081:19,g.port()
+12305,0,0,12305,rows/source.rs:685:32,let result = g.port();
+12204,0,0,12204,rows/source.rs:3044:29,let result = self.g.port();
+10000,0,0,10000,rows/graph/lists.rs:1542:19,g.port()
+8589,0,0,8589,rows/source.rs:1037:32,let id = g.port();
+7092,3360,3732,0,rows.rs:1957:28,let id = g.port();
+7043,0,0,7043,rows/graph/lists.rs:1470:27,let center = self.port();
+6860,0,0,6860,rows/source/cells.rs:76:27,let center = self.port();
+6596,625,5971,0,rows/matched.rs:141:19,g.port();
+6078,0,0,6078,rows/source.rs:3716:38,let out = self.g.port();
+5038,0,0,5038,rows/source/local.rs:435:23,let input = g.port();
+4658,0,0,4658,rows/source/products.rs:309:23,let field = g.port();
+4024,0,0,4024,rows/source/products.rs:794:30,let item = g.port();
+3782,208,373,3201,rows/graph/lists.rs:457:23,let id = self.port();
+3615,0,0,3615,rows/graph.rs:2032:42,let child = self.port();
+3608,0,0,3608,rows/source/products.rs:407:18,let args = g.port();
+3406,0,0,3406,rows/graph.rs:728:24,let out = self.port();
+3338,0,0,3338,rows/source.rs:1934:44,let input = self.g.port();
+3319,0,0,3319,rows/graph/folds.rs:82:25,let item = self.port();
+3159,1287,1872,0,rows.rs:2028:70,"let actual = self.records.intern(layout.id, || g.port());"
+3086,0,0,3086,rows/source.rs:1105:19,let tuple = g.port();
+2775,1223,1427,125,rows/stored.rs:443:23,let id = self.port();
+2645,0,0,2645,rows/graph.rs:809:18,self.port()
+2234,0,0,2234,rows/product.rs:293:27,let demand = self.port();
+2181,0,0,2181,rows/source.rs:608:32,let id = g.port();
+2019,0,0,2019,rows/source/products.rs:1050:25,let id = self.g.port();
+1980,0,0,1980,rows/source.rs:3472:37,let center = self.g.port();
+1945,0,0,1945,rows/source.rs:3439:38,let message = self.g.port();
+1811,0,0,1811,rows/graph/arrays.rs:39:29,let receiver = self.port();
+1716,0,0,1716,rows/source.rs:1384:24,let center = g.port();
+1650,0,0,1650,rows/source/cells.rs:114:33,let center = self.g.port();
+1551,0,0,1551,rows/graph/closures.rs:136:27,let center = self.port();
+1486,0,0,1486,rows/source/products.rs:900:20,let demand = g.port();
+1417,0,0,1417,rows/graph/lists.rs:1251:27,let center = self.port();
+1178,0,0,1178,rows/source/products.rs:1078:25,let id = self.g.port();
+1088,468,620,0,rows/graph/packed.rs:37:27,let tuple = g.port();
+1041,0,0,1041,rows/graph/envelope/writes.rs:60:56,let item = old.unwrap_or_else(|| trial.port());
+955,0,955,0,rows/opening_program.rs:136:41,"Step::BeginProduct => g.port(),"
+713,0,0,713,rows/graph.rs:1541:51,let item = old.unwrap_or_else(|| self.port());
+602,0,0,602,rows/source.rs:2675:31,let declared = self.g.port();
+600,236,294,70,rows/graph/shared.rs:584:74,let item = g.list_center(target).unwrap_or_else(|| g.port());
+581,0,0,581,rows/graph/projections.rs:143:26,let tuple = self.port();
+539,0,0,539,rows/source.rs:985:28,let id = g.port();
+518,0,0,518,rows/source/calls.rs:107:30,let input = self.port();
+491,0,0,491,rows/source.rs:2922:33,let result = self.g.port();
+485,0,0,485,rows/source.rs:2503:35,let use_site = self.g.port();
+403,171,232,0,rows.rs:1927:66,"let id = self.indexed.intern(*site, || g.port());"
+402,0,0,402,rows/source/methods.rs:265:34,let boundary = g.port();
+402,0,0,402,rows/source/methods.rs:270:31,let tuple = g.port();
+318,0,0,318,rows/graph/joins.rs:369:79,"let items: Product<_> = parts.keys().map(|key| (key.clone(), self.port())).collect();"
+317,188,129,0,rows.rs:1938:32,let result = g.port();
+316,0,0,316,rows/source/enums.rs:270:43,(0..arity + extra).map(|_| self.g.port()).collect()
+313,0,0,313,rows/source/data_fields.rs:56:19,let tuple = g.port();
+300,0,0,300,rows/source/calls.rs:196:29,let result = self.g.port();
+254,0,0,254,rows/source/local.rs:523:22,return g.port();
+254,0,0,254,rows/graph/joins.rs:382:26,let value = self.port();
+227,0,0,227,rows/source/products.rs:249:24,let id = g.port();
+221,0,0,221,rows/source/products.rs:372:20,let demand = g.port();
+211,0,0,211,rows/source.rs:1299:30,let port = g.port();
+198,0,0,198,rows/source.rs:1493:22,let args = g.port();
+183,0,0,183,rows/source/cells.rs:58:27,let center = self.port();
+171,0,0,171,rows/graph/positions.rs:213:25,let sink = self.port();
+170,0,0,170,rows/graph/joins.rs:350:30,let v = self.port();
+168,0,0,168,rows/graph/projections.rs:242:38,let value = self.port();
+138,0,0,138,rows/source/handler.rs:216:19,g.port()
+121,0,0,121,rows/source/products.rs:254:24,let id = g.port();
+121,0,0,121,rows/graph/positions.rs:300:62,"if k == d.index { d.result } else { self.port() },"
+120,0,0,120,rows/graph/arrays.rs:172:37,let item = self.port();
+115,0,0,115,rows/graph/joins.rs:370:31,let demand = self.port();
+105,0,0,105,rows/source/products.rs:385:18,let args = g.port();
+95,0,0,95,rows/graph/positions.rs:306:27,let demand = self.port();
+95,0,0,95,rows/source/products.rs:835:30,let item = g.port();
+95,0,0,95,rows/source/products.rs:850:36,let result = g.port();
+95,0,0,95,rows/defaults.rs:252:27,let result = self.port();
+95,0,0,95,rows/defaults.rs:257:30,let input = self.port();
+95,0,0,95,rows/defaults.rs:264:26,let value = self.port();
+86,0,0,86,rows/graph.rs:1167:49,"input: input.unwrap_or_else(|| self.port()),"
+83,0,0,83,rows/graph.rs:1168:51,"output: output.unwrap_or_else(|| self.port()),"
+75,0,0,75,rows/source/handler.rs:621:29,let result = self.g.port();
+71,0,0,71,rows/graph/projections.rs:249:26,let input = self.port();
+71,0,0,71,rows/graph/projections.rs:253:26,let tuple = self.port();
+71,0,0,71,rows/graph/arrays.rs:136:35,let center = self.port();
+66,0,0,66,rows/nominal.rs:17:29,let args = self.port();
+46,36,0,10,rows/graph/shared.rs:655:39,let p = g.port();
+40,0,0,40,rows/graph.rs:2180:25,let item = self.port();
+36,15,4,17,rows/graph/shared.rs:676:36,let demand = g.port();
+36,15,4,17,rows/graph/shared.rs:698:37,let witness = g.port();
+34,0,0,34,rows/source/calls.rs:65:31,let id = self.port();
+30,0,0,30,rows/graph/arrays.rs:161:35,let center = self.port();
+30,0,0,30,rows/product.rs:253:31,let id = self.port();
+28,0,0,28,rows/graph/indexed.rs:116:34,let child = self.port();
+27,0,0,27,rows/source/calls.rs:86:30,let tuple = self.port();
+27,0,0,27,rows/source/products.rs:813:28,let demand = g.port();
+26,0,0,26,rows/source/data_fields.rs:113:20,let demand = g.port();
+23,0,0,23,rows/source/handler.rs:1069:29,let result = self.g.port();
+22,0,0,22,rows/source/packets.rs:503:43,.unwrap_or_else(|| self.g.port());
+20,0,0,20,rows/source.rs:1621:68,"Some(key) => *variables.entry(key).or_insert_with(|| g.port()),"
+20,0,0,20,rows/source/cells.rs:409:69,let item = (index.is_some() && op.is_some()).then(|| self.g.port());
+20,0,0,20,rows/graph/arrays.rs:98:23,let id = self.port();
+19,8,11,0,rows.rs:1802:41,let payload = g.port();
+18,0,0,18,rows/source/packets.rs:121:31,let item = self.g.port();
+16,0,0,16,rows/graph/indexed.rs:40:30,let item = reads.port();
+15,0,0,15,rows/source/products.rs:108:24,let demand = g.port();
+14,0,0,14,rows/graph/lists.rs:351:20,let id = g.port();
+13,0,0,13,rows/source/handler.rs:650:27,let item = self.g.port();
+12,0,0,12,rows/source.rs:949:24,let id = g.port();
+12,0,0,12,rows/graph/arrays.rs:265:29,let item = self.port();
+11,0,0,11,rows/source/packets.rs:492:29,let demand = self.g.port();
+9,0,0,9,rows/source.rs:1369:22,let args = g.port();
+8,0,0,8,rows/source/methods.rs:248:34,let receiver = g.port();
+8,0,0,8,rows/source/methods.rs:249:34,let boundary = g.port();
+8,0,0,8,rows/graph/local.rs:55:23,let id = self.port();
+8,4,0,4,rows/graph/shared.rs:667:41,let witness = g.port();
+7,0,0,7,rows/source/recursive_columns.rs:295:71,"_ => Some(self.g.constant(value).unwrap_or_else(|| self.g.port())),"
+6,0,0,6,rows/source/packets.rs:107:33,let id = self.g.port();
+5,0,0,5,rows/source/cells.rs:66:27,let center = self.port();
+4,0,0,4,rows/source/flow.rs:88:29,let result = self.g.port();
+4,0,0,4,rows/source/cells.rs:24:27,let center = self.port();
+4,0,0,4,rows/source/cells.rs:27:24,let run = self.port();
+4,0,0,4,rows/source/handler.rs:1145:32,let input = self.g.port();
+4,0,0,4,rows/source/field_rows.rs:134:27,let root = self.g.port();
+3,0,0,3,rows/graph/projections.rs:239:26,self.port()
+3,0,0,3,rows/source.rs:1118:72,"Some(key) => *variables.entry(key).or_insert_with(|| g.port()),"
+3,0,0,3,rows/source/calls.rs:97:35,let field_list = self.port();
+3,0,0,3,rows/source.rs:1593:60,Some(*variables.entry(key).or_insert_with(|| g.port()))
+3,0,0,3,rows/source/field_rows.rs:192:70,"x => self.g.constant(x).unwrap_or_else(|| self.g.port()),"
+2,0,0,2,rows/source/equality.rs:23:28,let id = g.port();
+2,0,0,2,rows/source/equality.rs:36:24,let record = g.port();
+2,0,0,2,rows/source/equality.rs:113:23,let input = g.port();
+2,0,0,2,rows/source.rs:1035:63,*variables.entry(key).or_insert_with(|| g.port())
+2,0,0,2,rows/source/cells.rs:48:29,let callback = self.port();
+2,0,0,2,rows/source.rs:1343:29,let payload = g.port();
+2,0,0,2,rows/graph.rs:714:26,let value = self.port();
+2,0,0,2,rows/source.rs:177:30,let boundary = g.port();
+2,0,0,2,rows/graph/constructors.rs:568:34,let tuple = self.port();
+2,0,0,2,rows/graph/constructors.rs:488:31,let id = self.port();
+2,0,0,2,rows/graph/casts.rs:847:23,let id = self.port();
+2,0,0,2,rows/graph/lists.rs:1300:34,let value = self.port();
+1,0,0,1,rows/source.rs:3450:37,let center = self.g.port();
+1,0,0,1,rows/source/calls.rs:91:30,let range = self.port();
+1,0,0,1,rows/source/recursive_columns.rs:314:31,let id = self.port();
+1,0,0,1,rows/graph/casts.rs:791:60,"let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();"
+1,0,0,1,rows/graph/casts.rs:928:33,let args = self.port();

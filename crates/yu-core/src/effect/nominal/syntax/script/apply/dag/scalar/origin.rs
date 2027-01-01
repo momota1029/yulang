@@ -57,7 +57,10 @@ impl Origin {
         let input = |i: usize| slots[i].map_or(Self::Unknown, Self::Input);
         match &child.output {
             Output::Scalar(_) => Self::Unknown,
-            Output::Project(p) => Self::assemble(&p.shape, &mut p.slots.iter().copied().map(input)),
+            Output::Project(p) => {
+                let actuals: Vec<_> = (0..slots.len()).map(input).collect();
+                p.apply(&actuals, |fields| Self::Tuple(fields.into()))
+            }
             Output::Product(p) => Self::assemble(
                 &p.shape,
                 &mut p.slots.iter().map(|source| match source {

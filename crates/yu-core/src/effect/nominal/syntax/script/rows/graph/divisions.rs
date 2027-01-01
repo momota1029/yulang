@@ -130,8 +130,7 @@ impl Plan {
 
 impl Graph {
     pub(super) fn numeric_division(&mut self, carrier: Id, out: Id) {
-        let p = &mut self.ports[out];
         self.before.push(out, carrier);
-        p.lower = p.lower.join(Bound::scalar(Base::Rat));
+        self.supply(out, Bound::scalar(Base::Rat));
     }
 }

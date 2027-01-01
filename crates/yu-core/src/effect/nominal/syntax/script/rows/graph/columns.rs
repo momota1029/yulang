@@ -7,9 +7,11 @@ use super::*;
 
 mod empty;
 mod mapper;
+mod origins;
 #[cfg(test)]
 mod returned;
 use mapper::Mapper;
+use origins::Origins;
 
 #[derive(Clone)]
 #[cfg_attr(
@@ -459,6 +461,14 @@ pub(in super::super) struct Site {
 }
 
 impl Site {
+    // Input names follow product children. Sharing children of two
+    // bindings can change which lexical source is selected.
+    pub(super) fn observed_ports(&self) -> impl Iterator<Item = Id> + '_ {
+        std::iter::once(self.input)
+            .chain(self.item)
+            .chain(self.bindings.iter().flat_map(|env| env.values().copied()))
+    }
+
     // A mapper supplies one result. A fold can instead have a list
     // accumulator. Neither an ordinary empty literal nor a cell is a step.
     fn step_item(&self, g: &Graph) -> Option<Id> {
@@ -673,7 +683,7 @@ impl Graph {
         }
         let mut layout = Layout {
             empty: None,
-            inputs: PortMap::default(),
+            inputs: Origins::Ready(PortMap::default()),
             d,
             site: &site,
             budget: TREE_LIMIT,
@@ -753,23 +763,12 @@ impl Graph {
             {
                 continue;
             }
-            let origins = || {
-                let mut inputs = Inputs {
-                    edges: &edges,
-                    leaves: PortMap::default(),
-                    projected: Vec::new(),
-                    seen: PortSet::default(),
-                };
-                if let Some(id) = item {
-                    inputs.add(self, id, Origin::Item, !self.leaf(id), 0);
-                }
-                if let Some(bindings) = &bindings {
-                    for (name, &id) in bindings.iter() {
-                        inputs.add(self, id, Origin::Binding(name.to_owned()), false, 0);
-                    }
-                }
-                inputs
+            let scope = origins::Scope {
+                edges: &edges,
+                item,
+                bindings: bindings.as_ref(),
             };
+            let origins = || scope.expand(self);
             let mut names = std::cell::OnceCell::new();
             // A nested product union can need a tag at just one field.
             // Preserve its projections through a callback returning a
@@ -836,7 +835,7 @@ impl Graph {
             }
             let mut layout = Layout {
                 empty: None,
-                inputs: names.take().unwrap_or_else(origins).leaves,
+                inputs: scope.defer(names.into_inner()),
                 d,
                 site: &site,
                 budget: TREE_LIMIT,
@@ -1076,7 +1075,7 @@ impl Ty {
 struct Layout<'a, 'd> {
     d: &'a Driver<'d>,
     site: &'a Node,
-    inputs: PortMap<Origin>,
+    inputs: Origins<'a>,
     empty: Option<&'a empty::Requirements>,
     budget: usize,
     lists: bool,
@@ -1090,7 +1089,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         Self {
             d,
             site,
-            inputs: PortMap::default(),
+            inputs: Origins::Ready(PortMap::default()),
             empty: None,
             budget: TREE_LIMIT,
             lists: false,
@@ -1120,7 +1119,7 @@ impl<'a, 'd> Layout<'a, 'd> {
     // Invariant list edges can form cycles here. An independent producer
     // such as the other arm of a conditional keeps its own obligations.
     fn forwards_item(&self, g: &Graph, id: Id) -> bool {
-        let item = |i| matches!(self.inputs.get(&i), Some(Origin::Item));
+        let item = |i| matches!(self.inputs.get(i), Some(Origin::Item));
         let mut forwarded = false;
         let mut other = false;
         visit(
@@ -1221,16 +1220,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         if !g.leaf(id) {
             return None;
         }
-        let mut source = None;
-        let mut structured = false;
-        let lower = g.receiver_evidence(g.value_root(id), |from| {
-            if !g.product_bounds.is_empty() {
-                structured |= g.product_bounds.contains_key(&from);
-            }
-            if source.is_none() {
-                source = self.inputs.get(&from);
-            }
-        });
+        let (lower, structured, source) = self.inputs.observe(g, id, self.item);
         // A callback may return the input itself inside a fresh product
         // or sequence. Its layout then follows the supplied item, even
         // if the input currently has several structural lower bounds.
@@ -1307,10 +1297,12 @@ impl Graph {
         leaves: LexicalPorts,
     ) -> Option<ColumnPlan> {
         let mut layout = Layout::applied(d, site);
-        layout.inputs = leaves
-            .iter()
-            .map(|(k, &i)| (i, Origin::Binding(k.to_owned())))
-            .collect();
+        layout.inputs = Origins::Ready(
+            leaves
+                .iter()
+                .map(|(k, &i)| (i, Origin::Binding(k.to_owned())))
+                .collect(),
+        );
         layout.plan(self, out, 0)
     }
 

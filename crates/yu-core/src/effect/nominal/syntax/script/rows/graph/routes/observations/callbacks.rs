@@ -3,7 +3,7 @@
 //! callback worklist is run while a boundary is being solved.
 use super::*;
 
-type Item = (Id, Arrow, Id, Id);
+type Item = (Id, Arrow, CallTarget, Id);
 type State = (Id, Triple, Id, Id);
 type Mark = (Triple, bool);
 type Argument = (Triple, bool, Option<Vec<Triple>>);
@@ -40,7 +40,8 @@ impl Trace {
 
     pub(in super::super) fn seed(
         &mut self,
-        a: Arrow,
+        g: &Graph,
+        a: Stage,
         declared: Id,
         returned: &HashSet<Id>,
         work: &[Item],
@@ -52,9 +53,9 @@ impl Trace {
         stops.sort_unstable();
         self.starts.push(format!(
             "({:?}, {declared}, {stops:?}, {:?}, {:?})",
-            arrow(a),
+            arrow(a.witness(g)),
             self.marks,
-            self.suffix(work)
+            self.suffix(g, work)
         ));
         self.offset = work.len();
         self.marks.clear();
@@ -83,7 +84,7 @@ impl Trace {
         }
     }
 
-    pub(in super::super) fn visit(&mut self, item: Item, glob: bool, work: &[Item]) {
+    pub(in super::super) fn visit(&mut self, g: &Graph, item: Item, glob: bool, work: &[Item]) {
         if !self.enabled {
             return;
         }
@@ -94,10 +95,10 @@ impl Trace {
             .collect();
         self.visits.push(format!(
             "({:?}, {glob}, {:?}, [{}], {:?}, {:?})",
-            state(&item),
+            state(g, &item),
             self.marks,
             args.join(", "),
-            self.suffix(work),
+            self.suffix(g, work),
             self.requests
         ));
         self.marks.clear();
@@ -121,11 +122,11 @@ impl Trace {
             Some(format!("[{starts}], [{visits}], {cuts:?}"));
     }
 
-    fn suffix(&self, work: &[Item]) -> Vec<State> {
-        work[self.offset..].iter().map(state).collect()
+    fn suffix(&self, g: &Graph, work: &[Item]) -> Vec<State> {
+        work[self.offset..].iter().map(|i| state(g, i)).collect()
     }
 }
 
-fn state(&(owner, q, result, declared): &Item) -> State {
-    (owner, arrow(q), result, declared)
+fn state(g: &Graph, &(owner, q, result, declared): &Item) -> State {
+    (owner, arrow(q), result.witness(g), declared)
 }

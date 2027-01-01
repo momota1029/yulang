@@ -26,6 +26,13 @@ impl Driver<'_> {
         members.sort_by_key(|(_, f)| f.body.text_range().start());
         for ((_, name), f) in members {
             if f.inferred.get().is_none() {
+                if self.sleeping.contains_key(&Rc::as_ptr(f)) {
+                    // Verify the complete companion on the check-only pass.
+                    if let Some(run) = self.entry.and_then(|e| e.run) {
+                        run.remaining.set(true);
+                    }
+                    continue;
+                }
                 return Err(unsupported(&f.body));
             }
             if f.receiver

@@ -28,7 +28,7 @@ type Bound = (Triple, Vec<Id>, Scan, Scan, Vec<Attempt>);
 
 #[derive(Default, Clone)]
 pub(in super::super) struct Replay {
-    registrations: Vec<String>,
+    registrations: Vec<ports::Registration>,
     writes: Vec<Attempt>,
     last: Option<Rc<str>>,
     original: Option<Rc<[Predecessors]>>,
@@ -58,7 +58,8 @@ pub(super) fn begin(g: &mut Graph) {
     }
 }
 
-pub(super) fn parameter(g: &mut Graph, a: Arrow, outer: &[Id]) {
+pub(super) fn parameter(g: &mut Graph, a: Stage, outer: &[Id]) {
+    let a = a.witness(g);
     if let Some(log) = &mut g.replay {
         let pass = log.pass.get_mut();
         pass.worklist = false;

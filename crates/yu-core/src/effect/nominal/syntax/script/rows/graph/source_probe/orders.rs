@@ -17,7 +17,7 @@ pub(in super::super::super) fn opened(g: &Graph, site: Option<&Node>, root: Call
         let mut curr = root;
         while let Some(arrow) = curr.arrow(g) {
             args.push(arrow.input);
-            curr = arrow.output.into();
+            curr = arrow.output;
         }
         assert_eq!(args.len(), 3);
         for (a, b, kind) in &g.comparisons {

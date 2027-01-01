@@ -1,0 +1,17 @@
+outside CPS called0013.yu
+outside CPS called0021.yu
+outside CPS called0023.yu
+outside CPS called0218.yu
+different execution receiver0647.yu
+outside CPS client00.yu
+outside CPS client01.yu
+outside CPS client04.yu
+outside CPS client05.yu
+outside CPS client06.yu
+outside CPS client07.yu
+identical reports 7524
+different execution 1
+outside CPS 10
+rejected 4383
+same abort 12
+same output 3118

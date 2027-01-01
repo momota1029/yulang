@@ -42,9 +42,13 @@ fn closure(
 }
 
 impl Graph {
-    pub(super) fn separated(&self, base: &Graph) -> Option<Vec<bool>> {
-        // The former continuation must be eligible to reuse this
-        // alignment. With no product input only a light cut qualifies.
+    pub(super) fn separated(&self, origin: &CutOrigin<'_>) -> Option<Vec<bool>> {
+        let base = origin.base();
+        // SignedCut.heads, no_extra. Display tests see the same
+        // constructors. A leaf has no latent arrow to grant, so the
+        // same pure rows are checked. Neither test may be skipped.
+        // Without product inputs the width pass must be idle (caller)
+        // and no shared slot may distinguish the new leaf classes.
         if self.defaults.is_empty()
             || base.template.is_some()
             || self.has_top
@@ -52,10 +56,7 @@ impl Graph {
             || !self.rigid.is_empty()
             || !self.quantified.is_empty()
             || !self.local_rows.is_empty()
-            || !self.pure_rows.is_empty()
-            || !self.displays.is_empty()
-            || (self.product_inputs.is_empty()
-                && (!self.shared.values.is_empty() || !self.elements.is_empty()))
+            || (self.product_inputs.is_empty() && !self.shared.values.is_empty())
             || self.containers.values().any(|k| k.numeric())
             || self
                 .elements
@@ -80,7 +81,8 @@ impl Graph {
                 targets[d.to] = true;
             }
         }
-        if base.operators.iter().any(|&(i, ..)| targets[i]) {
+        if matches!(origin, CutOrigin::Saved(_)) && base.operators.iter().any(|&(i, ..)| targets[i])
+        {
             return None;
         }
         if self.elements.is_empty() && self.operators.is_empty() && self.comparisons.is_empty() {
@@ -107,9 +109,7 @@ impl Graph {
             // closure with the written caps. If it misses all targets,
             // even a raw mask follows exactly the original schedule.
             let seeds = self
-                .ports
-                .iter()
-                .enumerate()
+                .capped_ports()
                 .filter_map(|(i, p)| p.upper.is_some().then_some(i));
             if closure(self, &mut marks, &mut stack, seeds, READ, |i, _| targets[i]) {
                 return Some(targets);
@@ -130,9 +130,8 @@ impl Graph {
             if !closure(self, &mut marks, &mut stack, sources, DIRTY, |_, m| {
                 m & OPERATOR != 0
             }) || self
-                .ports
-                .iter()
-                .any(|p| p.upper.is_some_and(|u| u.scalars != u.scalars.canonical()))
+                .capped_ports()
+                .any(|(_, p)| p.upper.is_some_and(|u| u.scalars != u.scalars.canonical()))
             {
                 return None;
             }
