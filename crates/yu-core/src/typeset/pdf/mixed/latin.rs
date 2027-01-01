@@ -470,6 +470,11 @@ fn letter(p: &Paragraph, face: usize, text: &str) -> Option<Letter> {
     Letter::read(face, p.lmodern, text)
 }
 
+pub(super) fn natural_width(p: &Paragraph, face: usize, text: &str) -> Option<f64> {
+    let symbol = letter(p, face, text)?;
+    Some(f64::from(symbol.metrics(face, p.lmodern)?[0]) / EM)
+}
+
 pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> Option<(u64, u64)> {
     let face = metric_face(p, slot)?;
     let [_, up, down, _] = letter(p, face, text)?.metrics(face, p.lmodern)?;

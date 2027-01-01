@@ -18,6 +18,7 @@ mod items;
 mod listing;
 mod marks;
 pub(super) mod parallel;
+pub(super) mod ptex;
 mod settings;
 pub(super) mod table;
 mod vertical;
@@ -522,7 +523,11 @@ impl Paragraph {
         style: &PageStyle,
         mut width: impl FnMut(super::Object, usize) -> Option<f32>,
     ) {
-        if self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+        if self.slide.is_some()
+            || (style.xe != 0 && !style.ptex_article)
+            || style.modern
+            || style.lua
+        {
             return;
         }
         if self.display_math && self.equation.is_none() {
@@ -2490,7 +2495,11 @@ impl PageStyle {
                 self.em * ratio
             };
             let pt = self.latin_size(self.em * ratio) * table_scale;
-            let ja = self.zw * ratio * table_scale;
+            let ja = if self.ptex_article {
+                ptex::font_size(self.em, self.zw, ratio) * table_scale
+            } else {
+                self.zw * ratio * table_scale
+            };
             let (pt, design) = if let Some(explicit) = r.points
                 && self.xe == 0
                 && !self.bx_xe

@@ -2729,7 +2729,7 @@ def check_ptex_article(root, tool):
     # kanjiskip or xkanjiskip. The first line only fits with that shrink.
     body = ("日本語で書いた本文の文字の大きさを比べる。漢字とひらがなが続くと、"
             "全角一字の幅の差が少しずつ積み重なる。同じ用紙に同じ余白を取ったとき、"
-            "一行に何文字が入るかを確かめる。\n\n例A終")
+            "一行に何文字が入るかを確かめる。\n\n例A終\n\n原稿の revision 12 では記号Aを使う。")
     tex = r"""\documentclass[11pt,a4paper,dvipdfmx]{article}
 \usepackage[margin=25mm]{geometry}
 \pagestyle{empty}
@@ -2751,10 +2751,13 @@ BODY
         doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
         return [float(c.get("x")) for c in doc.iter("char") if not c.get("c").isspace()]
 
+    # A one-unit TJ correction moves a glyph by about 0.01 bp. A loose
+    # line-break tolerance would miss both a wrong initial indent and
+    # the accumulated difference between CM and LM character widths.
     expected = positions("original.pdf")
     for pdf in ("native.pdf", "export.pdf"):
         for i, (x, u) in enumerate(zip(expected, positions(pdf), strict=True)):
-            if abs(x - u) > 0.12:
+            if abs(x - u) > 0.001:
                 raise ValueError((pdf, i, x, u))
 
 
