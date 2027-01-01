@@ -646,7 +646,12 @@ fn ams_optical_metrics_follow_optional_slots() {
 fn the_tw_pair_depends_on_the_text_metrics_but_spaces_never_kern() {
     assert_eq!(kern(false, 2, b'T', b'w'), 0);
     assert_eq!(kern(true, 2, b'T', b'w'), -87381);
-    assert_eq!(kern(true, 2, b' ', b'l'), 0);
+    for lm in [false, true] {
+        for c in [b'L', b'l'] {
+            assert_eq!(kern(lm, 2, b' ', c), 0);
+            assert_eq!(kern(lm, 2, c, b' '), 0);
+        }
+    }
     assert_eq!(metric(true, 2, 32).unwrap()[0], 349525);
 }
 

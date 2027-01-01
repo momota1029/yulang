@@ -307,7 +307,9 @@ def generate_text(lmodern=False):
             yield "        " + ", ".join(str(x).replace(" ", "") for x in row) + ","
         yield "    ],"
         for (a, b), amount in sorted(kerns.items()):
-            if a in codes and b in codes and amount:
+            # Slot 32 is replaced by word glue above. Its OT1 stroke
+            # kern for constructing Ł must not tighten a space before L.
+            if a in codes and b in codes and amount and 32 not in (a, b):
                 pairs.setdefault(amount, []).append(f"({face},{a},{b})")
     yield "];"
     yield "#[rustfmt::skip]"
