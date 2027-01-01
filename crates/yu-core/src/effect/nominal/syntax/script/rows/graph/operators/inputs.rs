@@ -40,8 +40,9 @@ impl Evidence {
 
 #[derive(Clone, Copy)]
 struct Entry {
-    // MAX is unvisited, [0,n) is a completed representative, and
-    // [n,2n) is the offset of the vertex on the active stack plus n.
+    // [0,n) is a completed representative, [n,2n) is an active slot.
+    // Unvisited entries hold MAX or 2n + the last division supplier.
+    // The frame takes that edge on entry, before overwriting the mark.
     mark: Id,
     evidence: Evidence,
 }
@@ -56,11 +57,29 @@ pub(super) struct Inputs {
     visits: usize,
 }
 
-struct Frame {
+struct Frame<'a> {
     slot: usize,
     low: usize,
-    next: usize,
+    before: &'a [Id],
+    division: Id,
     total: Evidence,
+}
+
+// The virtual edge follows every ordinary predecessor. Remember its
+// kind across descent until the completed child has been transferred.
+const SENT: Id = Id::MAX - 1;
+
+impl Frame<'_> {
+    fn next(&mut self) -> Option<Id> {
+        if let Some((&first, rest)) = self.before.split_first() {
+            self.before = rest;
+            Some(first)
+        } else if self.division < SENT {
+            Some(std::mem::replace(&mut self.division, SENT))
+        } else {
+            None
+        }
+    }
 }
 
 impl Inputs {
@@ -70,16 +89,11 @@ impl Inputs {
         // its conditional transfer. Preserve earlier edges at a shared
         // output in their insertion order, just as appending all and
         // removing the last edge per output would do.
-        let mut division = Vec::new();
         for &(carrier, out, op) in &g.operators {
-            if op == Arithmetic::Div {
-                if division.is_empty() {
-                    division.resize(g.ports.len(), Id::MAX);
-                }
-                let previous = std::mem::replace(&mut division[out], carrier);
-                if previous != Id::MAX {
-                    g.before.push(out, previous);
-                }
+            if op == Arithmetic::Div
+                && let Some(previous) = inputs.set_division(out, carrier)
+            {
+                g.before.push(out, previous);
             }
         }
         inputs.seeds(g);
@@ -88,12 +102,18 @@ impl Inputs {
             .iter()
             .flat_map(|&(a, b, _)| [a, b])
             .chain(g.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
-        inputs.collect(g, roots, &division, g.operators.len() > 1);
+        inputs.collect(g, roots, g.operators.len() > 1);
         inputs
     }
 
+    fn set_division(&mut self, out: Id, carrier: Id) -> Option<Id> {
+        let base = 2 * self.entries.len();
+        let old = std::mem::replace(&mut self.entries[out].mark, base + carrier);
+        (old != Id::MAX).then(|| old - base)
+    }
+
     fn empty(g: &Graph) -> Self {
-        const { assert!(size_of::<Port>() >= 2) }
+        const { assert!(size_of::<Port>() >= 3) }
         Self {
             entries: vec![
                 Entry {
@@ -138,61 +158,71 @@ impl Inputs {
         }
     }
 
-    fn collect(
-        &mut self,
-        g: &Graph,
-        roots: impl Iterator<Item = Id>,
-        division: &[Id],
-        keep_order: bool,
-    ) {
+    fn collect(&mut self, g: &Graph, roots: impl Iterator<Item = Id>, keep_order: bool) {
         let n = self.entries.len();
         let mut active = SmallVec::<[Id; 8]>::new();
         let mut stack = SmallVec::<[Frame; 4]>::new();
-        let enter = |entries: &mut [Entry], active: &mut SmallVec<[Id; 8]>, i: Id| {
-            let slot = active.len();
-            entries[i].mark = n + slot;
-            active.push(i);
-            let mut total = entries[i].evidence;
+        let enter = |inputs: &mut Self, active: &mut SmallVec<[Id; 8]>, i: Id| {
+            let entry = &mut inputs.entries[i];
+            let before = &g.before[i];
+            let division = if entry.mark == Id::MAX {
+                Id::MAX
+            } else {
+                entry.mark - 2 * n
+            };
+            let mut total = entry.evidence;
             total.lower = g.ports[i].lower;
-            Frame {
+            // A terminal supplier is a singleton component. Publish it
+            // in the same order without pushing either stack.
+            if before.is_empty() && division == Id::MAX {
+                entry.mark = i;
+                entry.evidence = total;
+                inputs.open |= total.live;
+                if keep_order {
+                    inputs.order.push(i);
+                }
+                return None;
+            }
+            let slot = active.len();
+            entry.mark = n + slot;
+            active.push(i);
+            Some(Frame {
                 slot,
                 low: slot,
-                next: 0,
+                before,
+                division,
                 total,
-            }
+            })
         };
         // Iterative Tarjan. A suffix can be retired as soon as its
         // first vertex finishes without reaching an earlier active one.
         for root in roots {
-            if self.entries[root].mark != Id::MAX {
+            if self.entries[root].mark < 2 * n {
                 continue;
             }
-            stack.push(enter(&mut self.entries, &mut active, root));
+            let Some(frame) = enter(self, &mut active, root) else {
+                continue;
+            };
+            stack.push(frame);
             while let Some(frame) = stack.last_mut() {
-                let i = active[frame.slot];
-                let before = &g.before[i];
-                let child = before.get(frame.next).copied().or_else(|| {
-                    (frame.next == before.len())
-                        .then(|| division.get(i).copied())
-                        .flatten()
-                        .filter(|&x| x != Id::MAX)
-                });
-                let completed = if let Some(j) = child {
-                    frame.next += 1;
+                let completed = if let Some(j) = frame.next() {
                     #[cfg(test)]
                     {
                         self.visits += 1;
                     }
                     let mark = self.entries[j].mark;
-                    if mark == Id::MAX {
-                        stack.push(enter(&mut self.entries, &mut active, j));
-                        continue;
-                    }
-                    if mark >= n {
+                    if mark < n {
+                        self.entries[mark].evidence
+                    } else if mark < 2 * n {
                         frame.low = frame.low.min(mark - n);
                         continue;
+                    } else {
+                        if let Some(child) = enter(self, &mut active, j) {
+                            stack.push(child);
+                            continue;
+                        }
+                        self.entries[j].evidence
                     }
-                    self.entries[mark].evidence
                 } else {
                     let done = stack.pop().unwrap();
                     if done.low < done.slot {
@@ -203,14 +233,17 @@ impl Inputs {
                         parent.total.include(done.total);
                         continue;
                     }
+                    let i = active[done.slot];
                     self.open |= done.total.live;
                     self.entries[i].evidence = done.total;
-                    for j in active.drain(done.slot..) {
+                    let members = &active[done.slot..];
+                    for &j in members {
                         self.entries[j].mark = i;
-                        if keep_order {
-                            self.order.push(j);
-                        }
                     }
+                    if keep_order {
+                        self.order.extend_from_slice(members);
+                    }
+                    active.truncate(done.slot);
                     if stack.is_empty() {
                         break;
                     }
@@ -222,7 +255,7 @@ impl Inputs {
                 let dst = active[parent.slot];
                 parent
                     .total
-                    .transfer(completed, &g.ports[dst], parent.next > g.before[dst].len());
+                    .transfer(completed, &g.ports[dst], parent.division == SENT);
             }
         }
     }

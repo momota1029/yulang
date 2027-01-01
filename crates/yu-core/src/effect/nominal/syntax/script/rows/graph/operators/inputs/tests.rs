@@ -17,7 +17,7 @@ fn every_three_port_slice_keeps_exactly_the_upstream_components() {
         for mask in 0..8 {
             let roots = (0..3).filter(|i| mask & (1 << i) != 0);
             let mut inputs = Inputs::empty(&g);
-            inputs.collect(&g, roots.clone(), &[], true);
+            inputs.collect(&g, roots.clone(), true);
             let mut order = [Id::MAX; 3];
             for (j, &i) in inputs.order.iter().enumerate() {
                 order[inputs.entries[i].mark] = j;
@@ -203,7 +203,12 @@ fn composed_exits_match_a_separate_partition_and_fold() {
             inputs.entries[1].evidence.structured = mode & 8 != 0;
             let division = [Id::MAX, if mode & 16 != 0 { 0 } else { Id::MAX }, 1];
             let expected = reference(&g, &inputs, &division);
-            inputs.collect(&g, [2, 0, 1].into_iter(), &division, true);
+            for (out, carrier) in division.into_iter().enumerate() {
+                if carrier != Id::MAX {
+                    assert_eq!(inputs.set_division(out, carrier), None);
+                }
+            }
+            inputs.collect(&g, [2, 0, 1].into_iter(), true);
             assert_eq!(
                 inputs.visits,
                 bits.count_ones() as usize + 1 + usize::from(mode & 16 != 0)
@@ -214,6 +219,25 @@ fn composed_exits_match_a_separate_partition_and_fold() {
             }
         }
     }
+}
+
+#[test]
+fn only_the_last_division_at_an_output_transfers_conditionally() {
+    let mut g = Graph::default();
+    let out = g.port();
+    let ordinary = g.port();
+    g.before.push(out, ordinary);
+    let first = g.literal(Bound::scalar(Base::Int));
+    let second = g.port();
+    let last = g.literal(Bound::scalar(Base::Bool));
+    for carrier in [first, second, last] {
+        g.request(carrier, out, Arithmetic::Div);
+    }
+    let inputs = Inputs::new(&mut g);
+    assert_eq!(&g.before[out], [ordinary, first, second]);
+    assert_eq!(inputs.visits, 4);
+    assert_eq!(inputs.get(out).lower, Bound::scalar(Base::Int));
+    assert!(inputs.get(out).live);
 }
 
 #[test]
@@ -250,7 +274,7 @@ fn stack_and_edge_visits_are_linear_on_a_deep_cycle() {
     }
     g.supply(n - 1, Bound::scalar(Base::Int));
     let mut inputs = Inputs::empty(&g);
-    inputs.collect(&g, 0..n, &[], false);
+    inputs.collect(&g, 0..n, false);
     assert_eq!(inputs.visits, 2 * n);
     assert!(inputs.order.is_empty());
     assert_eq!(inputs.get(0).lower, Bound::scalar(Base::Int));
