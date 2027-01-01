@@ -318,6 +318,10 @@ impl Graph {
 }
 
 impl DemandSite {
+    pub(in super::super) fn matches_bound(&self, cap: Option<Bound>) -> bool {
+        cap == Some(self.bound)
+    }
+
     // Reattach an annotation to this exact file revision on a cache hit.
     // A demand from a different declaration file needs a separate identity.
     #[cfg(not(target_family = "wasm"))]
@@ -366,7 +370,12 @@ impl DemandSite {
         }
     }
 
-    fn new(d: &Driver<'_>, node: &Node, kind: OriginKind, bound: Bound) -> Option<Self> {
+    pub(in super::super) fn new(
+        d: &Driver<'_>,
+        node: &Node,
+        kind: OriginKind,
+        bound: Bound,
+    ) -> Option<Self> {
         let source = d.link?.source_of(node)?;
         Some(Self {
             source,

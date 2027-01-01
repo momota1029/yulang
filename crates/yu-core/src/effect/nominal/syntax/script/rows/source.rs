@@ -541,6 +541,12 @@ fn solve_component(
     g: &mut Graph,
     lexical: Option<&local::Scope>,
 ) -> Option<Check<Component>> {
+    if lexical.is_none()
+        && let [f] = fs
+        && let Some(scheme) = symbolic::direct(d, f, schedule, g)
+    {
+        return Some(Ok(Component::Exported(vec![scheme])));
+    }
     let mut locals = HashMap::new();
     let mut bodies = Vec::new();
     let mut checks = Vec::new();
@@ -768,16 +774,11 @@ fn solve_component(
             let action = *source.g.computations.get(&input)?;
             source.handle(h.clone(), action, input, *now, handler::Site::Function)?
         } else if f.clauses.is_empty() {
-            let simple = fs.len() == 1 && lexical.is_none();
             #[cfg(test)]
-            let _capture = simple.then(|| events::begin(source.g, f, *root)).flatten();
-            #[cfg(test)]
-            let simple = simple && _capture.is_none();
-            if simple && let Some(value) = source.symbolic_body(f, *result) {
-                value
-            } else {
-                source.expr(&f.body, *now)?
-            }
+            let _capture = (fs.len() == 1 && lexical.is_none())
+                .then(|| events::begin(source.g, f, *root))
+                .flatten();
+            source.expr(&f.body, *now)?
         } else {
             let mut statements = f
                 .body

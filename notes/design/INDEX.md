@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [結果の到達集合と入力条件から直接一般化する](2027-01-01-direct-signatures.md) — Draft。閉じた要求、独立な実引数、直接合成。
 - [式から型と残る条件を直接組み立てる](2027-01-01-symbolic-values.md) — Draft。私有中間変数の消去、未使用の引数、外部境界。
 - [実引数の空の効果行を発行前に省く](2027-01-01-immediate-rows.md) — Draft。空の行の制約と観測。
 - [連続する適用と射影の内部変数を消去する](2027-01-01-fused-application.md) — Draft。矢印列の解と観測、組の要求、操作族の値の辺。

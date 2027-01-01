@@ -127,6 +127,11 @@ impl Table {
     }
 }
 
+#[cfg(test)]
+pub(in super::super) fn recording() -> bool {
+    observations::recording()
+}
+
 impl Graph {
     pub(in super::super) fn direct_input(&mut self, ports: (Id, Id, Id), site: &Node) {
         self.direct_inputs.insert(ports, site.clone());
@@ -223,6 +228,67 @@ impl Graph {
         if float_cells {
             self.plan_float_references(&after, &base);
         }
+        self.finish_dispatch(
+            open,
+            Sites {
+                occurrences: sites,
+                links,
+            },
+            after,
+            base,
+            has_wide,
+            active,
+            #[cfg(test)]
+            snapshot,
+        )
+    }
+
+    // The only producers in a projected definition are its input slots
+    // and the local constants. The incidence relation is already in
+    // dependency order. No assumptions, cells or dictionary requests.
+    pub(in super::super) fn direct_dispatch<'a>(
+        &mut self,
+        size: usize,
+        term: impl Fn(Id) -> (Bound, &'a [Id]),
+    ) -> Arc<Cache> {
+        let sites = std::mem::take(self.dispatch.edit());
+        let (offsets, edges) = crate::recursive::graph::transpose_by(size, |i| term(i).1);
+        let after = Successors { offsets, edges };
+        let mut flags = Vec::with_capacity(size);
+        let mut wide = false;
+        for i in 0..size {
+            let (b, sources) = term(i);
+            let seed = Flags::encode(b, b);
+            wide |= seed.has_hit();
+            flags.push(sources.iter().fold(seed, |f, &j| f.add(flags[j])));
+        }
+        let active = wide || sites.links.iter().any(|(_, link)| link.downstream());
+        self.finish_dispatch(
+            true,
+            sites,
+            after,
+            Table(flags),
+            wide,
+            active,
+            #[cfg(test)]
+            None,
+        )
+        .expect("an open definition always retains its dispatch")
+    }
+
+    fn finish_dispatch(
+        &mut self,
+        open: bool,
+        Sites {
+            occurrences: sites,
+            links,
+        }: Sites,
+        after: Successors,
+        base: Table,
+        has_wide: bool,
+        active: bool,
+        #[cfg(test)] snapshot: Option<String>,
+    ) -> Option<Arc<Cache>> {
         if has_wide {
             self.inner_representations.extend(
                 sites

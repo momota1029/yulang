@@ -17,7 +17,7 @@ struct Call {
 enum Term {
     Number(Base),
     Constant(Bound),
-    Join(Id, Id),
+    Join([Id; 2]),
     Output(Bound, SmallVec<[Id; 2]>),
 }
 
@@ -104,10 +104,16 @@ pub(super) fn closed_candidate(tail: &Node) -> bool {
 fn candidate(body: &Node) -> bool {
     let tree = body.green();
     let mut parts = tree.children().filter_map(|c| c.into_node()).peekable();
-    parts
-        .next()
-        .is_some_and(|h| h.kind() == K::IdentifierExpression.into())
-        && parts.peek().is_some()
+    let Some(head) = parts.next() else {
+        return false;
+    };
+    if parts.peek().is_none() {
+        return literal(head)
+            || head.kind() == K::IdentifierExpression.into()
+            || head.kind() == K::ParenthesizedExpression.into()
+            || head.kind() == K::IfExpression.into();
+    }
+    head.kind() == K::IdentifierExpression.into()
         && parts.all(|p| {
             argument_head(p)
                 .and_then(|h| {
@@ -174,37 +180,77 @@ impl Source<'_, '_> {
         tests::CLOSED.set(tests::CLOSED.get() + body.calls.len());
         Some(body.publish(self, out))
     }
+}
 
-    pub(super) fn symbolic_body(&mut self, f: &Definition, result: Id) -> Option<Id> {
-        if f.body.kind() != K::OperatorChain
-            || !candidate(&f.body)
-            || self.d.selections.is_some()
-            || f.scheme.is_some()
-            || f.result.is_some()
-            || f.recursive.get()
-            || f.receiver.is_some()
-            || f.params.is_empty()
-            || f.params.len() != self.params.len()
-            || result != self.params.len()
-            || self.g.next_port() != 2 * result + 1
-            || self.g.has_casts()
-            || self.params.values().any(|&i| i >= result)
-            || !f.params.iter().all(|p| p.plain_binder().is_some())
-        {
+// Read a whole definition before allocating even its header. Only a
+// successful judgement may publish sites, demands or dependencies.
+pub(super) fn direct(
+    d: &Driver<'_>,
+    f: &Definition,
+    schedule: &mut Schedule,
+    g: &mut Graph,
+) -> Option<Scheme> {
+    if f.body.kind() != K::OperatorChain
+        || f.scheme.is_some()
+        || f.result.is_some()
+        || f.recursive.get()
+        || f.receiver.is_some()
+        || f.local_loop.is_some()
+        || !f.clauses.is_empty()
+        || !(1..128).contains(&f.params.len())
+        || d.selections.is_some()
+        || g.has_casts()
+        || !candidate(&f.body)
+    {
+        return None;
+    }
+    #[cfg(test)]
+    if tests::OFF.get() || graph::source_probe::recording() {
+        return None;
+    }
+    let mut params = LexicalPorts::new();
+    for (i, p) in f.params.iter().enumerate() {
+        let name = p.plain_binder()?;
+        if name == "_" || params.insert(name, i).is_some() {
             return None;
         }
-        #[cfg(test)]
-        if tests::OFF.get() {
-            return None;
-        }
-        let mut body = Body {
-            inputs: result,
-            ..Body::default()
-        };
-        let out = body.expr(self, &f.body)?;
-        #[cfg(test)]
+    }
+    let mut s = Source {
+        marker: None,
+        d,
+        params: &params,
+        locals: &HashMap::new(),
+        g,
+        dots: &mut Vec::new(),
+        position: f.position,
+        in_arm: false,
+        owner: schedule.ids[&std::ptr::from_ref(f)],
+        schedule,
+    };
+    let mut body = Body {
+        inputs: params.len(),
+        ..Body::default()
+    };
+    let before = d.missed_slot.get();
+    let result = body.expr(&s, &f.body);
+    d.missed_slot.set(before);
+    let out = result?;
+    #[cfg(test)]
+    {
         tests::COUNT.set(tests::COUNT.get() + body.calls.len());
-        Some(body.publish(self, out))
+        tests::DIRECT.set(tests::DIRECT.get() + 1);
+    }
+    Some(body.signature(&mut s, f, out))
+}
+
+impl Term {
+    fn parts(&self) -> (Bound, &[Id]) {
+        match self {
+            Self::Number(b) => (Bound::scalar(*b), &[]),
+            Self::Constant(b) => (*b, &[]),
+            Self::Join(pair) => (Bound::NEVER, pair),
+            Self::Output(b, args) => (*b, args),
+        }
     }
 }
 
@@ -288,7 +334,7 @@ impl Body {
                 .ok()?;
                 let mut out = self.expr(s, &fallback?)?;
                 for v in values.rev() {
-                    out = self.push(Term::Join(v, out));
+                    out = self.push(Term::Join([v, out]));
                 }
                 out
             }
@@ -367,22 +413,7 @@ impl Body {
             0 => self.push(Term::Constant(lower)),
             // At an opaque use the consumer can inspect the initial
             // lower bound before solving (e.g. at a mixed branch).
-            1 if lower == Bound::NEVER && self.inputs != 0 => {
-                let arg = args.next()?;
-                // join_values distinguishes an already known scalar
-                // from an unknown on entry, even before propagation.
-                let concrete = arg >= self.inputs
-                    && match &self.terms[arg - self.inputs] {
-                        Term::Constant(b) | Term::Output(b, _) => *b != Bound::NEVER,
-                        Term::Number(_) => true,
-                        Term::Join(..) => false,
-                    };
-                if concrete {
-                    self.push(Term::Output(lower, smallvec::smallvec![arg]))
-                } else {
-                    arg
-                }
-            }
+            1 if lower == Bound::NEVER && self.inputs != 0 => args.next()?,
             _ => {
                 let values = args.collect();
                 self.push(Term::Output(lower, values))
@@ -390,74 +421,139 @@ impl Body {
         })
     }
 
-    fn publish(self, s: &mut Source<'_, '_>, out: Id) -> Id {
-        let mut ids = SmallVec::<[Id; 4]>::with_capacity(self.terms.len());
-        let resolve = |i: Id, ids: &[Id]| {
-            if i < self.inputs {
-                i
-            } else {
-                ids[i - self.inputs]
+    // DirectSignature.project_iff + direct_iff. The output is the only
+    // reachability query. A reverse sweep marks each predecessor once,
+    // even if the same actual is returned along exponentially many paths.
+    fn signature(self, s: &mut Source<'_, '_>, f: &Definition, out: Id) -> Scheme {
+        let n = self.inputs;
+        let size = n + self.terms.len();
+        let mut live: SmallVec<[bool; 16]> = smallvec::smallvec![false; size];
+        let mut lower = Bound::NEVER;
+        let mut choice = false;
+        live[out] = true;
+        for (j, term) in self.terms.iter().enumerate().rev() {
+            if !live[n + j] {
+                continue;
             }
-        };
+            let (base, sources) = term.parts();
+            lower = lower.join(base);
+            choice |= base == Bound::NEVER && sources.len() > 1;
+            for &i in sources {
+                live[i] = true;
+            }
+        }
+        let mut ty = Ty::Output((0..n).filter(|&i| live[i]).collect(), lower);
+        if choice {
+            s.g.direct_mapper(f, s.params, &ty);
+        }
+        let mut demands = Vec::new();
+        for (i, cap, node) in &self.guards {
+            if *i < n
+                && let Some(node) = node
+                && let Some(site) = graph::DemandSite::new(s.d, node, OriginKind::Requirement, *cap)
+            {
+                demands.push((*i, site));
+            }
+        }
+        let cap = |i: Id| self.guarded.get(&i).map(|&j| self.guards[j].1);
+        let rows = Arc::new(ArrowRows::pure_application());
+        for i in (0..n).rev() {
+            ty = Ty::Arrow(Arc::new(Ty::Input(i, cap(i))), rows.clone(), Arc::new(ty));
+        }
+        for (i, node) in self.sites {
+            s.g.representation_site(i, &node);
+        }
+        for call in self.calls {
+            call.record(
+                s,
+                |i| i,
+                |_, i, site| {
+                    if i < n && site.matches_bound(cap(i)) {
+                        demands.push((i, site.clone()));
+                    }
+                },
+            );
+        }
+        demands.sort_unstable_by_key(|(i, _)| *i);
+        let cache = s.g.direct_dispatch(size, |i| {
+            if i < n {
+                (Bound::NEVER, &[][..])
+            } else {
+                self.terms[i - n].parts()
+            }
+        });
+        Scheme::scalar_function(ty, cache.bind(&f.body, s.params, &[]), demands.into())
+    }
+
+    // At an opaque use check_bounds visits producers in port order.
+    // Reserve the intrinsic result before opening the literal actuals,
+    // since either can fail the same outer demand.
+    fn publish(self, s: &mut Source<'_, '_>, out: Id) -> Id {
+        debug_assert_eq!(self.inputs, 0);
+        debug_assert_eq!(out + 1, self.terms.len());
         let g = &mut *s.g;
-        // check_bounds visits producers in port order. At a call in
-        // an arbitrary context its intrinsic result can fail the same
-        // demand as a literal argument. Keep the result first, exactly
-        // as in the ordinary opening. A whole body has no outer demand.
-        let boundary = (self.inputs == 0).then(|| match &self.terms[out] {
+        let result = match &self.terms[out] {
             Term::Constant(b) => g.literal(*b),
             Term::Output(b, sources) => Instance::start_output(g, *b, sources.len()),
             _ => unreachable!("a closed call always owns a result"),
-        });
-        for term in self.terms {
-            let reserved = boundary.filter(|_| ids.len() == out);
-            let i = match term {
-                Term::Number(b) => g.number(b),
-                Term::Constant(b) => reserved.unwrap_or_else(|| g.literal(b)),
-                Term::Join(a, b) => g.join_branch_values(resolve(a, &ids), resolve(b, &ids)),
-                Term::Output(lower, sources) => {
-                    let n = sources.len();
-                    let id = reserved.unwrap_or_else(|| Instance::start_output(g, lower, n));
-                    for p in sources {
-                        Instance::connect_output(g, id, resolve(p, &ids), lower, n);
-                    }
-                    id
-                }
-            };
-            ids.push(i);
+        };
+        let mut ids = SmallVec::<[Id; 4]>::with_capacity(self.terms.len());
+        for term in &self.terms[..out] {
+            ids.push(match term {
+                Term::Number(b) => g.number(*b),
+                Term::Constant(b) => g.literal(*b),
+                _ => unreachable!("only literals enter a closed call"),
+            });
+        }
+        if let Term::Output(lower, sources) = &self.terms[out] {
+            for &i in sources {
+                Instance::connect_output(g, result, ids[i], *lower, sources.len());
+            }
         }
         for (i, node) in self.sites {
-            g.expression_site(resolve(i, &ids), &node);
+            g.expression_site(ids[i], &node);
         }
-        for (i, cap, origin) in self.guards {
-            let id = resolve(i, &ids);
-            if let Some(n) = origin {
-                g.demand_site(s.d, id, cap, &n, OriginKind::Requirement);
-            }
-            g.require(id, cap);
+        for (i, cap, _) in self.guards {
+            g.require(ids[i], cap);
         }
         for call in self.calls {
-            if let (Some(seen), Some(to)) = (&mut s.schedule.observed, call.target) {
-                seen.push(to);
-            }
-            let mut values = opening::Values::default();
-            for (key, n, i) in call.args {
-                let id = resolve(i, &ids);
-                values.insert(key, id);
-                g.representation_site(id, &n);
-            }
-            // One pass over the original witnesses, regardless of
-            // the number of constrained inputs.
-            for (key, site) in &call.scheme.demands {
-                if let Some(&id) = values.get(key) {
-                    g.record_demand(id, site.clone());
-                }
-            }
-            if let Some(plan) = &call.scheme.dispatch {
-                g.bind_values(&call.head, None, plan, &values, None);
+            call.record(
+                s,
+                |i| ids[i],
+                |g, id, site| g.record_demand(id, site.clone()),
+            );
+        }
+        result
+    }
+}
+
+impl Call {
+    fn record(
+        self,
+        s: &mut Source<'_, '_>,
+        resolve: impl Fn(Id) -> Id,
+        mut demand: impl FnMut(&mut Graph, Id, &graph::DemandSite),
+    ) {
+        let g = &mut *s.g;
+        if let (Some(seen), Some(to)) = (&mut s.schedule.observed, self.target) {
+            seen.push(to);
+        }
+        let mut values = opening::Values::default();
+        for (key, n, i) in self.args {
+            let id = resolve(i);
+            values.insert(key, id);
+            g.representation_site(id, &n);
+        }
+        // One pass over the original witnesses, regardless of
+        // the number of constrained inputs.
+        for (key, site) in &self.scheme.demands {
+            if let Some(&id) = values.get(key) {
+                demand(g, id, site);
             }
         }
-        resolve(out, &ids)
+        if let Some(plan) = &self.scheme.dispatch {
+            g.bind_values(&self.head, None, plan, &values, None);
+        }
     }
 }
 
@@ -471,6 +567,7 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     thread_local! {
+        pub(super) static DIRECT: Cell<usize> = const { Cell::new(0) };
         pub(super) static COUNT: Cell<usize> = const { Cell::new(0) };
         pub(super) static CLOSED: Cell<usize> = const { Cell::new(0) };
         pub(super) static OFF: Cell<bool> = const { Cell::new(false) };
@@ -540,9 +637,11 @@ mod tests {
     #[test]
     fn compose() {
         let lib = Prelude::standard().unwrap();
+        DIRECT.set(0);
         let source = "our id x = x\nour choose b x y = if b: x else: y\nour f b x y = choose b (id x) (id y)\nsay: (f true 1 2, f false false true)";
         COUNT.set(0);
         lib.check_at(source.into(), None, true).unwrap();
         assert!(COUNT.get() >= 3, "{}", COUNT.get());
+        assert!(DIRECT.get() >= 3, "{}", DIRECT.get());
     }
 }

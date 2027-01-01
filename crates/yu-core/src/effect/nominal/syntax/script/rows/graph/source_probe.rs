@@ -29,6 +29,14 @@ struct Report {
     trials: Vec<Measurement>,
 }
 
+pub(in super::super) fn recording() -> bool {
+    // These observers explicitly ask for the discarded graph history.
+    REPORT.with_borrow(Option::is_some)
+        || sequences::recording()
+        || upper_probe::recording()
+        || representations::recording()
+}
+
 struct Measurement {
     name: String,
     source_and_graph: String,

@@ -15896,3 +15896,18 @@ run_cmd do
 #print axioms Yulang.SymbolicJudgement.Cost.balance
 #print axioms Yulang.SymbolicJudgement.Cost.chain_exact
 #print axioms Yulang.SymbolicJudgement.Cost.duplicate_exact
+
+#print axioms Yulang.DirectSignature.Output.read_le
+#print axioms Yulang.DirectSignature.Output.merge_le
+#print axioms Yulang.DirectSignature.output_le
+#print axioms Yulang.DirectSignature.Needs.fixed_iff
+#print axioms Yulang.DirectSignature.Needs.check_iff
+#print axioms Yulang.DirectSignature.Needs.both_iff
+#print axioms Yulang.DirectSignature.guard_iff
+#print axioms Yulang.DirectSignature.Sig.accepts_iff
+#print axioms Yulang.DirectSignature.project_iff
+#print axioms Yulang.DirectSignature.Sig.require_iff
+#print axioms Yulang.DirectSignature.Sig.choose_iff
+#print axioms Yulang.DirectSignature.Sig.call_checks
+#print axioms Yulang.DirectSignature.Sig.call_iff
+#print axioms Yulang.DirectSignature.direct_iff
