@@ -453,45 +453,41 @@ fn prefix_quote_marker(source: &str) -> (usize, usize) {
 }
 
 fn raw_text_length(source: &str, active_close: Option<ActiveClose>, math: bool) -> usize {
-    let first = source
-        .chars()
-        .next()
-        .expect("raw text is selected only for nonempty source");
-    let mut length = first.len_utf8();
-    while length < source.len()
-        && !inline_boundary(&source[length..], active_close)
-        && !(math
-            && (source[length..].starts_with("/*")
-                || source[length..].starts_with("//")
-                    && source[..length]
-                        .chars()
-                        .next_back()
-                        .is_some_and(char::is_whitespace)
-                || source[length..].starts_with('`')
-                || source[length..].starts_with('$')
-                || source[length..].starts_with("\\$")))
-    {
-        length += source[length..]
-            .chars()
-            .next()
-            .expect("a nonempty source remainder has a next character")
-            .len_utf8();
+    // The first character is already committed. Every subsequent boundary
+    // starts with ASCII, so no continuation byte can split a UTF-8 character.
+    let first = source.chars().next().expect("nonempty raw text").len_utf8();
+    let bytes = source.as_bytes();
+    for index in first..bytes.len() {
+        let boundary = match bytes[index] {
+            b'\n' | b'[' | b'*' => true,
+            b'\r' => bytes.get(index + 1) == Some(&b'\n'),
+            b'!' => bytes.get(index + 1) == Some(&b'['),
+            b'\\' => {
+                let next = &source[index + 1..];
+                next.chars().next().is_some_and(is_identifier_start)
+                    || (math && next.starts_with('$'))
+            }
+            b'}' => matches!(active_close, Some(ActiveClose::BracedBody)),
+            b']' => matches!(
+                active_close,
+                Some(ActiveClose::Inline(InlineClose::RightBracket))
+            ),
+            b'/' if math => match bytes.get(index + 1) {
+                Some(b'*') => true,
+                Some(b'/') => source[..index]
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_whitespace),
+                _ => false,
+            },
+            b'$' | b'`' => math,
+            _ => false,
+        };
+        if boundary {
+            return index;
+        }
     }
-    length
-}
-
-fn inline_boundary(source: &str, active_close: Option<ActiveClose>) -> bool {
-    physical_newline_length(source).is_some()
-        || source.starts_with("![")
-        || source.starts_with("**")
-        || source.starts_with('[')
-        || source.starts_with('*')
-        || (source.starts_with('\\') && source[1..].chars().next().is_some_and(is_identifier_start))
-        || matches!(active_close, Some(ActiveClose::BracedBody)) && source.starts_with('}')
-        || matches!(
-            active_close,
-            Some(ActiveClose::Inline(InlineClose::RightBracket))
-        ) && source.starts_with(']')
+    source.len()
 }
 
 fn is_identifier_start(character: char) -> bool {
@@ -502,6 +498,36 @@ fn is_identifier_start(character: char) -> bool {
 mod tests {
     use super::*;
     use crate::yumark::frame::{EnvelopeStop, YumarkFrame, YumarkFrameStack};
+
+    #[test]
+    fn raw_text_preserves_unicode_and_contextual_boundaries() {
+        use ActiveClose::{BracedBody, Inline};
+        use InlineClose::RightBracket;
+        for (prefix, suffix, close, math) in [
+            ("文🍵e\u{301}", "\\関数", None, false),
+            ("x\\?\\", "[", None, false),
+            ("あ\r!", "\r\n", None, false),
+            ("本文", "![画像]", None, false),
+            ("文//注", "", None, true),
+            ("文\u{3000}", "//注", None, true),
+            ("文", "/*注*/", None, true),
+            ("文", "\\$", None, true),
+            ("a}b", "]", Some(Inline(RightBracket)), false),
+            ("a]b", "}", Some(BracedBody), true),
+            // Outside math the slash is text, but '*' still starts emphasis.
+            ("x}$`/", "*//", None, false),
+            ("x}$`//", "", None, false),
+            ("$1", "$", None, true),
+            ("x", "`", None, true),
+        ] {
+            let source = format!("{prefix}{suffix}");
+            assert_eq!(
+                raw_text_length(&source, close, math),
+                prefix.len(),
+                "{source:?}"
+            );
+        }
+    }
 
     #[test]
     fn marker_judge_is_longest_first_strict_and_state_neutral() {
