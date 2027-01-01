@@ -1427,6 +1427,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReadProjection.skip_append
 #print axioms Yulang.UnifiedInference.ReadProjection.Index.emit_exact
 #print axioms Yulang.UnifiedInference.ReadProjection.indexed_scan
+#print axioms Yulang.UnifiedInference.ReadProjection.token_at_exact
+#print axioms Yulang.UnifiedInference.ReadProjection.deferred_indexed_scan
 #print axioms Yulang.UnifiedInference.ReadProjection.threshold_append
 #print axioms Yulang.UnifiedInference.ReadProjection.threshold_deep
 #print axioms Yulang.UnifiedInference.ReadProjection.defaults_cut

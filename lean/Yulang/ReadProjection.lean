@@ -268,4 +268,98 @@ theorem indexed_scan [DecidableEq N] (k : Nat) (bound : N → Bool) (name : N)
     (t.emit k bound []).foldr (record name) rest = scan k bound name xs rest := by
   rw [Index.emit_exact k bound t ok, covers, List.append_nil, observations]
 
+variable {R : Type}
+
+/-- A site identifies the whole token occurrence, including its parent.
+The root distinguishes separate trees with identical byte offsets. -/
+def tokenAt [DecidableEq R] (root : S → R) (start stop : S → Nat)
+    (sites : List S) (key : R × Nat) : Option S :=
+  sites.find? fun s => decide (root s = key.1 ∧ start s ≤ key.2 ∧ key.2 < stop s)
+
+/-- Any byte of a nonempty token selects that exact occurrence. The
+separation requirement concerns only nonempty tokens in its own root. -/
+theorem token_at_exact [DecidableEq R] (root : S → R) (start stop : S → Nat)
+    (sites : List S) (s : S) (present : s ∈ sites)
+    (separated : ∀ t ∈ sites, root t = root s → start t < stop t → t ≠ s →
+      stop t ≤ start s ∨ stop s ≤ start t)
+    (i : Nat) (left : start s ≤ i) (right : i < stop s) :
+    tokenAt root start stop sites (root s, i) = some s := by
+  unfold tokenAt
+  generalize h : sites.find? _ = result
+  cases result with
+  | none =>
+    exact False.elim ((List.find?_eq_none.mp h) s present
+      (decide_eq_true ⟨rfl, left, right⟩))
+  | some t =>
+    have hit := List.find?_some h
+    simp only [decide_eq_true_eq] at hit
+    obtain ⟨same, lo, hi⟩ := hit
+    by_cases eq : t = s
+    · exact congrArg some eq
+    · have apart := separated t (List.mem_of_find?_eq_some h) same (Nat.lt_of_le_of_lt lo hi) eq
+      omega
+
+/-- Only ordinary words may defer their sites. Returning no key keeps
+the original cursor, for instance on a zero-width recovery token. -/
+def Event.deferSite (key : S → Option (R × Nat)) :
+    Event N S A → Event N (S ⊕ (R × Nat)) A
+  | .side data => .side data
+  | .ref word s .ordinary =>
+    .ref word (match key s with | none => .inl s | some p => .inr p) .ordinary
+  | .ref word s mode => .ref word (.inl s) mode
+
+def Raw.deferSite (key : S → Option (R × Nat)) (x : Raw N S A) :
+    Raw N (S ⊕ (R × Nat)) A := ⟨x.event.deferSite key, x.active⟩
+
+def Event.reopen (lookup : R × Nat → Option S) :
+    Event N (S ⊕ (R × Nat)) A → Option (Event N S A)
+  | .side data => some (.side data)
+  | .ref word (.inl s) mode => some (.ref word s mode)
+  | .ref word (.inr p) mode => (lookup p).map fun s => .ref word s mode
+
+/-- Apply the lexical cut and the caller's bound-name test before any
+lookup. Only selected ordinary words need an exact lookup. Replaying
+them preserves the ordered sites, both flags and the auxiliary stream. -/
+theorem deferred_indexed_scan [DecidableEq N] (k : Nat) (bound : N → Bool) (name : N)
+    (key : S → Option (R × Nat)) (lookup : R × Nat → Option S)
+    (xs : List (Raw N S A)) (t : Index N (S ⊕ (R × Nat)) A) (ok : t.Valid)
+    (covers : t.entries = summary (xs.map (Raw.deferSite key)))
+    (recover : ∀ word s, Event.ref word s .ordinary ∈ xs.filterMap (direct k bound) →
+      ∀ p, key s = some p → lookup p = some s)
+    (rest : Reads S A) :
+    ((t.emit k bound []).mapM (Event.reopen lookup)).map
+      (fun es => es.foldr (record name) rest) = some (scan k bound name xs rest) := by
+  have commute : direct k bound ∘ Raw.deferSite key =
+      fun x : Raw N S A => (direct k bound x).map (Event.deferSite key) := by
+    funext x
+    obtain ⟨e, bs⟩ := x
+    cases e with
+    | side => rfl
+    | ref n s mode =>
+      cases mode <;> cases hb : bound n <;> cases hs : shadowed n k bs <;>
+        simp [direct, Raw.deferSite, Event.deferSite, hb, hs]
+  rw [Index.emit_exact k bound t ok, covers, List.append_nil, project_exact,
+    List.filterMap_map, commute, ← List.map_filterMap, ← observations, project_exact]
+  generalize xs.filterMap (direct k bound) = es at recover ⊢
+  suffices opened : (es.map (Event.deferSite key)).mapM (Event.reopen lookup) = some es by
+    rw [opened]
+    rfl
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    have head : (e.deferSite key).reopen lookup = some e := by
+      cases e with
+      | side => rfl
+      | ref word s mode =>
+        cases mode with
+        | path | rule => rfl
+        | ordinary =>
+          cases h : key s with
+          | none => simp [Event.deferSite, Event.reopen, h]
+          | some p =>
+            simp [Event.deferSite, Event.reopen, h, recover word s (by simp) p h]
+    rw [List.map_cons, List.mapM_cons, head,
+      ih (fun w s m => recover w s (List.mem_cons_of_mem _ m))]
+    rfl
+
 end Yulang.UnifiedInference.ReadProjection
