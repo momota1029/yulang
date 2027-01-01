@@ -187,18 +187,22 @@ impl<'a> Walk<'a> {
     }
 
     // Same direct, non-trivia token as tokens(node).next().
-    pub(super) fn word(&self) -> Option<(&'a str, u32)> {
+    pub(super) fn word(&self) -> Option<(&'a rowan::GreenTokenData, TextSize)> {
         let frame = self.path.last()?;
         let mut start = frame.start;
         for part in frame.green.children() {
             if let NodeOrToken::Token(t) = part
                 && !trivia_kind(YulangLanguage::kind_from_raw(t.kind()))
             {
-                return Some((t.text(), start.into()));
+                return Some((t, start));
             }
             start += part.text_len();
         }
         None
+    }
+
+    pub(super) fn start(&self) -> TextSize {
+        self.path.last().unwrap().start
     }
 
     pub(super) fn node(&mut self) -> &Node {
@@ -277,10 +281,7 @@ mod tests {
                     .eq(tokens(&n).map(|t| (t.kind(), t.text().to_owned())))
             );
             if let Some(t) = tokens(&n).next() {
-                assert_eq!(
-                    actual.word(),
-                    Some((t.text(), t.text_range().start().into()))
-                );
+                assert_eq!(actual.word(), Some((t.green(), t.text_range().start())));
             } else {
                 assert_eq!(actual.word(), None);
             }

@@ -1,15 +1,17 @@
 //! Candidate edges for the scheduling pass. The actual invocation
-//! graph is assembled later, from resolved calls. Retain the token at
-//! declaration time so scheduling never traverses another function body.
+//! graph is assembled later, from resolved calls. Record each occurrence
+//! once so scheduling can resolve its name without scanning the body.
 use super::*;
 use smol_str::SmolStr;
 use std::collections::HashSet;
 use yu_syntax::SyntaxToken;
 
 mod projection;
+mod site;
 mod walk;
 pub(in super::super) use projection::Bodies;
 use projection::{Capture, Event as ReadEvent, Mode};
+pub(in super::super) use site::Reference;
 
 // §§2.1, 4.2. Only a direct lambda on an immutable single name is another
 // spelling of the ordinary callable. Never search a computed RHS for one.
@@ -307,26 +309,25 @@ impl Driver<'_> {
 }
 
 impl Driver<'_> {
-    // The dependency walk already checked the next sibling of each
-    // recorded word. Keep one negative answer for the entire declaration,
-    // including defaults. Resolutions still belong to the current scope.
     pub(in super::super) fn declaration_reads<'a>(
         &'a self,
         f: &'a Definition,
-    ) -> impl Iterator<Item = (&'a SyntaxToken, Option<&'a Data>)> {
-        f.references.iter().map(move |token| {
-            let value = if f.has_qualified_reads {
-                self.dependency(f, token)
-            } else {
-                token.parent().and_then(|site| {
-                    debug_assert!(path_tail(&site).is_none());
-                    self.global_at(f.position, token.text(), &site)
-                        .ok()
-                        .flatten()
-                })
-            };
-            (token, value)
-        })
+    ) -> impl Iterator<Item = (&'a Reference, Option<&'a Data>)> {
+        f.references
+            .iter()
+            .map(move |r| (r, self.read_dependency(f.position, r)))
+    }
+
+    pub(in super::super) fn read_dependency(
+        &self,
+        position: Option<usize>,
+        read: &Reference,
+    ) -> Option<&Data> {
+        if let Some(root) = read.lookup_anchor(position, self.link.is_some()) {
+            self.global_at(position, read.text(), root).ok()?
+        } else {
+            self.dependency_at(position, &read.token())
+        }
     }
 
     // Both the row solver and the shared-code scheduler must use the
@@ -369,7 +370,7 @@ impl Driver<'_> {
 pub(super) struct Reads {
     #[cfg(test)]
     visited: usize,
-    pub references: Vec<SyntaxToken>,
+    pub references: Vec<Reference>,
     pub qualified: bool,
     pub recursive: bool,
     pub case_choices: Option<CaseChoices>,
@@ -451,6 +452,7 @@ impl Scope<'_> {
         let scope = self;
         let link = scope.link;
         let green = body.green();
+        let immutable = matches!(green, std::borrow::Cow::Borrowed(_));
         let mut walk = walk::Walk::new(body, &green);
         // A default is visited separately under a pattern. Preserve
         // ancestors outside the starting node, once per walk.
@@ -580,7 +582,7 @@ impl Scope<'_> {
                         let tag = Mode::Rule(walk.next_kind() == Some(K::PathTail));
                         let pc = t.text_range().start().into();
                         if let Some(min) = scope.candidate(t.text(), pc) {
-                            scope.emit(t, tag, min);
+                            scope.emit(Reference::Exact(t), tag, min);
                         }
                     }
                 }
@@ -595,7 +597,7 @@ impl Scope<'_> {
                     // needs the actual occurrence for lexical lookup.
                     if kind == K::InfixOperatorUse
                         && !infixes.is_some_and(|ops| {
-                            walk.word().is_some_and(|(word, _)| ops.contains_key(word))
+                            walk.word().is_some_and(|(t, _)| ops.contains_key(t.text()))
                         })
                     {
                         continue;
@@ -604,15 +606,25 @@ impl Scope<'_> {
                     if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
                         if let Some(t) = tokens(walk.node()).next() {
-                            scope.emit(t, Mode::Path, 0);
+                            scope.emit(Reference::Exact(t), Mode::Path, 0);
                         }
-                    } else if let Some((word, start)) = walk.word()
-                        && let Some(min) = scope.candidate(word, start)
+                    } else if let Some((token, start)) = walk.word()
+                        && let Some(min) = scope.candidate(token.text(), start.into())
                         && !((tail == Some(K::AssignmentTail)
                             || tail == Some(K::ColonApplicationTail) && !scope.records.is_empty())
                             && walk.node().next_sibling().is_some_and(|n| scope.label(&n)))
                     {
-                        scope.emit(tokens(walk.node()).next().unwrap(), Mode::Word, min);
+                        let read = if immutable && !token.text().is_empty() {
+                            Reference::Word {
+                                root: body.clone(),
+                                token: token.to_owned(),
+                                start,
+                                head: walk.start(),
+                            }
+                        } else {
+                            Reference::Exact(tokens(walk.node()).next().unwrap())
+                        };
+                        scope.emit(read, Mode::Word, min);
                     }
                 }
                 _ => (),
@@ -891,7 +903,7 @@ impl Scope<'_> {
         (min <= depth).then_some(min)
     }
 
-    fn emit(&mut self, t: SyntaxToken, mode: Mode, min: usize) {
+    fn emit(&mut self, t: Reference, mode: Mode, min: usize) {
         if self.capture.depth() != 0 {
             self.capture.record(min, ReadEvent(t.clone(), mode));
             if min > 0 || (!matches!(mode, Mode::Path) && (self.bound)(t.text())) {

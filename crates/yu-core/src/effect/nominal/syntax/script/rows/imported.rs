@@ -229,7 +229,7 @@ impl Record {
         for (token, edge) in f.references.iter().zip(edges) {
             let (ordinal, target) = edge?;
             dependencies.push(ordinal);
-            targets.insert(head_position(token)?, target);
+            targets.insert(token.head_position()?, target);
         }
         Some(Self {
             candidate,
@@ -265,7 +265,7 @@ impl Record {
                 return None;
             };
             dependencies.push(j);
-            targets.insert(head_position(token)?, target.scheme.as_ref());
+            targets.insert(token.head_position()?, target.scheme.as_ref());
         }
         Some(Ready {
             dependencies,
@@ -273,10 +273,4 @@ impl Record {
             plans: self.sites.restore(f, &targets)?,
         })
     }
-}
-
-// global_call and the representation graph key the expression node.
-// In an infix right operand that node can include leading whitespace.
-fn head_position(token: &yu_syntax::SyntaxToken) -> Option<u32> {
-    Some(token.parent()?.text_range().start().into())
 }

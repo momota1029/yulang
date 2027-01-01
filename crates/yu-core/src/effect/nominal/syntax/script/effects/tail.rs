@@ -630,13 +630,11 @@ impl Driver<'_> {
         let mut extra = std::collections::BTreeSet::new();
         let mut parent = false;
         for token in captures {
-            if token
-                .parent()
-                .is_some_and(|node| node.next_sibling().is_some_and(|n| n.kind() == K::PathTail))
-            {
+            if !token.is_local_name() {
                 continue;
             }
             if token
+                .token()
                 .parent()
                 .is_none_or(|node| node.kind() != K::IdentifierExpression)
             {
@@ -1237,7 +1235,7 @@ fn self_calls<'a>(
             return None;
         }
         let token = tokens(&callee).next()?;
-        if token.text() != name || !f.references.contains(&token) {
+        if token.text() != name || !f.references.iter().any(|r| r.matches(&token)) {
             return None;
         }
         let positional = || {

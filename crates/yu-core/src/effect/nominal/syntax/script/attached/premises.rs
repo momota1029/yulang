@@ -122,7 +122,7 @@ impl Driver<'_> {
                         && token.text() != body.argument
                         && body.second.as_deref() != Some(token.text())
                         && let Some(f) = self
-                            .dependency_at(None, &token)
+                            .read_dependency(None, &token)
                             .and_then(Data::row_definition)
                         && f.inferred.get().is_none()
                         && seen.insert(Rc::as_ptr(f))

@@ -22,7 +22,7 @@ pub(super) const CALL_LIMIT: usize = 64;
 
 // Scope and specialization remain with each caller. Store only the
 // lexical tokens and syntactic eligibility of nested bodies.
-pub(super) use dependencies::Bodies;
+pub(super) use dependencies::{Bodies, Reference};
 
 // A bare lambda RHS can be wrapped in a one-operand operator chain.
 fn direct_lambda(rhs: &Node) -> Option<Node> {
@@ -157,7 +157,7 @@ impl Driver<'_> {
     }
 }
 
-pub(super) fn free_references(link: Option<&Link>, node: &Node) -> Vec<yu_syntax::SyntaxToken> {
+pub(super) fn free_references(link: Option<&Link>, node: &Node) -> Vec<Reference> {
     let mut reads = dependencies::Reads::default();
     reads.scan(link, node, "", &|_| false);
     reads.references
@@ -169,10 +169,12 @@ impl Driver<'_> {
     fn check_closed_module_references(
         &self,
         position: Option<usize>,
-        references: &[yu_syntax::SyntaxToken],
+        references: &[Reference],
     ) -> Check<()> {
         for token in references.iter().filter(|token| token.text() == "std") {
-            let Some(head) = token.parent() else { continue };
+            let Some(head) = token.token().parent() else {
+                continue;
+            };
             if head.kind() != K::IdentifierExpression
                 || self
                     .link
@@ -281,7 +283,7 @@ pub(super) struct Definition {
     pub scheme: Option<Rc<poly::Scheme>>,
     scalar_duplicate: Option<(Node, String)>,
     pub recursive: std::cell::Cell<bool>,
-    pub references: declaration::Sites<yu_syntax::SyntaxToken>,
+    pub references: declaration::Sites<Reference>,
     has_qualified_reads: bool,
     pub position: Option<usize>,
     pub entry: Option<usize>,

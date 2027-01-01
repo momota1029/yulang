@@ -86,10 +86,16 @@ impl Driver<'_> {
         &self,
         link: &modules::Link,
         position: Option<usize>,
-        token: &yu_syntax::SyntaxToken,
+        token: &bindings::Reference,
     ) -> Option<String> {
         let name = token.text();
-        let site = token.parent()?;
+        if let Some(root) = token.lookup_anchor(position, true) {
+            return link
+                .value_key(position, name, root, || self.globals.get(name).is_some())
+                .ok()?
+                .map(str::to_owned);
+        }
+        let site = token.token().parent()?;
         if let Some(head) = path_tail(&site) {
             let at = self.module_path(position, name, &site)?;
             let path: Vec<_> = std::iter::successors(Some(head), Node::next_sibling)

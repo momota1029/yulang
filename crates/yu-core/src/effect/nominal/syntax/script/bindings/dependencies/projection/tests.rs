@@ -9,7 +9,16 @@ fn all() -> Reads {
 }
 
 fn same(a: &Reads, b: &Reads) {
-    assert_eq!(a.references, b.references);
+    assert_eq!(
+        a.references
+            .iter()
+            .map(Reference::token)
+            .collect::<Vec<_>>(),
+        b.references
+            .iter()
+            .map(Reference::token)
+            .collect::<Vec<_>>()
+    );
     assert_eq!(a.recursive, b.recursive);
     assert_eq!(a.qualified, b.qualified);
     assert_eq!(a.inline_types, b.inline_types);
@@ -70,7 +79,7 @@ fn paths_recursion_arguments_and_nested_shadowing() {
     assert_eq!(
         read.references
             .iter()
-            .map(SyntaxToken::text)
+            .map(Reference::text)
             .collect::<Vec<_>>(),
         ["y", "f", "outer", "x"]
     );
@@ -99,7 +108,7 @@ fn local_parameters_expire_before_the_next_header_and_defaults_see_earlier_param
         reads
             .references
             .iter()
-            .map(SyntaxToken::text)
+            .map(Reference::text)
             .collect::<Vec<_>>(),
         ["free", "f", "x", "seed", "q"]
     );
@@ -150,7 +159,7 @@ fn defaults_keep_the_complete_enclosing_slice() {
         reads
             .references
             .iter()
-            .map(SyntaxToken::text)
+            .map(Reference::text)
             .collect::<Vec<_>>(),
         ["x"]
     );
@@ -166,7 +175,10 @@ fn blocks_preserve_every_occurrence_and_slice_boundary() {
     for i in 0..97 {
         events.entries.push((
             (i * 29) % 17,
-            Event(tree.root.first_token().unwrap(), Mode::Word),
+            Event(
+                Reference::Exact(tree.root.first_token().unwrap()),
+                Mode::Word,
+            ),
         ));
     }
     events.minima.resize(events.entries.len(), 0);

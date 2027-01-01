@@ -1,5 +1,6 @@
 //! Only the relative offsets live in the reusable declaration. Each new
 //! definition opens its parameter and read locations independently.
+use super::super::Reference;
 use super::{Declaration, K, Node, Param, ParameterShape, Rc, TextRange, TextSize};
 use std::{cell::OnceCell, ops::Deref};
 use yu_syntax::SyntaxToken;
@@ -117,7 +118,7 @@ impl Site for Param {
     }
 }
 
-impl Site for SyntaxToken {
+impl Site for Reference {
     fn count(saved: &Declaration) -> usize {
         saved.reads.len()
     }
@@ -125,7 +126,11 @@ impl Site for SyntaxToken {
     fn open(saved: &Declaration, item: &Node) -> Vec<Self> {
         #[cfg(test)]
         OPENED.with(|n| n.set((n.get().0, n.get().1 + 1)));
-        saved.reads.iter().map(|&offset| at(item, offset)).collect()
+        saved
+            .reads
+            .iter()
+            .map(|&offset| Reference::Exact(at(item, offset)))
+            .collect()
     }
 }
 

@@ -7,7 +7,7 @@ use std::{cell::RefCell, ops::Range};
 #[derive(Default)]
 pub(in super::super::super) struct Bodies {
     nested: RefCell<FxHashMap<Node, Slice>>,
-    lambdas: RefCell<FxHashMap<Node, Rc<[SyntaxToken]>>>,
+    lambdas: RefCell<FxHashMap<Node, Rc<[Reference]>>>,
 }
 
 impl Bodies {
@@ -28,11 +28,7 @@ impl Bodies {
         reads.walk(link, body, name, bound, Some(self));
     }
 
-    pub(in super::super::super) fn get(
-        &self,
-        link: Option<&Link>,
-        node: &Node,
-    ) -> Rc<[SyntaxToken]> {
+    pub(in super::super::super) fn get(&self, link: Option<&Link>, node: &Node) -> Rc<[Reference]> {
         debug_assert_eq!(node.kind(), K::LambdaExpression);
         self.lambdas
             .borrow_mut()
@@ -81,14 +77,14 @@ pub(super) enum Mode {
 }
 
 impl Reads {
-    pub(super) fn token(&mut self, t: SyntaxToken, mode: Mode, name: &str) {
+    pub(super) fn token(&mut self, t: Reference, mode: Mode, name: &str) {
         self.qualified |= matches!(mode, Mode::Path | Mode::Rule(true));
         self.recursive |= !matches!(mode, Mode::Path) && t.text() == name;
         self.references.push(t);
     }
 }
 
-pub(super) struct Event(pub(super) SyntaxToken, pub(super) Mode);
+pub(super) struct Event(pub(super) Reference, pub(super) Mode);
 
 // Only references depend on shadowing. Keep the other two channels
 // independently sliceable so that an unrequested channel costs nothing.

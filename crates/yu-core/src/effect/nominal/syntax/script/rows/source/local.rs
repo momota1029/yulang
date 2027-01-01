@@ -323,7 +323,7 @@ impl Source<'_, '_> {
         g: &mut Graph,
         scope: &mut Scope,
         env: &LexicalPorts,
-        references: &[yu_syntax::SyntaxToken],
+        references: &[bindings::Reference],
     ) -> Option<()> {
         for token in references {
             let alias = token.text().strip_prefix('&').map(|s| format!("${s}"));
@@ -338,7 +338,7 @@ impl Source<'_, '_> {
                 }
             }
             if !self.locals.is_empty()
-                && let Some(value) = self.d.dependency_at(self.position, token)
+                && let Some(value) = self.d.read_dependency(self.position, token)
             {
                 scope.capture_member(self.g, g, self.locals, value)?;
             }

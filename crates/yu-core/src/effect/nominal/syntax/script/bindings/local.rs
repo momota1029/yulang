@@ -109,11 +109,8 @@ impl Group {
     }
 }
 
-pub(in super::super) fn local_name(token: &yu_syntax::SyntaxToken) -> bool {
-    !token
-        .parent()
-        .and_then(|n| n.next_sibling())
-        .is_some_and(|p| p.kind() == K::PathTail)
+pub(in super::super) fn local_name(token: &Reference) -> bool {
+    token.is_local_name()
 }
 
 impl Definition {
