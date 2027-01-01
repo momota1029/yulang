@@ -289,6 +289,22 @@ impl Origins {
         Ok(())
     }
 
+    // record() consumed and validated the original spelling. The displayed
+    // caption maps to that entire span, never to synthetic UTF-8 offsets.
+    pub fn generated_caption(&mut self, paragraph: usize, bytes: Range<usize>) {
+        if let Some(run) = self
+            .runs
+            .last_mut()
+            .filter(|r| r.paragraph == paragraph && r.bytes == bytes)
+        {
+            for site in &mut run.sites {
+                site.literal = false;
+            }
+            run.widths.clear();
+            run.gaps.clear();
+        }
+    }
+
     pub fn finish(&self) -> Result<(), String> {
         if !self.stack.is_empty() {
             return Err("unclosed source range".into());

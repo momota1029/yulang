@@ -79,6 +79,7 @@ pub use deferred::{Deferred, Labels};
 mod latin;
 #[cfg(feature = "layout-trace")]
 mod layout_trace;
+mod reader;
 mod runs;
 mod slides;
 mod spelling;
@@ -257,6 +258,7 @@ pub struct Paragraph {
     outline_links: Option<OutlineLinks>,
     /// Destination of a generated contents row, independent of its ink.
     pub contents_target: Option<usize>,
+    reader: Option<Box<reader::List>>,
     callouts: Vec<callout::Layer>,
     multicol: Option<multicol::Column>,
     pub english: Option<std::sync::Arc<English>>,
@@ -664,6 +666,17 @@ impl Paragraph {
         self.styled_text(text, face, size);
         self.references
             .push((start..self.text.len(), Hyperlink::Paragraph(target)));
+    }
+
+    /// The printed link under a glyph, even if wrapped over several lines.
+    pub fn reference_caption(&self, byte: usize, target: usize) -> Option<&str> {
+        let i = self.references.partition_point(|(r, _)| r.end <= byte);
+        let (range, link) = self.references.get(i)?;
+        if range.contains(&byte) && *link == Hyperlink::Paragraph(target) {
+            self.text.get(range.clone())
+        } else {
+            None
+        }
     }
 
     pub fn navigation_level(&self) -> Option<i8> {
@@ -2080,6 +2093,26 @@ pub fn layout_book_deferred<T: BookTarget>(
                     if shift > 0. && range.end + 1 == end {
                         right -= shift * diagram_scale * geo.scale;
                     }
+                    // A directory row is one control, including the blank
+                    // measure. Shared footer controls keep disjoint hits.
+                    let full_row = p.reader.is_some()
+                        && p.outline_links.is_none_or(|c| c.title && c.page)
+                        && (p.contents_target.is_some()
+                            || runs.links[skip..]
+                                .get(1)
+                                .is_none_or(|next| next.glyphs.start >= row.glyphs.end));
+                    if full_row
+                        && p.contents_target.is_some()
+                        && range.start != runs.links[skip].glyphs.start
+                        && p.outline_links.is_none_or(|style| style.title)
+                    {
+                        continue;
+                    }
+                    let (left, right) = if full_row {
+                        (origin, edge.x)
+                    } else {
+                        (left, right)
+                    };
                     let [left, top, right, bottom] = bounds(left, right);
                     let rect = Rect::from_xywh(left, top, right - left, bottom - top)
                         .ok_or(Error::Geometry)?;

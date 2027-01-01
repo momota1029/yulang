@@ -962,7 +962,11 @@ pub(super) fn reflow<'a>(
             continues_word(&p.text, end) || tex_dash && super::latin::after_dash(p, end)
         });
     }
-    let horizontal = if (area.is_none() || p.slide_format.is_some())
+    let mut reader_offsets = Vec::new();
+    let reader = super::reader::compose(p, g, full, base as u64, em, &pieces, &mut reader_offsets);
+    let horizontal = if reader.is_some() {
+        reader
+    } else if (area.is_none() || p.slide_format.is_some())
         && (marker.is_none() || tex_lines && p.article_list.is_some())
         && !p.display_math
         && (p.composition.enabled || tex_lines)
@@ -1258,7 +1262,12 @@ pub(super) fn reflow<'a>(
         while let Some(&(_, n)) = line_gaps.next_if(|&&(byte, _)| byte <= line.source.start) {
             gap = gap.saturating_add(n);
         }
-        let room = available(line_no);
+        let entry = reader_offsets.get(line_no);
+        let room = if entry.is_some() {
+            full
+        } else {
+            available(line_no)
+        };
         let mut slack = (room - line.columns) as f32;
         if slack > 0.
             && p.slide_format.is_some()
@@ -1344,6 +1353,7 @@ pub(super) fn reflow<'a>(
         } else {
             inset
         };
+        let inset = entry.map_or(inset, |e| e.inset);
         if line_no == 0 {
             shaped.edges[0] = inset / base as f32;
         }
@@ -1387,7 +1397,10 @@ pub(super) fn reflow<'a>(
             area: band.map(|b| (b.left, b.units)),
             // Lists and the AMS abstract keep their local baseline
             // distance at the start of each paragraph and display.
-            pitch: if gap < 0 {
+            pitch: if entry.is_some() {
+                let step = (geo.settings.leading * 0.85).max(geo.settings.size * 1.35);
+                NonZeroU32::new((step * 1000.).round() as u32)
+            } else if gap < 0 {
                 // Negative skips reduce the nominal step. Preserve the
                 // minimum clearance of the two actual ink boxes.
                 let pitch = p.line_pitch.map_or_else(
@@ -1406,14 +1419,15 @@ pub(super) fn reflow<'a>(
                     |a| a.pending_skip(),
                 )
             } else {
-                gap.max(0) as u64
+                gap.max(0) as u64 + entry.map_or(0, |e| u64::from(e.gap))
             },
             inset,
             expansion,
             right: false,
             // Bind only the two lines of the broken word. A manual
             // page break opens a paragraph and never reaches this case.
-            locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
+            locked: line_no > 0
+                && (entry.is_some_and(|e| e.lock) || p.keep_whole || broken_penalty >= 10_000),
             top_float: false,
             top_padding: None,
             exact_gap: false,
