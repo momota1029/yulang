@@ -176,7 +176,7 @@ my japanese family engine {
     folio = "center",
     english = engine == "article", cover = not (family == "article"), twoside = family == "book",
     opening = if family == "book": 1 else: 0,
-    scale = design size, magnify = engine == "js", fixed = engine == "lua",
+    scale = design size, magnify = engine == "js", fixed = engine == "lua", papersize = true,
     amsfonts = true, lmodern = false, modern = engine == "lua" or engine == "xe" or lmodern, xurl = false, width = -1.0, height = -1.0,
     microtype = false, protrusion = microtype, expansion = microtype,
     headheight = -1.0, headsep = -1.0, footskip = -1.0, sheetscale = 1.0,
@@ -334,10 +334,13 @@ my japanese family engine {
         my mode = if magnify: "mag" else if fixed: "fixed" else: "nomag"
         my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0) or not (stock == class_stock)
         my stock_info = " stock="+stock+" class_stock="+class_stock+" landscape="+landscape.show+" sheetscale="+sheetscale.show
+        // A migrated jsarticle can leave the DVI paper special to the
+        // driver. This changes only the editable LaTeX preamble.
+        my paper_option = if engine == "js" and family == "article" and not papersize: " papersize=false" else: ""
         my geometry = " geometry="+layout.show+" numbering="+folio
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
-        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override+" broken="+policy.broken_penalty.show+policy.penalties
+        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+paper_option+geometry+overrides+height_override+" broken="+policy.broken_penalty.show+policy.penalties
     else if editor_latex and class_sides and top < 0.0 and bottom < 0.0 and height < 0.0 and headheight < 0.0 and headsep < 0.0 and not landscape and sheet_width < 0.0 and sheet_height < 0.0 and sheetscale == 1.0 and scale == design size and not magnify:
         " geometry=false"+(if parindent < 0.0: "" else: " setindent=true")
     else if engine == "lua" and not editor_latex: " engine=lua"

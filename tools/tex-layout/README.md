@@ -81,6 +81,12 @@ yuami paper.yu -o for-coauthors.tex
 TeX 出力には PDF 用のフォントを必要としない。元のプログラムに出力処理がなければファイルは作られない。
 LaTeX に対応していない描画処理だけを呼び出した場合はエラーになる。
 
+upLaTeX の `jsarticle` を 11 pt などの倍率付きで組み、用紙寸法を DVI ドライバーに
+任せていた場合は `jsarticle(size=11, papersize=false, manuscript::get())` と書く。
+再出力時にクラスの `papersize` と hyperref の `setpagesize=false` を追加しない。
+ドライバーの既定用紙が異なる環境では出力寸法を確認する。省略時はクラスによる寸法指定を維持する。
+このオプションは直接 PDF の用紙寸法には影響しない。
+
 ## 文書ごとに行分割と改ページを選ぶ
 
 `amsart` は初期値が `layout="tex"`、通常の `article` と `write_japanese` は `layout="yumark"`。

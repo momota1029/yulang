@@ -193,6 +193,34 @@ fn render_latex(yu: &str) -> String {
 }
 
 #[test]
+fn magnified_jsarticle_can_retain_the_drivers_default_paper() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(size=11, manuscript::get())
+...
+
+本文
+"#;
+    let default = render_latex(source);
+    assert!(
+        default.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper,papersize]{jsarticle}")
+            && default.contains(r"\usepackage[hidelinks,setpagesize=false]{hyperref}"),
+        "{default}"
+    );
+    let migrated = render_latex(&source.replace("size=11", "size=11, papersize=false"));
+    assert!(
+        migrated.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper]{jsarticle}")
+            && migrated.contains(r"\usepackage[hidelinks]{hyperref}"),
+        "{migrated}"
+    );
+    assert!(!migrated.contains("setpagesize=") && !migrated.contains(",papersize"));
+}
+
+#[test]
 fn proof_wraps_do_not_turn_source_indents_into_word_spaces() {
     for end in ["\n", "\r\n"] {
         let tex = concat!(

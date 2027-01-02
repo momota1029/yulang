@@ -147,10 +147,14 @@ impl Native {
                 _ => "",
             });
         }
-        // At non-unit magnification jsclasses knows the physical paper
-        // size before it divides the dimensions by \mag. Let that special
-        // stand: hyperref's second special uses rounded, scaled lengths.
-        let class_paper = up && true_paper && !flag("geometry") && (mag - 1.).abs() > 1e-5;
+        // jsclasses can issue a special before dividing the paper by \mag.
+        // Keep it by default. Imported jsarticle sources can instead leave
+        // the paper to the driver, with hyperref's original option defaults.
+        let class_paper = up
+            && true_paper
+            && !flag("geometry")
+            && (mag - 1.).abs() > 1e-5
+            && !(class == Class::Article && value("papersize") == Some("false"));
         if class_paper {
             options.push_str(",papersize");
         }
