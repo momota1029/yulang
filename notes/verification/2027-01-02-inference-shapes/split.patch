@@ -1,0 +1,19 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+index 31a41aaec0..d1ec1331d6 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+@@ -573,0 +574,3 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
++    // Keep the common joins with a free endpoint next to the root
++    // lookups. Only two known heads need the constructor comparison.
++    #[inline(always)]
+@@ -591,0 +595,10 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
++        self.merge_heads(keep, right, work)
++    }
++
++    #[inline(never)]
++    fn merge_heads(
++        &mut self,
++        keep: usize,
++        right: usize,
++        work: &mut VecDeque<(Id, Id)>,
++    ) -> Option<()> {

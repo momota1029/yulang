@@ -1,0 +1,26 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+index 31a41aaec0..81febd08eb 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+@@ -573,0 +574 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
++    #[inline]
+@@ -577,0 +579,16 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
++        let root = self.parent[x];
++        // A pair of free roots has neither a seed to mark nor children.
++        if root == Cell::FREE && other == Cell::FREE {
++            return Some(());
++        }
++        self.merge_known(x, root, other, work)
++    }
++
++    #[inline(never)]
++    fn merge_known(
++        &mut self,
++        x: Id,
++        root: Cell,
++        other: Cell,
++        work: &mut VecDeque<(Id, Id)>,
++    ) -> Option<()> {
+@@ -580 +597 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-        let left = self.parent[x].slot();
++        let left = root.slot();
