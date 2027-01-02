@@ -1,0 +1,165 @@
+diff --git a/lib/std/yumark/typeset.yu b/lib/std/yumark/typeset.yu
+index 2053dc75ce..8d85f526dc 100644
+--- a/lib/std/yumark/typeset.yu
++++ b/lib/std/yumark/typeset.yu
+@@ -1605,4 +1605,3 @@ my first_child(p: frame, child: math_box, atom) =
+     frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:count,rows:0}
+-my push(f: metrics, p: frame, child: math_box, kind) = {
+-    my a = p.a
++my push_atom(p: frame, kind) =
+     // amsmath's \colon starts with \mathpunct{} and ends with an
+@@ -1610,15 +1609,19 @@ my push(f: metrics, p: frame, child: math_box, kind) = {
+     // after an operator, while the outgoing class still admits it.
+-    my atom = if kind == "mapping": "ord"
+-        else: normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
+-    if a.id < 0: first_child p child atom
+-    else if p.tag == "mrow":
+-        my incoming = if kind == "mapping": "punct" else: atom
+-        my row = beside(a, math_gap f p.level p.atom incoming, child)
+-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:p.cols+1,rows:0}
+-    else if p.b.id < 0:
+-        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+-    else if p.tag == "msubsup" and p.c.id < 0:
+-        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,mark:p.mark,cols:0,rows:0}
++    if kind == "mapping": "ord"
++    else: normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
++my push_row(f: metrics, p: frame, child: math_box, kind, atom, outgoing) =
++    my incoming = if kind == "mapping": "punct" else: atom
++    my row = beside(p.a, math_gap f p.level p.atom incoming, child)
++    frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:outgoing,mark:p.mark,cols:p.cols+1,rows:0}
++my second_child(p: frame, child: math_box) =
++    frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
++my third_child(p: frame, child: math_box) =
++    frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,mark:p.mark,cols:0,rows:0}
++my push(f: metrics, p: frame, child: math_box, kind) =
++    my atom = push_atom p kind
++    if p.a.id < 0: first_child p child atom
++    else if p.tag == "mrow": push_row f p child kind atom atom
++    else if p.b.id < 0: second_child p child
++    else if p.tag == "msubsup" and p.c.id < 0: third_child p child
+     else: builtin::abort: "too many children in " + p.tag
+-}
+ // Display sums and products carry their limits above and below the axis.
+@@ -2583,6 +2586,5 @@ my tally(p: frame, cols, rows, gaps) = frame {tag:p.tag,level:p.level,tight:p.ti
+ my rule_parent(p: frame) = p.tag == "mrow" and p.mark == "infer"
+-my add_atom(f: metrics, parent: frame, p: frame) =
++my finish_child(f: metrics, parent: frame, p: frame, rule, brace) =
+     // A rule takes a conclusion and at most one text label. Check
+     // the label before running any drawing code for its contents.
+-    my rule = rule_parent parent
+     if rule and parent.a.id > (-1) and (not (p.tag == "mtext") or parent.b.id > (-1)):
+@@ -2601,27 +2603,4 @@ my add_atom(f: metrics, parent: frame, p: frame) =
+         else: "ord"
+-    // Finish the inner brace with the same code as an ordinary atom.
+-    // Its parent still needs the mark to place the note as a limit.
+-    my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
+     my child = if p.tag == "mpadded" and not brace and not rule: padded f p else: finish f p
+-    if rule: reduce_rule f parent p child
+-    else if brace:
+-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
+-    // TeX chooses the delimiters of a generalized fraction from
+-    // the style, including square brackets around q-binomials.
+-    else if (parent.mark == "(" or parent.mark == "[") and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
+-        my pair = if parent.mark == "[": "brack" else: "binom"
+-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:pair,cols:0,rows:0}
+-    // A script nucleus still has no left context. Keep its binary
+-    // class until the complete scripted atom joins the outer row.
+-    else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
+-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
+-    // A scripted letter starts with its nucleus but ends in a
+-    // script box. The latter interrupts pTeX's inter-script glue
+-    // only on the right, so keep the normal class on entry.
+-    else:
+-        my row = push f parent child kind
+-        my next_atom = if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
+-            after_space f row.atom
+-        else: row.atom
+-        frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:next_atom,mark:row.mark,cols:row.cols,rows:row.rows}
++    (kind,child)
+ // Standard TeX classes keep ordinary brackets at the text size around
+@@ -2754,16 +2733,40 @@ my add_table(f: metrics, parent: frame, p: frame, cells: list int) =
+
+-// Keep the alternatives in one chain. The chosen arm returns its frame
+-// directly, without a separate join for tables, fences and scripts.
++// Decide which reductions consume an unfinished frame. Only the other
++// children need a finished box. Keep the frame constructors in one
++// conditional so the row and script paths each publish their result once.
+ my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) =
+-    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed" or rule_parent parent)
+-    if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
++    my rule = rule_parent parent
++    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed" or rule)
++    my note = parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0
++    my arrow = parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p
++    my accent = is_annotation parent and not (has_note parent) and parent.a.id > (-1)
++    my column = p.tag == "mtd" and parent.tag == "mtr"
++    my row = p.tag == "mtr" and parent.tag == "mtable"
++    my table = p.tag == "mtable" and not rule
++    my opening = fence and parent.a.id < 0 and parent.mark == "" and opening_fence p
++    my bar = fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}"))
++    my closing = fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]"))
++    my upper_first = parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1)
++    // Finish the inner brace with the same code as an ordinary atom.
++    // Its parent still needs the mark to place the note as a limit.
++    my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
++    my (kind,child) = if note or arrow or accent or column or row or table or opening or bar or closing or upper_first:
++        ("",empty)
++    else: finish_child f parent p rule brace
++    // A script interrupts pTeX's inter-script glue on the right only.
++    // Compute the gap on entry with the original normalized class.
++    my atom = push_atom parent kind
++    my outgoing = if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup"):
++        after_space f atom
++    else: atom
++    if note:
+         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
+-    else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
++    else if arrow:
+         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
+-    else if (parent.tag == "mover" or parent.tag == "munder") and not (has_note parent) and parent.a.id > (-1):
++    else if accent:
+         if not (p.tag == "mo") or p.a.id > (-1): builtin::abort "expected math accent"
+         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:parent.a,b:empty,c:empty,atom:parent.atom,mark:p.mark,cols:0,rows:0}
+-    else if p.tag == "mtd" and parent.tag == "mtr":
++    else if column:
+         tally(parent, parent.cols + cell_columns p, 0, "")
+-    else if p.tag == "mtr" and parent.tag == "mtable":
++    else if row:
+         if parent.rows > 0 and not (parent.cols == p.cols): builtin::abort "unequal matrix row lengths"
+@@ -2774,14 +2777,30 @@ my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) =
+         tally(parent,p.cols,parent.rows+1,gaps)
+-    else if p.tag == "mtable" and not (rule_parent parent):
++    else if table:
+         add_table f parent p cells
+-    else if fence and parent.a.id < 0 and parent.mark == "" and opening_fence p:
++    else if opening:
+         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
+-    else if fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}")):
++    else if bar:
+         add_right_bar f parent p
+-    else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
++    else if closing:
+         close_fence f parent p tall
+     // The front end preserves upper-first evaluation by nesting msup.
+-    else if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
++    else if upper_first:
+         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
+-    else: add_atom f parent p
++    else if rule: reduce_rule f parent p child
++    else if brace:
++        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
++    // TeX chooses the delimiters of a generalized fraction from
++    // the style, including square brackets around q-binomials.
++    else if (parent.mark == "(" or parent.mark == "[") and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
++        my pair = if parent.mark == "[": "brack" else: "binom"
++        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:pair,cols:0,rows:0}
++    // A script nucleus still has no left context. Keep its binary
++    // class until the complete scripted atom joins the outer row.
++    else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
++        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
++    else if parent.a.id < 0: first_child parent child outgoing
++    else if parent.tag == "mrow": push_row f parent child kind atom outgoing
++    else if parent.b.id < 0: second_child parent child
++    else if parent.tag == "msubsup" and parent.c.id < 0: third_child parent child
++    else: builtin::abort: "too many children in " + parent.tag
+ my closes(tag: str, word: str) =

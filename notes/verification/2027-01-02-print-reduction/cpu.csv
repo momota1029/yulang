@@ -1,0 +1,456 @@
+version,case,total,samples,symbol
+before,paper,1503,102,"<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>"
+before,paper,1503,101,zlib_rs::inflate::inflate_fast_help_avx2
+before,paper,1503,90,<yu_core::recursive::branch::image::Image>::load_print
+before,paper,1503,69,yu_core::effect::nominal::syntax::script::cache::print::decode
+before,paper,1503,49,core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+before,paper,1503,47,<yu_core::recursive::branch::vm::lists::List as core::ops::drop::Drop>::drop
+before,paper,1503,33,"<yu_core::recursive::branch::Program>::validate_steps::<<yu_core::recursive::branch::Program>::from_print_image<yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#3}"
+before,paper,1503,31,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+before,paper,1503,30,yu_core::recursive::branch::image::check_order::<<yu_core::recursive::branch::image::Image>::scalar_initializers::{closure#0}>::{closure#1}
+before,paper,1503,29,ttf_parser::tables::cff::cff1::_parse_char_string
+before,paper,1503,28,<yu_core::recursive::branch::Program>::prepare_sums::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+before,paper,1503,28,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Step>
+before,paper,1503,24,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_result
+before,paper,1503,21,__memmove_avx_unaligned_erms
+before,paper,1503,21,_mi_page_malloc_zero
+before,paper,1503,19,<postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+before,paper,1503,19,<char as unicode_script::UnicodeScript>::script
+before,paper,1503,18,<yu_core::recursive::branch::image::tape::Operand as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,paper,1503,17,miniz_oxide::deflate::core::compress_inner
+before,paper,1503,16,<yu_core::recursive::branch::vm::lists::Instruction>::execute
+before,paper,1503,14,<yu_core::recursive::branch::Op>::borrowed
+before,paper,1503,14,<yu_core::recursive::branch::vm::Slot>::copy_scalar
+before,paper,1503,14,mi_free
+before,paper,1503,13,"<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::try_init::<<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::get_or_init<<yu_core::recursive::branch::vm::lists::List>::slice::{closure#0}>::{closure#0}, !>"
+before,paper,1503,13,<yu_core::recursive::branch::vm::lists::List>::collect_words
+before,paper,1503,13,"<yu_core::recursive::branch::vm::handlers::Runtime>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}>"
+before,paper,1503,12,<yu_core::recursive::branch::vm::Step as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,paper,1503,12,<yu_core::recursive::branch::vm::lists::Instruction>::read_into
+before,paper,1503,11,<yu_core::recursive::branch::vm::lists::walk::Cursor>::at
+before,paper,1503,11,yu_core::recursive::branch::vm::select::literal
+before,paper,1503,10,mi_theap_malloc_aligned
+before,paper,1503,10,<yu_core::recursive::branch::vm::handlers::closure::Closing>::execute
+before,paper,1503,10,core::slice::memchr::memchr_aligned
+before,paper,1503,10,yu_core::typeset::pdf::mixed::japanese::horizontal::layout::<yu_core::typeset::pdf::mixed::runs::reflow::{closure#27}>
+before,paper,1503,9,mi_page_free_list_extend
+before,paper,1503,9,core::str::converts::from_utf8
+before,paper,1503,9,_mi_theap_malloc_zero
+before,paper,1503,9,<yu_core::recursive::branch::vm::Machine>::direct
+before,paper,1503,9,yu_core::recursive::branch::vm::handlers::put
+before,paper,1503,9,__memset_avx2_unaligned_erms
+before,paper,1503,8,mi_malloc_aligned
+before,paper,1503,8,<yu_core::effect::nominal::syntax::script::Script>::new
+before,paper,1503,8,<alloc::vec::Vec<yu_core::recursive::branch::vm::Slot>>::resize_with::<<yu_core::recursive::branch::vm::deferred::Session>::registers::{closure#0}>
+before,paper,1503,7,<yu_core::recursive::branch::vm::lists::List>::append
+before,paper,1503,7,yu_core::recursive::branch::image::tape::append_code
+before,paper,1503,6,__rustc::__rust_no_alloc_shim_is_unstable_v2
+before,paper,1503,6,<yu_core::recursive::branch::short::Short<yu_core::recursive::branch::infer::Union>>::operands::<<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_result::{closure#0}>::{closure#0}
+before,paper,1503,6,<unicode_segmentation::grapheme::Graphemes as core::iter::traits::iterator::Iterator>::next
+before,paper,1503,6,<yu_core::recursive::branch::image::bodies::BodyTable>::get
+before,paper,1503,6,<yu_core::recursive::branch::vm::select::Selection>::execute
+before,paper,1503,6,<yu_core::recursive::branch::vm::lists::Node>::read
+before,paper,1503,5,_dl_relocate_object_no_relro
+before,paper,1503,5,yuami::pdf::measure::table
+before,paper,1503,5,<yu_core::recursive::branch::Op>::compare_or_append
+before,paper,1503,5,yu_core::typeset::pdf::mixed::runs::reflow::{closure#15}
+before,paper,1503,5,<krilla::content::ContentBuilder>::fill_stroke_glyph_span::<krilla::text::glyph::KrillaGlyph>
+before,paper,1503,5,<ttf_parser::tables::cmap::format4::Subtable4>::glyph_index
+before,paper,1503,5,core::ptr::drop_glue::<yu_core::recursive::branch::image::Executable>
+before,paper,1503,5,_mi_page_free_collect
+before,paper,1503,4,zlib_rs::adler32::avx2::adler32_avx2_help
+before,paper,1503,4,mi_theap_malloc_zero_aligned_at_overalloc
+before,paper,1503,4,<yu_core::recursive::branch::vm::choices::Choices>::transfer
+before,paper,1503,4,mi_theap_malloc_zero_aligned_at_generic
+before,paper,1503,4,mi_bin
+before,paper,1503,4,<yu_core::recursive::branch::vm::handlers::Runtime>::jump
+before,paper,1503,4,"<yu_core::recursive::branch::Program>::group_selections::<&<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#5}>"
+before,paper,1503,4,<yu_core::recursive::branch::vm::lists::List>::len
+before,paper,1503,4,<ttf_parser::ggg::layout_table::Feature as ttf_parser::ggg::layout_table::RecordListItem>::parse
+before,paper,1503,4,ryu::pretty::format32
+before,paper,1503,4,yu_core::typeset::pdf::mixed::layout_book_deferred::<yu_core::typeset::pdf::mixed::output::Pdf<yuami::pdf::flow::flow_pdf::{closure#4}>>::{closure#16}
+before,paper,1503,4,<yu_core::recursive::branch::vm::handlers::Op as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,paper,1503,4,<yu_core::recursive::branch::vm::primitive::Call as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,paper,1503,4,<yu_core::recursive::branch::recognizer::Rule>::prefix
+before,paper,1503,3,do_lookup_x
+before,paper,1503,3,zlib_rs::inflate::inflate
+before,paper,1503,3,<ttf_parser::tables::cff::index::Index>::get
+before,paper,1503,3,<ttf_parser::ggg::Coverage>::get
+before,paper,1503,3,__rustc::__rust_dealloc
+before,paper,1503,3,<yu_core::recursive::branch::vm::Machine>::direct::{closure#0}
+before,paper,1503,3,num_bigint::biguint::convert::to_radix_le
+before,paper,1503,3,<yu_core::recursive::branch::recognizer::Rule>::run
+before,paper,1503,3,<num_bigint::big_digit::BigDigits as core::clone::Clone>::clone_from
+before,paper,1503,3,"<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<yu_core::typeset::pdf::words::plain::Node>>>::initialize<<std::sync::once_lock::OnceLock<alloc::vec::Vec<yu_core::typeset::pdf::words::plain::Node>>>::get_or_init<yu_core::typeset::pdf::words::plain::trie::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}"
+before,paper,1503,3,round
+before,paper,1503,3,<rustybuzz::hb::ot_map::hb_ot_map_builder_t>::compile
+before,paper,1503,3,<krilla::text::FontContainer>::add_glyph
+before,paper,1503,3,krilla::text::group::check_text_span_prop::<krilla::text::glyph::KrillaGlyph>
+before,paper,1503,3,<alloc::sync::Arc<str>>::drop_slow
+before,paper,1503,3,zlib_rs::inflate::inftrees::inflate_table
+before,paper,1503,3,__memcmp_avx2_movbe
+before,paper,1503,3,<yu_core::effect::stack::Stack<yu_core::recursive::branch::vm::handlers::Frame>>::pop
+before,paper,1503,3,yu_core::typeset::pdf::mixed::latin::advances
+before,paper,1503,3,<subsetter::cff::charstring::Decompiler>::decompile_inner
+before,math,3492,648,"<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>"
+before,math,3492,228,yu_core::recursive::branch::vm::select::literal
+before,math,3492,135,<yu_core::recursive::branch::vm::Slot>::copy_scalar
+before,math,3492,106,zlib_rs::inflate::inflate_fast_help_avx2
+before,math,3492,100,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+before,math,3492,87,yu_core::effect::nominal::syntax::script::cache::print::decode
+before,math,3492,76,<yu_core::recursive::branch::image::Image>::load_print
+before,math,3492,69,<yu_core::recursive::branch::vm::lists::Instruction>::execute
+before,math,3492,67,<yu_core::recursive::branch::vm::Machine>::direct
+before,math,3492,65,<yu_core::recursive::branch::vm::select::Selection>::execute
+before,math,3492,56,core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+before,math,3492,54,<yu_core::recursive::branch::Op>::borrowed
+before,math,3492,50,__memcmp_avx2_movbe
+before,math,3492,49,__memmove_avx_unaligned_erms
+before,math,3492,45,<yu_core::recursive::branch::Op>::compare_or_append
+before,math,3492,43,mi_free
+before,math,3492,42,<yu_core::recursive::branch::vm::lists::List as core::ops::drop::Drop>::drop
+before,math,3492,42,"<yu_core::recursive::branch::vm::handlers::Runtime>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}>"
+before,math,3492,41,"<yu_core::recursive::branch::Program>::validate_steps::<<yu_core::recursive::branch::Program>::from_print_image<yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#3}"
+before,math,3492,40,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_result
+before,math,3492,40,<yu_core::recursive::branch::image::bodies::BodyTable>::get
+before,math,3492,38,_mi_page_malloc_zero
+before,math,3492,38,ttf_parser::tables::cff::cff1::_parse_char_string
+before,math,3492,37,<yu_core::recursive::branch::recognizer::Rule>::prefix
+before,math,3492,35,<yu_core::recursive::branch::Program>::prepare_sums::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+before,math,3492,34,<unicode_segmentation::grapheme::Graphemes as core::iter::traits::iterator::Iterator>::next
+before,math,3492,32,<num_bigint::big_digit::BigDigits as core::clone::Clone>::clone_from
+before,math,3492,27,mi_theap_malloc_aligned
+before,math,3492,26,yu_core::recursive::branch::image::check_order::<<yu_core::recursive::branch::image::Image>::scalar_initializers::{closure#0}>::{closure#1}
+before,math,3492,25,<yu_core::recursive::branch::vm::lists::Node>::read
+before,math,3492,25,<yu_core::recursive::branch::vm::lists::List>::len
+before,math,3492,25,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Step>
+before,math,3492,24,_mi_theap_malloc_zero
+before,math,3492,24,<yu_core::recursive::branch::image::tape::Operand as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,math,3492,24,<yu_core::recursive::branch::vm::primitive::Call>::execute
+before,math,3492,21,"<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}"
+before,math,3492,20,<postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+before,math,3492,20,<yu_core::recursive::branch::recognizer::Rule>::run
+before,math,3492,19,mi_malloc_aligned
+before,math,3492,19,miniz_oxide::deflate::core::compress_inner
+before,math,3492,18,<yu_core::recursive::branch::vm::lists::Instruction>::read_into
+before,math,3492,18,<yu_core::recursive::branch::vm::handlers::closure::Closing>::execute
+before,math,3492,17,"<yu_core::recursive::branch::Program>::group_selections::<&<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#5}>"
+before,math,3492,17,<yu_core::recursive::branch::vm::primitive::Call>::calculate_in
+before,math,3492,16,"<yu_core::recursive::branch::vm::handlers::Runtime>::dispatch::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}>"
+before,math,3492,15,<yu_core::recursive::branch::vm::choices::Choices>::transfer
+before,math,3492,13,<yu_core::recursive::branch::vm::choices::Choices>::jump
+before,math,3492,12,yu_core::recursive::branch::vm::handlers::put
+before,math,3492,12,<yu_core::recursive::branch::Value as core::clone::Clone>::clone
+before,math,3492,11,__rustc::__rust_no_alloc_shim_is_unstable_v2
+before,math,3492,11,yu_core::recursive::branch::vm::copy_integer
+before,math,3492,11,<yu_core::recursive::branch::vm::Machine>::direct::{closure#0}
+before,math,3492,10,<yu_core::recursive::branch::vm::Step as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,math,3492,10,<yu_core::recursive::branch::Op as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,math,3492,10,<&num_bigint::bigint::BigInt as core::ops::arith::Add>::add
+before,math,3492,9,<yu_core::effect::nominal::syntax::script::Script>::new
+before,math,3492,9,<yu_core::recursive::branch::vm::choices::Choices>::destination
+before,math,3492,9,mi_theap_umalloc
+before,math,3492,9,__rustc::__rust_alloc
+before,math,3492,8,yu_core::recursive::branch::image::tape::append_code
+before,math,3492,8,<unicode_segmentation::grapheme::GraphemeIndices as core::iter::traits::iterator::Iterator>::next
+before,math,3492,8,<num_bigint::biguint::BigUint as core::ops::arith::Add<&num_bigint::biguint::BigUint>>::add
+before,math,3492,8,<alloc::sync::Arc<str>>::drop_slow
+before,math,3492,7,zlib_rs::adler32::avx2::adler32_avx2_help
+before,math,3492,7,<yu_core::recursive::branch::vm::lists::List>::collect_words
+before,math,3492,7,<yu_core::recursive::branch::vm::Slot as core::clone::Clone>::clone
+before,math,3492,7,<yu_core::recursive::branch::vm::Machine>::eval_at
+before,math,3492,7,<yu_core::recursive::branch::vm::handlers::Runtime>::jump
+before,math,3492,7,core::slice::memchr::memchr_aligned
+before,math,3492,7,"<yuami::pdf::scene::Scene>::flow_with_objects::<(&[yuami::pdf::measure::Table], core::option::Option<&yuami::pdf::texts::Texts>), krilla::data::Data, <yuami::pdf::scene::Scene>::flow_observed<krilla::data::Data>::{closure#0}>"
+before,math,3492,6,_dl_relocate_object_no_relro
+before,math,3492,6,core::str::converts::from_utf8
+before,math,3492,6,"<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::try_init::<<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::get_or_init<<yu_core::recursive::branch::vm::lists::List>::slice::{closure#0}>::{closure#0}, !>"
+before,math,3492,6,mi_theap_malloc_zero_aligned_at_generic
+before,math,3492,6,yu_core::recursive::branch::vm::primitive::fields::length
+before,math,3492,6,<yu_core::recursive::branch::vm::handlers::locals::Watch>::before_range
+before,math,3492,6,<yu_core::recursive::branch::vm::handlers::locals::Watch>::save_first
+before,math,3492,6,_mi_bin_size
+before,math,3492,5,mi_theap_malloc_zero_aligned_at_overalloc
+before,math,3492,5,"<yu_core::recursive::branch::vm::tape::Tape>::prepare_block::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#5}>"
+before,math,3492,5,yu_core::recursive::branch::vm::text::append
+before,math,3492,5,<&num_bigint::bigint::BigInt as core::ops::arith::Mul>::mul
+before,math,3492,5,<yu_core::recursive::branch::vm::handlers::Send>::visible_clause
+before,math,3492,5,<yu_core::recursive::branch::vm::lists::Instruction>::write_range
+before,math,3492,5,<yu_core::recursive::branch::vm::lists::Node>::item
+before,math,3492,5,<alloc::string::String>::try_reserve
+before,math,3492,5,mi_bin
+before,math,3492,5,"<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<yu_core::typeset::pdf::words::plain::Node>>>::initialize<<std::sync::once_lock::OnceLock<alloc::vec::Vec<yu_core::typeset::pdf::words::plain::Node>>>::get_or_init<yu_core::typeset::pdf::words::plain::trie::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}"
+before,math,3492,5,yu_core::typeset::pdf::mixed::japanese::horizontal::layout::<yu_core::typeset::pdf::mixed::runs::reflow::{closure#27}>
+before,math,3492,5,_mi_malloc_generic
+before,math,3492,5,_mi_page_free_collect
+before,math,3492,5,<alloc::vec::Vec<yu_core::recursive::branch::vm::Slot>>::into_boxed_slice
+before,math,3492,4,<yu_core::recursive::branch::image::Image>::link_with_types
+before,math,3492,4,<alloc::vec::Vec<yu_core::recursive::branch::vm::Slot>>::resize_with::<<yu_core::recursive::branch::vm::deferred::Session>::registers::{closure#0}>
+before,math,3492,4,<yu_core::recursive::branch::vm::lists::List>::append
+before,math,3492,4,mi_find_page
+before,math,3492,4,<yu_core::recursive::branch::vm::handlers::locals::Locals>::capture
+before,math,3492,4,__rustc::__rust_dealloc
+before,math,3492,4,core::ptr::drop_glue::<yu_core::recursive::branch::vm::handlers::Frame>
+before,math,3492,4,<unicode_segmentation::grapheme::GraphemeCursor>::grapheme_category
+before,math,3492,4,"<unicode_segmentation::grapheme::GraphemeIndices as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find_map::check<(usize, &str), usize, &mut yu_core::recursive::branch::vm::primitive::matches_at_boundaries::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<usize>>"
+before,math,3492,4,<num_bigint::big_digit::BigDigits>::normalize
+before,math,3492,4,<yu_core::recursive::branch::recognizer::Atom>::consume
+before,math,3492,4,<yu_core::recursive::branch::vm::handlers::Snapshot>::take
+before,math,3492,4,<subsetter::cff::charstring::Decompiler>::decompile_inner
+before,math,3492,4,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_stack
+before,math,3492,4,"<core::iter::adapters::chain::Chain<core::iter::adapters::rev::Rev<core::slice::iter::Iter<yu_core::recursive::branch::vm::handlers::Frame>>, core::iter::adapters::flatten::FlatMap<core::iter::adapters::rev::Rev<core::slice::iter::Iter<yu_core::effect::stack::Window<yu_core::recursive::branch::vm::handlers::Frame>>>, core::iter::adapters::rev::Rev<core::slice::iter::Iter<yu_core::recursive::branch::vm::handlers::Frame>>, <yu_core::effect::stack::Stack<yu_core::recursive::branch::vm::handlers::Frame>>::frames::{closure#0}>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find_map::check<&yu_core::recursive::branch::vm::handlers::Frame, alloc::rc::Rc<yu_core::recursive::branch::vm::handlers::Capture>, <yu_core::recursive::branch::vm::handlers::Runtime>::answer::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<alloc::rc::Rc<yu_core::recursive::branch::vm::handlers::Capture>>>"
+before,math,3492,4,<yu_core::recursive::branch::vm::handlers::closure::Closure as core::ops::drop::Drop>::drop
+before,math,3492,4,num_bigint::biguint::multiplication::scalar_mul
+before,math,3492,4,<alloc::rc::Rc<alloc::vec::Vec<yu_core::recursive::branch::vm::handlers::Frame>>>::drop_slow
+before,math,3492,4,core::ptr::drop_glue::<yu_core::recursive::branch::vm::lists::Node>
+before,math,3492,4,<unicode_segmentation::grapheme::GraphemeCursor>::is_boundary
+before,math,3492,3,<<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<usize> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+before,math,3492,3,<<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<alloc::vec::Vec<yu_core::recursive::branch::recognizer::Item>> as serde_core::de::Visitor>::visit_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+before,math,3492,3,<yu_core::effect::nominal::syntax::script::Event as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,math,3492,3,<yu_core::recursive::branch::Value as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+before,math,3492,3,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::merge
+before,math,3492,3,yuami::pdf::measure::table
+before,math,3492,3,"<hashbrown::raw::RawTable<(usize, yu_core::effect::nominal::syntax::script::cps::program::debug::Point)>>::reserve_rehash::<hashbrown::map::make_hasher<usize, yu_core::effect::nominal::syntax::script::cps::program::debug::Point, rustc_hash::FxBuildHasher>::{closure#0}>"
+before,math,3492,3,<yu_core::effect::chain::Chain<yu_core::effect::stack::Window<yu_core::recursive::branch::vm::handlers::Frame>> as core::ops::drop::Drop>::drop
+before,math,3492,3,<num_bigint::bigint::BigInt as core::fmt::Display>::fmt
+before,math,3492,3,"<alloc::vec::Vec<yu_core::recursive::branch::Value> as alloc::vec::spec_from_iter::SpecFromIter<yu_core::recursive::branch::Value, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, <yu_core::recursive::branch::vm::lists::Instruction>::execute::{closure#5}>, core::option::Option<!>>>>::from_iter"
+before,math,3492,3,<core::str::pattern::StrSearcher as core::str::pattern::Searcher>::next_match
+before,math,3492,3,_mi_theap_realloc_zero
+before,math,3492,3,<yu_core::recursive::branch::vm::lists::List>::one
+before,math,3492,3,<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::vm::Slot>> as core::iter::traits::iterator::Iterator>::next
+before,math,3492,3,core::ptr::drop_glue::<yu_core::recursive::branch::vm::handlers::closure::Fields>
+before,math,3492,3,"<yu_core::recursive::branch::vm::handlers::Code>::install::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<usize>>, core::option::Option<usize>::Some>>"
+before,math,3492,3,<yu_core::recursive::branch::vm::choices::Choices>::before_writes
+before,math,3492,3,<alloc::rc::Rc<[yu_core::recursive::branch::Value]>>::drop_slow
+before,math,3492,3,yu_core::recursive::branch::vm::handlers::deliver
+before,math,3492,3,"<core::str::iter::Split<core::str::IsWhitespace> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<&str, &mut core::str::IsNotEmpty>::{closure#0}, core::ops::control_flow::ControlFlow<&str>>"
+before,math,3492,3,<pdf_writer::object::Str as pdf_writer::object::sealed::Sealed>::write
+before,math,3492,3,<pdf_writer::object::Obj>::primitive::<f32>
+before,math,3492,3,<miniz_oxide::deflate::core::HuffmanOxide>::optimize_table
+before,math,3492,3,__memset_avx2_unaligned_erms
+before,math,3492,3,mi_page_free_list_extend
+before,math,3492,3,yu_core::recursive::branch::vm::select::rows::matches_column
+before,math,3492,3,num_bigint::biguint::convert::to_radix_le
+before,math,3492,3,core::ptr::drop_glue::<yu_core::recursive::branch::vm::tape::Tape>
+before,math,3492,3,<yu_core::recursive::branch::vm::lists::List>::trim
+after,paper,1427,97,zlib_rs::inflate::inflate_fast_help_avx2
+after,paper,1427,82,"<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>"
+after,paper,1427,81,yu_core::effect::nominal::syntax::script::cache::print::decode
+after,paper,1427,68,<yu_core::recursive::branch::image::Image>::load_print
+after,paper,1427,46,core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+after,paper,1427,41,<yu_core::recursive::branch::vm::lists::List as core::ops::drop::Drop>::drop
+after,paper,1427,39,"<yu_core::recursive::branch::Program>::validate_steps::<<yu_core::recursive::branch::Program>::from_print_image<yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#3}"
+after,paper,1427,37,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_result
+after,paper,1427,36,<yu_core::recursive::branch::Program>::prepare_sums::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+after,paper,1427,34,ttf_parser::tables::cff::cff1::_parse_char_string
+after,paper,1427,34,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+after,paper,1427,24,<postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+after,paper,1427,23,mi_free
+after,paper,1427,21,_mi_page_malloc_zero
+after,paper,1427,20,__memmove_avx_unaligned_erms
+after,paper,1427,20,<yu_core::recursive::branch::vm::lists::List>::collect_words
+after,paper,1427,20,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Step>
+after,paper,1427,19,<yu_core::recursive::branch::vm::lists::Instruction>::execute
+after,paper,1427,18,<yu_core::recursive::branch::image::tape::Operand as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,paper,1427,18,yu_core::recursive::branch::image::check_order::<<yu_core::recursive::branch::image::Image>::scalar_initializers::{closure#0}>::{closure#1}
+after,paper,1427,17,<yu_core::recursive::branch::vm::lists::Instruction>::read_into
+after,paper,1427,16,mi_theap_malloc_aligned
+after,paper,1427,15,"<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::try_init::<<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::get_or_init<<yu_core::recursive::branch::vm::lists::List>::slice::{closure#0}>::{closure#0}, !>"
+after,paper,1427,15,miniz_oxide::deflate::core::compress_inner
+after,paper,1427,13,yu_core::typeset::pdf::mixed::japanese::horizontal::layout::<yu_core::typeset::pdf::mixed::runs::reflow::{closure#27}>
+after,paper,1427,12,<yu_core::recursive::branch::vm::Step as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,paper,1427,10,<yu_core::effect::nominal::syntax::script::Script>::new
+after,paper,1427,10,<yu_core::recursive::branch::vm::Slot>::copy_scalar
+after,paper,1427,10,<yu_core::recursive::branch::vm::lists::walk::Cursor>::at
+after,paper,1427,10,core::slice::memchr::memchr_aligned
+after,paper,1427,9,mi_page_free_list_extend
+after,paper,1427,9,yu_core::recursive::branch::image::tape::append_code
+after,paper,1427,9,<char as unicode_script::UnicodeScript>::script
+after,paper,1427,8,"<yu_core::recursive::branch::Program>::group_selections::<&<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#5}>"
+after,paper,1427,8,yu_core::recursive::branch::vm::handlers::put
+after,paper,1427,8,<yu_core::recursive::branch::image::bodies::BodyTable>::get
+after,paper,1427,7,__memset_avx2_unaligned_erms
+after,paper,1427,7,zlib_rs::adler32::avx2::adler32_avx2_help
+after,paper,1427,7,_mi_theap_malloc_zero
+after,paper,1427,7,<alloc::vec::Vec<yu_core::recursive::branch::vm::Slot>>::resize_with::<<yu_core::recursive::branch::vm::deferred::Session>::registers::{closure#0}>
+after,paper,1427,6,<yu_core::recursive::branch::vm::lists::List>::append
+after,paper,1427,6,<yu_core::recursive::branch::Op>::borrowed
+after,paper,1427,6,<yu_core::recursive::branch::vm::lists::List>::len
+after,paper,1427,6,<yu_core::recursive::branch::vm::handlers::closure::Closing>::execute
+after,paper,1427,6,yu_core::typeset::pdf::mixed::latin::advances
+after,paper,1427,6,core::ptr::drop_glue::<yu_core::recursive::branch::image::Executable>
+after,paper,1427,6,yu_core::recursive::branch::vm::select::literal
+after,paper,1427,6,yu_core::typeset::pdf::mixed::latin::dimensions
+after,paper,1427,5,_dl_relocate_object_no_relro
+after,paper,1427,5,<yu_core::recursive::branch::short::Short<yu_core::recursive::branch::infer::Union>>::operands::<<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_result::{closure#0}>::{closure#0}
+after,paper,1427,5,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_stack
+after,paper,1427,5,<ttf_parser::ggg::Coverage>::get
+after,paper,1427,5,<yu_core::recursive::branch::vm::select::Selection>::execute
+after,paper,1427,5,"<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<yu_core::recursive::branch::Value, <alloc::vec::Vec<yu_core::recursive::branch::Value>>::extend_trusted<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>>>::{closure#0}>::{closure#0}>"
+after,paper,1427,5,<yu_core::recursive::branch::vm::lists::List>::one
+after,paper,1427,5,"<yu_core::recursive::branch::vm::handlers::Runtime>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}>"
+after,paper,1427,5,<yu_core::recursive::branch::vm::Machine>::direct
+after,paper,1427,5,mi_theap_malloc_zero_aligned_at_generic
+after,paper,1427,5,<yu_core::recursive::branch::vm::choices::Choices>::transfer
+after,paper,1427,5,mi_theap_malloc_zero_aligned_at_overalloc
+after,paper,1427,4,"<alloc::vec::Vec<i64> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<i64, core::iter::adapters::map::Map<core::slice::iter::Iter<i32>, <yu_core::recursive::branch::vm::lists::List>::printed_words::{closure#0}>>>::from_iter"
+after,paper,1427,4,<yu_core::recursive::branch::Value as core::clone::Clone>::clone
+after,paper,1427,4,<num_bigint::biguint::BigUint as core::ops::arith::Add<&num_bigint::biguint::BigUint>>::add
+after,paper,1427,4,<ttf_parser::ggg::layout_table::LayoutTable as rustybuzz::hb::ot_layout::LayoutTableExt>::find_language_feature
+after,paper,1427,4,<krilla::content::ContentBuilder>::fill_stroke_glyph_span::<krilla::text::glyph::KrillaGlyph>
+after,paper,1427,4,ryu::pretty::format32
+after,paper,1427,3,<yu_core::recursive::branch::vm::lists::Instruction as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,paper,1427,3,"<yu_core::recursive::branch::vm::primitive::Call>::valid::<<yu_core::recursive::branch::Program>::from_print_image<yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>"
+after,paper,1427,3,yuami::pdf::measure::table
+after,paper,1427,3,mi_malloc_aligned
+after,paper,1427,3,<yu_core::recursive::branch::vm::choices::Choices>::destination
+after,paper,1427,3,_mi_bin_size
+after,paper,1427,3,<yu_core::recursive::branch::vm::lists::walk::Walks>::segment
+after,paper,1427,3,<yu_core::recursive::branch::Value as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>
+after,paper,1427,3,<yu_core::recursive::branch::vm::lists::List>::convert
+after,paper,1427,3,<yu_core::recursive::branch::vm::handlers::closure::Fields>::take
+after,paper,1427,3,<yu_core::recursive::branch::vm::lists::Node>::read
+after,paper,1427,3,<alloc::sync::Arc<str>>::drop_slow
+after,paper,1427,3,<alloc::rc::Rc<[yu_core::recursive::branch::Value]>>::drop_slow
+after,paper,1427,3,<ttf_parser::tables::cmap::format4::Subtable4>::glyph_index
+after,paper,1427,3,<yu_core::typeset::pdf::mixed::japanese::horizontal::optimum::Paths>::eligible
+after,paper,1427,3,<unicode_segmentation::grapheme::Graphemes as core::iter::traits::iterator::Iterator>::next
+after,paper,1427,3,krilla::text::group::check_text_span_prop::<krilla::text::glyph::KrillaGlyph>
+after,paper,1427,3,<pdf_writer::object::Str as pdf_writer::object::sealed::Sealed>::write
+after,paper,1427,3,<krilla::text::cid::CIDFont as krilla::text::PdfFont>::font
+after,paper,1427,3,<subsetter::cff::charstring::Decompiler>::decompile_inner
+after,paper,1427,3,_mi_page_free_collect
+after,paper,1427,3,mi_bin
+after,paper,1427,3,<yu_core::recursive::branch::vm::handlers::Op as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,paper,1427,3,<yu_core::recursive::branch::vm::Machine>::direct::{closure#0}
+after,paper,1427,3,<yu_core::recursive::branch::Op>::compare_or_append
+after,paper,1427,3,<yu_core::recursive::branch::recognizer::Atom>::consume
+after,paper,1427,3,<ttf_parser::ggg::layout_table::Feature as ttf_parser::ggg::layout_table::RecordListItem>::parse
+after,paper,1427,3,yu_core::typeset::pdf::mixed::layout_book_deferred::<yu_core::typeset::pdf::mixed::output::Pdf<yuami::pdf::flow::flow_pdf::{closure#4}>>::{closure#16}
+after,paper,1427,3,<yu_core::recursive::branch::recognizer::Rule>::prefix
+after,paper,1427,3,<krilla::text::FontContainer>::get_from_identifier_mut
+after,math,2684,527,"<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>"
+after,math,2684,151,yu_core::recursive::branch::vm::select::literal
+after,math,2684,105,<yu_core::recursive::branch::vm::Slot>::copy_scalar
+after,math,2684,98,zlib_rs::inflate::inflate_fast_help_avx2
+after,math,2684,67,<yu_core::recursive::branch::image::Image>::load_print
+after,math,2684,65,yu_core::effect::nominal::syntax::script::cache::print::decode
+after,math,2684,64,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Slot>
+after,math,2684,53,<yu_core::recursive::branch::vm::lists::Instruction>::execute
+after,math,2684,46,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_result
+after,math,2684,45,core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+after,math,2684,43,<yu_core::recursive::branch::Op>::borrowed
+after,math,2684,42,<yu_core::recursive::branch::vm::select::Selection>::execute
+after,math,2684,41,<yu_core::recursive::branch::vm::Machine>::direct
+after,math,2684,39,"<yu_core::recursive::branch::Program>::validate_steps::<<yu_core::recursive::branch::Program>::from_print_image<yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#0}, yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>::{closure#3}"
+after,math,2684,38,"<yu_core::recursive::branch::vm::handlers::Runtime>::execute::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}>"
+after,math,2684,35,<yu_core::recursive::branch::Program>::prepare_sums::<<yu_core::effect::nominal::syntax::script::Script>::new::{closure#0}>
+after,math,2684,32,__memcmp_avx2_movbe
+after,math,2684,31,<yu_core::recursive::branch::Op>::compare_or_append
+after,math,2684,29,<yu_core::recursive::branch::image::bodies::BodyTable>::get
+after,math,2684,28,ttf_parser::tables::cff::cff1::_parse_char_string
+after,math,2684,27,mi_free
+after,math,2684,27,<unicode_segmentation::grapheme::Graphemes as core::iter::traits::iterator::Iterator>::next
+after,math,2684,25,_mi_page_malloc_zero
+after,math,2684,25,yu_core::recursive::branch::image::check_order::<<yu_core::recursive::branch::image::Image>::scalar_initializers::{closure#0}>::{closure#1}
+after,math,2684,25,<num_bigint::big_digit::BigDigits as core::clone::Clone>::clone_from
+after,math,2684,24,__memmove_avx_unaligned_erms
+after,math,2684,23,<yu_core::recursive::branch::vm::lists::List as core::ops::drop::Drop>::drop
+after,math,2684,23,core::ptr::drop_glue::<yu_core::recursive::branch::vm::Step>
+after,math,2684,21,"<yu_core::recursive::branch::Program>::group_selections::<&<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<tempfile::file::NamedTempFile, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<tempfile::file::NamedTempFile>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#5}>"
+after,math,2684,20,<yu_core::recursive::branch::vm::lists::Node>::read
+after,math,2684,19,<yu_core::recursive::branch::vm::lists::Instruction>::read_into
+after,math,2684,19,<yu_core::recursive::branch::recognizer::Rule>::prefix
+after,math,2684,17,<postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+after,math,2684,17,<yu_core::recursive::branch::vm::Step as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,math,2684,17,<yu_core::recursive::branch::recognizer::Rule>::run
+after,math,2684,16,mi_theap_malloc_aligned
+after,math,2684,15,miniz_oxide::deflate::core::compress_inner
+after,math,2684,14,<yu_core::recursive::branch::image::tape::Operand as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,math,2684,14,<yu_core::recursive::branch::vm::primitive::Call>::calculate_in
+after,math,2684,13,<yu_core::recursive::branch::vm::lists::List>::len
+after,math,2684,12,yu_core::recursive::branch::vm::handlers::put
+after,math,2684,12,"<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots::<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_resources<std::io::stdio::StdoutLock, <yu_core::effect::nominal::syntax::script::Script>::run_with_boxes<std::io::stdio::StdoutLock>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}"
+after,math,2684,12,<yu_core::recursive::branch::vm::primitive::Call>::execute
+after,math,2684,11,_mi_theap_malloc_zero
+after,math,2684,11,mi_page_free_list_extend
+after,math,2684,11,yu_core::recursive::branch::image::tape::append_code
+after,math,2684,11,<yu_core::effect::nominal::syntax::script::Script>::new
+after,math,2684,11,<yu_core::recursive::branch::vm::choices::Choices>::jump
+after,math,2684,10,yu_core::recursive::branch::vm::copy_integer
+after,math,2684,9,mi_malloc_aligned
+after,math,2684,9,<yu_core::recursive::branch::vm::handlers::Runtime>::jump
+after,math,2684,9,"<yu_core::recursive::branch::vm::handlers::Runtime>::dispatch::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#2}>"
+after,math,2684,8,core::str::converts::from_utf8
+after,math,2684,8,<yu_core::recursive::branch::vm::Slot as core::clone::Clone>::clone
+after,math,2684,8,_mi_bin_size
+after,math,2684,8,<yu_core::recursive::branch::vm::choices::Choices>::destination
+after,math,2684,8,<alloc::sync::Arc<str>>::drop_slow
+after,math,2684,8,<yu_core::recursive::branch::vm::Machine>::direct::{closure#0}
+after,math,2684,7,<alloc::vec::Vec<yu_core::recursive::branch::vm::Slot>>::resize_with::<<yu_core::recursive::branch::vm::deferred::Session>::registers::{closure#0}>
+after,math,2684,7,<yu_core::recursive::branch::Value as core::clone::Clone>::clone
+after,math,2684,7,<unicode_segmentation::grapheme::GraphemeCursor>::is_boundary
+after,math,2684,7,<yu_core::recursive::branch::vm::handlers::locals::Watch>::save_first
+after,math,2684,7,<yu_core::recursive::branch::vm::handlers::closure::Closing>::execute
+after,math,2684,6,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::scalar_stack
+after,math,2684,6,<ttf_parser::ggg::Coverage>::get
+after,math,2684,6,<yu_core::recursive::branch::vm::choices::Choices>::transfer
+after,math,2684,6,<yu_core::recursive::branch::vm::lists::List>::append
+after,math,2684,6,<yu_core::recursive::branch::recognizer::Atom>::consume
+after,math,2684,6,core::slice::memchr::memchr_aligned
+after,math,2684,5,zlib_rs::adler32::avx2::adler32_avx2_help
+after,math,2684,5,<yu_core::effect::nominal::syntax::script::Event as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,math,2684,5,_mi_theap_realloc_zero
+after,math,2684,5,<yu_core::recursive::branch::vm::lists::List>::one
+after,math,2684,5,__rustc::__rust_no_alloc_shim_is_unstable_v2
+after,math,2684,5,<unicode_segmentation::grapheme::GraphemeCursor>::grapheme_category
+after,math,2684,5,num_bigint::biguint::multiplication::scalar_mul
+after,math,2684,5,num_bigint::biguint::division::div_rem_cow
+after,math,2684,5,mi_theap_umalloc
+after,math,2684,5,"<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<yu_core::typeset::pdf::words::plain::Node>>>::initialize<<std::sync::once_lock::OnceLock<alloc::vec::Vec<yu_core::typeset::pdf::words::plain::Node>>>::get_or_init<yu_core::typeset::pdf::words::plain::trie::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}"
+after,math,2684,5,<char as unicode_script::UnicodeScript>::script
+after,math,2684,5,<core::str::pattern::StrSearcher>::new
+after,math,2684,4,_dl_relocate_object_no_relro
+after,math,2684,4,num_bigint::biguint::convert::from_radix_digits_be
+after,math,2684,4,<yu_core::recursive::branch::Program>::from_print_image::<yu_core::effect::nominal::syntax::script::cache::print::decode::{closure#0}>
+after,math,2684,4,<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::vm::Slot>> as core::iter::traits::iterator::Iterator>::next
+after,math,2684,4,"<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::try_init::<<core::cell::once::OnceCell<alloc::boxed::Box<[yu_core::recursive::branch::Value]>>>::get_or_init<<yu_core::recursive::branch::vm::lists::List>::slice::{closure#0}>::{closure#0}, !>"
+after,math,2684,4,<yu_core::recursive::branch::vm::lists::walk::Cursor>::at
+after,math,2684,4,alloc::sync::arcinner_layout_for_value_layout
+after,math,2684,4,<yu_core::recursive::branch::vm::handlers::closure::Closure as core::ops::drop::Drop>::drop
+after,math,2684,4,<&num_bigint::bigint::BigInt as core::ops::arith::Mul>::mul
+after,math,2684,4,_mi_page_free_collect
+after,math,2684,4,mi_theap_malloc_zero_aligned_at_generic
+after,math,2684,4,__memset_avx2_unaligned_erms
+after,math,2684,4,yu_core::recursive::branch::vm::text::append
+after,math,2684,4,<yu_core::effect::stack::Stack<yu_core::recursive::branch::vm::handlers::Frame>>::pop
+after,math,2684,4,<yu_core::recursive::branch::vm::handlers::locals::Watch>::before_range
+after,math,2684,4,core::ptr::drop_glue::<yu_core::recursive::branch::vm::handlers::locals::Watch>
+after,math,2684,3,getenv
+after,math,2684,3,yu_core::effect::nominal::syntax::surface::project_tree::<false>
+after,math,2684,3,zlib_rs::inflate::inflate
+after,math,2684,3,zlib_rs::inflate::inftrees::inflate_table
+after,math,2684,3,<yu_core::recursive::branch::vm::lists::Instruction as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
+after,math,2684,3,mi_bin
+after,math,2684,3,<yu_core::recursive::branch::specialize::Check<alloc::vec::Vec<yu_core::recursive::branch::infer::Union>>>::merge
+after,math,2684,3,<yu_core::recursive::branch::vm::handlers::Code>::tail_only
+after,math,2684,3,"<yu_core::recursive::branch::vm::tape::Tape>::prepare_block::<<yu_core::effect::nominal::syntax::script::Script>::execute_with_roots<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::execute<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}, <yu_core::effect::nominal::syntax::script::Script>::run_with_print_inputs<std::io::stdio::StdoutLock, yuami::invoke::{closure#16}::{closure#0}>::{closure#0}>::{closure#0}>::{closure#5}>"
+after,math,2684,3,<yu_core::recursive::branch::vm::handlers::locals::Watch>::prune
+after,math,2684,3,<yu_core::recursive::branch::vm::handlers::Snapshot>::take
+after,math,2684,3,<&num_bigint::bigint::BigInt as core::ops::arith::Add>::add
+after,math,2684,3,<yu_core::recursive::branch::vm::lists::Instruction>::write_range
+after,math,2684,3,"<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, <yu_core::recursive::branch::vm::lists::Instruction>::execute::{closure#5}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, <yu_core::recursive::branch::vm::lists::Instruction>::execute::{closure#5}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<yu_core::recursive::branch::Value, core::ops::control_flow::ControlFlow<yu_core::recursive::branch::Value>, core::ops::control_flow::ControlFlow<yu_core::recursive::branch::Value>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<yu_core::recursive::branch::Value>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<yu_core::recursive::branch::Value>>>"
+after,math,2684,3,mi_find_page
+after,math,2684,3,<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+after,math,2684,3,yu_core::typeset::pdf::mixed::japanese::horizontal::layout::<yu_core::typeset::pdf::mixed::runs::reflow::{closure#27}>
+after,math,2684,3,yu_core::typeset::pdf::mixed::layout_book_deferred::<yu_core::typeset::pdf::mixed::output::Pdf<yuami::pdf::flow::flow_pdf::{closure#4}>>::{closure#16}
+after,math,2684,3,<krilla::content::ContentBuilder>::fill_stroke_glyph_span::<krilla::text::glyph::KrillaGlyph>
+after,math,2684,3,miniz_oxide::deflate::core::flush_block
+after,math,2684,3,<read_fonts::ps::cs::Evaluator<read_fonts::ps::cs::TransformSink<read_fonts::ps::cs::NopFilterSink<skrifa::outline::cff::PenSink<krilla::text::glyph::outline::OutlineBuilder>>>>>::evaluate_operator
+after,math,2684,3,mi_bitmap_setN
+after,math,2684,3,"<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<yu_core::recursive::branch::Value, <alloc::vec::Vec<yu_core::recursive::branch::Value>>::extend_trusted<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<yu_core::recursive::branch::Value>>>::{closure#0}>::{closure#0}>"
+after,math,2684,3,<yu_core::recursive::branch::vm::lists::List>::collect_words
+after,math,2684,3,<yu_core::recursive::branch::vm::handlers::Request>::probe::<yu_core::recursive::branch::vm::handlers::dispatch::Ordinary>
+after,math,2684,3,<alloc::rc::Rc<[yu_core::recursive::branch::Value]>>::drop_slow
+after,math,2684,3,core::ptr::drop_glue::<yu_core::recursive::branch::vm::lists::Node>
+after,math,2684,3,num_bigint::biguint::convert::to_radix_le
