@@ -772,6 +772,26 @@ impl Link {
         true
     }
 
+    // A file in the same band may be mounted under an inline module.
+    // Use that mounted path rather than reconstructing it from filenames.
+    #[cfg(not(target_family = "wasm"))]
+    pub(in super::super) fn documentation_prefix(
+        &self,
+        root: &super::Node,
+        private: bool,
+    ) -> Option<String> {
+        let owner = self
+            .scopes
+            .iter()
+            .position(|s| s.type_scope_root.as_ref() == Some(root))?;
+        if self.scopes[owner].band != self.scopes[0].band
+            || (!private && !self.external_path(owner))
+        {
+            return None;
+        }
+        self.qualified_name(owner, "", false)
+    }
+
     pub(in super::super) fn external_value(&self, position: usize, key: &str) -> bool {
         (self.widened.contains(key)
             || binding_header(&self.items[position].green()).and_then(green_visibility)

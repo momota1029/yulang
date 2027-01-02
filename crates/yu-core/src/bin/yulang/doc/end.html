@@ -1,0 +1,21 @@
+</main>
+<footer>Generated with Yuami and Yumark</footer>
+<script>
+const input = document.querySelector("input");
+const normalize = text => text.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");
+const rows = Array.from(document.querySelectorAll("article"), node => [node, normalize(node.textContent)]);
+function filter() {
+  const query = normalize(input.value);
+  const words = query.includes("->") ? [query] : query.split(" ");
+  let matches = 0;
+  for (const [node, text] of rows) {
+    node.hidden = !words.every(word => text.includes(word));
+    if (!node.hidden) matches++;
+  }
+  document.querySelector("output").textContent = matches + " / " + rows.length;
+}
+input.value = new URLSearchParams(location.search).get("q") || "";
+input.addEventListener("input", filter);
+filter();
+</script>
+</html>

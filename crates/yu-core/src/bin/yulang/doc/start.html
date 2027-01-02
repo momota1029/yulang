@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yuami · API reference</title>
+<style>
+:root{color-scheme:light dark;--bg:#fcfbf8;--fg:#232d35;--muted:#536675;--accent:#086859;--soft:#edf4f1;--rule:#d3ddd9;--focus:#c85a30}
+@media(prefers-color-scheme:dark){:root{--bg:#171c20;--fg:#e6ecea;--muted:#a6b5bf;--accent:#85d6bf;--soft:#20332f;--rule:#364443;--focus:#fc9e78}}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 5vw;max-width:68rem;background:var(--bg);color:var(--fg);font:1rem/1.65 system-ui,sans-serif;overflow-wrap:anywhere}
+header{padding-top:2rem;display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(1.6rem,4vw,2.3rem);letter-spacing:-.04em}
+header p,small,output{font-size:.85rem;color:var(--muted)}
+nav{background:var(--bg);position:sticky;top:0;padding:1rem 0;border-bottom:1px solid var(--rule);display:flex;gap:.8rem;align-items:center;z-index:1}
+b{color:var(--accent);font-size:1.16rem}
+input{min-width:0;flex:1;border:1px solid var(--rule);border-radius:.45rem;padding:.6rem .8rem;background:var(--soft);font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus)}
+article{position:relative;padding:1.6rem 0;border-bottom:1px solid var(--rule);scroll-margin-top:5rem}
+article:target{box-shadow:-.2rem 0 var(--focus);padding-left:1rem}
+code,pre,.ty,h2{font-family:ui-monospace,Consolas,monospace}
+h2{margin:0;font-size:1.12rem;line-height:1.5}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+pre,code{background:var(--soft);border-radius:.3rem}
+code{padding:.08rem .28rem}pre{padding:.55rem .75rem;white-space:pre-wrap;margin:.75rem 0 .5rem}
+.ty{color:var(--accent);white-space:pre-wrap}
+.ty p{margin:0}.ty p:before{content:'∷ ';user-select:none}
+.doc{margin-top:.7rem}.doc p{margin:.4rem 0}
+blockquote{padding-left:1rem;margin-left:0;border-left:2px solid var(--rule)}
+footer{margin:3rem 0;color:var(--muted);font-size:.85rem}
+@media print{nav,footer{display:none}article{break-inside:avoid}}
+</style>
+<nav><b>Yuami</b><input type="search" id="search" placeholder="Name, type or description" aria-label="Find a declaration"><output for="search"></output></nav>
+<header>

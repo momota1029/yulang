@@ -1,0 +1,27 @@
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+
+my fields = args::get()
+my listing() =
+    my $parts: list span = []
+    my f = paper {site:"",}
+    for k in 0..<(std::int::div (builtin::length fields) 4):
+        my i = k * 4
+        my name = fields[i]
+        my head = heading 1 "" name
+        &parts = $parts + head.items
+        for j in 1..<4:
+            my text = fields[i+j]
+            if text != "":
+                my line = f.render_block(f.render_inline text)
+                &parts = $parts + line.items
+    rows {items:$parts,}
+
+write_article manuscript::get()
+
+...
+
+\title: Yuami API
+
+\listing()

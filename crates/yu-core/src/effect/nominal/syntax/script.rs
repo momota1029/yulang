@@ -38,6 +38,8 @@ mod control;
 pub mod cps;
 mod deferred;
 mod demand;
+#[cfg(not(target_family = "wasm"))]
+pub mod documentation;
 pub use deferred::DeferredBoxes;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 pub(crate) use deferred::FrozenBoxes;
@@ -648,12 +650,23 @@ impl Prelude {
     ) -> Result<(Vec<Warning>, Types), Diagnostic> {
         let surface = self.surface_at(text.clone(), file, None)?;
         let link = self.link_script(&surface, file, false, None, None)?;
-        let entry = Entry::new(file, Some(&text));
+        self.check_linked(surface, &link, file, &text, types)
+    }
+
+    fn check_linked(
+        &self,
+        surface: super::surface::Surface,
+        link: &Option<super::modules::Link>,
+        file: Option<&std::path::Path>,
+        text: &Arc<str>,
+        types: bool,
+    ) -> Result<(Vec<Warning>, Types), Diagnostic> {
+        let entry = Entry::new(file, Some(text));
         let mut report = Vec::new();
         let image = self
             .compile_body(
                 surface,
-                &link,
+                link,
                 &entry,
                 false,
                 Some(Inspection::Check(types.then_some(&mut report))),

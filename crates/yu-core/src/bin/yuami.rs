@@ -4,6 +4,9 @@ mod allocator;
 #[cfg(all(test, feature = "cps-experiment"))]
 #[path = "../../../../tools/continuations/cps/engine.rs"]
 mod cps;
+#[cfg(not(target_family = "wasm"))]
+#[path = "yulang/doc/mod.rs"]
+mod doc;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 #[path = "../../../../tools/yumark_movie/cli.rs"]
 mod movie;
@@ -150,7 +153,7 @@ fn run() -> Result<ExitCode, String> {
             use std::io::Write;
             if let Err(error) = writeln!(
                 io::stdout().lock(),
-                "{USAGE}\n       yuami play FILE [--watch]  Play a score or loop it while editing\n       yuami repl [--depth N]  Start an interactive session\n       yuami web --help     Publish an interactive app\n       yuami paper --help   Typeset a Yumark article as HTML"
+                "{USAGE}\n       yuami play FILE [--watch]  Play a score or loop it while editing\n       yuami repl [--depth N]  Start an interactive session\n       yuami web --help     Publish an interactive app\n       yuami paper --help   Typeset a Yumark article as HTML\n       yuami doc --help     Build API documentation"
             ) && error.kind() != io::ErrorKind::BrokenPipe
             {
                 return Err(format!("stdout: {error}"));
@@ -190,6 +193,10 @@ fn run() -> Result<ExitCode, String> {
         let count = yu_core::yumark::tex_map::verify(&map, &read(tex)?, &read(yu)?)?;
         println!("{count} items, source and draft match, review pending");
         return Ok(ExitCode::SUCCESS);
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if args.as_slice().first().is_some_and(|s| s == "doc") {
+        return doc::command(&args.as_slice()[1..]);
     }
     #[cfg(not(target_family = "wasm"))]
     if args.as_slice().first().is_some_and(|s| s == "realm") {

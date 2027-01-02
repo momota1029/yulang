@@ -8,6 +8,7 @@ mod cursor;
 mod cursor_context;
 mod declaration;
 mod diagnostics_schema;
+pub mod documentation;
 mod expression;
 mod full_parse;
 mod handoff;

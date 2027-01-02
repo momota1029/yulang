@@ -12,6 +12,8 @@ use std::{
 };
 use yu_syntax::{OperatorFixity, SyntaxEnvironment};
 
+#[cfg(not(target_family = "wasm"))]
+mod documentation;
 mod imports;
 #[cfg(not(target_family = "wasm"))]
 pub(super) mod packed;
@@ -84,6 +86,11 @@ macro_rules! scripts {
 
         impl $kind {
             const ALL: &'static [Self] = &[$(Self::$name),*];
+
+            #[cfg(not(target_family = "wasm"))]
+            fn file(self) -> &'static str {
+                match self { $(Self::$name => $path),* }
+            }
 
             fn source(self) -> &'static str {
                 match self {

@@ -1,0 +1,24 @@
+// Arguments are data. Only the final argument contains pre-rendered,
+// escaped Yumark fragments. The first is an integer anchor.
+use std::mark::format::*
+use std::mark::html::*
+
+my web = html {tag:0,}
+my heading(name: str) = '[\name;]
+my signature(text: str) = '{
+    \text;
+}
+my values = args::get()
+for k in 0..<(std::int::div (builtin::length values) 6):
+    my i = k * 6
+    my id = values[i]
+    my title = (heading values[i+1]) web
+    my file = web.render_inline values[i+2]
+    my head = web.render_inline values[i+3]
+    my ty = web.render_inline values[i+4]
+    say: "<article id='d" + id + "'>"
+    say: "<h2><a href='#d" + id + "'>" + title + "</a></h2><small>" + file + "</small>"
+    say: "<pre>" + head + "</pre>"
+    if ty != "": say: "<div class='ty'>" + (signature ty) web + "</div>"
+    say values[i+5]
+    say "</article>"
