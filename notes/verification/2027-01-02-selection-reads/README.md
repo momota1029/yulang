@@ -183,13 +183,8 @@ CPU=8 CPU2=16 bash "$here/replay.sh" /tmp/yuami-selection-reads
   18 件の PDF と 8 件の診断は変更前後で一致した。
 - 配布用の事前コンパイルを使う CLI の検査 2 件と通常の 15 件、ライブラリの選択・
   キャッシュ・文書・遅延計算の 45 件、記事の初期化 1 件が通過。
-  追加の編集セッション検査 7 件中 6 件が通過。**1 件は基準版でも失敗**した。
-  [スライド内の和とリンク](../../../crates/yu-core/tests/yumark_session.rs)の
-  ptex_slide_inline_sums_keep_their_elastic_spaces_and_following_number で、許容差 0.05、
-  期待値 [423.74, 108.49] に対し、両版の left が [108.503, 108.503]。
-  最初のリンクが改行された。[同じ原稿の CLI 出力](slide.py) は両版で一致した。
-  編集セッションの期待値は変更していない。変更後の書体を和文 2 点と数式用 1 点だけに
-  しても再現した。座標が変わった原因は未特定。
+  編集セッションの追加検査 7 件中 6 件は計測と同じ書体 8 点で通過。
+  残る和文スライドの検査は下記の 18 点で両版とも通過した。
 - Cargo の出力先を共有した最初の基準版テストでは変更後の実行ファイルが再利用された。
   この比較は破棄し、基準版を別の出力先でビルドして、各実行ファイルに含まれる
   関数名を照合した。計測用の 2 版の release CLI と再実行用バイナリもこの方法で区別した。
@@ -202,8 +197,33 @@ CPU=8 CPU2=16 bash "$here/replay.sh" /tmp/yuami-selection-reads
   [分岐の検査](cases.py)の 4 件の PDF と 3 件のエラーも計測時の結果と一致した。
   この統合後の版では時間を測り直していない。
 
-検査はリポジトリのルートで実行する。fonts は上記 8 書体のディレクトリの絶対パス。
-最後のコマンドには上記の未解決の検査も含む。両版の比較では版ごとに
+### 和文スライドの改行を再現する書体
+
+[和文スライドの検査](../../../crates/yu-core/tests/yumark_session.rs)の
+ptex_slide_inline_sums_keep_their_elastic_spaces_and_following_number は、
+許容差 0.05 でリンクの左端 [423.74, 108.49] を検査する。
+テスト導入時の 89af90b238、今回の基準版、変更後のすべてで、計測用の書体 8 点では
+[108.503, 108.503] となった。この 3 版で [同じ原稿の PDF](slide.py) もバイト一致した。
+この配置は書体を標準の 3 点だけにしても再現した。
+
+[YUMARK_FONTS の指定](../../../crates/yu-core/examples/math_pdf/fonts.rs)があると、
+そのディレクトリにないファイルは kpsewhich で補われない。
+[プレビュー](../../../crates/yu-core/examples/math_pdf/proof.rs)で和文用の欧文書体を
+追加するには、標準 3 点に加えて [ROMAN の 5 点と JAPANESE の 10 点](../../../crates/yu-core/examples/math_pdf/texts.rs)
+がそろっている必要がある。Latin Modern Sans 10 が使えないと参照番号が
+Harano Aji Gothic になった。改行を決める直前の幅を取り出すと、式の直後までの
+幅は 407.399 bp で一致し、直後の数字が 1 字あたり 4.981 bp から 5.679 bp に広がった。
+2 桁では約 1.395 bp の差になり、最初の段落の式と番号が次の行に移る。
+
+18 点を指定すると PDF 中のリンクの左端は [423.743, 108.503]。
+この条件でも変更前後の CLI の PDF はバイト一致した。
+期待値と実行時のフォント選択は変えず、テストの実行条件の記述を修正した。
+性能値の表はすべて当初の 8 点での測定。
+
+### 検査コマンド
+
+リポジトリのルートで実行する。fonts は計測用の書体 8 点のディレクトリの絶対パス。
+最後の検査には TeX Live の Latin Modern も使う。両版の比較では版ごとに
 CARGO_TARGET_DIR を分ける。
 
 ```sh
@@ -214,5 +234,15 @@ cargo check --locked -j3 --workspace
 cargo check --locked -j3 -p yu-playground --target wasm32-unknown-unknown
 cargo test --locked -j3 -p yu-core --features syntax,pdf --lib -- script::cache:: script::document:: script::control::product_join:: recursive::branch::vm::select:: recursive::branch::vm::deferred:: --test-threads=2
 cargo test --locked -j3 -p yu-core --features syntax,pdf --test yumark_chapters -- the_article_template_and_math_library_share_one_private_initialization --test-threads=1
-YUMARK_FONTS="$fonts" cargo test --locked -j3 -p yu-core --features syntax,pdf --test yumark_session -- --ignored ptex_slide_inline_sums ams_diagrams_and_run_in_titles repeated_math_after_edits a_deferred_figure linked_math_reflows changing_ams_math_fonts opening_article_gathered_rows --test-threads=1
+YUMARK_FONTS="$fonts" cargo test --locked -j3 -p yu-core --features syntax,pdf --test yumark_session -- --ignored ams_diagrams_and_run_in_titles repeated_math_after_edits a_deferred_figure linked_math_reflows changing_ams_math_fonts opening_article_gathered_rows --test-threads=1
+(
+    set -eu
+    full=$(mktemp -d)
+    trap 'rm -r -- "$full"' EXIT
+    cp "$fonts"/*.otf "$full/"
+    for name in lmsans10-bold lmsans{8,9,10,12,17}-regular lmroman{9,12,17}-regular lmroman12-bold; do
+        cp "$(kpsewhich "$name.otf")" "$full/"
+    done
+    YUMARK_FONTS="$full" cargo test --locked -j3 -p yu-core --features syntax,pdf --test yumark_session -- --ignored ptex_slide_inline_sums --test-threads=1
+)
 ```

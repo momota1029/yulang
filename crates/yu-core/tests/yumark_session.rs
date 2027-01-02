@@ -1012,8 +1012,10 @@ beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::ge
         .unwrap();
 }
 
+// Without the complete Latin Modern families, the reference number
+// falls back to Harano Aji Gothic and the first formula wraps too.
 #[test]
-#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+#[ignore = "needs YUMARK_FONTS with the three standard fonts and the ROMAN and JAPANESE sets in math_pdf/texts.rs"]
 fn ptex_slide_inline_sums_keep_their_elastic_spaces_and_following_number() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*
