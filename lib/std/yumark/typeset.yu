@@ -246,21 +246,27 @@ my locate_text(key: str, lo: int, hi: int): str = {
         else if name < key: locate_text(key, mid+1, hi)
         else: locate_text key lo mid
 }
-my measured_text_at(size: int, entry: str, ptex_zw: int) = {
-    my place(slot: str, w: str, h: str, d: str, em: int) =
+my japanese_math(f: metrics) = f.tex and (f.ptex_zw > 0 or (f.alphabet == "" and f.article_pitch == 0))
+my measured_text_at(size: int, entry: str, ptex_zw: int, jfm: bool) = {
+    my place(slot: str, w: str, h: int, d: int, em: int) =
         my id = drawing::store: "mtext " + slot + " " + em.show
-        grid_box(id, scaled em number(w), scaled em number(h), scaled em number(d), (-1))
+        grid_box(id, scaled em number(w), scaled em h, scaled em d, (-1))
     case entry.split " ":
-        [slot,w,h,d] -> place slot w h d size
-        [slot,w,h,d,ratio] -> place slot w h d: scaled size (if ptex_zw > 0: ptex_zw else: number ratio)
+        [slot,w,h,d] -> place slot w (number h) (number d) size
+        [slot,w,h,d,ratio] ->
+            my zw = scaled size (if ptex_zw > 0: ptex_zw else: number ratio)
+            // upjisr-h assigns every Japanese character the same height
+            // and depth. The outline bounds of a particular word would
+            // move limits, subarray baselines and the following paragraph.
+            if jfm: place slot w 880 120 zw else: place slot w (number h) (number d) zw
         _ -> builtin::abort "invalid formula text"
 }
-my measured_text size entry = measured_text_at size entry 0
+my measured_text size entry = measured_text_at size entry 0 false
 my text_box(f: metrics, slot: int, size: int, text: str) = {
     my key = slot.show + ":" + text
     my entry = locate_text key 0: builtin::length text_pool
     if entry == "": builtin::abort: "unmeasured formula text " + key
-    measured_text_at size entry f.ptex_zw
+    measured_text_at size entry f.ptex_zw (japanese_math f)
 }
 // fontmath.ltx: script sizes are selected independently at each design.
 // Level 0 is the text font, level 1 a script, level 2 a nested script.
@@ -1510,7 +1516,6 @@ my text_quad(f: metrics) =
     else: tex_quad f.design
 // The pTeX format sets xkanjiskip to 2.40555pt at initialization.
 // jsclasses reset it to a quarter of the current text em.
-my japanese_math(f: metrics) = f.tex and (f.ptex_zw > 0 or (f.alphabet == "" and f.article_pitch == 0))
 my kanji_gap(f: metrics, size: int) = if f.ptex_zw > 0: physical f 2406 else: scaled size 250
 // The low slots for Greek letters in OML do not trigger that skip.
 my kanji_start(atom) = atom == "kanji" or atom == "kanji-start"
@@ -2466,7 +2471,7 @@ my mixed_literal(f: metrics, level, size, runs: str) =
         my entry = if not (italic == ""): italic
             else if face == "rm": optical_text f ("rm"+key)
             else: optical_text f (face+":"+part)
-        my b = if entry == "": text_box f 0 size part else: measured_text_at size entry f.ptex_zw
+        my b = if entry == "": text_box f 0 size part else: measured_text_at size entry f.ptex_zw (japanese_math f)
         my skip = if gap == "0": 0 else: kanji_gap f size
         &out = if $out.id < 0: b else: beside $out skip b
     my atom = if $first and $last_east: "kanji" else if $first: "kanji-start" else if $last_east: "kanji-end" else: "ord"
@@ -2558,6 +2563,14 @@ my tex_dots(f: metrics, level, text: str) =
     my op = if text == "…": "ldots " else: "cdots "
     my id = drawing::store: op + xy f.slot slot + " " + xy size step
     grid_box(id, advance+2*step, signed size data[f.offset+i+1], signed size data[f.offset+i+2], (-1))
+// These are the alphabets exported as \boldsymbol by the article
+// writer. amsbsy wraps its argument in a box, so TeX applies sup_drop
+// and sub_drop even for one letter. \mathbf remains a math character.
+my bold_symbol(s: str) =
+    if s.len == 1 and not (s < "𝑨"):
+        not ("𝒛" < s) or (not (s < "𝜜") and not ("𝜴" < s) and not (s == "𝜭")) or
+            (not (s < "𝜶") and not ("𝝎" < s)) or (not (s < "𝝐") and not ("𝝕" < s))
+    else: false
 // Handle the composed TeX relations before the general token. A
 // relation that uses its own glyph bypasses slide substitutions.
 my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, relation) =
@@ -2579,7 +2592,9 @@ my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, relation) =
         variable_box (em_at f level) entry lua
     else:
         my b = token f level (if dots: "mo" else: tag) (if dots: "." else: text)
-        if not dots: b
+        if f.tex and not slide and tag == "mi" and bold_symbol text:
+            with_edges(b.id, b.width, b, (-1))
+        else if not dots: b
         else:
             my gap = math_gap f level "punct" "ord"
             beside (beside b gap b) gap b

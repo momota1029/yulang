@@ -5131,6 +5131,64 @@ $$ G quad frac(H,L)"丁" wide I $$
     compare_math_anchors(root, tool, yu, tex, list("A甲BC乙DE丙FGHL丁I"), .12)
 
 
+def check_bold_scripts(root, tool):
+    # amsbsy puts \boldsymbol in a box. Its superscript must clear the
+    # nucleus, which can also change the size of the surrounding bars.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""先。
+\[
+  a\left|\boldsymbol{L}'\right|b
+  \leq c\left\|\boldsymbol{L}'\right\|_{n}d
+\]
+\[
+  e\left\|L'\right\|_{k}f
+  \leq g\left|\mathbf{L}'\right|h
+\]
+後。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + """先。
+
+$$ a lr(| bold(italic(L))^prime |) b <= c lr(|| bold(italic(L))^prime ||)_n d $$
+
+$$ e lr(|| L^prime ||)_k f <= g lr(| bold(L)^prime |) h $$
+
+後。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("先abcndekfgh後"), .05)
+
+
+def check_js_limit_text(root, tool):
+    # The script \text box carries the JFM height and depth, even if
+    # the particular kana have shorter outlines. Check both the lower
+    # limit itself and the vertical position of subsequent paragraphs.
+    tex = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "amsmath,amssymb,") + r"""先。
+\[
+  \sup_{I\subset\mathbb{R}\text{は閉区間}} f(I)
+\]
+後。
+
+次。
+\[
+  \inf_{\substack{I\subset\mathbb{R}\\I\text{は有界}}} g(I)
+\]
+末。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + """先。
+
+$$ limits("sup")_(I subset bb(R)"は閉区間") f(I) $$
+
+後。
+
+次。
+
+$$ limits("inf")_(substack(I subset bb(R); I"は有界")) g(I) $$
+
+末。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("先閉後次有末"), .05)
+
+
 def check_js_script_text(root, tool):
     # The Japanese gaps around a text fragment in a subscript keep the
     # surrounding text size. A preceding control space is independent.
@@ -6400,6 +6458,8 @@ def main():
         check_math_offsets_and_long_negation(Path(folder), str(Path(tool).resolve()))
         check_cases_skip_in_theorem(Path(folder), str(Path(tool).resolve()))
         check_japanese_fraction_edges(Path(folder), str(Path(tool).resolve()))
+        check_bold_scripts(Path(folder), str(Path(tool).resolve()))
+        check_js_limit_text(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
