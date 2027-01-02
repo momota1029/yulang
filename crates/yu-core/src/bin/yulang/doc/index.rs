@@ -106,38 +106,65 @@ pub(super) fn source(
 // with a matching bare name. Only bundled identifiers enter this source.
 pub(super) fn standard(lib: &Prelude, private: bool) -> Result<Vec<Entry>, String> {
     let mut entries = Vec::new();
-    let mut batches = BTreeMap::<_, String>::new();
+    #[derive(Default)]
+    struct Batch {
+        aliases: String,
+        methods: Vec<(usize, u32)>,
+    }
+    let mut batches = BTreeMap::<_, Batch>::new();
     for (file, declarations) in Prelude::standard_declarations(private)? {
         let module = file.trim_end_matches(".yu").replace('/', "::");
         let group = file.split('/').next().unwrap();
         for d in declarations {
-            if value(&d)
-                && d.owner.is_none()
-                && d.item.first_token().is_some_and(|t| t.kind() == K::PubKw)
-            {
+            let published = value(&d) && d.item.first_token().is_some_and(|t| t.kind() == K::PubKw);
+            let start = d.item.text_range().start();
+            let mut entry = Entry::new(file, d);
+            if published && let Some(owner) = &entry.owner {
+                if entry.module.is_empty() {
+                    entry.ty = lib
+                        .standard_method_type(&format!("std::{module}"), owner, &entry.name)
+                        .map_err(|e| format!("{file}:{}: {}", entry.line, e.summary()))?;
+                }
+                if entry.ty.is_none() {
+                    batches
+                        .entry(group)
+                        .or_default()
+                        .methods
+                        .push((entries.len(), start.into()));
+                }
+            } else if published {
                 writeln!(
-                    batches.entry(group).or_default(),
+                    batches.entry(group).or_default().aliases,
                     "pub api{} = std::{module}::{}{}",
                     entries.len(),
-                    d.module,
-                    d.name
+                    entry.module,
+                    entry.name
                 )
                 .unwrap();
             }
-            entries.push(Entry::new(file, d));
+            entries.push(entry);
         }
     }
     for (group, batch) in batches {
-        let (_, report) = lib
-            .check_at(batch.as_str().into(), None, true)
+        if batch.aliases.is_empty() {
+            continue;
+        }
+        let report = lib
+            .check_standard_documentation(batch.aliases.as_str().into())
             .map_err(|e| {
                 format!(
                     "standard library {group}: {}\n{}",
                     e.summary(),
-                    e.excerpt(&batch).unwrap_or_default()
+                    e.excerpt(&batch.aliases).unwrap_or_default()
                 )
             })?;
-        for (name, ty) in report {
+        for (index, offset) in batch.methods {
+            let entry = &mut entries[index];
+            entry.ty = report
+                .method(&entry.file, offset, &entry.name)
+                .map(str::to_owned);
+        }
+        for (name, ty) in report.types {
             let entry = name
                 .strip_prefix("api")
                 .and_then(|n| n.parse::<usize>().ok())

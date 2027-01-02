@@ -88,7 +88,7 @@ macro_rules! scripts {
             const ALL: &'static [Self] = &[$(Self::$name),*];
 
             #[cfg(not(target_family = "wasm"))]
-            fn file(self) -> &'static str {
+            pub(super) fn file(self) -> &'static str {
                 match self { $(Self::$name => $path),* }
             }
 

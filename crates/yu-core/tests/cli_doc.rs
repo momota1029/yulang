@@ -142,3 +142,27 @@ fn errors_leave_the_previous_document_and_source_intact() {
     assert_eq!(fs::read_to_string(source).unwrap(), "pub n = 42\n");
     assert!(doc(&dir, &["--help"]).status.success());
 }
+
+#[test]
+fn standard_companion_types_require_the_defining_module_and_receiver() {
+    use yu_core::effect::nominal::syntax::Prelude;
+    let lib = Prelude::standard().unwrap();
+    let method = |module, owner, name| lib.standard_method_type(module, owner, name).unwrap();
+
+    assert_eq!(
+        method("std::data::list", "list", "first").as_deref(),
+        Some("list 'a -> opt 'a")
+    );
+    assert_eq!(
+        method("std::text::str", "str", "len").as_deref(),
+        Some("str -> int")
+    );
+    assert_eq!(
+        method("std::text::bytes", "bytes", "len").as_deref(),
+        Some("std::text::bytes::bytes -> int")
+    );
+    assert!(method("std::text::bytes", "str", "len").is_none());
+    assert!(method("std::text::str", "ref", "len").is_none());
+    assert!(method("std::data::result", "list", "map").is_none());
+    assert!(method("std::text::str", "str", "index_raw").is_none());
+}

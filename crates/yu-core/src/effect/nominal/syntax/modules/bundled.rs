@@ -96,6 +96,14 @@ impl Link {
         order
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(in super::super) fn documentation_program(&self, root: &Node) -> Option<ScriptModule> {
+        let id = self.program_roots.get(root)?;
+        self.programs
+            .iter()
+            .find_map(|(&module, owner)| (owner == id).then_some(module))
+    }
+
     // Test the declaration tree itself. Importing a bundled program
     // does not grant its private primitives to the importing file.
     pub(in super::super) fn in_bundled_program(&self, site: &Node) -> bool {

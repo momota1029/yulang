@@ -19,6 +19,8 @@ const GROUPS: &[Group] = &[
     &[("std::text::bytes", BYTES), ("std::text::path", PATH)],
 ];
 
+const STRING_VIEWS: [&str; 4] = [LINES, REF_LINES, STR_REF, CHAR];
+
 // A conservative name index, built from the same standard sources.
 // A hit still needs the declaration's actual method table.
 fn candidates(name: &str) -> &'static [Module] {
@@ -125,6 +127,40 @@ impl<'a> Lookup<'a> {
     }
 }
 
+impl Prelude {
+    /// Return the checked method on this exact standard companion. Interface
+    /// keys are not necessarily source names: str has several view types,
+    /// and bytes and path use qualified nominal identities.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn standard_method_type(
+        &self,
+        module: &str,
+        owner: &str,
+        method: &str,
+    ) -> Result<Option<String>, Diagnostic> {
+        let local = |name: &str| name.rsplit("::").next() == Some(owner);
+        let key = GROUPS
+            .iter()
+            .flat_map(|group| group.iter())
+            .find_map(|&(path, ty)| (path == module && local(ty)).then_some(path))
+            .or_else(|| {
+                STRING_VIEWS
+                    .into_iter()
+                    .find(|key| module == STRINGS && local(key))
+            });
+        let (Some(key), Some(lookup)) = (key, Lookup::new(self)) else {
+            return Ok(None);
+        };
+        let ty = lookup
+            .get(key)
+            .and_then(|interface| interface.methods.get(method))
+            .and_then(Option::as_ref)
+            .map(|scheme| scheme.to_string());
+        lookup.finish()?;
+        Ok(ty)
+    }
+}
+
 // A changed companion outside the checked grammar emits an empty
 // table, keeping validation and diagnostics on the ordinary path.
 fn float_interface() -> Option<Exports> {
@@ -171,7 +207,7 @@ fn prepare(lib: &Prelude, group: Group) -> Check<Exports> {
         exports.insert(path, driver.infer_interface(path, owner)?);
         if path == STRINGS {
             // String views share the solve, but use distinct method tables.
-            for ty in [LINES, REF_LINES, STR_REF, CHAR] {
+            for ty in STRING_VIEWS {
                 exports.insert(
                     ty,
                     Interface {

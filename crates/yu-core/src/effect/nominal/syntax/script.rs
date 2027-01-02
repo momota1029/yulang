@@ -97,6 +97,12 @@ mod weak;
 #[cfg(test)]
 mod word_tests;
 
+enum TypeReport<'a> {
+    Public(&'a mut Types),
+    #[cfg(not(target_family = "wasm"))]
+    Standard(&'a mut documentation::Standard),
+}
+
 enum Inspection<'a> {
     CellLayouts(
         &'a std::cell::RefCell<references::Layouts>,
@@ -105,7 +111,7 @@ enum Inspection<'a> {
     ),
     Cps(cps::Target<'a>),
     Public(&'a mut Types),
-    Check(Option<&'a mut Types>),
+    Check(Option<TypeReport<'a>>),
     Editor(
         Option<&'a mut editor::Analysis>,
         &'a editor::Members,
@@ -650,7 +656,15 @@ impl Prelude {
     ) -> Result<(Vec<Warning>, Types), Diagnostic> {
         let surface = self.surface_at(text.clone(), file, None)?;
         let link = self.link_script(&surface, file, false, None, None)?;
-        self.check_linked(surface, &link, file, &text, types)
+        let mut report = Vec::new();
+        let warnings = self.check_linked(
+            surface,
+            &link,
+            file,
+            &text,
+            types.then_some(TypeReport::Public(&mut report)),
+        )?;
+        Ok((warnings, report))
     }
 
     fn check_linked(
@@ -659,23 +673,22 @@ impl Prelude {
         link: &Option<super::modules::Link>,
         file: Option<&std::path::Path>,
         text: &Arc<str>,
-        types: bool,
-    ) -> Result<(Vec<Warning>, Types), Diagnostic> {
+        report: Option<TypeReport<'_>>,
+    ) -> Result<Vec<Warning>, Diagnostic> {
         let entry = Entry::new(file, Some(text));
-        let mut report = Vec::new();
         let image = self
             .compile_body(
                 surface,
                 link,
                 &entry,
                 false,
-                Some(Inspection::Check(types.then_some(&mut report))),
+                Some(Inspection::Check(report)),
                 None,
                 None,
             )
             .map_err(|e| entry.publish(e))?;
         debug_assert!(image.is_none());
-        Ok((entry.warnings.take(), report))
+        Ok(entry.warnings.take())
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -1788,8 +1801,13 @@ impl Prelude {
                 None
             }
             Some(Inspection::Public(types)) => Some(types),
-            Some(Inspection::Check(types)) => types,
-            None => None,
+            Some(Inspection::Check(Some(TypeReport::Public(types)))) => Some(types),
+            #[cfg(not(target_family = "wasm"))]
+            Some(Inspection::Check(Some(TypeReport::Standard(index)))) => {
+                index.collect_methods(&d);
+                Some(&mut index.types)
+            }
+            None | Some(Inspection::Check(None)) => None,
         };
         if let Some(interfaces) = d.interfaces.take() {
             interfaces.finish()?;
