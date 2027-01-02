@@ -472,6 +472,15 @@ fn explicit_parentheses_remain_scalable_around_a_short_base() {
 }
 
 #[test]
+fn scripted_square_brackets_remain_inner_after_an_ordinary_atom() {
+    let left = "<mo fence='true' stretchy='true'>[</mo>";
+    let right = "<mo fence='true' stretchy='true'>]</mo>";
+    let pair = format!("<mrow>{left}<mrow><mi>x</mi></mrow>{right}</mrow>");
+    let power = format!("<mi>s</mi><msup>{pair}<mn>2</mn></msup>");
+    assert_eq!(formula(&power).unwrap(), r"s \left[ x \right]^{2}");
+}
+
+#[test]
 fn explicit_absolute_values_keep_both_bars_in_a_short_script_base() {
     let bar = "<mo fence='true' stretchy='true'>|</mo>";
     let pair = format!("<mrow>{bar}<mrow><mi>x</mi></mrow>{bar}</mrow>");

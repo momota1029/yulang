@@ -202,6 +202,8 @@ impl<'a> Catalog<'a> {
                     }
                 } else if t.highlight {
                     Target::Highlight
+                } else if decl.arity == 0 {
+                    t.constant_target()
                 } else {
                     target.clone()
                 },
@@ -233,6 +235,9 @@ impl<'a> Catalog<'a> {
         self.active.remove(name);
         let translated = translated.and_then(|mut t| {
             let cost = self.check_calls(decl.body, &mut t)?;
+            if decl.arity == 0 {
+                t.constant_powers = formula::Powers::of(&t.text, &t.uses);
+            }
             self.costs.insert(name.to_owned(), cost);
             Ok(t)
         });

@@ -494,9 +494,14 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     if explicit_fence(*left) && explicit_fence(*right) {
         if let [body] = middle
             && body.has_tag_name("mrow")
-            && matches!((l, r), ("(", ")") | ("|", "|"))
         {
-            return Ok(format!(r"\left{l}{}\right{r}", render(*body)?));
+            match (l, r) {
+                ("(", ")") | ("|", "|") => {
+                    return Ok(format!(r"\left{l}{}\right{r}", render(*body)?));
+                }
+                ("[", "]") => return Ok(format!(r"\left[ {} \right]", render(*body)?)),
+                _ => (),
+            }
         }
         // Only emit \middle inside its own \left...\right group.
         // Nested rows own any further separators and their scripts.

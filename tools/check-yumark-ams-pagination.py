@@ -3893,6 +3893,8 @@ These formulas also hold at the two endpoints.
 \[D(E,F)=\max\left\{\sup_{x\in E}\inf_{y\in F}d(x,y),\sup_{y\in F}\inf_{x\in E}d(x,y)\right\}.\]
 The distance is symmetric.
 \[\left(\sup^{n} u\right)V + W\left[\inf_{x}^{y}v\right]Z.\]
+Compare short and tall powers.
+\[s\left[x\right]^2+s[x]^2+s^a\left[\frac{x}{y}\right]^b.\]
 Finally compare the two bounds.
 \end{document}
 """
@@ -3920,11 +3922,17 @@ The distance is symmetric.
 
 $$ lr((limits("sup")^n u))V + W lr([limits("inf")_x^y v])Z. $$
 
+Compare short and tall powers.
+
+$$ s lr([x])^2+s[x]^2+s^a lr([frac(x,y)])^b. $$
+
 Finally compare the two bounds.
 """.replace("SIZE", str(size))
     returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 220)
     assert r"\max \{" in returned and r"\left(" in returned
     assert r"\max \left\{ \sup_{" in returned and r"\left[ \inf_" in returned
+    assert r"\left[ x \right]^{2}" in returned
+    assert r"{\left[" not in returned
 
 
 def check_ligature_breaks(root, yulang):

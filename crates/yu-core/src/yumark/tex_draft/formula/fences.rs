@@ -1,8 +1,4 @@
-use super::{End, Formula};
-
-fn grouped_powers(value: &str) -> bool {
-    value.contains("^(") && value.matches('^').nth(1).is_some()
-}
+use super::{End, Formula, Powers};
 
 impl Formula<'_, '_> {
     /// A single \| between two terms (e.g. D(P\|Q)) is a double bar.
@@ -304,7 +300,7 @@ impl Formula<'_, '_> {
             operators_before
         };
         let bars = left == "abs(" || left == "lr(|| ";
-        let fixed = prefix.is_none() && self.needs_fixed(value, operators, bars);
+        let fixed = prefix.is_none() && self.needs_fixed(value, operators, bars, first_use);
         if ordinary_norm
             && (!fixed || scripted && value == r"\arg;")
             && !parts.comma
@@ -336,10 +332,10 @@ impl Formula<'_, '_> {
         // Inner instead, with thin glue even when it stays short.
         let preceding = self.out.text[..start].trim_end();
         let explicit_pair = prefix == Some("right")
-            && open == "("
-            && self.s[..self.at].ends_with(')')
-            && (self.rest().trim_start().starts_with(['_', '^'])
-                || grouped_powers(value)
+            && matches!(open, "(" | "[")
+            && self.s[..self.at].ends_with(close)
+            && (Self::starts_script(self.rest())
+                || Powers::of(value, &self.out.uses[first_use..]).needs_fixed()
                 || preceding.ends_with(char::is_alphanumeric)
                 || preceding.ends_with([')', ']', '′']));
         // Intervals may use a closing bracket different from the opener.
@@ -368,7 +364,13 @@ impl Formula<'_, '_> {
         Ok(())
     }
 
-    pub(super) fn needs_fixed(&self, value: &str, operators: usize, bars: bool) -> bool {
+    pub(super) fn needs_fixed(
+        &self,
+        value: &str,
+        operators: usize,
+        bars: bool,
+        first_use: usize,
+    ) -> bool {
         // The body of a named norm can receive a tall argument later.
         // A direct \abs alias can make this decision at the call site.
         (bars && self.parameter && value.contains(r"\arg;"))
@@ -395,7 +397,7 @@ impl Formula<'_, '_> {
             .iter()
             .any(|s| value.contains(s))
             || self.tall_operators != operators
-            || grouped_powers(value)
+            || Powers::of(value, &self.out.uses[first_use..]).needs_fixed()
     }
 
     // Shift only the nested macro sites. A direct alias has its own

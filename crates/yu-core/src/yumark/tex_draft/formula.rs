@@ -20,12 +20,41 @@ pub(super) struct Translation {
     pub normalized_size: bool,
     pub grouped_alignment: bool,
     pub needs_single_token: bool,
+    pub constant_powers: Powers,
+}
+
+// Ordinary TeX fences may need fixed() around two powers, one grouped.
+// Cache just that evidence for constants, including aliases. Keep their
+// spelling and the public source map independent of fence sizing.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Powers {
+    count: u8,
+    grouped: bool,
+}
+
+impl Powers {
+    pub(super) fn of(value: &str, uses: &[Usage]) -> Self {
+        let mut powers = Self {
+            count: value.matches('^').take(2).count() as u8,
+            grouped: value.contains("^("),
+        };
+        for usage in uses {
+            powers.count = (powers.count + usage.powers.count).min(2);
+            powers.grouped |= usage.powers.grouped;
+        }
+        powers
+    }
+
+    fn needs_fixed(self) -> bool {
+        self.grouped && self.count == 2
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(super) enum Target {
     Highlight,
     Value,
+    PoweredValue(Powers),
     Unary,
     Inner([usize; 2]),
     Alphabet([usize; 2], String),
@@ -34,8 +63,19 @@ pub(super) enum Target {
     ScalableAbs([usize; 2]),
 }
 
+impl Translation {
+    pub(super) fn constant_target(&self) -> Target {
+        if self.constant_powers.count == 0 {
+            Target::Value
+        } else {
+            Target::PoweredValue(self.constant_powers)
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Usage {
+    powers: Powers,
     pub inner: Option<[usize; 2]>,
     pub alphabet: Option<[usize; 2]>,
     pub native: Option<[usize; 2]>,
@@ -351,14 +391,15 @@ impl<'s> Formula<'s, '_> {
             }
             // Grouping a literal pair, as in {(x)}y, must not turn it
             // into \left(x\right)y with extra thin glue. Only the sole
-            // atom of a group can collide with the lr((...)) spelling.
-            let grouped_parens =
-                end == End::Group && self.out.text.len() == start && self.rest().starts_with('(');
+            // atom of a group can collide with lr((...)) or lr([...]).
+            let grouped_pair = end == End::Group
+                && self.out.text.len() == start
+                && self.rest().starts_with(['(', '[']);
             self.atom(depth, false)?;
-            if grouped_parens
+            if grouped_pair
                 && self.can_fix_group(start - "lr(".len())
-                && self.out.text[start..].starts_with('(')
-                && self.out.text.ends_with(')')
+                && (self.out.text[start..].starts_with('(') && self.out.text.ends_with(')')
+                    || self.out.text[start..].starts_with('[') && self.out.text.ends_with(']'))
                 && self.out.text.len() > start + 2
             {
                 self.fix_pair(start - "lr(".len(), first_use, "lr(");
@@ -386,16 +427,18 @@ impl<'s> Formula<'s, '_> {
         }
     }
 
+    fn starts_script(rest: &str) -> bool {
+        rest.trim_start()
+            .starts_with(|c: char| "_^'′⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉".contains(c))
+    }
+
     fn can_fix_group(&self, start: usize) -> bool {
         let Some(rest) = self.rest().trim_start().strip_prefix('}') else {
             return false;
         };
         // A following script belongs to the whole group, not just
         // its closing parenthesis. Keep the group then.
-        if rest
-            .trim_start()
-            .starts_with(|c: char| "_^'′⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉".contains(c))
-        {
+        if Self::starts_script(rest) {
             return false;
         }
         // An operator such as \sin expects the thin space before
@@ -612,6 +655,7 @@ impl<'s> Formula<'s, '_> {
                 self.emit(&atom);
                 let yu_end = self.out.text.len();
                 self.out.uses.push(Usage {
+                    powers: Powers::default(),
                     name: name.into(),
                     start,
                     end: self.at,
@@ -624,6 +668,7 @@ impl<'s> Formula<'s, '_> {
                 return Ok(());
             }
             let mut native = None;
+            let mut powers = Powers::default();
             let (callee, arity, inner) = match target {
                 Target::FixedAbs(span) | Target::ScalableAbs(span) => {
                     native = Some(span);
@@ -633,7 +678,12 @@ impl<'s> Formula<'s, '_> {
                     native = Some(span);
                     (name.clone(), 1, None)
                 }
-                Target::Value => (super::macro_name(name, 0), 0, None),
+                Target::Value | Target::PoweredValue(_) => {
+                    if let Target::PoweredValue(summary) = target {
+                        powers = summary;
+                    }
+                    (super::macro_name(name, 0), 0, None)
+                }
                 Target::Unary | Target::Highlight => (super::macro_name(name, 1), 1, None),
                 Target::Inner(span) => ("inner".into(), 2, Some(span)),
                 Target::Alphabet(..) => unreachable!(),
@@ -651,6 +701,7 @@ impl<'s> Formula<'s, '_> {
             let yu_end = self.out.text.len();
             let site = self.out.uses.len();
             self.out.uses.push(Usage {
+                powers,
                 name: name.into(),
                 start,
                 end: self.at,
@@ -680,7 +731,7 @@ impl<'s> Formula<'s, '_> {
                     self.arguments(arity, depth, command)?;
                     self.inside_abs = inside_abs;
                     if matches!(target, Target::FixedAbs(_))
-                        && self.needs_fixed(&self.out.text[yu_end + 1..], operators, true)
+                        && self.needs_fixed(&self.out.text[yu_end + 1..], operators, true, site + 1)
                     {
                         let start = self.out.uses[site].yu_start;
                         self.fix_pair(start, site + 1, "abs(");

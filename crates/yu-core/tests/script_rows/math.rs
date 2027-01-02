@@ -56,6 +56,16 @@ fn explicit_parentheses_keep_their_script_nucleus_without_a_middle_bar() {
 }
 
 #[test]
+fn explicit_square_brackets_keep_their_script_nucleus_without_a_middle_bar() {
+    let ml = output(r#"say ('$lr([x])^2 + [x]^2 + fixed([x])^2$).mathml"#);
+    assert!(
+        ml.contains("<msup><mrow><mo fence='true' stretchy='true'>[</mo>"),
+        "{ml}"
+    );
+    assert_eq!(ml.matches("fence='true'").count(), 2, "{ml}");
+}
+
+#[test]
 fn explicit_bars_keep_their_script_nucleus_and_leave_abs_and_evaluation_alone() {
     let ml = output(r#"say ('$lr(| x |)^2 + abs(y) + lr(z |)_0$).mathml"#);
     let bar = "<mo fence='true' stretchy='true'>|</mo>";

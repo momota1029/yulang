@@ -124,6 +124,11 @@ fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
         (r"\left(\int x\right)^2", "lr((integral x))^2"),
         (r"\left(x\right)^{1/2}", "lr((x))^(1 slash 2)"),
         (r"f\left(x\right)_i", "f lr((x))_i"),
+        (r"\left[x\right]^2", "lr([x])^2"),
+        (r"\left[x\right]'", "lr([x])^′"),
+        (r"\left[x\right]²", "lr([x])^2"),
+        (r"[x]^2", "[x]^2"),
+        (r"s^a\left[\frac{x}{y}\right]^b", "s^a lr([frac(x,y)])^b"),
         (
             r"\left((a_i^{\mathbb K})(b_j^{\mathbb K})\right)",
             "lr(((a_i^(bb(K)))(b_j^(bb(K)))))",
@@ -156,9 +161,38 @@ fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
 }
 
 #[test]
+fn ordinary_fences_count_powers_in_constants_without_expanding_their_uses() {
+    let mut macros = super::super::macros::Catalog::read(
+        r"\newcommand{\Wing}{z^k}
+\newcommand{\AliasWing}{\Wing}
+\newcommand{\Slope}{w^{-1}}",
+    );
+    for (tex, expected) in [
+        (r"(x^{-1}\Wing)^2", r"fixed((x^(-1)\Wing;))^2"),
+        (r"f(x^{-1}\AliasWing)", r"f fixed((x^(-1)\AliasWing;))"),
+        (r"(x^2+\Slope)", r"fixed((x^2+\Slope;))"),
+        (r"(\Wing+\Slope)", r"fixed((\Wing;+\Slope;))"),
+        (r"(x^2+\Wing)", r"(x^2+\Wing;)"),
+        (r"\Wing+(x^{-1})", r"\Wing;+(x^(-1))"),
+        (r"\left(x^{-1}\Wing\right)^2", r"lr((x^(-1)\Wing;))^2"),
+        (r"\left[x^{-1}\Wing\right]", r"lr([x^(-1)\Wing;])"),
+    ] {
+        let result = macros.translate(tex, &super::super::Labels::new()).unwrap();
+        assert_eq!(result.text, expected, "{tex}");
+        assert_eq!(result.uses.len(), expected.matches('\\').count(), "{tex}");
+        for site in result.uses {
+            assert_eq!(&tex[site.start + 1..site.end], site.name, "{tex}");
+            assert_eq!(&expected[site.yu_start..site.yu_end], site.name, "{tex}");
+        }
+    }
+}
+
+#[test]
 fn a_group_around_literal_parentheses_keeps_their_size_and_spacing() {
     for (tex, yu) in [
         (r"{(x)}y", "fixed((x))y"),
+        (r"{[x]}y", "fixed([x])y"),
+        (r"f{[x]}g", "f fixed([x])g"),
         (r"{(x)}^{1/2}", "lr((x))^(1 slash 2)"),
         (r"{(x)} _i", "lr((x))_i"),
         (r"{(x)}²", "lr((x))^2"),
