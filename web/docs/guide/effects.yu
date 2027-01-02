@@ -41,6 +41,8 @@ Step by step:
   - The arm `v -> v` is taken when `action` returns a value without raising an operation.
 - The annotation `[console] _` on the argument means "a computation that may raise `console` operations". The `_` leaves the value type to inference.
 
+To follow two requests for the same operation, see the [reference example that asks for a unit price twice](https://yuami.momota.pw/reference/effects.html#declare-operations-with-act-and-handle-them-with-catch).
+
 ## How many times to resume
 
 A handler may call the continuation `k` as many times as it likes. If it never calls `k`, the computation stops there. If it calls `k` twice, the rest runs twice from the same point.

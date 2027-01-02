@@ -36,6 +36,8 @@ yes
 - `our a.describe: str` は、`'a` の値 `a` に `.describe` というメソッドがあり、`str` を返すことを表します。
 - `impl Describe int:` は、`int` についての実装です。中の `n` はメソッドを呼んだ値です。
 
+同じ型に対する実装が 2 つ見える場合については、リファレンスの [`role` と `impl`](https://yuami.momota.pw/ja/reference/roles.html#roleで必要な操作を宣言し、implで実装する) を見てください。
+
 自分で宣言した struct も `impl` の対象にできます。
 
 ```yuami

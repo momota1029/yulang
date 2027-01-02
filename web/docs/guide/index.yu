@@ -125,6 +125,8 @@ double: 'a -> 'a where 'a: Add
 `'a` is a type variable, and `where 'a: Add` is the condition "`'a` is a type that supports addition".
 `double` works on integers and on floats alike.
 
+See [how to use `yuami doc`](https://yuami.momota.pw/reference/cli.html#generate-an-api-reference-with-yuami-doc) to keep the inferred type alongside a description. You can compare the sample program with its generated HTML in the browser.
+
 ## Where to go next
 
 - [Values and functions](./values.yu): data shapes, patterns, functions, mutable bindings

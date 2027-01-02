@@ -125,6 +125,8 @@ double: 'a -> 'a where 'a: Add
 `'a` は型変数で、`where 'a: Add` は「`'a` は足し算ができる型であること」という条件です。
 `double` は整数にも浮動小数にも使えます。
 
+この型を説明文と一緒に残すには、リファレンスの [`yuami doc` の使い方](https://yuami.momota.pw/ja/reference/cli.html#yuami-docで説明と推論した型をまとめる) を見てください。作例と、そこから生成した HTML をブラウザで見比べられます。
+
 ## 次に読むもの
 
 - [値と関数](./values.yu)：データの形、パターン、関数、可変な束縛

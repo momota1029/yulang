@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { linkEditions } from "../../scripts/yumark.mjs";
 import { tutorials } from "../projects.mjs";
 import yuami from "../../docs/.vitepress/yulang-grammar";
 
@@ -34,6 +35,7 @@ export default {
     // The site also serves <chapter>.html at <chapter>/index.html.
     // Root sibling links at the reference base for both URLs.
     config(md) {
+      linkEditions(md);
       const normalize = md.normalizeLink;
       md.normalizeLink = href => normalize(href.replace(/^\.\/(?=[\w-]+\.md)/, "/"));
     },
@@ -41,7 +43,7 @@ export default {
   themeConfig: {
     nav: [
       { text: ja ? "リファレンス" : "Reference", link: "/" },
-      { text: ja ? "ガイド" : "Guide", link: ja ? "https://yuami.momota.pw/ja/guide/" : "https://yuami.momota.pw/guide/" },
+      { text: ja ? "ガイド" : "Guide", link: ja ? "https://yuami.momota.pw/ja/guide/" : "https://yuami.momota.pw/guide/", target: "_self", noIcon: true },
       { text: ja ? "仕様" : "Spec (Japanese)", link: "https://github.com/momota1029/yuami/tree/main/spec" },
       { component: "ReferenceLanguage" },
     ],

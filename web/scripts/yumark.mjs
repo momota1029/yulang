@@ -43,3 +43,21 @@ export function renderChapters(compiler, input, output) {
   }
   for (const old of pending) unlinkSync(new URL(old, output));
 }
+
+// The guide and reference have separate VitePress routers. Follow links
+// between them as ordinary same-tab navigations on the current host.
+// VitePress generates heading IDs in decomposed Unicode (e.g. が → か + ゙).
+export function linkEditions(md) {
+  const open = md.renderer.rules.link_open;
+  md.renderer.rules.link_open = (tokens, i, options, env, self) => {
+    const token = tokens[i];
+    const href = token.attrGet("href");
+    if (/^https:\/\/yuami\.momota\.pw\/(ja\/)?(guide|reference)\//.test(href)) {
+      const url = new URL(href);
+      url.hash = decodeURIComponent(url.hash).normalize("NFD");
+      token.attrSet("href", url.pathname + url.search + url.hash);
+      token.attrSet("target", "_self");
+    }
+    return open(tokens, i, options, env, self);
+  };
+}

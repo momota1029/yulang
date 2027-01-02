@@ -36,6 +36,8 @@ yes
 - `our a.describe: str` says that a value `a` of type `'a` has a method `.describe` returning a `str`.
 - `impl Describe int:` is the implementation for `int`. The `n` inside stands for the value the method is called on.
 
+See [`role` and `impl` in the reference](https://yuami.momota.pw/reference/roles.html#declare-operations-with-role-and-implement-them-with-impl) for what happens if two implementations for the same type are visible.
+
 A struct you declared yourself can be the target of `impl` too.
 
 ```yuami

@@ -1,7 +1,7 @@
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme, type UserConfigFn } from "vitepress";
-import { buildCompiler, renderChapter, renderChapters } from "../../scripts/yumark.mjs";
+import { buildCompiler, linkEditions, renderChapter, renderChapters } from "../../scripts/yumark.mjs";
 import yuamiGrammar from "./yulang-grammar";
 
 const description =
@@ -62,6 +62,7 @@ const config = defineConfig({
   markdown: {
     languages: [yuamiGrammar],
     config(md) {
+      linkEditions(md);
       // Links must also work at /guide/values/ before the client normalizes the URL.
       const open = md.renderer.rules.link_open!;
       md.renderer.rules.link_open = (tokens, i, options, env, self) => {
@@ -100,6 +101,7 @@ const config = defineConfig({
         logoLink: "/ja/guide/",
         nav: [
           { text: "ガイド", link: "/ja/guide/" },
+          { text: "リファレンス", link: "/ja/reference/", target: "_self" },
           { text: "仕様", link: "https://github.com/momota1029/yuami/tree/main/spec" },
         ],
         sidebar: japaneseSidebar,
@@ -111,6 +113,7 @@ const config = defineConfig({
     logoLink: "/guide/",
     nav: [
       { text: "Guide", link: "/guide/" },
+      { text: "Reference", link: "/reference/", target: "_self" },
       { text: "Spec (Japanese)", link: "https://github.com/momota1029/yuami/tree/main/spec" },
     ],
     sidebar: englishSidebar,

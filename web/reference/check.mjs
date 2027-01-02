@@ -182,6 +182,32 @@ for (const [link, other] of Object.entries(en.alternate)) {
   assert.equal(ja.alternate[other], link);
 }
 
+// Crossing the two routers requires a full page load. Check the final
+// href and target, including the exact Unicode spelling of the section ID.
+function guideLinks(prefix, edition) {
+  const links = [];
+  for (const [guide, reference] of [
+    ["index", "cli"], ["values", "functions"], ["effects", "effects"], ["roles", "roles"],
+  ]) {
+    const page = read(new URL(`../dist${prefix}/guide/${guide}.html`, import.meta.url));
+    const target = `${prefix}/reference/${reference}.html#`;
+    const link = page.match(/<a [^>]+>/g).find(tag => tag.includes(`href="${target}`));
+    assert.ok(link?.includes('target="_self"'), target);
+    const id = decodeURIComponent(link.match(/href="[^"]+#([^"]+)"/)[1]);
+    const path = reference + ".html#" + id;
+    assert.ok(edition.alternate[path], path);
+    links.push(path);
+    if (guide === "index") continue;
+    const back = edition.pages.get(reference + ".html").match(/<a [^>]+>/g)
+      .find(tag => tag.includes(`href="${prefix}/guide/${guide}.html#`));
+    assert.ok(back?.includes('target="_self"'), reference);
+    const section = decodeURIComponent(back.match(/href="[^"]+#([^"]+)"/)[1]);
+    assert.ok(page.includes(`id="${section}"`), section);
+  }
+  return links;
+}
+assert.deepEqual(guideLinks("", en).map(link => en.alternate[link]), guideLinks("/ja", ja));
+
 // The guide has translated heading IDs. Compare the linked sections by
 // position and check the actual destination in the corresponding edition.
 function destination(lang, href) {
