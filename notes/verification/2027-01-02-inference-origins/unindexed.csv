@@ -1,0 +1,11 @@
+module,start,end,visits,before,after,external
+stats/dataframe.yu,24093,24369,7,21,0,0
+stats/dataframe.yu,24435,25667,7,42,0,0
+stats/gap.yu,6349,7005,7,7,0,0
+stats/gower.yu,3185,3551,7,7,0,0
+stats/gower.yu,4056,5701,7,7,0,0
+stats/weights.yu,2418,2691,10,20,0,0
+stats/weights.yu,10947,11177,10,20,0,0
+stats/weights.yu,11240,11922,10,10,0,0
+stats/weights.yu,11975,12539,10,10,0,0
+stats/weights.yu,18315,18797,3,9,0,0

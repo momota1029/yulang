@@ -1,0 +1,9 @@
+step,visit,eligible,module,start,end,downstream
+10,9,1,stats/weights.yu,11975,12539,24
+10,19,1,stats/weights.yu,2418,2691,42
+10,20,1,stats/weights.yu,18315,18797,15
+43,7,0,stats/model_data.yu,6890,7640,7
+43,33,1,stats/dataframe.yu,24093,24369,7
+43,44,1,stats/gower.yu,4056,5701,21
+43,56,1,stats/gap.yu,6349,7005,7
+43,88,1,stats/weights.yu,11975,12539,28

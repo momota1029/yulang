@@ -1,0 +1,25 @@
+run,step,ordinal,old,key,module,start,end,label,same
+1,43,39,39,39,entry,96,153,binding level,30
+2,43,39,39,39,entry,199,268,binding x,2
+2,43,40,-,40,entry,269,303,binding y,0
+2,43,41,-,41,entry,551,585,binding ids,0
+3,43,39,39,39,entry,199,268,binding x,2
+3,43,40,-,40,entry,269,303,binding y,0
+3,43,41,-,41,entry,551,585,binding ids,0
+5,10,10,10,10,entry,180,255,binding channels,30
+5,10,11,11,11,entry,256,388,binding sites,30
+5,10,12,12,12,entry,389,499,binding values,30
+6,43,39,39,39,entry,96,153,binding level,30
+7,43,39,39,39,entry,96,153,binding level,30
+8,43,39,39,39,entry,199,268,binding x,2
+8,43,40,-,40,entry,269,303,binding y,0
+8,43,41,-,41,entry,551,585,binding ids,0
+9,43,39,39,39,entry,199,268,binding x,2
+9,43,40,-,40,entry,269,303,binding y,0
+9,43,41,-,41,entry,551,585,binding ids,0
+10,10,10,10,10,entry,180,255,binding channels,30
+10,10,11,11,11,entry,256,388,binding sites,30
+10,10,12,12,12,entry,389,499,binding values,30
+11,10,10,10,10,entry,180,255,binding channels,30
+11,10,11,11,11,entry,256,388,binding sites,30
+11,10,12,12,12,entry,389,499,binding values,30
