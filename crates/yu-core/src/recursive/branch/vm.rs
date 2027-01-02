@@ -386,6 +386,38 @@ impl Program {
         }
     }
 
+    /// Validate the original control tape with the declarations from this
+    /// image only. No type information is retained across edits or relinking.
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    pub(crate) fn from_print_image(
+        input: &[u8],
+        count: usize,
+        steps: &mut [Step],
+        kind: impl Fn(usize) -> handlers::Kind,
+    ) -> Option<Self> {
+        let image = super::Image::load_print(input)?;
+        if count != image.initializers {
+            return None;
+        }
+        let (executable, types) = image.link_with_types().ok()?;
+        let program = Self {
+            executable,
+            relocation: None,
+            signatures: Vec::new(),
+        };
+        let valid = match types {
+            Some(types) => Self::validate_steps(
+                Some(&program),
+                count,
+                |i| types.get(i).copied(),
+                steps,
+                kind,
+            ),
+            None => program.check_steps(steps, kind),
+        };
+        valid.then_some(program)
+    }
+
     /// Transfers are outside the scalar graph. Check the representation
     /// masks after inference, including the edges of unexecuted branches,
     /// and mark continuations that can run without their arm registers.

@@ -206,6 +206,18 @@ impl Packed {
         })
     }
 
+    #[inline]
+    pub(super) fn position(&self, index: usize, offset: u32) -> Option<u32> {
+        let [start, end] = self.rows.get(index..)?.first_chunk::<2>()?;
+        let pos = start.end.checked_add(offset)?;
+        (pos < end.end).then_some(pos)
+    }
+
+    #[inline]
+    pub(super) fn instruction(&self, pos: u32) -> Option<&Instruction> {
+        self.code.get(pos as usize)
+    }
+
     pub(super) fn code_mut(&mut self, i: usize) -> Option<&mut [Instruction]> {
         let (range, _) = self.row(i)?;
         Some(&mut self.code[range])

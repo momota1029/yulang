@@ -39,6 +39,30 @@ impl BodyTable {
         self.get(index).expect("body index in range")
     }
 
+    // Prepared steps belong to this image. Resolve a known offset once
+    // against its packed row. A rebind can change the value, never its
+    // position. Other tables keep their per-body offsets.
+    #[cfg(feature = "syntax")]
+    #[inline]
+    pub fn position(&self, _index: usize, offset: u32) -> Option<u32> {
+        match self {
+            Self::Owned(_) | Self::Shared(_) => Some(offset),
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Self::Packed(bodies) => bodies.position(_index, offset),
+        }
+    }
+
+    #[cfg(feature = "syntax")]
+    #[inline]
+    pub fn instruction(&self, index: usize, position: u32) -> Option<&super::Instruction> {
+        match self {
+            Self::Owned(bodies) => bodies.get(index)?.code.get(position as usize),
+            Self::Shared(bodies) => bodies.get(index)?.code.get(position as usize),
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Self::Packed(bodies) => bodies.instruction(position),
+        }
+    }
+
     #[cfg(feature = "syntax")]
     pub fn code_mut(&mut self, index: usize) -> Option<&mut [super::Instruction]> {
         match self {
@@ -147,8 +171,11 @@ mod tests {
             bytes
         };
         let bytes = save(owned.image());
-        assert!(Program::from_print_image(&bytes, 2).is_none());
-        let mut packed = Program::from_print_image(&bytes, 3).unwrap();
+        let load = |bytes: &[u8], count| {
+            Program::from_print_image(bytes, count, &mut [], |_| unreachable!())
+        };
+        assert!(load(&bytes, 2).is_none());
+        let mut packed = load(&bytes, 3).unwrap();
         let bodies = &packed.image().bodies;
         assert!(matches!(bodies, BodyTable::Packed(_)));
         assert!(bodies.get(bodies.len()).is_none());
@@ -167,7 +194,7 @@ mod tests {
 
         let mut corrupt = packed.into_image();
         corrupt.bodies.code_mut(2).unwrap()[0] = Instruction::Capture(1);
-        assert!(Program::from_print_image(&save(&corrupt), 3).is_none());
+        assert!(load(&save(&corrupt), 3).is_none());
         assert_eq!(
             corrupt.link().unwrap_err(),
             LinkError {

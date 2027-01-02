@@ -126,7 +126,7 @@ impl Assignment {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Cell(u32),
-    // Index within this destination's body. Rebinding a literal must
+    // A position in this image's storage. Rebinding a literal must
     // be visible without rebuilding the control tape.
     Literal(u32),
     // Branch arms are part of the checked control flow. Only standalone
@@ -137,13 +137,14 @@ enum Source {
 fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<Decoded> {
     match *step {
         Step::Eval(to) if private(to) => {
-            let body = image.bodies.get(image.public() + to)?;
+            let index = image.public().checked_add(to)?;
+            let body = image.bodies.get(index)?;
             body.entries[Base::Bool as usize].as_ref()?;
             let to = u32::try_from(to).ok()?;
             let source = |op: &I, offset| match op {
                 I::Capture(i) if *i < to as usize => Some(Source::Cell(*i as u32)),
                 I::Push(Value::Bit(b)) if matches!(offset, 2 | 4) => Some(Source::Bit(*b)),
-                I::Push(_) => Some(Source::Literal(offset)),
+                I::Push(_) => Some(Source::Literal(image.bodies.position(index, offset)?)),
                 _ => None,
             };
             use super::super::short::Short;
@@ -199,14 +200,14 @@ impl Source {
             }
             Self::Bit(false) => Some(&Value::Bit(false)),
             Self::Bit(true) => Some(&Value::Bit(true)),
-            Self::Literal(i) => literal(image, inputs.len(), i as usize),
+            Self::Literal(i) => literal(image, inputs.len(), i),
         }
     }
 }
 
 #[inline(never)]
-fn literal(image: &Image, to: usize, offset: usize) -> Option<&Value> {
-    match image.bodies.get(image.public() + to)?.code.get(offset)? {
+fn literal(image: &Image, to: usize, position: u32) -> Option<&Value> {
+    match image.bodies.instruction(image.public() + to, position)? {
         I::Push(v) => Some(v),
         _ => None,
     }
@@ -278,7 +279,7 @@ impl Assignment {
                 b
             }
             Source::Literal(i) => {
-                let v = literal(image, to, i as usize)?;
+                let v = literal(image, to, i)?;
                 publish(Some(to), v)?;
                 let Value::Bit(b) = *v else {
                     choices.destination(cells, to)?.copy_scalar(v);

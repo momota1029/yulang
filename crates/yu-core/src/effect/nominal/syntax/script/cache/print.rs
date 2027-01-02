@@ -148,11 +148,9 @@ fn decode(code: &[u8]) -> Option<Script> {
     let (mut steps, rest) = column::<Step>(&code)?;
     let (events, rest) = column::<Event>(rest)?;
     let (sites, image) = postcard::take_from_bytes::<Sites>(rest).ok()?;
-    let program = Program::from_print_image(image, events.len())?;
+    let program =
+        Program::from_print_image(image, events.len(), &mut steps, |i| Event::kind(&events, i))?;
     drop(code);
-    if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
-        return None;
-    }
     let mut script = Script::new(program, steps, events);
     script.host_sites = sites
         .into_iter()

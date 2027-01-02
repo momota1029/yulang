@@ -1,6 +1,25 @@
 use super::*;
 use crate::recursive::branch::{Binding, Expr, Function};
 
+// Prepare the same steps over per-body vectors and the shared print buffer.
+pub(super) fn each_storage(code: Program, check: impl Fn(Program)) {
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    {
+        let mut bytes = Vec::new();
+        code.image().save_print(&mut bytes).unwrap();
+        check(
+            Program::from_print_image(
+                &bytes,
+                code.initializer_count(),
+                &mut [],
+                |_| unreachable!(),
+            )
+            .unwrap(),
+        );
+    }
+    check(code);
+}
+
 fn program(bit: bool) -> Program {
     let num = |i: i64| Expr::Literal(Value::Num(i.into()));
     let mut bindings = vec![Expr::Literal(Value::Bit(bit)), num(12)];
@@ -180,39 +199,41 @@ fn literal_rebinding_and_reads_within_a_batch_use_the_live_image_and_prefix() {
         ],
         body: Expr::Literal(Value::Bit(false)),
     };
-    let mut code = Program::prepare_script(vec![function], Links::default(), None)
+    let code = Program::prepare_script(vec![function], Links::default(), None)
         .unwrap()
         .link()
         .unwrap();
-    let mut ops = (0..6).map(Step::Eval).collect::<Vec<_>>();
-    code.group_selections(&mut ops, |i| i < 5);
-    assert!(matches!(ops[0], Step::Select(_)));
-    assert!(matches!(ops[5], Step::Eval(5)));
-    let mut single = [Step::Eval(0)];
-    code.group_selections(&mut single, |_| true);
-    assert!(matches!(single[0], Step::Assign(_)));
-    for value in ["after", "もう一度"] {
-        assert!(code.rebind_text(0, &[value.into()]));
-        for sequence in [&ops[..], &single[..]] {
-            let mut writes = vec![];
-            let result = code.run_script(
-                sequence,
-                1,
-                None,
-                None,
-                |_, _| None,
-                |i, v| {
-                    writes.push((i, v.clone()));
-                    Some(())
-                },
-            );
-            assert!(matches!(result, Some(crate::fatal::Exit::Return(_))));
-            assert_eq!(
-                writes,
-                [(Some(sequence.len() - 1), Value::Text(value.into()))]
-            );
+    each_storage(code, |mut code| {
+        let mut ops = (0..6).map(Step::Eval).collect::<Vec<_>>();
+        code.group_selections(&mut ops, |i| i < 5);
+        assert!(matches!(ops[0], Step::Select(_)));
+        assert!(matches!(ops[5], Step::Eval(5)));
+        let mut single = [Step::Eval(0)];
+        code.group_selections(&mut single, |_| true);
+        assert!(matches!(single[0], Step::Assign(_)));
+        for value in ["after", "もう一度"] {
+            assert!(code.rebind_text(0, &[value.into()]));
+            for sequence in [&ops[..], &single[..]] {
+                let mut writes = vec![];
+                let result = code.run_script(
+                    sequence,
+                    1,
+                    None,
+                    None,
+                    |_, _| None,
+                    |i, v| {
+                        writes.push((i, v.clone()));
+                        Some(())
+                    },
+                );
+                assert!(matches!(result, Some(crate::fatal::Exit::Return(_))));
+                assert_eq!(
+                    writes,
+                    [(Some(sequence.len() - 1), Value::Text(value.into()))]
+                );
+            }
         }
-    }
+    });
 }
 
 #[test]
@@ -347,30 +368,32 @@ fn binary_steps_preserve_operand_order_abort_and_publications() {
 #[test]
 fn prepared_binary_reads_the_current_prefix_and_skips_append() {
     let text = |x: &str| Value::Text(x.into());
-    let mut p = binary_program(Op::TextEq, text("old"), text("new"), 2);
-    let original = [Step::Eval(0), Step::Eval(1), Step::Eval(2)];
-    let mut steps = original.clone();
-    p.group_selections(&mut steps, |_| true);
-    assert!(matches!(steps[2], Step::Binary(_)));
-    for (name, expected) in [("old", false), ("new", true), ("他", false)] {
-        assert!(p.rebind_text(0, &[name.into()]));
-        let (result, values) = observe_binary(&p, &steps, false);
-        assert!(matches!(result, Some(Exit::Return(_))));
-        assert_eq!(values, [Value::Bit(expected)]);
-    }
-    // Even changing a literal at its instruction position must not
-    // expose an obsolete value through the prepared tape.
-    let at = p.image().public() + 2;
-    p.executable.0.bodies.code_mut(at).unwrap()[1] = I::Push(text("他"));
-    assert_eq!(observe_binary(&p, &steps, false).1, [Value::Bit(true)]);
-    assert!(p.replay_assignments(&steps, |_| true).is_some());
-    let append = binary_program(Op::Append, text("left"), text("right"), 0);
-    let mut steps = original.clone();
-    append.group_selections(&mut steps, |_| true);
-    assert!(matches!(steps[2], Step::Eval(2)));
-    let mut steps = original;
-    p.group_selections(&mut steps, |i| i != 2);
-    assert!(matches!(steps[2], Step::Eval(2)));
+    let p = binary_program(Op::TextEq, text("old"), text("new"), 2);
+    each_storage(p, |mut p| {
+        let original = [Step::Eval(0), Step::Eval(1), Step::Eval(2)];
+        let mut steps = original.clone();
+        p.group_selections(&mut steps, |_| true);
+        assert!(matches!(steps[2], Step::Binary(_)));
+        for (name, expected) in [("old", false), ("new", true), ("他", false)] {
+            assert!(p.rebind_text(0, &[name.into()]));
+            let (result, values) = observe_binary(&p, &steps, false);
+            assert!(matches!(result, Some(Exit::Return(_))));
+            assert_eq!(values, [Value::Bit(expected)]);
+        }
+        // Even changing a literal at its instruction position must not
+        // expose an obsolete value through the prepared tape.
+        let at = p.image().public() + 2;
+        p.executable.0.bodies.code_mut(at).unwrap()[1] = I::Push(text("他"));
+        assert_eq!(observe_binary(&p, &steps, false).1, [Value::Bit(true)]);
+        assert!(p.replay_assignments(&steps, |_| true).is_some());
+        let append = binary_program(Op::Append, text("left"), text("right"), 0);
+        let mut steps = original.clone();
+        append.group_selections(&mut steps, |_| true);
+        assert!(matches!(steps[2], Step::Eval(2)));
+        let mut steps = original;
+        p.group_selections(&mut steps, |i| i != 2);
+        assert!(matches!(steps[2], Step::Eval(2)));
+    });
 }
 
 #[test]

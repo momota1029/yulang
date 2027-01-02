@@ -353,19 +353,6 @@ impl Program {
         specialize::straight::shared(fresh, spans, old, next)
     }
 
-    #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
-    pub(crate) fn from_print_image(input: &[u8], count: usize) -> Option<Self> {
-        let image = Image::load_print(input)?;
-        if count != image.initializers {
-            return None;
-        }
-        Some(Self {
-            executable: image.link().ok()?,
-            relocation: None,
-            signatures: Vec::new(),
-        })
-    }
-
     pub fn image(&self) -> &Image {
         &self.absolute().0
     }

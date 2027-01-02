@@ -291,6 +291,12 @@ pub(super) fn check_order(
 
 impl Image {
     pub fn link(self) -> Result<Executable, LinkError> {
+        self.link_with_types().map(|(exe, _)| exe)
+    }
+
+    // A successful scalar prefix is exactly the lookup table needed
+    // for step validation. Keep it only until that check completes.
+    pub(super) fn link_with_types(self) -> Result<(Executable, Option<Vec<Union>>), LinkError> {
         if self
             .layouts
             .iter()
@@ -303,10 +309,11 @@ impl Image {
         }
         if let Some(mut check) = self.scalar_initializers() {
             self.verify_bodies(&mut check, self.public())?;
+            Ok((Executable(self), Some(check.globals)))
         } else {
             self.verify_all()?;
+            Ok((Executable(self), None))
         }
-        Ok(Executable(self))
     }
 
     // A private scalar with no calls cannot extend the public worklist.
@@ -332,21 +339,15 @@ impl Image {
             // The scan reads captures and entire list spans from the
             // already checked prefix, including both arms of a branch.
             // A cached span stays available as the prefix only grows.
-            if !self.scalar_result(&mut check, body.code)?.subset(e.returns) {
+            if !check
+                .scalar_result(&self.layouts, body.code)?
+                .subset(e.returns)
+            {
                 return None;
             }
             check.globals.push(e.returns);
         }
         Some(check)
-    }
-
-    // Keep the general stack verifier out of the per-initializer loop.
-    // Only a scalar result can be published in this prefix.
-    #[inline(never)]
-    fn scalar_result(&self, check: &mut Check<Vec<Union>>, code: &[Instruction]) -> Option<Union> {
-        check
-            .scan::<true>(&self.layouts, code, Base::Bool, |_, _| None)?
-            .scalar()
     }
 
     #[inline(never)]

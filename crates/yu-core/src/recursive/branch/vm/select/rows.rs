@@ -48,7 +48,7 @@ impl Rows {
             let Step::Eval(to) = *step else { break };
             if to != first + width
                 || !private(to)
-                || !field(to).is_some_and(|code| matches_column(code, to, &tests))
+                || !field(to).is_some_and(|code| matches_column(image, code, to, &tests))
             {
                 break;
             }
@@ -62,7 +62,7 @@ impl Rows {
         for row in 0..=height {
             let at = row * 4 + if row == height { 0 } else { 2 };
             for to in first..first + width {
-                values.push(leaf(&field(to)?[at], to, at)?);
+                values.push(leaf(image, &field(to)?[at], to, at)?);
             }
         }
         Some(Self {
@@ -98,24 +98,28 @@ impl Rows {
     }
 }
 
-fn matches_column(code: &[I], to: usize, tests: &[u32]) -> bool {
+fn matches_column(image: &Image, code: &[I], to: usize, tests: &[u32]) -> bool {
     let end = tests.len() * 4;
     code.len() == end + 2
         && matches!(code[end + 1], I::Return)
-        && leaf(&code[end], to, end).is_some()
+        && leaf(image, &code[end], to, end).is_some()
         && tests.iter().enumerate().all(|(i, &test)| {
             let at = 4 * i;
             matches!(code[at], I::Capture(t) if t == test as usize)
                 && matches!(code[at+1], I::JumpUnless(next) if next == at + 4)
                 && matches!(code[at+3], I::Jump(done) if done == end+1)
-                && leaf(&code[at + 2], to, at + 2).is_some()
+                && leaf(image, &code[at + 2], to, at + 2).is_some()
         })
 }
 
-fn leaf(op: &I, to: usize, at: usize) -> Option<Source> {
+fn leaf(image: &Image, op: &I, to: usize, at: usize) -> Option<Source> {
     match op {
         I::Capture(i) if *i < to => Some(Source::Cell(u32::try_from(*i).ok()?)),
-        I::Push(_) => Some(Source::Literal(u32::try_from(at).ok()?)),
+        I::Push(_) => Some(Source::Literal(
+            image
+                .bodies
+                .position(image.public() + to, u32::try_from(at).ok()?)?,
+        )),
         _ => None,
     }
 }

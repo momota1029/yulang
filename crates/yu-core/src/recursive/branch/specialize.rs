@@ -6,6 +6,7 @@ use super::{
     image::{Body, BodyTable, Entries, KINDS, Layouts, SWITCH},
     infer::{Function, Profile},
     mask::Mask,
+    short::Short,
 };
 
 mod reuse;
@@ -184,6 +185,60 @@ struct Branch {
     yes: Option<Mask>,
 }
 
+// The scalar prefix needs only one byte per operand. Use the same
+// instruction shapes and domains for that prefix and for nominal values.
+// Only the representation of the branch join differs.
+impl<T: From<Union> + Into<Mask>> Short<T> {
+    #[inline]
+    fn operands(code: &[I], input: Base, capture: impl Fn(usize) -> Option<T>) -> Option<Self> {
+        Self::read(code, |op, _| match op {
+            I::Push(v) => Some(T::from(Union::atom(v.kind()))),
+            I::Capture(i) => capture(*i),
+            I::Load(0) => Some(T::from(Union::atom(input))),
+            _ => None,
+        })
+    }
+
+    #[inline]
+    fn checked(self, join: impl FnOnce(T, T) -> Option<T>) -> Option<T> {
+        let require = |x: T, ty| {
+            x.into()
+                .scalar()?
+                .is_subtype_of(Union::atom(ty))
+                .then_some(())
+        };
+        match self {
+            Self::Atom(x) => Some(x),
+            Self::Binary(a, op, b) => {
+                let (arg, result) = op.types();
+                require(b, arg)?;
+                require(a, arg)?;
+                Some(T::from(Union::atom(result)))
+            }
+            Self::Select(test, yes, no) => {
+                require(test, Base::Bool)?;
+                join(no, yes)
+            }
+        }
+    }
+}
+
+impl Check<Vec<Union>> {
+    #[inline]
+    pub(super) fn scalar_result(&mut self, layouts: &Layouts, code: &[I]) -> Option<Union> {
+        if let Some(short) = Short::operands(code, Base::Bool, |i| self.globals.get(i).copied()) {
+            return short.checked(|no, yes| Some(no.join(yes)));
+        }
+        self.scalar_stack(layouts, code)
+    }
+
+    #[inline(never)]
+    fn scalar_stack(&mut self, layouts: &Layouts, code: &[I]) -> Option<Union> {
+        self.scan_with::<true>(layouts, code, Base::Bool, |_, _| None, Self::capture)?
+            .scalar()
+    }
+}
+
 impl<T: Clone + Into<Mask>> Check<Vec<T>> {
     fn capture(&self, i: usize) -> Option<Mask> {
         self.globals.get(i).cloned().map(Into::into)
@@ -261,27 +316,11 @@ impl<T: Clone + Into<Mask>> Check<Vec<T>> {
         // These bodies have neither calls nor Stop. The stack holds
         // exactly the input below their operands. For a selection, merge
         // the true arm into the false arm just like merge at the Return.
-        use super::short::Short;
-        let leaf = |op: &I, _| match op {
-            I::Push(v) => Some(Mask::Scalar(Union::atom(v.kind()))),
-            I::Capture(i) => self.capture(*i),
-            I::Load(0) => Some(Mask::Scalar(Union::atom(input))),
-            _ => None,
-        };
-        match Short::read(code, leaf) {
-            Some(Short::Atom(x)) => return Some(x),
-            Some(Short::Binary(a, op, b)) => {
-                let (arg, result) = op.types();
-                Self::require(b, arg)?;
-                Self::require(a, arg)?;
-                return Some(Mask::Scalar(Union::atom(result)));
-            }
-            Some(Short::Select(test, yes, mut no)) => {
-                Self::require(test, Base::Bool)?;
+        if let Some(short) = Short::operands(code, input, |i| self.capture(i)) {
+            return short.checked(|mut no, yes| {
                 no.join(&yes)?;
-                return Some(no);
-            }
-            None => {}
+                Some(no)
+            });
         }
         self.scan_with::<COMPACT>(layouts, code, input, call, Self::capture)
     }
@@ -436,6 +475,46 @@ mod short_scans {
                     scan.map(|m| m.entry(vec![])),
                     stack.map(|m| m.entry(vec![]))
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn scalar_prefix_matches_the_stack_for_raw_masks_and_missing_operands() {
+        use super::super::{Arithmetic, Op};
+        let mut check: Check<Vec<Union>> = Check::default();
+        check
+            .globals
+            .extend((0..=Union::ALL.mask_index()).map(Union::from_mask_index));
+        let layouts = Layouts::new();
+        let indices = (0..=check.globals.len()).chain([usize::MAX]);
+        let mut compare = |code: &[I]| {
+            let expected = check.scalar_stack(&layouts, code);
+            assert_eq!(check.scalar_result(&layouts, code), expected, "{code:?}");
+        };
+        for x in indices.clone() {
+            compare(&[I::Capture(x), I::Return]);
+            for y in indices.clone() {
+                for op in [
+                    Op::Add,
+                    Op::Div,
+                    Op::Rational(Arithmetic::Sub),
+                    Op::Real(Arithmetic::Less),
+                    Op::TextEq,
+                    Op::Append,
+                ] {
+                    compare(&[I::Capture(x), I::Capture(y), I::Op(op), I::Return]);
+                }
+                for test in [I::Load(0), I::Push(Value::Bit(true)), I::Capture(y)] {
+                    compare(&[
+                        test,
+                        I::JumpUnless(4),
+                        I::Capture(x),
+                        I::Jump(5),
+                        I::Capture(y),
+                        I::Return,
+                    ]);
+                }
             }
         }
     }

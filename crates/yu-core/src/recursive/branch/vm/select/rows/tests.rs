@@ -51,39 +51,40 @@ fn ordered_guards_match_the_original_at_every_entry() {
         (false, true, [30, 22, 32, 33]),
         (false, false, [-10, -11, -12, -13]),
     ] {
-        let code = program(a, b);
-        for offset in 0..4 {
-            let mut original = (0..12).map(Step::Eval).collect::<Vec<_>>();
-            original.insert(4, Step::Jump(5 + offset));
-            let mut grouped = original.clone();
-            code.group_selections(&mut grouped, private);
-            assert!(
-                matches!(&grouped[5], Step::Select(batch) if matches!(batch.as_ref(),Selection::Rows(_)))
-            );
-            assert!(code.replay_assignments(&grouped, private).is_some());
-            let run = |steps: &[Step]| {
-                let mut out = Vec::new();
-                let end = code.run_script(
-                    steps,
-                    4,
-                    None,
-                    None,
-                    |_, _| None,
-                    |i, x| {
-                        if i? >= 8 {
-                            out.push(x.clone());
-                        }
-                        Some(())
-                    },
+        super::super::tests::each_storage(program(a, b), |code| {
+            for offset in 0..4 {
+                let mut original = (0..12).map(Step::Eval).collect::<Vec<_>>();
+                original.insert(4, Step::Jump(5 + offset));
+                let mut grouped = original.clone();
+                code.group_selections(&mut grouped, private);
+                assert!(
+                    matches!(&grouped[5], Step::Select(batch) if matches!(batch.as_ref(),Selection::Rows(_)))
                 );
-                (end, out)
-            };
-            let got = run(&grouped);
-            assert_eq!(got, run(&original));
-            if offset == 0 {
-                assert_eq!(got.1, expected.map(|x| Value::Num(x.into())));
+                assert!(code.replay_assignments(&grouped, private).is_some());
+                let run = |steps: &[Step]| {
+                    let mut out = Vec::new();
+                    let end = code.run_script(
+                        steps,
+                        4,
+                        None,
+                        None,
+                        |_, _| None,
+                        |i, x| {
+                            if i? >= 8 {
+                                out.push(x.clone());
+                            }
+                            Some(())
+                        },
+                    );
+                    (end, out)
+                };
+                let got = run(&grouped);
+                assert_eq!(got, run(&original));
+                if offset == 0 {
+                    assert_eq!(got.1, expected.map(|x| Value::Num(x.into())));
+                }
             }
-        }
+        });
     }
 }
 

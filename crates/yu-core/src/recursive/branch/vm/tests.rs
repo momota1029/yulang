@@ -54,7 +54,7 @@ fn siblings_recover_the_callers_logical_depth_after_a_tail_chain() {
     {
         let mut bytes = vec![];
         p.image().save_print(&mut bytes).unwrap();
-        let loaded = Program::from_print_image(&bytes, 0).unwrap();
+        let loaded = Program::from_print_image(&bytes, 0, &mut [], |_| unreachable!()).unwrap();
         for depth in 0..=15 {
             assert_eq!(loaded.run(1, Value::Num(12.into()), depth), run(depth));
         }
@@ -578,6 +578,25 @@ fn switch_checks_the_index_type_the_table_and_the_selected_case() {
     assert_eq!(run(steps(0, &[2, 3])).1, [Some(0)]);
 }
 
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+#[test]
+fn print_steps_use_declared_masks_even_for_constant_initializers() {
+    use super::super::Image;
+    // scalar_body declares ALL. Although the literal is false, a guard
+    // needs a slot whose entire declared mask can be read as a bit.
+    let body = || scalar_body(vec![I::Push(Value::Bit(false)), I::Return]);
+    let image = Image {
+        layouts: Default::default(),
+        initializers: 1,
+        bodies: vec![body(), body()].into(),
+    };
+    let mut bytes = Vec::new();
+    image.save_print(&mut bytes).unwrap();
+    let load = |step| Program::from_print_image(&bytes, 1, &mut [step], |_| handlers::Kind::Scalar);
+    assert!(load(Step::Eval(0)).is_some());
+    assert!(load(Step::Unless { test: 0, target: 1 }).is_none());
+}
+
 #[cfg(feature = "syntax")]
 #[test]
 fn prelink_validation_checks_even_unexecuted_transfers() {
@@ -614,6 +633,16 @@ fn prelink_validation_checks_even_unexecuted_transfers() {
     assert_eq!(masks, (0..3).map(image.solved_types()).collect::<Vec<_>>());
     assert!(image.check_steps(&mut valid.clone(), scalar));
     assert!(!image.check_steps(&mut invalid.clone(), scalar));
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    {
+        let mut bytes = Vec::new();
+        image.image().save_print(&mut bytes).unwrap();
+        let load = |steps: &mut [Step]| Program::from_print_image(&bytes, 2, steps, scalar);
+        assert!(load(&mut valid.clone()).is_some());
+        assert!(load(&mut invalid.clone()).is_none());
+        assert!(load(&mut [Step::Eval(usize::MAX)]).is_none());
+        assert!(load(&mut [Step::Unless { test: 1, target: 1 }]).is_none());
+    }
 }
 
 #[cfg(feature = "syntax")]
@@ -663,7 +692,20 @@ fn prelink_validation_follows_transitive_slot_and_range_reads() {
             )
             .unwrap();
             assert_eq!(pending.inspect(&[]).is_none(), early);
-            assert_eq!(pending.link().is_err(), early);
+            let linked = pending.link();
+            assert_eq!(linked.is_err(), early);
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            if let Ok(program) = linked {
+                // A private call requires the general linker. Its control
+                // tape must still be validated against the actual entries.
+                let mut bytes = Vec::new();
+                program.image().save_print(&mut bytes).unwrap();
+                let load = |step| {
+                    Program::from_print_image(&bytes, 2, &mut [step], |_| handlers::Kind::Scalar)
+                };
+                assert!(load(Step::Eval(1)).is_some());
+                assert!(load(Step::Unless { test: 1, target: 1 }).is_none());
+            }
         }
     }
 }
