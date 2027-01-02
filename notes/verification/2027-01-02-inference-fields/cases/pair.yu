@@ -1,0 +1,2 @@
+my get p=p.x
+pub bad n = (get {x:n,y:1},get {y:n})

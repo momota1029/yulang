@@ -1,0 +1,2 @@
+our value x = x.input + x.offset
+pub bad n = value {input:n,extra:true}

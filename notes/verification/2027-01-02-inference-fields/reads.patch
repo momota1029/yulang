@@ -1,0 +1,69 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+@@ -84,2 +84,14 @@
+-        let consume = (!open || methods.len() == 1) && trial.can_consume(d, schedule);
+-        commit(g, trial, consume, |graph| apply(graph, dots, &methods))?;
++        if (!open || methods.len() == 1) && trial.can_consume(d, schedule) {
++            #[cfg(test)]
++            tests::CONSUMED.update(|n| n + 1);
++            if apply(g, dots, &methods).is_none() {
++                *trial = recollect::Trial::Failed;
++                #[cfg(test)]
++                tests::RESTARTED.update(|n| n + 1);
++                return None;
++            }
++        } else {
++            let mut proposed = g.snapshot();
++            apply(&mut proposed, dots, &methods)?;
++            *g = proposed;
++        }
+@@ -137,2 +149 @@
+-        let consume = trial.can_consume(d, schedule);
+-        commit(g, trial, consume, |proposed| {
++        let connect = |proposed: &mut Graph| {
+@@ -144 +155,17 @@
+-        })?;
++        };
++        // CollectionReplay.equivalent. A failed trial consumes an unpublished
++        // graph. Stop this solve and recollect before the ordinary decision.
++        if trial.can_consume(d, schedule) {
++            #[cfg(test)]
++            tests::CONSUMED.update(|n| n + 1);
++            if connect(g).is_none() {
++                *trial = recollect::Trial::Failed;
++                #[cfg(test)]
++                tests::RESTARTED.update(|n| n + 1);
++                return None;
++            }
++        } else {
++            let mut proposed = g.snapshot();
++            connect(&mut proposed)?;
++            *g = proposed;
++        }
+@@ -176,26 +202,0 @@
+-}
+-
+-// CollectionReplay.equivalent. Only consume an unpublished component
+-// that can be collected again. A failed attempt must stop this solve
+-// before another selection can inspect the partially solved graph.
+-fn commit(
+-    g: &mut Graph,
+-    trial: &mut recollect::Trial,
+-    consume: bool,
+-    solve: impl FnOnce(&mut Graph) -> Option<()>,
+-) -> Option<()> {
+-    if consume {
+-        #[cfg(test)]
+-        tests::CONSUMED.update(|n| n + 1);
+-        if solve(g).is_none() {
+-            *trial = recollect::Trial::Failed;
+-            #[cfg(test)]
+-            tests::RESTARTED.update(|n| n + 1);
+-            return None;
+-        }
+-    } else {
+-        let mut proposed = g.snapshot();
+-        solve(&mut proposed)?;
+-        *g = proposed;
+-    }
+-    Some(())

@@ -1,0 +1,3 @@
+struct A {x:int,y:int}
+my get p=p.x
+say (get (A {x:3,y:4}),get {x:8,})

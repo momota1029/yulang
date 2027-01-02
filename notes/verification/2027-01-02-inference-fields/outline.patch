@@ -1,0 +1,9 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+index ff7e961b4b..8388740810 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+@@ -23,0 +24,2 @@ impl Attempt {
++    // Keep the temporary graphs for each trial out of solve_in.
++    #[inline(never)]
+@@ -112,0 +115 @@ impl Attempt {
++    #[inline(never)]

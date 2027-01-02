@@ -1,0 +1,3 @@
+our value x = x.input + x.offset
+pub apply n = value {input:n,offset:1,extra:true}
+say: apply 2

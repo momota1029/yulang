@@ -1,0 +1,3 @@
+my get p=p.x
+my wrap p=get p
+say: wrap {x:3,y:true}

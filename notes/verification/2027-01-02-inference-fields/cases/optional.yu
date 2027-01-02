@@ -1,0 +1,3 @@
+my get p=p.x
+pub wrap b n = get (if b: {x:n+1,y:true} else: {x:n})
+say: wrap false 4

@@ -1,0 +1,52 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs
+index 0040277c5f..2466bab28f 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/support.rs
+@@ -75,0 +76,23 @@ impl Graph {
++        if !self.defaults.is_empty() || !self.shared.values.is_empty() {
++            return None;
++        }
++        self.mark_receivers(cut)
++    }
++
++    // A read-only wave needs just the receiver classification. Do not
++    // hand a model from a default cut to the ordinary decision solver.
++    pub(in super::super::super) fn read_support<'a>(
++        &self,
++        cut: &'a ReceiverCut,
++        local: &'a ReceiverCut,
++    ) -> Option<Support<'a>> {
++        if self.defaults.is_empty() && self.shared.values.is_empty() {
++            return self.receiver_support(cut);
++        }
++        if self.defaults.iter().any(|d| d.thunk || d.missing.is_some()) {
++            return None;
++        }
++        self.mark_receivers(local)
++    }
++
++    fn mark_receivers<'a>(&self, cut: &'a ReceiverCut) -> Option<Support<'a>> {
+@@ -80 +102,0 @@ impl Graph {
+-            || !self.defaults.is_empty()
+@@ -83 +104,0 @@ impl Graph {
+-            || !self.shared.values.is_empty()
+@@ -114,0 +136,11 @@ impl Graph {
++        // ReadSupport.untouched. covers_queries requires both ends of
++        // a scalar default to be unstructured. Mark both colours before
++        // the continuation chooses which edges to include. Treat every
++        // shared root as a possible supplier as well.
++        for d in &self.defaults {
++            mark(d.from);
++            mark(d.to);
++        }
++        for &i in self.shared.values.values() {
++            mark(i);
++        }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+index c54d795a06..cf73131ec1 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+@@ -139 +139,2 @@ impl Attempt {
+-        let support = g.receiver_support(cut)?;
++        let local = graph::ReceiverCut::default();
++        let support = g.read_support(cut, &local)?;

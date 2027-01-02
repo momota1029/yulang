@@ -1,0 +1,4 @@
+role Eq 'a:
+    our a.eq: 'a -> bool
+our get p = p.x
+pub test b n = (get {x:3,} == get {x:4,}, if b: n else: 0)

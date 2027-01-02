@@ -1,0 +1,137 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
+index 52910adf3c..c9c49d1e19 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
+@@ -1655 +1655,7 @@ fn solve_in(
+-                (true, false) => supplied.reads(d, g, &reads, &cut),
++                (true, false) => {
++                    let plan = supplied.reads(d, g, &reads, schedule, &cut, trial);
++                    if matches!(trial, recollect::Trial::Failed) {
++                        return None;
++                    }
++                    plan
++                }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+index c54d795a06..ff7e961b4b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied.rs
+@@ -84,14 +84,2 @@ impl Attempt {
+-        if (!open || methods.len() == 1) && trial.can_consume(d, schedule) {
+-            #[cfg(test)]
+-            tests::CONSUMED.update(|n| n + 1);
+-            if apply(g, dots, &methods).is_none() {
+-                *trial = recollect::Trial::Failed;
+-                #[cfg(test)]
+-                tests::RESTARTED.update(|n| n + 1);
+-                return None;
+-            }
+-        } else {
+-            let mut proposed = g.snapshot();
+-            apply(&mut proposed, dots, &methods)?;
+-            *g = proposed;
+-        }
++        let consume = (!open || methods.len() == 1) && trial.can_consume(d, schedule);
++        commit(g, trial, consume, |graph| apply(graph, dots, &methods))?;
+@@ -129,0 +118 @@ impl Attempt {
++        schedule: &Schedule,
+@@ -130,0 +120 @@ impl Attempt {
++        trial: &mut recollect::Trial,
+@@ -145,9 +135,10 @@ impl Attempt {
+-        let mut proposed = g.snapshot();
+-        for &(s, t) in reads {
+-            proposed.flow(s, t);
+-        }
+-        if !finish_graph(&mut proposed, &[])?
+-            || !reads.iter().all(|&(s, _)| proposed.has_product(s))
+-        {
+-            return None;
+-        }
++        #[cfg(test)]
++        let mut original = g.clone();
++        let consume = trial.can_consume(d, schedule);
++        commit(g, trial, consume, |proposed| {
++            for &(s, t) in reads {
++                proposed.flow(s, t);
++            }
++            (finish_graph(proposed, &[])? && reads.iter().all(|&(s, _)| proposed.has_product(s)))
++                .then_some(())
++        })?;
+@@ -156 +147 @@ impl Attempt {
+-            let mut probe = g.decision_probe();
++            let mut probe = original.decision_probe();
+@@ -166 +157 @@ impl Attempt {
+-            let mut ordinary = g.snapshot();
++            let mut ordinary = original.snapshot();
+@@ -176 +167 @@ impl Attempt {
+-            let mut direct = g.snapshot();
++            let mut direct = original.snapshot();
+@@ -183 +173,0 @@ impl Attempt {
+-        *g = proposed;
+@@ -187,0 +178,26 @@ impl Attempt {
++// CollectionReplay.equivalent. Only consume an unpublished component
++// that can be collected again. A failed attempt must stop this solve
++// before another selection can inspect the partially solved graph.
++fn commit(
++    g: &mut Graph,
++    trial: &mut recollect::Trial,
++    consume: bool,
++    solve: impl FnOnce(&mut Graph) -> Option<()>,
++) -> Option<()> {
++    if consume {
++        #[cfg(test)]
++        tests::CONSUMED.update(|n| n + 1);
++        if solve(g).is_none() {
++            *trial = recollect::Trial::Failed;
++            #[cfg(test)]
++            tests::RESTARTED.update(|n| n + 1);
++            return None;
++        }
++    } else {
++        let mut proposed = g.snapshot();
++        solve(&mut proposed)?;
++        *g = proposed;
++    }
++    Some(())
++}
++
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied/tests.rs
+index 1921be87ed..ccb789d73d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler/supplied/tests.rs
+@@ -136,0 +137,36 @@ say: both 2"#
++
++#[test]
++fn read_trials_preserve_the_ordinary_result_and_replay_a_bad_argument() {
++    CONSUMED.take();
++    RESTARTED.take();
++    assert!(compare(
++        "our value x = x.input + x.offset\npub apply n = value {input:n,offset:1,extra:true}\nsay: apply 2"
++    ));
++    assert!(CONSUMED.take() > 0);
++    assert_eq!(RESTARTED.take(), 0);
++
++    let lib = Prelude::standard().unwrap();
++    let src = "our value x = x.input + x.offset\npub bad n = value {input:n,extra:true}";
++    let check = |disabled| {
++        DISABLED.set(disabled);
++        CONSUMED.take();
++        RESTARTED.take();
++        lib.check_at(src.into(), None, true).unwrap_err()
++    };
++    let expected = check(true);
++    assert_eq!(check(false), expected);
++    assert_eq!(CONSUMED.take(), 1);
++    assert_eq!(RESTARTED.take(), 1);
++}
++
++#[test]
++fn read_trials_keep_unresolved_and_heterogeneous_receivers_distinct() {
++    for src in [
++        "my get p=p.x\nmy wrap p=get p\nsay: wrap {x:3,y:true}",
++        "struct A {x:int,y:int}\nmy get p=p.x\n(get (A {x:3,y:4}),get {x:8,})",
++        "role Eq 'a:\n    our a.eq: 'a -> bool\nour get p = p.x\npub test b n = (get {x:3,} == get {x:4,}, if b: n else: 0)",
++        "my get p=p.trim.len\nmy wrap p=get p\nwrap \" dog \"",
++    ] {
++        assert!(compare(src), "{src}");
++    }
++}
