@@ -380,8 +380,16 @@ my japanese family engine {
         // Both article templates use article.cls. Its caption has the
         // surrounding font and a colon even without the caption package.
         my colon = captions == "colon" or (xe and not editor_latex)
+        my $summary = false
         my content = body.items.map: \p ->
-            if colon and p.target.family == "layout" and p.target.name == "caption":
+            if p.kind == "paragraph":
+                &summary = print_flow and engine == "js" and family == "article" and p.target.family == "layout" and p.target.name == "summary"
+            // Box inline math at the abstract's small design before the
+            // host measures the line. Keep explicit sizes and columns.
+            if $summary and p.kind == "inline" and p.font.size == 10:
+                my font = change p.font {size:9,}
+                span {font,kind:p.kind,content:p.content,target:p.target}
+            else if colon and p.target.family == "layout" and p.target.name == "caption":
                 my kind = if editor_latex: "colon-caption" else if captions == "colon": "plain-caption" else: "article-caption"
                 structural kind p
             else if colon and p.target.family == "layout" and p.target.name == "caption-gap" and not editor_latex:

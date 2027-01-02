@@ -1719,6 +1719,23 @@ def check_missing_reference_width(root, tool):
     compare_math_anchors(root, tool, yu, tex, list("甲乙丙"), .08)
 
 
+def check_summary_math_size(root, tool):
+    # jsarticle switches to the 9pt design in its abstract. A scaled
+    # 10pt formula has narrower letters and moves the next Japanese glyph.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\begin{abstract}
+$(X,d)$を考える。
+\end{abstract}
+$(Y,t)$とする。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""\abstract(name="概要"):
+    $ (X,d) $を考える。
+
+$ (Y,t) $とする。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("XdをYtと"), .04)
+
+
 def check_float_table(root, tool):
     tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
     tex = tex.replace("BODY", r"""参考資料を示す。
@@ -5838,6 +5855,8 @@ def main():
         check_named_proof_list(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_missing_reference_width(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_summary_math_size(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
