@@ -1,0 +1,58 @@
+1 make-inline calls 56 files with any flow ['0', '1', '2'] calls with any flow 8
+1 inline calls 173 files with any flow [] calls with any flow 0
+pass 1 calls 17499 bodies 11311 self ns 589668761
+gate, build, save ns [6269160, 1528422, 6942257] on selected functions [125044, 966226, 1086080]
+entry ok 2393
+plans [(('3', 'log_one_plus', 'env', 'env', 'env', 'none', '20'), 1), (('3', 'log_one_plus', 'env', 'env', 'env', 'none', '99'), 1), (('4', 'key_hash', 'ok', 'cold', 'cold', 'none', '99'), 14), (('4', 'key_hash', 'ok', 'visibility', 'ready', 'match', '99'), 35), (('4', 'key_hash', 'table', 'cold', 'cold', 'none', '12'), 1), (('4', 'log_one_plus', 'env', 'env', 'env', 'none', '99'), 34), (('4', 'log_one_plus', 'ok', 'cold', 'cold', 'none', '99'), 16), (('4', 'log_one_plus', 'ok', 'visibility', 'ready', 'match', '99'), 38), (('4', 'log_one_plus', 'table', 'cold', 'cold', 'none', '20'), 1)]
+ready [(('key_hash', '13', '0', '0', '-', '28', 'open.0.3|loop.0.3|unit.0.6|leave.0.6|patch.5.7|unit.0.17|close.0.17|patch.6.17'), 7), (('key_hash', '15', '0', '0', '-', '28', 'open.0.3|loop.0.3|unit.0.6|leave.0.6|patch.5.7|unit.0.17|close.0.17|patch.6.17'), 17), (('key_hash', '5', '0', '0', '-', '28', 'open.0.3|loop.0.3|unit.0.6|leave.0.6|patch.5.7|unit.0.17|close.0.17|patch.6.17'), 11), (('log_one_plus', '0', '0', '0', '-', '10', 'open.0.4|loop.0.4|unit.0.7|leave.0.7|patch.6.8|unit.0.18|close.0.18|patch.7.18'), 23), (('log_one_plus', '15', '0', '0', '-', '10', 'open.0.4|loop.0.4|unit.0.7|leave.0.7|patch.6.8|unit.0.18|close.0.18|patch.7.18'), 15)]
+unary attempts 1561 observer ns [1037545, 1009874, 1792170] retained 73 321 body ns 7348408
+earlier label attempts 11940 observer ns [4643294, 1355832, 5674041] retained 73 321 body ns 7348408
+both attempts 1241 observer ns [864540, 999857, 1655399] retained 73 321 body ns 7348408
+same identity all 0 0 without refresh 0 0 body ns 0 build ns 0
+same components all 23 46 without refresh 23 46 body ns 672890 build ns 211094
+no observed use all 73 321 without refresh 46 197 body ns 4351944 build ns 551642
+key_hash predictions 35 covered 245 body ns 5906946 observer ns [61373, 524200, 370452]
+log_one_plus predictions 38 covered 76 body ns 1441462 observer ns [35115, 439918, 294116]
+all predictions 73 covered 321 body ns 7348408 observer ns [96488, 964118, 664568]
+2 make-inline calls 56 files with any flow ['0', '1', '2'] calls with any flow 8
+2 inline calls 173 files with any flow [] calls with any flow 0
+pass 2 calls 17499 bodies 11311 self ns 538357312
+gate, build, save ns [5412223, 1512432, 5815073] on selected functions [108465, 935306, 1062470]
+entry ok 2393
+plans [(('3', 'log_one_plus', 'env', 'env', 'env', 'none', '20'), 1), (('3', 'log_one_plus', 'env', 'env', 'env', 'none', '99'), 1), (('4', 'key_hash', 'ok', 'cold', 'cold', 'none', '99'), 14), (('4', 'key_hash', 'ok', 'visibility', 'ready', 'match', '99'), 35), (('4', 'key_hash', 'table', 'cold', 'cold', 'none', '12'), 1), (('4', 'log_one_plus', 'env', 'env', 'env', 'none', '99'), 34), (('4', 'log_one_plus', 'ok', 'cold', 'cold', 'none', '99'), 16), (('4', 'log_one_plus', 'ok', 'visibility', 'ready', 'match', '99'), 38), (('4', 'log_one_plus', 'table', 'cold', 'cold', 'none', '20'), 1)]
+ready [(('key_hash', '13', '0', '0', '-', '28', 'open.0.3|loop.0.3|unit.0.6|leave.0.6|patch.5.7|unit.0.17|close.0.17|patch.6.17'), 7), (('key_hash', '15', '0', '0', '-', '28', 'open.0.3|loop.0.3|unit.0.6|leave.0.6|patch.5.7|unit.0.17|close.0.17|patch.6.17'), 17), (('key_hash', '5', '0', '0', '-', '28', 'open.0.3|loop.0.3|unit.0.6|leave.0.6|patch.5.7|unit.0.17|close.0.17|patch.6.17'), 11), (('log_one_plus', '0', '0', '0', '-', '10', 'open.0.4|loop.0.4|unit.0.7|leave.0.7|patch.6.8|unit.0.18|close.0.18|patch.7.18'), 23), (('log_one_plus', '15', '0', '0', '-', '10', 'open.0.4|loop.0.4|unit.0.7|leave.0.7|patch.6.8|unit.0.18|close.0.18|patch.7.18'), 15)]
+unary attempts 1561 observer ns [969915, 974824, 1628692] retained 73 321 body ns 6089373
+earlier label attempts 11940 observer ns [3905705, 1321870, 4657722] retained 73 321 body ns 6089373
+both attempts 1241 observer ns [807859, 965438, 1478887] retained 73 321 body ns 6089373
+same identity all 0 0 without refresh 0 0 body ns 0 build ns 0
+same components all 23 46 without refresh 23 46 body ns 500558 build ns 192142
+no observed use all 73 321 without refresh 46 197 body ns 3489669 build ns 498020
+key_hash predictions 35 covered 245 body ns 4918050 observer ns [50067, 495342, 344412]
+log_one_plus predictions 38 covered 76 body ns 1171323 observer ns [31749, 437957, 295640]
+all predictions 73 covered 321 body ns 6089373 observer ns [81816, 933299, 640052]
+controls [(('key', 'f', 'exact', 'literal', 'none', '0'), 1), (('key', 'f', 'exact', 'ready', 'match', '0'), 2), (('loop', 'h', 'exact', 'ready', 'match', '0'), 2), (('loop', 'via', 'exact', 'ready', 'match', '0'), 2)]
+control [(('junction', 'type'), 1), (('ok', 'flat'), 3), (('ok', 'table'), 1)]
+unhandled [(('ok', 'diagnostic'), 1), (('unsealed', 'type'), 1)]
+exit [(('ok', 'flat'), 1), (('ok', 'table'), 1), (('return', 'return'), 1), (('return', 'type'), 1)]
+alias [(('ok', 'flat'), 1), (('ok', 'type'), 9)]
+cut [(('retry', 'type'), 1)]
+wrong []
+busy
+cpu 1 2177764769 2141272372 -1.676%
+cpu 2 2649445072 3067603191 +15.783%
+cpu 3 2586387586 3057822298 +18.228%
+cpu median (min, max) +15.783% (-1.676%, +18.228%)
+wall 1 2225641298 2169823338 -2.508%
+wall 2 3054108501 3788953335 +24.061%
+wall 3 3801809840 4352100646 +14.474%
+wall median (min, max) +14.474% (-2.508%, +24.061%)
+timing
+cpu 1 1935826016 2086090160 +7.762%
+cpu 2 1850639180 1919805266 +3.737%
+cpu 3 2122744359 2069714978 -2.498%
+cpu median (min, max) +3.737% (-2.498%, +7.762%)
+wall 1 1950426664 2109646200 +8.163%
+wall 2 1896946450 1927986782 +1.636%
+wall 3 2166745469 2083303771 -3.851%
+wall median (min, max) +1.636% (-3.851%, +8.163%)
+fold cases 8

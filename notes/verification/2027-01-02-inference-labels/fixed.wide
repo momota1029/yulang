@@ -1,0 +1,24 @@
+0.5-once.yu check Ok(([], [])) Ok([])
+0.5-once.yu script [] [] Ok(["0.5"]) []
+0.5-once.yu cps [] Ok(["0.5"]) [] Ok([])
+0.5-twice.yu check Ok(([], [])) Ok([])
+0.5-twice.yu script [] [] Ok(["(0.5, 0.5)"]) []
+0.5-twice.yu cps [] Ok(["(0.5, 0.5)"]) [] Ok([])
+empty.yu check Ok(([], [])) Ok([])
+empty.yu script [] [] Ok(["(true, 0, true)"]) []
+empty.yu cps [] Ok(["(true, 0, true)"]) [] Ok([])
+outer.yu check Ok(([], [])) Ok([])
+outer.yu script [] [] Ok(["(2, 7, 2, 8)"]) []
+outer.yu cps [] Ok(["(2, 7, 2, 8)"]) [] Ok([])
+s-once.yu check Ok(([], [])) Ok([])
+s-once.yu script [] [] Ok(["\"s\""]) []
+s-once.yu cps [] Ok(["\"s\""]) [] Ok([])
+s-twice.yu check Ok(([], [])) Ok([])
+s-twice.yu script [] [] Ok(["(\"s\", \"s\")"]) []
+s-twice.yu cps [] Ok(["(\"s\", \"s\")"]) [] Ok([])
+true-once.yu check Ok(([], [])) Ok([])
+true-once.yu script [] [] Ok(["true"]) []
+true-once.yu cps [] Ok(["true"]) [] Ok([])
+true-twice.yu check Ok(([], [])) Ok([])
+true-twice.yu script [] [] Ok(["(true, true)"]) []
+true-twice.yu cps [] Ok(["(true, true)"]) [] Ok([])

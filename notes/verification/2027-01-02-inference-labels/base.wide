@@ -1,0 +1,24 @@
+0.5-once.yu check Ok(([], [])) Ok([])
+0.5-once.yu script [] [] Ok(["0.5"]) []
+0.5-once.yu cps [] Ok(["0.5"]) [] Ok([])
+0.5-twice.yu check Err(Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+0.5-twice.yu script Err Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+0.5-twice.yu cps Err Script(Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+empty.yu check Err(Diagnostic { source: None, range: 0..84, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 0..84, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+empty.yu script Err Diagnostic { source: None, range: 0..84, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+empty.yu cps Err Script(Diagnostic { source: None, range: 0..84, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+outer.yu check Err(Diagnostic { source: None, range: 0..134, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 0..134, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+outer.yu script Err Diagnostic { source: None, range: 0..134, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+outer.yu cps Err Script(Diagnostic { source: None, range: 0..134, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+s-once.yu check Ok(([], [])) Ok([])
+s-once.yu script [] [] Ok(["\"s\""]) []
+s-once.yu cps [] Ok(["\"s\""]) [] Ok([])
+s-twice.yu check Err(Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+s-twice.yu script Err Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+s-twice.yu cps Err Script(Diagnostic { source: None, range: 0..67, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+true-once.yu check Ok(([], [])) Ok([])
+true-once.yu script [] [] Ok(["true"]) []
+true-once.yu cps [] Ok(["true"]) [] Ok([])
+true-twice.yu check Err(Diagnostic { source: None, range: 0..68, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 0..68, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+true-twice.yu script Err Diagnostic { source: None, range: 0..68, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+true-twice.yu cps Err Script(Diagnostic { source: None, range: 0..68, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })

@@ -1,0 +1,100 @@
+--- a/audit.rs
++++ b/audit.rs
+@@ -12,2 +11,0 @@
+-    reads: Vec<&'static str>,
+-    transit: usize,
+@@ -21,2 +18,0 @@
+-    reads: usize,
+-    transit: usize,
+@@ -282,11 +277,0 @@
+-pub(in super::super) fn visible(name: &'static str, transit: bool) {
+-    OBS.with_borrow_mut(|o| {
+-        if !o.stack.is_empty() {
+-            if transit {
+-                o.transit += 1
+-            } else {
+-                o.reads.push(name)
+-            }
+-        }
+-    });
+-}
+@@ -353,2 +337,0 @@
+-            reads: o.reads.len(),
+-            transit: o.transit,
+@@ -426,26 +408,0 @@
+-        let reads = o.reads.len() - s.reads;
+-        let first = o.reads.get(s.reads).copied().unwrap_or("-");
+-        let transit = o.transit - s.transit;
+-        let diff = match (&s.entry, old) {
+-            (Ok(e), Some(plan)) => e.visible.difference(&plan.entry.visible),
+-            _ => 99,
+-        };
+-        let detail = side
+-            .0
+-            .iter()
+-            .chain(&side.1)
+-            .zip(s.side.0.iter().chain(&s.side.1))
+-            .position(|(a, b)| a != b)
+-            .unwrap_or(99);
+-        let trace = if let Ok(l) = &labels
+-            && (1..=2).contains(&l.labels)
+-            && l.trace.len() <= 16
+-        {
+-            l.trace
+-                .iter()
+-                .map(|&(op, i, pc)| format!("{op}.{i}.{pc}"))
+-                .collect::<Vec<_>>()
+-                .join("|")
+-        } else {
+-            "-".to_string()
+-        };
+@@ -454,2 +411 @@
+-             {n} {loops} {exits} {} {} {} {} {named} \
+-             {reads} {first} {transit} {diff} {detail} {trace}",
++             {n} {loops} {exits} {} {} {} {} {named}",
+--- a/install.py
++++ b/install.py
+@@ -154,43 +153,0 @@
+-append(
+-    "effects/callback.rs",
+-    """impl Visibility {
+-    pub(in super::super) fn difference(&self, other: &Self) -> usize {
+-        usize::from(self.scopes != other.scopes) |
+-        usize::from(self.frames[..] != other.frames[..])<<1 |
+-        usize::from(self.guards[..] != other.guards[..])<<2 |
+-        usize::from(self.suspended.as_ref().map(Rc::as_ptr)!=other.suspended.as_ref().map(Rc::as_ptr))<<3
+-    }
+-}""",
+-)
+-cb = s / "effects/callback.rs"
+-code = cb.read_text()
+-transit = ("enter_parameters", "capture_scopes", "enter", "returning_to")
+-observed = (
+-    "protection",
+-    "guarded",
+-    "intervening",
+-    "installations",
+-    "push",
+-    "cross_action",
+-    "pop",
+-    "admits",
+-    "enter_exit",
+-    "exits",
+-    "exit",
+-    "enter_condition",
+-    "leave_condition",
+-    "conditions",
+-    "expose",
+-    "restore",
+-    "suspend",
+-    "visible",
+-)
+-for k in transit + observed:
+-    anchor = "fn " + k + "("
+-    assert code.count(anchor) == (2 if k == "visible" else 1), k
+-    pos = 0
+-    for _ in range(code.count(anchor)):
+-        pos = code.index("{", code.index(anchor, pos)) + 1
+-        op = f'crate::effect::nominal::syntax::script::relocate::audit::visible("{k}", {str(k in transit).lower()});'
+-        code = code[:pos] + op + code[pos:]
+-cb.write_text(code)
