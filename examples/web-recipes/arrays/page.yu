@@ -1,0 +1,6 @@
+// 2 ページ目の項目だけを表示する
+my titles = ["空", "水", "雲", "花", "雪"]
+my page = 2
+my size = 3
+my start = (page - 1) * size
+say: titles[start..<(start + size)].join " / "

@@ -1,0 +1,4 @@
+// 許可した拡張子かどうかを判定する
+my allowed = ["pdf", "svg", "png"]
+my ext = "svg"
+say: if any allowed == ext: "許可" else: "拒否"

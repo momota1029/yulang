@@ -1,0 +1,5 @@
+// 選択状態に応じてクラスを加える
+my tab selected =
+    my style = if selected: "tab active" else: "tab"
+    "<span class=\"%{style}\">在庫</span>"
+say: tab true

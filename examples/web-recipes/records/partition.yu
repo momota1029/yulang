@@ -1,0 +1,7 @@
+// 条件でレコードを二つのグループに分ける
+my data = [{id:2, paid:true}, {id:1, paid:false}, {id:5, paid:true}]
+my group paid =
+    my rows = data.filter: \row -> row.paid == paid
+    rows.map: \row -> row.id
+say: group true
+say: group false

@@ -1,0 +1,5 @@
+// 検索条件が空の項目をクエリから省く
+my filters = [("size", "A5"), ("color", ""), ("page", "2")]
+my active = filters.filter: \(key, value) -> value != ""
+my parts = active.map: \(key, value) -> "%{key}=%{value}"
+say: parts.join "&"

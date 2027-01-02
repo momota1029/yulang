@@ -1,0 +1,5 @@
+// 前の値を受け取る更新関数を順に実行する
+my add n = n + 1
+my double n = n * 2
+my updates = [add, double, add]
+say: updates.fold 2: \n update -> update n

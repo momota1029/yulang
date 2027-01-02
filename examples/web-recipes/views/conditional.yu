@@ -1,0 +1,6 @@
+// ログイン状態でボタンの文言を変える
+my button active =
+    my label = if active: "ログアウト" else: "ログイン"
+    "<button>%{label}</button>"
+say: button true
+say: button false

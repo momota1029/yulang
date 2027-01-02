@@ -1,0 +1,6 @@
+// キーが一致した最初の品目を取り出す
+my items = [{id:7, name:"青"}, {id:4, name:"黄"}, {id:7, name:"赤"}]
+my item = items.find: \row -> row.id == 7
+say: case item:
+    just row -> row.name
+    nil -> "該当なし"

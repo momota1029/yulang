@@ -1,0 +1,5 @@
+// 出荷済みの売上と件数を同時に集計する
+my orders = [{shipped:true, amount:120}, {shipped:false, amount:90}, {shipped:true, amount:60}]
+my shipped = orders.filter: \row -> row.shipped
+my revenue = shipped.fold 0: \acc row -> acc + row.amount
+say "%{shipped.len} 件 / %{revenue} 円"

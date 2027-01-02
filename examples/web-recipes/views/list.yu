@@ -1,0 +1,5 @@
+// 品目の一覧を描画する
+my items = [{id:4, name:"万年筆"}, {id:8, name:"ノート"}]
+my rows = items.map: \item -> "<li>%{item.name}</li>"
+my body = rows.join ""
+say "<ul>%{body}</ul>"

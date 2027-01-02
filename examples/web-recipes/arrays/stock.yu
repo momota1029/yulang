@@ -1,0 +1,4 @@
+// 在庫のある商品の名前だけを並べる
+my products = [{name:"ペン", qty:2}, {name:"本", qty:0}, {name:"紙", qty:5}]
+my available = products.filter: \p -> p.qty > 0
+say: available.map(\p -> p.name).join ", "

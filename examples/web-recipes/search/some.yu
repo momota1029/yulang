@@ -1,0 +1,3 @@
+// 一件でも在庫切れがあるか調べる
+my counts = [5, 0, 3]
+say: if any counts == 0: "要補充" else: "在庫あり"

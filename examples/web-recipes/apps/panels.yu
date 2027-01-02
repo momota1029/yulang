@@ -1,0 +1,40 @@
+-- 開いている項目を親に一つだけ持たせ、同じ項目を押したら閉じる。
+struct section derives mcp::Input:
+    name: str
+
+act guide:
+    our toggle: str -> ()
+
+my toggle(input: section) = guide::toggle input.name
+my tools() = mcp::tool "toggle" toggle
+
+my update(request: [_] _, opened: str) = catch request:
+    guide::toggle name, k -> update k(): if name == opened: "" else: name
+    _ -> opened
+
+my previous = case mcp::state():
+    [name] -> name
+    _ -> ""
+my opened = update tools() previous
+my answer = case opened:
+    "paper" -> "方眼は 5 mm 間隔。1 冊 48 枚入り。"
+    "size" -> "A5 判。横 148 mm、縦 210 mm。"
+    "shipping" -> "送料は 3 冊まで 180 円。"
+    _ -> "項目を選ぶと詳細が開く。もう一度押すと閉じる。"
+
+show_app [opened]: \f -> f.render manuscript::get()
+
+...
+
+\column("details"){
+# 方眼ノートについて
+\row("topics"){
+\button("paper", "toggle", section {name:"paper",})[用紙]
+
+\button("size", "toggle", section {name:"size",})[サイズ]
+
+\button("shipping", "toggle", section {name:"shipping",})[配送]
+}
+
+\editor("answer", answer)
+}

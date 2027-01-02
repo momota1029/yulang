@@ -1,0 +1,3 @@
+// 新しい順に直近 3 件を取り出す
+my events = [1, 4, 7, 10, 11]
+say events.reverse[..<3]

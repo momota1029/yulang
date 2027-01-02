@@ -1,0 +1,43 @@
+-- 自由入力はブラウザ内で処理し、検索結果を入力から毎回計算する。
+struct query derives mcp::Input:
+    text: str
+
+act catalog:
+    our search: str -> ()
+
+my search(input: query) = catalog::search input.text
+my tools() = mcp::tool "search" search
+
+my update(request: [_] _, value: str) = catch request:
+    catalog::search next, k -> update k() next
+    _ -> value
+
+my previous = case mcp::state():
+    [value] -> value
+    _ -> ""
+my value = update tools() previous
+my words = value.trim
+my products = ["方眼ノート A5", "無地ノート A6", "方眼メモ A6", "万年筆", "青インク"]
+my matches = products.filter: \name -> words == "" or name.contains words
+my result = if matches.len == 0: "該当なし" else: matches.join "\n"
+
+show_app [value]: \f -> f.render manuscript::get()
+
+...
+
+\column("catalog"){
+# 文具を探す
+\editor("keyword", value, "search")
+
+\row("presets"){
+\button("grid", "search", query {text:"方眼",})[方眼]
+
+\button("small", "search", query {text:"A6",})[A6]
+
+\button("clear", "search", query {text:"",})[すべて]
+}
+
+\editor("count", "%{matches.len} 件")
+
+\editor("results", result)
+}

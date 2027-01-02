@@ -1,0 +1,7 @@
+// 操作を順に適用して現在の数量を求める
+my update n action = case action:
+    "add" -> n + 1
+    "remove" -> if n > 0: n - 1 else: 0
+    _ -> 0
+my actions = ["add", "add", "reset", "remove", "add"]
+say: actions.fold 0 update

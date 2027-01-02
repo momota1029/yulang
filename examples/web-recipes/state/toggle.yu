@@ -1,0 +1,5 @@
+// 同じキーをもう一度選ぶと選択を解除する
+my toggle selected key =
+    if any selected == key: selected.filter: \x -> x != key
+    else: selected + [key]
+say: [2, 3, 2, 7].fold [] toggle

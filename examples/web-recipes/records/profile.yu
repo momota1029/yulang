@@ -1,0 +1,3 @@
+// プロフィールの中から連絡先を読む
+my author = {name:"Yuki", contact:{address:"yuki@example.org", public:true}}
+say author.contact.address

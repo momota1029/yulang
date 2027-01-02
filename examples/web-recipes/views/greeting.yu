@@ -1,0 +1,3 @@
+// 名前を引数として渡す
+my greeting name = "<h1>こんにちは、%{name}</h1>"
+say: greeting "ゆきゆ"

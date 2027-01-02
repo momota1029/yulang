@@ -1,0 +1,3 @@
+// 品目ごとの小計を加算する
+my items = [{price:480, qty:2}, {price:150, qty:3}]
+say: items.fold 0: \total item -> total + item.price * item.qty

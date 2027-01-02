@@ -1,0 +1,42 @@
+-- 完了した項目だけを保存する。表示順は常に作業の順とする。
+struct task derives mcp::Input:
+    name: str
+
+act checklist:
+    our toggle: str -> ()
+
+my toggle(input: task) = checklist::toggle input.name
+my tools() = mcp::tool "toggle" toggle
+
+my change(done: list str, name: str) =
+    if any done == name: done.filter: \item -> item != name
+    else: done + [name]
+
+my update(request: [_] _, done: list str) = catch request:
+    checklist::toggle name, k -> update k(): change done name
+    _ -> done
+
+my done = update tools() mcp::state()
+my items = ["検品", "包装", "発送"]
+my lines = items.map: \name ->
+    if any done == name: "✓ %{name}" else: "○ %{name}"
+my progress = if done.len == items.len: "発送完了" else: "残り %{items.len - done.len} 件"
+
+show_app done: \f -> f.render manuscript::get()
+
+...
+
+\column("delivery"){
+# 発送のチェックリスト
+\editor("tasks", lines.join "\n")
+
+\row("actions"){
+\button("inspect", "toggle", task {name:"検品",})[検品]
+
+\button("pack", "toggle", task {name:"包装",})[包装]
+
+\button("send", "toggle", task {name:"発送",})[発送]
+}
+
+\editor("progress", progress)
+}

@@ -2,6 +2,9 @@
 
 [Python と R の例題を Yuami で解く](recipes/README.md) に、文字列、リスト、表、統計などの作例140本と照合手順をまとめた。
 
+[JavaScript と React の例題](web-recipes/README.md) には、配列操作や状態更新を試す48本と、
+ブラウザで操作できる買い物かごや検索などのアプリ4本がある。
+
 リポジトリ直下で実行する。
 
 ```sh

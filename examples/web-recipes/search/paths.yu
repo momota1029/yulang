@@ -1,0 +1,4 @@
+// 空の枝を飛ばして経路を連結する
+my pages = ["guide", "empty", "api"]
+my links page = if page == "empty": [] else: [page + "/ja", page + "/en"]
+say: pages.map(links).sum.join ", "

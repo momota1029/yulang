@@ -1,0 +1,5 @@
+// 同じ値の商品を先に現れた順に一つずつ残す
+my codes = ["C", "A", "C", "D", "A"]
+my unique = codes.fold []: \out code ->
+    if any out == code: out else: out + [code]
+say: unique.join ","

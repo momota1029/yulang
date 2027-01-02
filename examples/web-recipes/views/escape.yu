@@ -1,0 +1,4 @@
+// 入力に含まれる山括弧とアンパサンドをテキストとして表示する
+my text = "A & B < C > D"
+my safe = text.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;")
+say "<p>%{safe}</p>"

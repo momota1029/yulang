@@ -1,0 +1,3 @@
+// 区切りの全出現を置き換える
+my path = "assets/icons/edit.svg"
+say: path.split("/").join " › "

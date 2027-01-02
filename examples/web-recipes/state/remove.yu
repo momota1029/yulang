@@ -1,0 +1,4 @@
+// 選択した ID を外す
+my selected = [2, 9, 5]
+my remove = 9
+say: selected.filter: \id -> id != remove

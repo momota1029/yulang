@@ -1,0 +1,4 @@
+// 残量を文字の繰り返しで示す
+my value = 3
+my width = 8
+say: "■".repeat(value) + "□".repeat(width - value)

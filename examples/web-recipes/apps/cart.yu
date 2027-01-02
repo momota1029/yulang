@@ -1,0 +1,41 @@
+-- 数量を 0 から在庫数までに収める。
+struct change derives mcp::Input:
+    delta: int
+
+act cart:
+    our add: int -> ()
+
+my adjust(input: change) = cart::add input.delta
+my tools() = mcp::tool "adjust" adjust
+
+my stock = 4
+my limit n = if n < 0: 0 else: if n > stock: stock else: n
+my update(request: [_] _, n: int) = catch request:
+    cart::add delta, k -> update k(): limit: n + delta
+    _ -> n
+
+my previous = case mcp::state():
+    [value] -> mcp::integer value
+    _ -> 1
+my count = update tools() previous
+my summary = "%{count} 冊　合計 %{count * 480} 円"
+my availability = if count == stock: "在庫分をすべて選択中" else: "あと %{stock - count} 冊追加可能"
+
+show_app [count.show]: \f -> f.render manuscript::get()
+
+...
+
+\column("order"){
+# 方眼ノート　1 冊 480 円
+\editor("total", summary)
+
+\row("actions"){
+\button("minus", "adjust", change {delta:-1,})[1 冊減らす]
+
+\button("plus", "adjust", change {delta:1,})[1 冊増やす]
+
+\button("clear", "adjust", change {delta:-4,})[空にする]
+}
+
+\editor("remaining", availability)
+}

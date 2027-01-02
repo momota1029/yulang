@@ -1,0 +1,3 @@
+// 表示用の価格に割引を適用する
+my items = [{price:250, sale:true}, {price:200, sale:false}, {price:370, sale:true}]
+say: items.map: \item -> if item.sale: item.price - 50 else: item.price

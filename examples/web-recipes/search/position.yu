@@ -1,0 +1,5 @@
+// 最初の空席の位置を調べる
+my seats = ["予約済", "使用中", "空席", "空席"]
+say: case seats.find_index(\s -> s == "空席"):
+    just i -> i
+    nil -> -1

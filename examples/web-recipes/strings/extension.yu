@@ -1,0 +1,3 @@
+// 拡張子が一致したファイルを数える
+my files = ["main.yu", "icon.png", "index.yu", "note.yu.old"]
+say: files.filter(\name -> name.ends_with ".yu").len

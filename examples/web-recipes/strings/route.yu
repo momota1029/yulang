@@ -1,0 +1,4 @@
+// パスの深さを数える
+my url = "/books//yuami/intro/"
+my segments = url.split("/").filter: \s -> s != ""
+say segments.len

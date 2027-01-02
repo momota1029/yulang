@@ -1,0 +1,3 @@
+// 表の列を行に移す
+my rows = [[3, 5, 7], [2, 4, 6]]
+say: (0..<rows[0].len).map: \i -> rows.map: \row -> row[i]

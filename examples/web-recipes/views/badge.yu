@@ -1,0 +1,4 @@
+// 子の表示を親で計算した未読数から作る
+my messages = [{seen:true,}, {seen:false,}, {seen:false,}]
+my unread = messages.filter: \item -> not (item.seen)
+say "<strong>未読 %{unread.len}</strong>"

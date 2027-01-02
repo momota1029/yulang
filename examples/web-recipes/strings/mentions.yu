@@ -1,0 +1,4 @@
+// 先頭に @ が付いた名前を抽出する
+my message = "cc @yuki and @hana"
+my names = message.split(" ").filter: \part -> part.starts_with "@"
+say: names.map(\(s: str) -> s[1..]).join ","

@@ -1,0 +1,5 @@
+// 空のときだけ案内を表示する
+my notice count = if count == 0: "<p>商品を選択</p>" else: ""
+my cart: list int = []
+my hint = notice cart.len
+say "<aside>%{hint}</aside>"

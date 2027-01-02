@@ -1,0 +1,6 @@
+// 見つからなければ既定の値を表示する
+my files = ["logo.svg", "index.html"]
+my style = files.find: \name -> name.ends_with ".css"
+say: case style:
+    just name -> name
+    nil -> "default.css"

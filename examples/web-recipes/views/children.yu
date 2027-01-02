@@ -1,0 +1,4 @@
+// 共通の枠で別の部品を囲む
+my card children = "<section>%{children}</section>"
+my title text = "<h2>%{text}</h2>"
+say: card: title "新着"

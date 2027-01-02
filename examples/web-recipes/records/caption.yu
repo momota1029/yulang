@@ -1,0 +1,4 @@
+// 名前と版番号から見出しを作る
+my caption book = "%{book.name} 第%{book.edition}版"
+my guide = {name:"紙の見本帳", edition:3}
+say: caption guide

@@ -1,0 +1,4 @@
+// コンマで区切ったタグから空欄を除く
+my raw = " art , , code, type , "
+my tags = raw.split(",").map: \s -> s.trim
+say: tags.filter(\s -> s != "").join " / "

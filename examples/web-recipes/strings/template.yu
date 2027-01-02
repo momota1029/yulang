@@ -1,0 +1,4 @@
+// 文字列の差し込みでバッジを組み立てる
+my label = "未読"
+my unread = 7
+say "%{label} (%{unread})"

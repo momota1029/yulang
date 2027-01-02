@@ -1,0 +1,4 @@
+// ピン留めした項目を先に並べる
+my pins = ["draft", "review"]
+my rest = ["layout", "proof"]
+say: (pins + rest).join " > "

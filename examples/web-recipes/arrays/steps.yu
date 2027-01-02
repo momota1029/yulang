@@ -1,0 +1,4 @@
+// 現在の位置までのステップを番号付きで表示する
+my labels = ["入力", "確認", "送信"]
+my steps = labels[..1].enumerate.map: \(i, title) -> "%{i + 1}. %{title}"
+say: steps.join " → "

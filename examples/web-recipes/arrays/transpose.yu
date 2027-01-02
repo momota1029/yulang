@@ -1,0 +1,5 @@
+// 同じ位置の名前と点数をまとめる
+my names = ["Aki", "Yuki", "Hana"]
+my points = [5, 3, 8]
+my rows = names.zip(points).map: \(name, score) -> "%{name}=%{score}"
+say: rows.join "&"

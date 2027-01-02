@@ -1,0 +1,6 @@
+// ID が一致する項目だけの名前を変更する
+my items = [{id:3, name:"紙"}, {id:7, name:"鉛筆"}]
+my rename item = if item.id == 7: {id:item.id, name:"色鉛筆"} else: item
+my updated = items.map rename
+say: updated.map(\item -> item.name).join " / "
+say items[1].name

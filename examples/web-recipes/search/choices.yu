@@ -1,0 +1,5 @@
+// 二段の選択を列挙して経路を集める
+use std::control::nondet::*
+my pages = ["guide", "empty", "api"]
+my links page = if page == "empty": [] else: [page + "/ja", page + "/en"]
+say: links(each pages).each.list.join ", "

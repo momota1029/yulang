@@ -1,0 +1,6 @@
+// 最後の編集を取り消して直前の値に戻す
+my history = ["原稿", "初校", "再校"]
+my previous = history[..<history.len - 1]
+say: case previous.last:
+    just text -> text
+    nil -> "空"
