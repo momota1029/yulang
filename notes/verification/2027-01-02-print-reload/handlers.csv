@@ -1,0 +1,13 @@
+version,variant,total,snapshots,largest_slots,clauses,arm_steps,snapshot
+before,0,1774,1034,259565,3,13,false
+before,1,1778,1038,259565,3,13,false
+before,2,1786,1046,259565,3,13,false
+before,3,1783,1039,259570,3,13,false
+before,4,1784,1040,259570,3,13,false
+before,5,1791,1047,259570,3,13,false
+after,0,1031,612,137568,4,24,false
+after,1,1035,616,137568,4,24,false
+after,2,1043,624,137568,4,24,false
+after,3,1040,617,137573,4,24,false
+after,4,1041,618,137573,4,24,false
+after,5,1048,625,137573,4,24,false
