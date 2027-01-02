@@ -1370,6 +1370,54 @@ mod tests {
     }
 
     #[test]
+    fn jsclasses_drop_unused_tikz_and_keep_colour_support() {
+        let js = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=js mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let plain = export(&format!("{js}paragraph 1 \n\n|\ntext 1 \n\n|Plain\n")).unwrap();
+        assert!(plain.contains(r"\usepackage{graphicx,booktabs}"), "{plain}");
+        let coloured = export(&format!(
+            "{js}paragraph 1 \n\n|\narticle-ink 0 \n\n|0 0 128\ntext 1 \n\n|Blue\n"
+        ))
+        .unwrap();
+        assert!(
+            coloured.contains(r"\textcolor") && coloured.contains(",tikz,"),
+            "{coloured}"
+        );
+        let tag = js.replace("engine=js", "engine=js tag=sans blueink=145AC8");
+        let tag = export(&format!("{tag}paragraph 1 \n\n|\ntext 1 \n\n|Plain\n")).unwrap();
+        assert!(
+            tag.contains(r"\color[HTML]") && tag.contains(",tikz,"),
+            "{tag}"
+        );
+    }
+
+    #[test]
+    fn articles_keep_ams_boldsymbol_unless_a_formula_uses_bm() {
+        let js = BOOK.replace("class=book", "class=article").replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=js mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        for head in [js.as_str(), "", "amsart 0 \n\n|10 letter 0 document left\n"] {
+            let body = format!("{head}paragraph 1 \n\n|\ninline 1 \n\n|<mi>𝜶</mi>\n");
+            let plain = export(&format!(
+                "{body}inline 1 \n\n|<mrow><mi>x</mi><mo lspace='0.277778em' rspace='0.277778em'>mod</mo><mi>n</mi></mrow>\n"
+            )).unwrap();
+            assert!(plain.contains(r"\bmod"), "{plain}");
+            assert!(plain.contains(r"\boldsymbol{\alpha}"), "{plain}");
+            assert!(!plain.contains(",bm}"), "{plain}");
+
+            let marked = export(&format!(
+                "{body}inline 1 \n\n|<mpadded data-yu='2500 0 0 0 255 246 198 1'><mi>x</mi></mpadded>\n"
+            ))
+            .unwrap();
+            assert!(marked.contains(r"\bm{x}"), "{marked}");
+            assert_eq!(marked.matches(",bm}").count(), 1, "{marked}");
+        }
+    }
+
+    #[test]
     fn uptex_embeds_japanese_faces_without_replacing_the_latin_family() {
         let head = BOOK.replace(
             "zw=9.25",

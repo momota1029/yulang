@@ -3061,16 +3061,36 @@ impl Paper {
         }
         self.statements.declare(&mut out, class)?;
         self.structure.declare(&mut out, class)?;
-        // Loading bm leaves a different \@tempcnta at the start of
-        // the document. With amsart and float.sty's [H] that can
-        // switch the caption skip from below the text to above it.
-        if self.structure.ams.is_some()
-            && ![&document, &self.front, &out]
-                .iter()
-                .any(|s| s.contains(r"\bm"))
+        // bm replaces amsmath's \boldsymbol, which can change the size
+        // of a surrounding \left...\right pair. It also changes the
+        // initial \@tempcnta used by amsart captions in [H] floats.
+        // The math writer always braces the argument. \bmod is unrelated.
+        if slides.is_none()
+            && !uses(r"\bm{")
+            && !out.contains(r"\bm{")
             && let Some(i) = out.find(",bm}")
         {
             out.replace_range(i..i + ",bm".len(), "");
+        }
+        // An unused TikZ also loads xcolor. Its colour restoration
+        // after a label splits dvipdfmx text runs and changes rounding.
+        // Check generated heading and tag definitions as well as the body.
+        if self.page.as_ref().is_some_and(ArticlePage::is_native)
+            && ![
+                r"\begin{tikzpicture}",
+                r"\tikz",
+                r"\usetikzlibrary",
+                r"\color",
+                r"\textcolor",
+                r"\definecolor",
+                r"\fcolorbox",
+            ]
+            .iter()
+            .any(|marker| uses(marker) || out.contains(marker))
+            && let Some(i) = out.find(r"\usepackage{graphicx,tikz,booktabs}")
+        {
+            let start = i + r"\usepackage{graphicx".len();
+            out.replace_range(start..start + ",tikz".len(), "");
         }
         // The table writer budgets one stroke width per vertical rule,
         // including its explicit half-stroke corrections. Plain LaTeX
