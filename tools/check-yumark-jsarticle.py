@@ -1507,6 +1507,17 @@ def check_float_table(root, tool):
     check_export_rows(root, a)
 
 
+def check_flexible_tuple_bars(root, tool):
+    # Ordinary bars do not box the medium skips on either side of
+    # \cdot. Both are needed to keep the tuple on the first line.
+    lead = "甲" * 20
+    tex = TEX.replace("@", "2").replace("right=102mm", "width=82mm")
+    yu = YU.replace("@", "2").replace("width=83", "width=82")
+    tex = tex.replace("BODY", lead + r"$(x,|\cdot|,y)$乙とする。")
+    yu = yu.replace("BODY", lead + "$ (x,|dot|,y) $乙とする。")
+    compare_math_anchors(root, tool, yu, tex, list("xy乙"), .12)
+
+
 def check_flexible_radical(root, tool):
     # The sixth and eighth paragraphs need the medium skips beside \cdot.
     # Scripts and the contents of the radical remain independent boxes.
@@ -5554,6 +5565,8 @@ def main():
         check_item_terms(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_split(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_flexible_tuple_bars(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_flexible_radical(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

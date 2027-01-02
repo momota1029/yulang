@@ -3699,6 +3699,9 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
             if inline and set and w.starts_with "mtext>": next
             if inline and close == "mo stretchy='false'>}" and w == "mspace width='0.166667em'/>": next
             if inline and w.starts_with "mo class='dots'>": next
+            // A literal bar is an ordinary atom, including in a tuple
+            // with scripted entries. Keep both flexible skips in |⋅|.
+            if inline and (w == "mo fence='false'>|" or w == "mo fence='false'>‖"): next
             // Inline named limits set ordinary side scripts. In
             // {sup_{T_M} |g(T)-f(T)|, 1} the entire T_M stays in the
             // script, but the minus remains a legal line break.
