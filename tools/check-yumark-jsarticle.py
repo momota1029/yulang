@@ -1067,6 +1067,10 @@ def check_caption_first(root, tool):
 辛。
 """
         compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁戊己庚辛"), .08)
+        # A fixed [H] float has no intervening penalty.
+        fixed_tex = tex.replace("booktabs,", "booktabs,float,").replace("[htbp]", "[H]")
+        fixed_yu = yu.replace('place="htbp"', 'place="H"')
+        compare_math_anchors(root, tool, fixed_yu, fixed_tex, list("甲乙丙丁戊己庚辛"), .08)
 
 
 def check_statement_glue(root, tool):

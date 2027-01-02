@@ -1750,9 +1750,16 @@ impl PageStyle {
                     if self.xe == 0 && role == Statement {
                         // An in-text insertion ends with a penalty. The
                         // following trivlist still gets its own topsep.
-                        v += self
+                        // float.sty's [H] ends with glue instead, so
+                        // \addvspace keeps the larger of the two skips.
+                        let opening = self
                             .proof_skip(&p.composition)
                             .unwrap_or_else(|| p.composition.theorem_skip(self.em, topsep));
+                        v += if prior.float_here {
+                            (opening - self.intext_sep()).max(0.)
+                        } else {
+                            opening
+                        };
                     } else if matches!(role, Section | Subsection | SmallSection) {
                         v += self.cv;
                     } else if self.xe == 0 && p.composition.runin {
