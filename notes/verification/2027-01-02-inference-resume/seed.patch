@@ -1,0 +1,50 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs
+index e851219456..c74fd88e6a 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs
+@@ -50,0 +51,12 @@ impl Envelope {
++        // ShapeEnvelope.seed_check. A constructor at the source of an
++        // unconditional default survives every successful merge. It would
++        // fail covers_queries after building all classes and waking readers.
++        // Keep that check for heads acquired from other ports.
++        if g.defaults
++            .iter()
++            .any(|d| !d.thunk && d.missing.is_none() && !g.leaf(d.from))
++        {
++            return None;
++        }
++        #[cfg(test)]
++        tests::STARTED.update(|n| n + 1);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs
+index d065da087d..f8c4b43e43 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope/tests.rs
+@@ -5,0 +6 @@ thread_local! {
++    pub(super) static STARTED: Cell<usize> = const { Cell::new(0) };
+@@ -13,0 +15,26 @@ pub(super) fn observe() {
++#[test]
++fn seeded_default_rejects_before_closure_but_aliases_still_need_the_final_check() {
++    let mut g = Graph::default();
++    let item = g.port();
++    let list = g.list(item, true);
++    let target = g.port();
++    g.alternative(list, target);
++    STARTED.set(0);
++    assert!(Envelope::build(&g).is_none());
++    assert_eq!(STARTED.get(), 0);
++
++    let alias = g.port();
++    g.flow(list, alias);
++    g.defaults[0].from = alias;
++    assert!(Envelope::build(&g).is_none());
++    assert_eq!(STARTED.get(), 1);
++
++    g.defaults[0].from = list;
++    g.defaults[0].missing = Some(Vec::new());
++    assert!(Envelope::build(&g).is_some());
++    g.defaults[0].missing = None;
++    g.defaults[0].thunk = true;
++    assert!(Envelope::build(&g).is_some());
++    assert_eq!(STARTED.get(), 3);
++}
++
