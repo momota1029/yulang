@@ -5111,6 +5111,25 @@ $$ A = cases(B & C, D & E) wide F $$
     compare_math_anchors(root, tool, yu, tex, list("ABCDEFLGHIJKLM"), .12)
 
 
+def check_japanese_math_period(root, tool):
+    # The period interrupts only the preceding inter-script gap.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""前。
+\[
+A\text{甲}.\text{乙}B
+\]
+\[
+C\text{丙}.
+\]
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""前。
+
+$$ A"甲"."乙"B $$
+
+$$ C"丙". $$
+"""
+    compare_math_anchors(root, tool, yu, tex, list("A甲.乙BC丙."), .12)
+
+
 def check_japanese_fraction_edges(root, tool):
     # The two text runs adjoining a fraction do not receive the
     # inter-script space used next to an ordinary Latin character.
@@ -6557,6 +6576,7 @@ def main():
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_math_offsets_and_long_negation(Path(folder), str(Path(tool).resolve()))
         check_cases_skip_in_theorem(Path(folder), str(Path(tool).resolve()))
+        check_japanese_math_period(Path(folder), str(Path(tool).resolve()))
         check_japanese_fraction_edges(Path(folder), str(Path(tool).resolve()))
         check_bold_scripts(Path(folder), str(Path(tool).resolve()))
         check_claim_line(Path(folder), str(Path(tool).resolve()))

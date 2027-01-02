@@ -2711,7 +2711,11 @@ my add_atom(f: metrics, parent: frame, p: frame) =
     else if f.tex and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup") and (kind == "bin" or integral_count p.mark > 0):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
     else if parent.a.id < 0: first_child parent child outgoing
-    else if parent.tag == "mrow": push_row f parent child kind atom outgoing
+    else if parent.tag == "mrow":
+        // A math period is OML slot 58. Its pTeX xspcode is 2, so
+        // xkanjiskip is allowed after the glyph but not before it.
+        my incoming = if p.tag == "mo" and p.mark == "." and kanji_end parent.atom and japanese_math f: "spaced" else: atom
+        push_row f parent child kind incoming outgoing
     else if parent.b.id < 0: second_child parent child
     else if parent.tag == "msubsup" and parent.c.id < 0: third_child parent child
     else: builtin::abort: "too many children in " + parent.tag
