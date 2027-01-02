@@ -38,6 +38,7 @@ pub(super) struct Start {
     input: usize,
     pc: usize,
     ties: usize,
+    flows: usize,
     numeric: Option<Rc<rows::arithmetic::Selection>>,
 }
 
@@ -160,6 +161,7 @@ impl Driver<'_> {
             input,
             pc: self.steps.len(),
             ties: self.weak.ties.len(),
+            flows: self.flow_count(),
             numeric: local.numeric.clone(),
         }))
     }
@@ -193,6 +195,7 @@ impl Start {
             if self.layout != Layout::LiteralRecord
                 || self.input != d.cells.len()
                 || self.pc != d.steps.len()
+                || self.flows != d.flow_count()
                 || value.is_reference()
                 || !fields.values().all(literal)
             {
@@ -220,7 +223,7 @@ impl Start {
             matches!(value, Data::Inferred(..) | Data::Tuple(_)) || self.layout == Layout::Tuple;
         // Reads are one-based, Eval slots zero-based.
         let steps = &d.steps[self.pc..];
-        if steps.is_empty() || (fresh && steps.len() > 32) {
+        if steps.is_empty() || (fresh && steps.len() > inline::LIMIT) {
             return None;
         }
         let output = Tree::output(value, self.input, d.cells.len())?;
@@ -275,11 +278,13 @@ impl Start {
         // When transfers would dominate, reuse just the lowering, with
         // fresh destinations and direct reads of this call's arguments.
         let transfers = self.first_body - self.input + 1;
-        let shared = (!fresh && steps.len() >= 4 && steps.len() > transfers)
-            .then(|| compact(steps, self.pc))
-            .filter(|control| {
-                matches!(self.inputs, Inputs::Single(_)) || control.len() + transfers < steps.len()
-            });
+        let shared =
+            (!fresh && steps.len() >= 4 && steps.len() > transfers && self.flows == d.flow_count())
+                .then(|| compact(steps, self.pc))
+                .filter(|control| {
+                    matches!(self.inputs, Inputs::Single(_))
+                        || control.len() + transfers < steps.len()
+                });
         match shared {
             Some(control) => {
                 let Tree::Leaf(scalar) = output else {
@@ -289,10 +294,17 @@ impl Start {
             }
             // Bound the retained snapshot, including small scalar folds
             // that cannot use shared registers.
-            None if steps.len() <= 4 || (fresh && steps.len() <= 32) => Some(Code::Inline(
-                inline::Template::new(self.pc, steps, initializers),
-                output,
-            )),
+            None if steps.len() <= 4 || (fresh && steps.len() <= inline::LIMIT) => {
+                Some(Code::Inline(
+                    inline::Template::new(
+                        self.pc,
+                        steps,
+                        initializers,
+                        d.scalar_flows(self.flows),
+                    )?,
+                    output,
+                ))
+            }
             None => None,
         }
     }

@@ -115,6 +115,24 @@ impl Effects {
 }
 
 impl Driver<'_> {
+    pub(in super::super) fn flow_count(&self) -> usize {
+        self.effects.ports.edges.len()
+    }
+
+    // A scalar template has no relocation for packet or handler centers.
+    // Keep unsupported edges visible so the recorder rejects the region.
+    pub(in super::super) fn scalar_flows(
+        &self,
+        start: usize,
+    ) -> impl Iterator<Item = Option<(usize, usize)>> + '_ {
+        self.effects.ports.edges[start..]
+            .iter()
+            .map(|&(a, b)| match (a, b) {
+                (Pin::Slot(from), Pin::Slot(to)) => Some((from, to)),
+                _ => None,
+            })
+    }
+
     // A later return can widen the first return's scalar slot. The
     // destination's upper bound still constrains every incoming path.
     pub(in super::super) fn exit_flow(&mut self, from: usize, to: usize) {

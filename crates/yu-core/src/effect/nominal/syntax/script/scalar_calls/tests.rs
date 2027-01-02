@@ -395,6 +395,37 @@ my a = 1+1
 }
 
 #[test]
+fn a_replayed_parent_preserves_flow_from_the_current_input_of_a_nested_fold() {
+    let src = r"my f (x: int) = (0..<1).fold false (\a i -> x)
+my h (x: int) = f (x+0)
+my g (x: int) = f x
+my a = 1+1
+my b = 3+4
+(h a, g b, g a, b+1)";
+    INLINE.set(0);
+    let s = compile(src);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(2, 7, 2, 8)"]);
+    // First f inside g, then g itself. Both calls to f are at the same depth.
+    assert_eq!(INLINE.get(), 2);
+}
+
+#[test]
+fn a_replayed_fold_keeps_the_step_result_flow_into_each_accumulator() {
+    let src = r"my f (x: int) = (0..<x).fold 0 (\a i -> true)
+my n = 1+1
+my z = 1-1
+(f n, f z, f n)";
+    INLINE.set(0);
+    let s = compile(src);
+    assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(true, 0, true)"]);
+    assert_eq!(INLINE.get(), 2);
+    let lib = Prelude::standard().unwrap();
+    for public in [false, true] {
+        lib.check_at(src.into(), None, public).unwrap();
+    }
+}
+
+#[test]
 fn a_replayed_fold_keeps_its_accumulator_and_back_edge_local() {
     let mut s = compile(
         "my sum (x: int) =
