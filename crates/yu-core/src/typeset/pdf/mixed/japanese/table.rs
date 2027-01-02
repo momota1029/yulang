@@ -738,6 +738,8 @@ pub(in super::super) struct Placement {
     pub offset: i64,
     pub turn: Option<(f32, f32, f32)>,
     pub diagram_scale: Option<f32>,
+    /// Depth below the tikz-cd baseline, independent of the drawing origin.
+    pub(super) matrix_depth: Option<u64>,
     pub label: Option<(u64, u64)>,
     pub paths: Option<std::sync::Arc<[super::super::DiagramPath]>>,
     pub(super) height: u64,

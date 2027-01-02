@@ -1558,6 +1558,81 @@ def check_list_ending_in_prose(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_js_diagram_caption(root, tool):
+    # tikz-cd uses a text baseline for a single row, the matrix centre
+    # for several rows. A regular TikZ picture keeps its lower edge.
+    for kind in ("two", "one", "sketch"):
+        if kind == "sketch":
+            picture = r"""\begin{tikzpicture}
+\draw (0,0) -- (2,0);
+\node[inner sep=0pt] at (0,1) {$A$};
+\node[inner sep=0pt] at (2,1) {$B$};
+\end{tikzpicture}"""
+            body = r"""    \sketch(scale=1.095):
+        \segment((0, 0), (2, 0))
+
+        \pin(padding=0,(0, 1))[$ A $]
+
+        \pin(padding=0,(2, 1))[$ B $]"""
+        else:
+            picture = r"""\begin{tikzcd}[column sep=8em,row sep=6em,cells={nodes={inner sep=.35ex}}]
+A \arrow[r] & B""" + (r""" \\
+C & D""" if kind == "two" else "") + "\n" + r"\end{tikzcd}"
+            body = r"""    \commute(column_gap=8, row_gap=6, padding=0.35, vertical=0.35, em=10.95):
+        \object(1, 1)[$ A $]
+
+        \object(1, 2)[$ B $]""" + (r"""
+
+        \object(2, 1)[$ C $]
+
+        \object(2, 2)[$ D $]""" if kind == "two" else "") + r"""
+
+        \edge(1, 2)"""
+        tex = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\usepackage{tikz-cd}
+\begin{document}
+前文。
+
+\begin{figure}[ht]\centering
+PICTURE
+\caption{説明}
+\end{figure}
+
+後文。
+\end{document}
+""".replace("PICTURE", picture)
+        yu = (r"""use std::mark::cd::{*, commute, object, edge}
+use std::mark::sketch::{*, sketch, pin, segment}
+""" + YU.split("jsarticle(")[0] + r"""jsarticle(size=11, manuscript::get())
+...
+前文。
+
+\figure_block(place="ht"):
+BODY
+
+    \figcaption:
+        説明
+
+後文。
+""".replace("BODY", body))
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        for name in ("native.pdf", "export.tex"):
+            run(root, tool, "article.yu", "-o", name)
+        for name in ("original", "export"):
+            run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+            run(root, "dvipdfmx", "-q", name + ".dvi")
+        expected = rows(root, "original.pdf")
+        if not any("説明" in line for _, _, line in expected):
+            raise ValueError(("missing caption", kind, expected))
+        for name in ("native.pdf", "export.pdf"):
+            got = rows(root, name)
+            if len(expected) != len(got) or any(
+                    (a, left) != (b, right) or abs(y1 - y2) > .12
+                    for (a, y1, left), (b, y2, right) in zip(expected, got)):
+                raise ValueError(("diagram caption", kind, name, expected, got))
+
+
 def check_mixed_list_hyphenation(root, tool):
     # The item label is boxed, but the words in its body still hyphenate.
     text = "甲" * 19 + "Propositionを参照。"
@@ -5707,6 +5782,8 @@ def main():
         check_ragged_section(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_list_ending_in_prose(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_diagram_caption(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_mixed_list_hyphenation(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

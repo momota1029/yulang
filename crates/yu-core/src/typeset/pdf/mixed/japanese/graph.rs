@@ -987,6 +987,7 @@ fn draw(
             below[r] = below[r].max(h - item.baselines[0]);
         }
     }
+    let mut matrix_baseline = None;
     for (item, node) in items.iter_mut().zip(&plan.nodes) {
         if let Position::Matrix(r, c, gap, _) = node.pos {
             let x = cols[..c].iter().sum::<f32>() + c as f32 * gap[0] + cols[c] * 0.5;
@@ -994,6 +995,16 @@ fn draw(
                 + below[..r].iter().sum::<f32>()
                 + r as f32 * gap[1];
             item.rect.c = [x, baseline - item.baselines[0]];
+            // tikz-cd uses the sole row's baseline or the centre of the
+            // matrix. Arrow labels can extend the picture beyond that box.
+            if matrix_baseline.is_none_or(|(last, _)| r > last) {
+                let y = if r == 0 {
+                    baseline
+                } else {
+                    (baseline + below[r]) * 0.5
+                };
+                matrix_baseline = Some((r, y));
+            }
             include(item.rect);
         }
     }
@@ -1271,6 +1282,8 @@ fn draw(
     };
     let up = ((origin - bounds.low()[1]) * fit * 1000.).round() as u64;
     let down = ((bounds.high()[1] - origin) * fit * 1000.).round() as u64;
+    let matrix_depth =
+        matrix_baseline.map(|(_, y)| ((bounds.high()[1] - y) * fit * 1000.).round() as u64);
     for path in &mut paths {
         for pt in &mut path.points {
             *pt = add(mul(*pt, fit), [dx, -origin * fit]);
@@ -1300,6 +1313,7 @@ fn draw(
                 cell.turn = Some((0.5 * length(row) * fit, -*baseline * fit, theta));
             }
             cell.diagram_scale = Some(fit);
+            cell.matrix_depth = matrix_depth;
             let scaled = |n: u64| (n as f64 * f64::from(fit)).round() as u64;
             cell.label = Some((scaled(row.up), scaled(row.down)));
             row.up = up;

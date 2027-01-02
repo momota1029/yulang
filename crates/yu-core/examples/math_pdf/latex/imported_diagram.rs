@@ -87,11 +87,26 @@ pub(super) fn render(
                     | Path::Cubic(_, _, _, _, 0., _)
             )
         });
-    let mut out = String::from(if ordinary {
-        "\\begin{tikzpicture}\n"
+    let mut out = if ordinary {
+        String::from("\\begin{tikzpicture}\n")
     } else {
-        "\\begin{tikzpicture}[x=1bp,y=-1bp]\n"
-    });
+        // tikz-cd sets the picture baseline at the matrix centre except
+        // for a single row, whose nodes share a common text baseline.
+        let mut out = String::from("\\begin{tikzpicture}[x=1bp,y=-1bp");
+        if nodes
+            .iter()
+            .any(|node| matches!(node.pos, Position::Matrix(r, ..) if r > 0))
+        {
+            out.push_str(",baseline=0pt");
+        } else if let Some(i) = nodes
+            .iter()
+            .position(|node| matches!(node.pos, Position::Matrix(..)))
+        {
+            write!(out, ",baseline=(yn{i}.base)").unwrap();
+        }
+        out.push_str("]\n");
+        out
+    };
     let coordinate = |p| if ordinary { cm_point(p, mag) } else { point(p) };
     for path in &paths {
         shape(&mut out, path, coordinate);

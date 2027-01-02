@@ -1508,7 +1508,17 @@ impl PageStyle {
                     }
                     step = extent + mp(line_skip);
                 } else if before == Node && prev.table.is_some() {
-                    step = if r.up > pitch {
+                    // A tikz-cd picture has a real depth. TikZ sketches
+                    // otherwise use the lower edge as their baseline.
+                    step = if role == Caption
+                        && let Some(depth) = prev.table.as_ref().and_then(|t| t.matrix_depth)
+                    {
+                        if depth + r.up > pitch {
+                            clearance
+                        } else {
+                            prev.down + (pitch - depth)
+                        }
+                    } else if r.up > pitch {
                         extent + mp(line_skip)
                     } else {
                         prev.down + pitch
