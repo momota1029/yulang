@@ -1,0 +1,125 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -2003,7 +2003,15 @@
+                 let items = fields
+                     .iter()
+                     .map(|(k, v)| {
+-                        let field = self.open(g, v, pos);
++                        let field = if pos
++                            && matches!(k, Field::Name(_))
++                            && let Ty::Output(ids, b) = v
++                            && ids.is_empty()
++                        {
++                            g.column_literal(*b)
++                        } else {
++                            self.open(g, v, pos)
++                        };
+                         if layout.declaration.is_some()
+                             && let Ty::Output(vars, b) = v
+                             && vars.is_empty()
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -25,6 +25,7 @@
+ mod inputs;
+ mod origins;
+ mod ports;
++mod material;
+ mod positions;
+ mod receiver_facts;
+ mod receiver_sites;
+@@ -193,7 +194,7 @@
+ // before the next one, and snapshots and nested solves keep their own data.
+ #[derive(Default)]
+ pub(super) struct Buffers {
+-    ports: ports::Ports<Port>,
++    ports: material::Values,
+     before: inputs::Inputs,
+     arrows: ports::Ports<(Id, Arrow)>,
+     stages: ports::Ports<(Id, Stage)>,
+@@ -288,7 +289,7 @@
+     reads: Vec<(Id, Id, Id)>,
+     #[cfg(test)]
+     upper_uses: upper_probe::Inputs,
+-    ports: ports::Ports<Port>,
++    ports: material::Values,
+     bound_support: bound_support::Support,
+     before: inputs::Inputs,
+     arrows: ports::Ports<(Id, Arrow)>,
+@@ -696,8 +697,18 @@
+     }
+
+     pub fn literal(&mut self, x: Bound) -> Id {
+-        let i = self.port();
+-        self.ports[i].lower = x;
++        self.new_literal(x, false)
++    }
++
++    pub(super) fn column_literal(&mut self, x: Bound) -> Id {
++        self.new_literal(x, true)
++    }
++
++    fn new_literal(&mut self, x: Bound, column: bool) -> Id {
++        let i = self.ports.len();
++        #[cfg(test)]
++        self.upper_uses.fresh(i);
++        self.ports.literal(x, column);
+         if x != Bound::NEVER {
+             self.bound_support.supply(i);
+         }
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/opening_program.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/opening_program.rs
+@@ -111,6 +111,7 @@
+                     id
+                 }
+                 Step::Literal(b) => g.literal(*b),
++                Step::Column(b) => g.column_literal(*b),
+                 Step::Top => {
+                     let id = g.port();
+                     g.annotate_top(id);
+@@ -240,6 +241,7 @@
+         range: std::ops::Range<usize>,
+     },
+     Literal(Bound),
++    Column(Bound),
+     Top,
+     List {
+         key: Id,
+@@ -353,8 +355,14 @@
+                     .max(self.pending_inputs + 1 + fields.len());
+                 self.program.code.reserve(fields.len() + 2);
+                 self.program.code.push(Step::BeginProduct);
+-                for field in fields.values() {
+-                    self.scalar(field);
++                for (key, field) in fields {
++                    if let (Field::Name(_), Ty::Output(xs, b)) = (key, field)
++                        && xs.is_empty()
++                    {
++                        self.program.code.push(Step::Column(*b));
++                    } else {
++                        self.scalar(field);
++                    }
+                 }
+                 Step::Product(node.clone())
+             }
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/arrays/heads.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/arrays/heads.rs
+@@ -203,7 +203,7 @@
+         }
+     }
+
+-    fn positive(&mut self, ports: &[Port], todo: &mut Vec<usize>) -> bool {
++    fn positive(&mut self, ports: &super::super::material::Values, todo: &mut Vec<usize>) -> bool {
+         for (i, h) in self.heads.iter_mut().enumerate() {
+             let links = &self.links[i];
+             if h.offer == Offer::Open
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/flags.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/flags.rs
+@@ -74,7 +74,7 @@
+
+     // Width may be walking the spread declarations at the same time.
+     pub(super) fn insert_product_at(
+-        ports: &mut [Port],
++        ports: &mut super::material::Values,
+         products: &mut PortMap<product::FieldPorts>,
+         id: Id,
+         fields: product::FieldPorts,

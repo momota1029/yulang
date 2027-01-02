@@ -1,0 +1,18 @@
+extra_aliases.yu check Ok(([], [("read", Some("'a -> (int, int, 'a, int)"))])) Ok([])
+extra_aliases.yu script [] [("read", Some("'a -> (int, int, 'a, int)"))] Ok(["((2, 2, 42, 1), (2, 2, \"s\", 1))"]) []
+extra_aliases.yu cps [] Ok(["((2, 2, 42, 1), (2, 2, \"s\", 1))"]) [] Ok([])
+extra_diverge.yu check Err(Diagnostic { source: None, range: 82..141, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 82..141, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+extra_diverge.yu script Err Diagnostic { source: None, range: 82..141, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+extra_diverge.yu cps Err Script(Diagnostic { source: None, range: 82..141, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+extra_join.yu check Ok(([], [("read", Some("bool -> 'a -> (int, int, bool, 'a)"))])) Ok([])
+extra_join.yu script [] [("read", Some("bool -> 'a -> (int, int, bool, 'a)"))] Ok(["((42, 42, true, 7), (42, 42, false, 7))"]) []
+extra_join.yu cps [] Ok(["((42, 42, true, 7), (42, 42, false, 7))"]) [] Ok([])
+extra_missing.yu check Err(Diagnostic { source: None, range: 73..190, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 73..190, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+extra_missing.yu script Err Diagnostic { source: None, range: 73..190, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+extra_missing.yu cps Err Script(Diagnostic { source: None, range: 73..190, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+extra_write.yu check Ok(([], [])) Ok([])
+extra_write.yu script [] [] Ok(["()", "1"]) []
+extra_write.yu cps [] Ok(["()", "1"]) [] Ok([])
+extra_wrong.yu check Err(Diagnostic { source: None, range: 51..62, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 51..62, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+extra_wrong.yu script Err Diagnostic { source: None, range: 51..62, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+extra_wrong.yu cps Err Script(Diagnostic { source: None, range: 51..62, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })

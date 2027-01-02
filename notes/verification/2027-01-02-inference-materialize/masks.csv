@@ -1,0 +1,13 @@
+pass,group,measure,none,lower,upper,both,meta,meta_lower,meta_upper,meta_both
+1,corpus,ports,450580,793,72478,1723,70789,195,3078,791
+1,corpus,copies,750,7,358,175,1048,11,2683,1602
+1,corpus,ports_by_copy,66882,553,20459,22486,47412,544,219848,222243
+1,generated,ports,17616,0,0,0,144,0,0,0
+1,generated,copies,144,0,0,0,144,0,0,0
+1,generated,ports_by_copy,8736,0,0,0,9024,0,0,0
+2,corpus,ports,274037,288,41548,759,41028,133,1705,389
+2,corpus,copies,398,5,247,124,605,3,1593,796
+2,corpus,ports_by_copy,31596,458,15734,16711,31708,189,143712,119779
+2,generated,ports,17616,0,0,0,144,0,0,0
+2,generated,copies,144,0,0,0,144,0,0,0
+2,generated,ports_by_copy,8736,0,0,0,9024,0,0,0
