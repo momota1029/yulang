@@ -186,7 +186,7 @@ pub(in super::super) fn shared(
     }
     let mut spans = spans.iter().peekable();
     let mut fresh = std::iter::once(&Expr::Literal(Value::Bit(false))).chain(fresh);
-    let mut check = Check::default();
+    let mut check: Check = Check::default();
     let mut pages = Pages::default();
     let layouts = Default::default();
     let mut reused = 0;

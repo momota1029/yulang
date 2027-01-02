@@ -15,6 +15,12 @@ pub(super) enum Mask {
     Named(Nominal),
 }
 
+impl From<Union> for Mask {
+    fn from(u: Union) -> Self {
+        Self::Scalar(u)
+    }
+}
+
 impl Mask {
     pub fn scalar(self) -> Option<Union> {
         match self {

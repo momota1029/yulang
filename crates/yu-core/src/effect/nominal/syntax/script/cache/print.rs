@@ -19,7 +19,7 @@ const VERSION: &[u8] = concat!("YUPRINT8", env!("YULANG_IMAGE_BUILD")).as_bytes(
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
 
-type Instructions = (Vec<Step>, Vec<Event>, Vec<(usize, host::Labels)>);
+type Sites = Vec<(usize, host::Labels)>;
 
 impl Capture {
     // Run before the VM prepares sums, assignments and selections.
@@ -145,8 +145,9 @@ impl Request<'_> {
 
 fn decode(code: &[u8]) -> Option<Script> {
     let code = tape::decode(code)?;
-    let ((mut steps, events, sites), image): (Instructions, _) =
-        postcard::take_from_bytes(&code).ok()?;
+    let (mut steps, rest) = column::<Step>(&code)?;
+    let (events, rest) = column::<Event>(rest)?;
+    let (sites, image) = postcard::take_from_bytes::<Sites>(rest).ok()?;
     let program = Program::from_print_image(image, events.len())?;
     drop(code);
     if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
@@ -160,10 +161,63 @@ fn decode(code: &[u8]) -> Option<Script> {
     Some(script)
 }
 
+// Standard article columns exceed serde's 1 MiB initial reservation.
+// Ask postcard for the ordinary sequence length, keeping its native
+// width and truncation checks. Only the reservation is capped.
+fn column<'a, T: serde::Deserialize<'a>>(bytes: &'a [u8]) -> Option<(Vec<T>, &'a [u8])> {
+    use serde::{Deserializer, de::SeqAccess};
+    use std::marker::PhantomData;
+
+    struct Column<T>(PhantomData<T>);
+
+    impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for Column<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a sequence of print instructions or events")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            let mut values = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(1 << 18));
+            while let Some(value) = seq.next_element()? {
+                values.push(value);
+            }
+            Ok(values)
+        }
+    }
+
+    let mut input = postcard::Deserializer::from_bytes(bytes);
+    let values = input.deserialize_seq(Column(PhantomData)).ok()?;
+    Some((values, input.finalize().ok()?))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Event;
+    use super::{Event, Step, column};
     use crate::{interval::Base, recursive::branch::handlers::Kind};
+
+    #[test]
+    fn print_columns_consume_exactly_their_serialized_elements() {
+        let steps = [Step::Eval(300), Step::Jump(1)];
+        let events = [Event::Private, Event::Root];
+        let bytes = postcard::to_stdvec(&(&steps[..], &events[..], 99u8)).unwrap();
+        let (read, tail) = column::<Step>(&bytes).unwrap();
+        assert!(matches!(read.as_slice(), [Step::Eval(300), Step::Jump(1)]));
+        let (read, tail) = column::<Event>(tail).unwrap();
+        assert!(matches!(read.as_slice(), [Event::Private, Event::Root]));
+        assert_eq!(tail, &[99]);
+        let empty = column::<Event>(&[0, 99]).unwrap();
+        assert!(empty.0.is_empty());
+        assert_eq!(empty.1, &[99]);
+        for end in 0..postcard::to_stdvec(&steps[..]).unwrap().len() {
+            assert!(column::<Step>(&bytes[..end]).is_none());
+        }
+        assert!(column::<Event>(&postcard::to_stdvec(&usize::MAX).unwrap()).is_none());
+        assert!(column::<Event>(&[1, 127]).is_none());
+        let mut overlong = vec![0x80; (usize::BITS as usize).div_ceil(7)];
+        overlong.push(0);
+        assert!(column::<Event>(&overlong).is_none());
+    }
 
     #[test]
     fn print_events_drop_only_compiler_metadata() {

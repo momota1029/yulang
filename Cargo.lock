@@ -8065,6 +8065,7 @@ dependencies = [
  "yu-syntax",
  "yumark-editor",
  "zip",
+ "zlib-rs",
  "zune-jpeg",
 ]
 

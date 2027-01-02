@@ -21,7 +21,7 @@ pub(super) fn link(
     public: usize,
     cache: Option<(&Cache, &mut Cache)>,
 ) -> Result<Executable, super::Diagnostic> {
-    let mut check = Check::default();
+    let mut check: Check = Check::default();
     check.globals.reserve(signatures.len() - public);
     for (i, sig) in signatures.iter().enumerate().skip(public) {
         check.globals.push(
@@ -167,8 +167,8 @@ fn publish(image: Image) -> Result<Executable, super::Diagnostic> {
 }
 
 #[derive(Default)]
-pub(super) struct Check {
-    pub(super) globals: Vec<Mask>,
+pub(super) struct Check<G = Vec<Mask>> {
+    pub(super) globals: G,
     shared: std::collections::HashMap<super::ListSpan, Union>,
     has_stop: bool,
     stack: Vec<Mask>,
@@ -184,7 +184,11 @@ struct Branch {
     yes: Option<Mask>,
 }
 
-impl Check {
+impl<T: Clone + Into<Mask>> Check<Vec<T>> {
+    fn capture(&self, i: usize) -> Option<Mask> {
+        self.globals.get(i).cloned().map(Into::into)
+    }
+
     fn pop(&mut self) -> Option<Mask> {
         let base = self.branches.last().map_or(1, |b| b.base);
         if self.stack.len() <= base {
@@ -260,7 +264,7 @@ impl Check {
         use super::short::Short;
         let leaf = |op: &I, _| match op {
             I::Push(v) => Some(Mask::Scalar(Union::atom(v.kind()))),
-            I::Capture(i) => self.globals.get(*i).cloned(),
+            I::Capture(i) => self.capture(*i),
             I::Load(0) => Some(Mask::Scalar(Union::atom(input))),
             _ => None,
         };
@@ -279,9 +283,7 @@ impl Check {
             }
             None => {}
         }
-        self.scan_with::<COMPACT>(layouts, code, input, call, |check, i| {
-            check.globals.get(i).cloned()
-        })
+        self.scan_with::<COMPACT>(layouts, code, input, call, Self::capture)
     }
 
     fn scan_with<const COMPACT: bool>(
@@ -310,8 +312,7 @@ impl Check {
                     } else {
                         let mut ty = Union::NEVER;
                         for cell in span.slots(&self.globals)? {
-                            let Mask::Scalar(u) = cell else { return None };
-                            ty = ty.join(*u);
+                            ty = ty.join(cell.clone().into().scalar()?);
                         }
                         self.shared.insert(span, ty);
                         ty
@@ -406,7 +407,7 @@ mod short_scans {
     #[test]
     fn short_scans_agree_with_the_stack_on_every_input_kind() {
         let layouts = Layouts::default();
-        let mut check = Check::default();
+        let mut check: Check = Check::default();
         check.globals.push(Mask::Scalar(Union::NEVER));
         check.globals.push(Mask::Named(Nominal {
             owner: 17,
@@ -442,7 +443,7 @@ mod short_scans {
     #[test]
     fn binary_and_select_match_the_stack_including_dead_and_named_arms() {
         use super::super::Op;
-        let mut check = Check::default();
+        let mut check: Check = Check::default();
         check
             .globals
             .extend((0..=Union::ALL.mask_index()).map(|n| Mask::Scalar(Union::from_mask_index(n))));

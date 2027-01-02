@@ -2,8 +2,9 @@
 //! edit checks run before decompression. The authenticated slot and its
 //! size limit are shared with other records and remain unchanged.
 use super::Buffer;
-use flate2::{Compression, Decompress, FlushDecompress, Status, write::ZlibEncoder};
+use flate2::{Compression, write::ZlibEncoder};
 use std::io::{self, BufWriter, Write};
+use zlib_rs::{Inflate, InflateFlush, Status};
 
 // Bound work even for extremely compressible programs. The writer
 // enforces the same bound as the reader, without building a second tape.
@@ -34,9 +35,9 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Vec<u8>> {
     }
     // Leave room to detect excess output and consume the zlib trailer.
     let mut result = vec![0; size + 1];
-    let mut decoder = Decompress::new(true);
+    let mut decoder = Inflate::new(true, 15);
     let status = decoder
-        .decompress(compressed, &mut result, FlushDecompress::Finish)
+        .decompress(compressed, &mut result, InflateFlush::Finish)
         .ok()?;
     if status != Status::StreamEnd
         || decoder.total_in() != compressed.len() as u64
@@ -94,6 +95,21 @@ mod tests {
                 .ok())
             .is_none()
         );
+    }
+
+    #[test]
+    fn a_single_complete_stream_is_required_even_for_an_empty_program() {
+        for bytes in [&b""[..], b"paper"] {
+            let mut out = Buffer(vec![]);
+            encode(&mut out, |w| w.write_all(bytes).ok()).unwrap();
+            let mut data = out.0;
+            assert_eq!(decode(&data).unwrap(), bytes);
+            *data.last_mut().unwrap() ^= 1; // Adler-32
+            assert!(decode(&data).is_none());
+            *data.last_mut().unwrap() ^= 1;
+            data.extend_from_within(4..);
+            assert!(decode(&data).is_none());
+        }
     }
 
     #[test]

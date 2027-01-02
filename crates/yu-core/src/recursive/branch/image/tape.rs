@@ -66,6 +66,10 @@ impl Image {
         Some(())
     }
 
+    // Keep the body loop separate from deserializing the surrounding
+    // script. Otherwise LLVM can inline the entire loop into the caller
+    // and leave a call for every short operand inside it.
+    #[inline(never)]
     pub(crate) fn load_print(input: &[u8]) -> Option<Self> {
         let ((initializers, layouts, len), mut rest): ((usize, Layouts, usize), _) =
             postcard::take_from_bytes(input).ok()?;
@@ -177,6 +181,7 @@ impl<'a> Operand<'a> {
         })
     }
 
+    #[inline]
     fn load(self, base: usize) -> Instruction {
         Instruction::Push(match self {
             Self::Read(distance) => return Instruction::Capture(base.wrapping_sub(distance)),

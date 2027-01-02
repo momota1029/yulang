@@ -302,35 +302,36 @@ impl Image {
     // Scan it with exactly the prefix available at its initialization
     // and publish its declared mask only after validating the result.
     // On any miss, verify_all restores the original diagnostic order.
-    fn scalar_initializers(&self) -> Option<Check> {
+    fn scalar_initializers(&self) -> Option<Check<Vec<Union>>> {
         if self.initializers == 0 || self.initializers >= self.bodies.len() {
             return None;
         }
-        let mut check = Check::default();
+        // Only scalar return masks are published in this prefix. A byte per
+        // slot is enough even when a public body later reads the whole list.
+        let mut check: Check<Vec<Union>> = Check::default();
         check.globals.reserve(self.initializers);
         for body in self.bodies.iter().skip(self.public()) {
             let Entries::Scalar(Some(e)) = &body.entries else {
                 return None;
             };
-            if !e.calls.is_empty()
-                || !e.valid(&self.layouts)
-                || !available(&body.code, check.globals.len())
-            {
+            if !e.calls.is_empty() || e.nominal.is_some() || !e.valid(&self.layouts) {
                 return None;
             }
+            // The scan reads captures and entire list spans from the
+            // already checked prefix, including both arms of a branch.
+            // A cached span stays available as the prefix only grows.
             let out = check.scan::<true>(&self.layouts, &body.code, Base::Bool, |_, _| None)?;
-            let mask = e.mask();
-            if !out.subset(&mask) {
+            if !out.scalar()?.subset(e.returns) {
                 return None;
             }
-            check.globals.push(mask);
+            check.globals.push(e.returns);
         }
         Some(check)
     }
 
     fn verify_all(&self) -> Result<(), LinkError> {
         self.ordered()?;
-        let mut check = Check::default();
+        let mut check: Check = Check::default();
         check.globals.reserve(self.initializers);
         for body in self.bodies.iter().skip(self.public()) {
             check.globals.push(
@@ -343,7 +344,11 @@ impl Image {
         self.verify_bodies(&mut check, self.bodies.len())
     }
 
-    fn verify_bodies(&self, check: &mut Check, end: usize) -> Result<(), LinkError> {
+    fn verify_bodies<T: Clone + Into<Mask>>(
+        &self,
+        check: &mut Check<Vec<T>>,
+        end: usize,
+    ) -> Result<(), LinkError> {
         for (function, body) in self.bodies.iter().take(end).enumerate() {
             for (index, e) in body.entries.indexed() {
                 let input = KINDS[index];
@@ -408,6 +413,15 @@ mod readiness {
                         for public in [0, 1, 2] {
                             for code in [
                                 vec![Capture(read), Return],
+                                // The untaken arm must respect the same prefix.
+                                vec![
+                                    Push(Value::Bit(true)),
+                                    Instruction::JumpUnless(4),
+                                    number(),
+                                    Instruction::Jump(5),
+                                    Capture(read),
+                                    Return,
+                                ],
                                 vec![
                                     number(),
                                     CapturedIndex(ListSpan { start: read, count }),
