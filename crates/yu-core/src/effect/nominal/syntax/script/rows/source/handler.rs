@@ -2193,6 +2193,19 @@ fn solve_in(
                 }
             }
             let default = d.fold_default(name, &dot.node);
+            // A string needle excludes the predicate-taking Fold method.
+            // An open receiver can still specialize to str or a record
+            // with its own find field when the caller supplies the value.
+            if default == Some("std::data::list::find")
+                && facts.empty_receiver(dot.value)
+                && solved
+                    .arrow_input(dot.result)
+                    .is_some_and(|input| facts.bound(input) == Bound::scalar(Base::Str))
+            {
+                demand_field(d, g, &dot, name, schedule);
+                projected = true;
+                continue;
+            }
             if default.is_some() || d.attached.fold_method(name, &dot.node) {
                 // A previous projection in this wave can still reveal a
                 // nominal override. Only select the role once it settles.
