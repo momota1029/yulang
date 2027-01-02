@@ -43,7 +43,7 @@ pub(in super::super) fn compile(
     next.reused = reused;
     next.generated = executable.0.bodies.len() - reused;
     let mut pages = Pages::default();
-    let super::BodyTable::Shared(bodies) = &executable.0.bodies else {
+    let Some(bodies) = executable.0.bodies.shared() else {
         unreachable!("only shared bodies are installed in the cache")
     };
     for body in bodies {

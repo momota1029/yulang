@@ -147,7 +147,7 @@ impl Image {
         rest.is_empty().then(|| Self {
             initializers,
             layouts,
-            bodies: BodyTable::Packed(Box::new(bodies)),
+            bodies: BodyTable::packed(bodies),
         })
     }
 }

@@ -82,14 +82,7 @@ impl super::Program {
             return false;
         }
         let window = start..start + values.len();
-        if !window.clone().all(|i| {
-            image.bodies.code_mut(i).is_some_and(|code| {
-                matches!(
-                    code,
-                    [Instruction::Push(Value::Text(_)), Instruction::Return]
-                )
-            })
-        }) {
+        if !window.clone().all(|i| image.bodies.unique_text(i)) {
             return false;
         }
         for (i, value) in window.zip(values) {

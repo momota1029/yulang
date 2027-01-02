@@ -16,13 +16,25 @@ pub(crate) struct Assignment {
     sources: [Source; 2],
 }
 
-// A binary initializer stays a single step. Keep the operands in
-// source order and load literals from the current image.
+// A binary initializer stays a single step. A short comparison string
+// fits next to its register without widening the control tape.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Binary {
     pub(super) to: u32,
-    inputs: [Source; 2],
+    inputs: Inputs,
     op: Op,
+}
+
+const INLINE_BYTES: usize = 14;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Inputs {
+    Pair([Source; 2]),
+    TextEq {
+        left: u32,
+        len: u8,
+        bytes: [u8; INLINE_BYTES],
+    },
 }
 
 #[derive(PartialEq, Eq)]
@@ -152,11 +164,21 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
                 Short::Atom(x) => (None, [x; 2]),
                 // Append uses the scratch buffer in Machine::direct.
                 Short::Binary(a, op, b) if op != Op::Append => {
-                    return Some(Decoded::Binary(Binary {
-                        to,
-                        inputs: [a, b],
-                        op,
-                    }));
+                    let inputs = match (a, op, &body.code[1]) {
+                        (Source::Cell(left), Op::TextEq, I::Push(Value::Text(s)))
+                            if s.len() <= INLINE_BYTES && image.bodies.binary_literals_intact() =>
+                        {
+                            let mut bytes = [0; INLINE_BYTES];
+                            bytes[..s.len()].copy_from_slice(s.as_bytes());
+                            Inputs::TextEq {
+                                left,
+                                len: s.len() as u8,
+                                bytes,
+                            }
+                        }
+                        _ => Inputs::Pair([a, b]),
+                    };
+                    return Some(Decoded::Binary(Binary { to, inputs, op }));
                 }
                 Short::Select(Source::Cell(test), yes, no) => (Some(test), [no, yes]),
                 _ => return None,
@@ -214,12 +236,40 @@ fn literal(image: &Image, to: usize, position: u32) -> Option<&Value> {
 }
 
 impl Binary {
-    #[inline]
+    #[inline(always)]
     pub(super) fn evaluate(&self, image: &Image, cells: &[Slot]) -> Option<Exit<Value>> {
         let inputs = cells.get(..self.to as usize)?;
-        let left = self.inputs[0].scalar(image, inputs)?;
-        let right = self.inputs[1].scalar(image, inputs)?;
-        self.op.borrowed(left, right)
+        match &self.inputs {
+            Inputs::Pair([a, b]) => {
+                let left = a.scalar(image, inputs)?;
+                let right = b.scalar(image, inputs)?;
+                self.op.borrowed(left, right)
+            }
+            Inputs::TextEq { left, len, bytes } => {
+                if !image.bodies.binary_literals_intact() {
+                    return None;
+                }
+                let Value::Text(s) = Source::Cell(*left).scalar(image, inputs)? else {
+                    return None;
+                };
+                let equal = s.as_bytes() == &bytes[..*len as usize];
+                Some(Exit::Return(Value::Bit(equal)))
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn replay(mut self, image: &Image) -> Option<Self> {
+        // A disabled inline comparison executes the original initializer.
+        if let Inputs::TextEq { left, .. } = self.inputs
+            && !image.bodies.binary_literals_intact()
+        {
+            let position = image
+                .bodies
+                .position(image.public() + self.to as usize, 1)?;
+            self.inputs = Inputs::Pair([Source::Cell(left), Source::Literal(position)]);
+        }
+        Some(self)
     }
 }
 
@@ -379,7 +429,9 @@ impl Program {
             let assignment = match step {
                 Step::Binary(op) => {
                     let eval = Step::Eval(op.to as usize);
-                    if decode(self.image(), &eval, &private)? != Decoded::Binary(*op) {
+                    if decode(self.image(), &eval, &private)?
+                        != Decoded::Binary(op.replay(self.image())?)
+                    {
                         return None;
                     }
                     original[pc] = eval;

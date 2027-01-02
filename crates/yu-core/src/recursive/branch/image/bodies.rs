@@ -7,7 +7,13 @@ use std::{fmt, sync::Arc};
 
 #[derive(Deserialize)]
 #[serde(from = "Vec<Body>")]
-pub(in super::super) enum BodyTable {
+pub(in super::super) struct BodyTable {
+    storage: Storage,
+    #[cfg(feature = "syntax")]
+    edited_binary: bool,
+}
+
+enum Storage {
     Owned(Vec<Body>),
     Shared(Vec<Arc<Body>>),
     #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
@@ -15,22 +21,59 @@ pub(in super::super) enum BodyTable {
 }
 
 impl BodyTable {
+    fn new(storage: Storage) -> Self {
+        Self {
+            storage,
+            #[cfg(feature = "syntax")]
+            edited_binary: false,
+        }
+    }
+
+    #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+    pub(super) fn packed(bodies: super::tape::Packed) -> Self {
+        Self::new(Storage::Packed(Box::new(bodies)))
+    }
+
+    #[cfg(feature = "syntax")]
+    pub fn shared(&self) -> Option<&[Arc<Body>]> {
+        match &self.storage {
+            Storage::Shared(bodies) => Some(bodies),
+            _ => None,
+        }
+    }
+
+    #[cfg(all(test, feature = "syntax"))]
+    pub fn owned_mut(&mut self) -> Option<&mut [Body]> {
+        match &mut self.storage {
+            Storage::Owned(bodies) => {
+                self.edited_binary = true;
+                Some(bodies)
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "syntax")]
+    pub fn binary_literals_intact(&self) -> bool {
+        !self.edited_binary
+    }
+
     pub fn len(&self) -> usize {
-        match self {
-            Self::Owned(bodies) => bodies.len(),
-            Self::Shared(bodies) => bodies.len(),
+        match &self.storage {
+            Storage::Owned(bodies) => bodies.len(),
+            Storage::Shared(bodies) => bodies.len(),
             #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
-            Self::Packed(bodies) => bodies.len(),
+            Storage::Packed(bodies) => bodies.len(),
         }
     }
 
     #[inline]
     pub fn get(&self, index: usize) -> Option<BodyRef<'_>> {
-        match self {
-            Self::Owned(bodies) => Some(bodies.get(index)?.view()),
-            Self::Shared(bodies) => Some(bodies.get(index)?.view()),
+        match &self.storage {
+            Storage::Owned(bodies) => Some(bodies.get(index)?.view()),
+            Storage::Shared(bodies) => Some(bodies.get(index)?.view()),
             #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
-            Self::Packed(bodies) => bodies.get(index),
+            Storage::Packed(bodies) => bodies.get(index),
         }
     }
 
@@ -45,36 +88,57 @@ impl BodyTable {
     #[cfg(feature = "syntax")]
     #[inline]
     pub fn position(&self, _index: usize, offset: u32) -> Option<u32> {
-        match self {
-            Self::Owned(_) | Self::Shared(_) => Some(offset),
+        match &self.storage {
+            Storage::Owned(_) | Storage::Shared(_) => Some(offset),
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
-            Self::Packed(bodies) => bodies.position(_index, offset),
+            Storage::Packed(bodies) => bodies.position(_index, offset),
         }
     }
 
     #[cfg(feature = "syntax")]
     #[inline]
     pub fn instruction(&self, index: usize, position: u32) -> Option<&super::Instruction> {
-        match self {
-            Self::Owned(bodies) => bodies.get(index)?.code.get(position as usize),
-            Self::Shared(bodies) => bodies.get(index)?.code.get(position as usize),
+        match &self.storage {
+            Storage::Owned(bodies) => bodies.get(index)?.code.get(position as usize),
+            Storage::Shared(bodies) => bodies.get(index)?.code.get(position as usize),
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
-            Self::Packed(bodies) => bodies.instruction(position),
+            Storage::Packed(bodies) => bodies.instruction(position),
         }
     }
 
     #[cfg(feature = "syntax")]
+    pub(super) fn unique_text(&mut self, index: usize) -> bool {
+        use super::super::{Instruction as I, Value};
+        // Validate without exposing a mutable binary on a failed rebind.
+        matches!(
+            self.storage.code_mut(index),
+            Some([I::Push(Value::Text(_)), I::Return])
+        )
+    }
+
+    #[cfg(feature = "syntax")]
     pub fn code_mut(&mut self, index: usize) -> Option<&mut [super::Instruction]> {
-        match self {
-            Self::Owned(bodies) => Some(&mut bodies.get_mut(index)?.code),
-            Self::Shared(bodies) => Some(&mut Arc::get_mut(bodies.get_mut(index)?)?.code),
-            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
-            Self::Packed(bodies) => bodies.code_mut(index),
-        }
+        let code = self.storage.code_mut(index)?;
+        // A normal text rebind borrows two instructions. Handing out a
+        // binary body invalidates inline operands even on a prepared tape.
+        self.edited_binary |= code.len() == 4;
+        Some(code)
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = BodyRef<'_>> {
         (0..self.len()).map(|i| self.at(i))
+    }
+}
+
+#[cfg(feature = "syntax")]
+impl Storage {
+    fn code_mut(&mut self, index: usize) -> Option<&mut [super::Instruction]> {
+        Some(match self {
+            Storage::Owned(bodies) => &mut bodies.get_mut(index)?.code,
+            Storage::Shared(bodies) => &mut Arc::get_mut(bodies.get_mut(index)?)?.code,
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Storage::Packed(bodies) => bodies.code_mut(index)?,
+        })
     }
 }
 
@@ -86,13 +150,13 @@ impl Serialize for BodyTable {
 
 impl From<Vec<Body>> for BodyTable {
     fn from(bodies: Vec<Body>) -> Self {
-        Self::Owned(bodies)
+        Self::new(Storage::Owned(bodies))
     }
 }
 
 impl From<Vec<Arc<Body>>> for BodyTable {
     fn from(bodies: Vec<Arc<Body>>) -> Self {
-        Self::Shared(bodies)
+        Self::new(Storage::Shared(bodies))
     }
 }
 
@@ -136,12 +200,12 @@ mod tests {
         assert_eq!(serde_json::to_vec(program.image()).unwrap(), original);
 
         let loaded: Image = serde_json::from_slice(&original).unwrap();
-        assert!(matches!(loaded.bodies, BodyTable::Owned(_)));
+        assert!(matches!(loaded.bodies.storage, Storage::Owned(_)));
         let mut restored = script(None);
         restored.executable = loaded.link().unwrap();
         let mut shared = script(Some((&BodyCache::default(), &mut BodyCache::default())));
         assert_eq!(serde_json::to_vec(shared.image()).unwrap(), original);
-        let BodyTable::Shared(bodies) = &shared.image().bodies else {
+        let Storage::Shared(bodies) = &shared.image().bodies.storage else {
             panic!("incremental build did not use shared storage")
         };
         let held = bodies[2].clone();
@@ -177,7 +241,7 @@ mod tests {
         assert!(load(&bytes, 2).is_none());
         let mut packed = load(&bytes, 3).unwrap();
         let bodies = &packed.image().bodies;
-        assert!(matches!(bodies, BodyTable::Packed(_)));
+        assert!(matches!(bodies.storage, Storage::Packed(_)));
         assert!(bodies.get(bodies.len()).is_none());
         assert!(bodies.get(usize::MAX).is_none());
         let replacements = ["新".into(), "🐈".into()];
@@ -207,7 +271,7 @@ mod tests {
     #[test]
     fn loading_keeps_the_public_boundary_and_rejects_corrupt_captures() {
         let program = script(None);
-        assert!(matches!(program.image().bodies, BodyTable::Owned(_)));
+        assert!(matches!(program.image().bodies.storage, Storage::Owned(_)));
         let bytes = serde_json::to_vec(program.image()).unwrap();
         let mut image: Image = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(serde_json::to_vec(&image).unwrap(), bytes);

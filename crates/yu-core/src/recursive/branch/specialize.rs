@@ -81,12 +81,12 @@ pub(super) fn link(
     let inputs = code.into_iter().zip(rows).enumerate();
     // Only a cache can retain a body beyond the lifetime of its image.
     let bodies = match cache {
-        None => BodyTable::Owned(
+        None => BodyTable::from(
             inputs
                 .map(|(i, ((code, n), row))| build(i, code, n, row))
-                .collect(),
+                .collect::<Vec<_>>(),
         ),
-        Some((old, next)) => BodyTable::Shared(
+        Some((old, next)) => BodyTable::from(
             inputs
                 .map(|(i, ((code, n), row))| {
                     let key = reuse::Key::read(i, public, signatures, &row, n, &code);
@@ -103,7 +103,7 @@ pub(super) fn link(
                     }));
                     body
                 })
-                .collect(),
+                .collect::<Vec<_>>(),
         ),
     };
     let image = Image {
@@ -151,7 +151,7 @@ pub(super) fn scalars(
         bodies.push(body);
     }
     let image = Image {
-        bodies: BodyTable::Owned(bodies),
+        bodies: BodyTable::from(bodies),
         layouts: Layouts::new(),
         initializers: returns.len() - 1,
     };

@@ -407,6 +407,74 @@ fn prepared_binary_reads_the_current_prefix_and_skips_append() {
 }
 
 #[test]
+fn inline_text_compares_bytes_and_tracks_binary_edits() {
+    use super::super::{Atom, LiveTag};
+    use crate::effect::nominal::Key;
+
+    #[cfg(target_pointer_width = "64")]
+    assert!(size_of::<Step>() <= 32);
+    let text = |x: &str| Value::Text(x.into());
+    for rhs in ["", "\0", "é", "e\u{301}", "雨雪風月ab", "雨雪風月abc"] {
+        let code = binary_program(Op::TextEq, text(""), text(rhs), 2);
+        each_storage(code, |mut p| {
+            let original = [Step::Eval(0), Step::Eval(1), Step::Eval(2)];
+            let mut steps = original.clone();
+            p.group_selections(&mut steps, |_| true);
+            let Step::Binary(op) = steps[2] else { panic!() };
+            let inline = matches!(op.inputs, Inputs::TextEq { .. });
+            assert!(!p.rebind_text(1, &["unused".into(), "invalid".into()]));
+            assert!(p.image().bodies.binary_literals_intact());
+            assert!(p.replay_assignments(&steps, |_| true).is_some());
+            assert_eq!(inline, rhs.len() <= INLINE_BYTES);
+            for input in [rhs, "", "é", "e\u{301}", "\0", "雨雪風月ac"] {
+                assert!(p.rebind_text(0, &[input.into()]));
+                assert!(p.image().bodies.binary_literals_intact());
+                assert_eq!(
+                    observe_binary(&p, &steps, false),
+                    observe_binary(&p, &original, false)
+                );
+                assert!(p.replay_assignments(&steps, |_| true).is_some());
+            }
+            if inline {
+                let cells = [
+                    Slot::Atom(Atom {
+                        value: text(rhs),
+                        tag: Some(LiveTag::new(Key { owner: 7, tag: 1 })),
+                    }),
+                    Slot::scalar(text(rhs)),
+                ];
+                assert!(op.evaluate(p.image(), &cells).is_none());
+                assert!(op.evaluate(p.image(), &[]).is_none());
+                let mut bad = steps.clone();
+                let Step::Binary(ref mut altered) = bad[2] else {
+                    panic!()
+                };
+                let Inputs::TextEq { ref mut bytes, .. } = altered.inputs else {
+                    panic!()
+                };
+                bytes[0] ^= 1;
+                assert!(p.replay_assignments(&bad, |_| true).is_none());
+            }
+            let at = p.image().public() + 2;
+            let longer = "雨雪風月abc!";
+            p.executable.0.bodies.code_mut(at).unwrap()[1] = I::Push(text(longer));
+            assert!(p.rebind_text(0, &[longer.into()]));
+            assert_eq!(observe_binary(&p, &steps, false).1, [Value::Bit(true)]);
+            assert!(p.replay_assignments(&steps, |_| true).is_some());
+            let mut rebuilt = original;
+            p.group_selections(&mut rebuilt, |_| true);
+            assert!(matches!(
+                rebuilt[2],
+                Step::Binary(Binary {
+                    inputs: Inputs::Pair(_),
+                    ..
+                })
+            ));
+        });
+    }
+}
+
+#[test]
 fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
     use super::super::{Atom, LiveTag, Machine};
     use crate::effect::nominal::Key;

@@ -24,7 +24,7 @@ fn check_jump_pair_reads_first_operand_from_original_stack_slot() {
             14
         };
         code.push(I::Return);
-        let crate::recursive::branch::image::BodyTable::Owned(bodies) = &mut image.bodies else {
+        let Some(bodies) = image.bodies.owned_mut() else {
             panic!("ordinary compilation owns its bodies")
         };
         bodies[0].code = code;
