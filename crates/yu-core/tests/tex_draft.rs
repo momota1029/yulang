@@ -221,6 +221,33 @@ jsarticle(size=11, manuscript::get())
 }
 
 #[test]
+fn js_topic_scopes_the_heading_face_to_the_title() {
+    let source = r#"use std::mark::lecture::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my course = lecture_notes(compact=true)
+my subheading = topic course
+jsarticle(size=11, parindent=0, custom=true, sub_before=7, sub_after=1, manuscript::get())
+...
+
+\subheading:
+    Taylor 展開
+
+本文
+"#;
+    let output = render_latex(source);
+    assert!(
+        output.contains(r"\noindent {\headfont\bfseries \textcolor[RGB]{22,54,82}{\textbf{Taylor 展開}}}\par\nobreak")
+            && output.contains("本文"),
+        "{output}"
+    );
+}
+
+#[test]
 fn js_claim_keeps_a_live_number_and_a_heading_instead_of_a_theorem_list() {
     let source = r#"use std::mark::format::*
 use std::mark::typeset::*

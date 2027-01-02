@@ -418,6 +418,13 @@ impl ArticlePage {
             }
             "sub" => {
                 let text = take_text(spans, index)?;
+                // jsclasses uses the heading face for Latin runs and
+                // font-relative skips as well as Japanese glyphs.
+                let text = if self.is_native() {
+                    format!(r"{{\headfont\bfseries {text}}}")
+                } else {
+                    text
+                };
                 let (before, after) = self.sub;
                 writeln!(out,"\n\\par\\addvspace{{{before:.5}bp}}\\noindent {text}\\par\\nobreak\\vspace{{{after:.5}bp}}").unwrap();
             }
