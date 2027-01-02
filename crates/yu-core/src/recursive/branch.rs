@@ -42,7 +42,7 @@ pub use vm::Outcome;
 #[cfg(feature = "syntax")]
 pub(crate) use vm::deferred;
 #[cfg(feature = "syntax")]
-pub(crate) use vm::{CallPlan, Memo, Step, WordPlan, handlers, lists, primitive};
+pub(crate) use vm::{CallPlan, Memo, Step, Tape, WordPlan, handlers, lists, primitive};
 
 /// The syntax reader assigns slots in declaration order. A scalar or
 /// named value occupies one slot. Lists share their element storage.

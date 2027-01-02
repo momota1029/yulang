@@ -18,6 +18,7 @@ fn both_filtered_traversals_are_recognized_including_with_loop_control() {
     assert_eq!(
         measured
             .steps
+            .read()
             .iter()
             .filter(|s| matches!(s, Step::Sum(_)))
             .count(),
@@ -293,7 +294,7 @@ fn compare_row_backends() {
     let mut script = compile(
         "my xs = [..(0..<1000000)]\nmy ys = xs.map (\\x -> x*x+3)\nys.fold 0 (\\s x -> s+x)",
     );
-    let fast = script.steps.clone();
+    let fast = script.steps.read().to_vec();
     let mut ordinary = fast.clone();
     let mut restored = 0;
     for step in &mut ordinary {
@@ -312,7 +313,8 @@ fn compare_row_backends() {
         for &backend in order {
             script
                 .steps
-                .clone_from(if backend == 0 { &ordinary } else { &fast });
+                .get_mut()
+                .clone_from_slice(if backend == 0 { &ordinary } else { &fast });
             let ((output, elapsed), runs) = Step::test_map_backend(backend == 2, || {
                 let start = std::time::Instant::now();
                 let result = observe(&script, 64);

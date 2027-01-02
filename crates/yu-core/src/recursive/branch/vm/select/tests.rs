@@ -570,7 +570,8 @@ fn private_stores_skip_only_inert_notifications_in_script_sessions() {
             );
             let mut seen = vec![];
             let result = p.run_session::<false>(
-                &steps,
+                &crate::recursive::branch::Tape::fixed(steps.clone()),
+                |_| false,
                 1,
                 None,
                 None,
@@ -691,3 +692,5 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
         }
     }
 }
+
+mod blocks;

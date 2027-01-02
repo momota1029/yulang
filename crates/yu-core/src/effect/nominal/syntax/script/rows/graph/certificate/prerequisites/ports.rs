@@ -48,7 +48,7 @@ catch read (): ask::get(), k -> k 4 + k 5"
         let outputs = script.run(&mut Vec::new(), 64).unwrap();
         assert_eq!(outputs, [expected]);
         let result = outputs[0].parse::<i64>().unwrap();
-        let steps = &script.steps;
+        let steps = &script.steps.read();
         let [normal, caught] = report.packets.as_slice() else {
             panic!("expected two return sites")
         };

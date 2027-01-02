@@ -211,7 +211,7 @@ my add (n, sx, sy) i =
 (0..<size).fold (0, 0, 0) add"
     ));
     let mut program = compile(&rows);
-    let fused = program.steps.clone();
+    let fused = program.steps.read().to_vec();
     let mut normal = fused.clone();
     let mut restored = 0;
     for step in &mut normal {
@@ -224,6 +224,7 @@ my add (n, sx, sy) i =
     assert_eq!(
         direct
             .steps
+            .read()
             .iter()
             .filter(|s| matches!(s, Step::Sum(_)))
             .count(),
@@ -236,7 +237,8 @@ my add (n, sx, sy) i =
         for &path in order {
             program
                 .steps
-                .clone_from(if path == 0 { &normal } else { &fused });
+                .get_mut()
+                .clone_from_slice(if path == 0 { &normal } else { &fused });
             let target = if path == 2 { &direct } else { &program };
             let ((answer, elapsed), counts) = Step::selected_counts(|| {
                 let start = std::time::Instant::now();

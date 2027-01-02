@@ -846,6 +846,7 @@ mod tests {
         assert!(
             !leaves
                 .steps
+                .read()
                 .iter()
                 .any(|step| matches!(step, Step::Unless { .. } | Step::Jump(_)))
         );
@@ -871,6 +872,7 @@ my run_choice(x: int) =
         assert!(
             effects
                 .steps
+                .read()
                 .iter()
                 .any(|step| matches!(step, Step::Unless { .. }))
         );

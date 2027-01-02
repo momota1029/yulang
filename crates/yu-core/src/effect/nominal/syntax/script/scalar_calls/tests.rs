@@ -102,6 +102,7 @@ c"
     assert!(
         script
             .steps
+            .read()
             .iter()
             .any(|s| matches!(s, Step::EvalRange { start, end } if end - start > 1))
     );
@@ -122,7 +123,12 @@ my b = curve n
 my c = curve (0.0+1.0)
 (a,b,c)"
     ));
-    assert!(s.steps.iter().any(|s| matches!(s, Step::EvalRange { .. })));
+    assert!(
+        s.steps
+            .read()
+            .iter()
+            .any(|s| matches!(s, Step::EvalRange { .. }))
+    );
     assert_eq!(s.run(&mut vec![], 1).unwrap(), ["(7.0, 3841.0, 0.0)"]);
 }
 
@@ -181,7 +187,12 @@ my a = field ("a"+"1")
 my b = field ("b"+"2")
 (a,b)"#;
     let s = compile(src);
-    assert!(s.steps.iter().any(|s| matches!(s, Step::EvalRange { .. })));
+    assert!(
+        s.steps
+            .read()
+            .iter()
+            .any(|s| matches!(s, Step::EvalRange { .. }))
+    );
     assert_eq!(s.run(&mut vec![], 1).unwrap(), [r#"("a1", "b2")"#]);
     let s = compile(&src.replace("b\"+", "b\\n\"+"));
     assert!(matches!(s.run(&mut vec![], 1), Err(RunError::Abort(s)) if s.as_ref() == "newline"));
@@ -189,6 +200,7 @@ my b = field ("b"+"2")
 
 fn input_transfers(s: &Script) -> usize {
     s.steps
+        .read()
         .iter()
         .filter(|step| matches!(step, Step::Set { .. }))
         .count()

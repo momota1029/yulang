@@ -172,7 +172,11 @@ impl Program {
         else {
             return false;
         };
-        if self.relocation.is_some()
+        // Driver::defer_text ends the body with this jump. Check the
+        // fence on restore too, before any full-tape batch can straddle
+        // the end of the shorter evaluation session.
+        if !matches!(region.last(), Some(Step::Jump(end)) if *end == body.end)
+            || self.relocation.is_some()
             || mask(body.id) != Some(Union::atom(Base::Int))
             || mask(body.result) != Some(Union::atom(Base::Str))
         {

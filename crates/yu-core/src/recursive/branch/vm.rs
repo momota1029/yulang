@@ -247,6 +247,10 @@ mod select;
 #[cfg(feature = "syntax")]
 mod sum;
 #[cfg(feature = "syntax")]
+mod tape;
+#[cfg(feature = "syntax")]
+pub(crate) use tape::Tape;
+#[cfg(feature = "syntax")]
 mod text;
 #[cfg(feature = "syntax")]
 mod word;
@@ -542,7 +546,8 @@ impl Program {
         publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
         self.run_session::<true>(
-            steps,
+            &Tape::fixed(steps.to_vec()),
+            |_| false,
             depth,
             calls,
             memo,
@@ -558,7 +563,8 @@ impl Program {
     /// A raw observer may reject even a private write before it is logged.
     pub(crate) fn run_session<const OBSERVE_PRIVATE: bool>(
         &self,
-        steps: &[Step],
+        tape: &Tape,
+        private: impl Fn(usize) -> bool,
         depth: usize,
         calls: Option<&CallPlan>,
         mut memo: Option<&mut Memo>,
@@ -591,7 +597,10 @@ impl Program {
         let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
         let mut text_state = primitive::TextState::default();
-        let (mut pc, steps) = session.start(steps, &mut machine.stack)?;
+        let mut view = tape.read();
+        let (mut pc, mut steps) = session.start(&view, &mut machine.stack)?;
+        let end = steps.len();
+        let mut prepare = true;
         loop {
             let mut observe = |i, v: &Value| {
                 if OBSERVE_PRIVATE {
@@ -657,6 +666,20 @@ impl Program {
                     pc = target;
                 }
             };
+            // A cold entry has not touched the machine. Retry the exact
+            // same PC after grouping, keeping the deferred session's end.
+            if prepare
+                && (matches!(step, Step::Eval(_))
+                    || matches!(step, Step::List(op) if matches!(op.op, lists::Op::Select { .. })))
+                && tape.pending(pc - 1)
+            {
+                drop(view);
+                pc -= 1;
+                prepare = tape.prepare_block(self, pc, &private);
+                view = tape.read();
+                steps = &view[..end];
+                continue;
+            }
             match *step {
                 Step::Assign(_) | Step::Unless { .. } => unreachable!(),
                 Step::Defer(ref body) => {

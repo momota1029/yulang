@@ -138,6 +138,7 @@ impl Compiled {
         let Some(steps) = self
             .script
             .steps
+            .get_mut()
             .get_mut(self.prose_pc..)
             .and_then(|s| s.get_mut(..inputs.prose.values.len()))
         else {

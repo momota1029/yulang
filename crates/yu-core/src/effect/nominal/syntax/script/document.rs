@@ -905,7 +905,13 @@ visits
             assert_eq!(roots, baseline.1.unwrap());
             assert_eq!(roots.last(), Some(&paths));
         }
-        assert!(script.steps.iter().any(|s| matches!(s, Step::Select(_))));
+        assert!(
+            script
+                .steps
+                .read()
+                .iter()
+                .any(|s| matches!(s, Step::Select(_)))
+        );
     }
 }
 

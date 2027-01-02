@@ -183,7 +183,7 @@ fn compare_reductions(source: &str, plans: usize) -> (Vec<u8>, Result<Vec<String
 
 fn restore_reductions(script: &mut Script) -> usize {
     let mut count = 0;
-    for step in &mut script.steps {
+    for step in script.steps.get_mut() {
         if let Step::Sum(plan) = step {
             *step = Step::Eval(plan.test);
             count += 1;
@@ -322,7 +322,7 @@ catch (ask::read 4):
         let mut script = compile(source);
         let hinted = observe(&script, 64);
         let mut removed = 0;
-        for step in &mut script.steps {
+        for step in script.steps.get_mut() {
             if let Step::Handler(op) = step
                 && let crate::recursive::branch::handlers::Op::Perform(q) = op.as_mut()
                 && q.evidence.take().is_some()
@@ -341,6 +341,7 @@ fn indexed_reads(script: &Script) -> usize {
     use crate::recursive::branch::lists::Op;
     script
         .steps
+        .read()
         .iter()
         .filter(|step| matches!(step, Step::List(inst) if matches!(inst.op, Op::Read(..))))
         .count()

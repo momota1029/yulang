@@ -30,6 +30,7 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
             let mut trace = traces.pop().unwrap();
             trace.prepared = script
                 .steps
+                .read()
                 .iter()
                 .map(|op| Op::observe(op, &script.publish, true))
                 .collect();
@@ -105,6 +106,7 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
     let mut cut = cuts.pop().unwrap();
     cut.code.prepared = script
         .steps
+        .read()
         .iter()
         .map(|op| Op::observe(op, &script.publish, true))
         .collect();

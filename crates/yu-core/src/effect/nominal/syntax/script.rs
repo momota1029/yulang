@@ -10,7 +10,7 @@ use crate::{
     fatal::Exit,
     interval::Base,
     recursive::branch::{
-        CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value, WordPlan,
+        CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Tape, Union, Value, WordPlan,
         handlers::{ArgSource, Arguments, Kind},
     },
 };
@@ -134,7 +134,7 @@ pub struct Script {
     external_values: std::collections::HashSet<String>,
     warnings: Vec<Warning>,
     code: Program,
-    steps: Vec<Step>,
+    steps: Tape,
     emissions: Box<[Emission]>,
     // The compiler's replay and certificate tests also inspect the
     // exact register kinds after checking.
@@ -181,15 +181,17 @@ impl Script {
 
     fn new(code: Program, mut steps: Vec<Step>, publish: Vec<Event>) -> Self {
         let words = WordPlan::prepare(&code, &steps);
-        let word_calls = if words.is_none() {
+        let (steps, word_calls) = if words.is_none() {
             let private = |i| matches!(publish.get(i), Some(Event::Private));
             // A tuple fold needs the individual selection operands.
             // Its original body can still batch them on fallback.
             code.prepare_sums(&mut steps, private);
-            code.group_selections(&mut steps, private);
-            CallPlan::prepare(&code).map(Box::new)
+            (
+                Tape::prepare(&code, steps, private),
+                CallPlan::prepare(&code).map(Box::new),
+            )
         } else {
-            None
+            (Tape::fixed(steps), None)
         };
         Self {
             code,
@@ -244,7 +246,13 @@ impl Script {
     }
 
     pub fn control_words(&self) -> usize {
-        self.steps.len()
+        self.steps.read().len()
+    }
+
+    // Validation already requires every Eval to target a scalar. The
+    // other Local emissions belong to lists, which cannot be Eval targets.
+    fn private_scalar(&self, i: usize) -> bool {
+        matches!(self.emissions.get(i), Some(Emission::Local))
     }
 
     /// Packed list columns reused by the last execution of this session image.
@@ -428,7 +436,6 @@ impl Script {
         // A live listener never returns a finite root vector. Keep writes
         // observable without appending a root for every connection.
         let streaming = std::cell::Cell::new(false);
-        let steps = &self.steps;
         let publish = &self.emissions;
         // A writer can re-enter the same script. The inner call executes
         // normally, without sharing mutable caches or a recording in progress.
@@ -497,14 +504,15 @@ impl Script {
         let result = if let Some(words) = &self.words {
             words.run(
                 &self.code,
-                steps,
+                &self.steps.read(),
                 depth,
                 |i| !matches!(publish[i], Emission::Local | Emission::Opaque),
                 |i, v| emit(Some(i), v),
             )
         } else {
             self.code.run_session::<false>(
-                steps,
+                &self.steps,
+                |i| self.private_scalar(i),
                 depth,
                 self.word_calls.as_deref(),
                 vm,

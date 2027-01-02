@@ -341,7 +341,7 @@ fn edit_scaling() {
                             run.as_nanos(),
                             stats.shared_render_cells,
                             stats.generated_bodies,
-                            script.steps.len()
+                            script.steps.read().len()
                         );
                     }
                     check.push((script, types, result, out));
@@ -376,6 +376,7 @@ fn ranges_follow_the_edit_path_and_replay_every_effect() {
         assert_eq!(types, expected);
         let widths: Vec<_> = script
             .steps
+            .read()
             .iter()
             .filter_map(|s| match s {
                 Step::EvalRange { start, end } => Some(end - start),

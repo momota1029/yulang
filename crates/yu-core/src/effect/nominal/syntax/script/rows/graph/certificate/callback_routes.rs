@@ -84,7 +84,7 @@ outer (run ())"
             escapes.push(!result.steps[2].is_empty());
         }
 
-        let steps = &script.steps;
+        let steps = &script.steps.read();
         let (owner, code) = steps
             .iter()
             .enumerate()

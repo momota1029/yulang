@@ -31,6 +31,7 @@ total (node::paragraph [{children}])"
         );
         let widths = script
             .steps
+            .read()
             .iter()
             .filter_map(|step| {
                 if let Step::Handler(op) = step

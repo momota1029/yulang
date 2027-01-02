@@ -87,6 +87,7 @@ impl Evaluate for Replay<'_> {
         let mut error = None;
         let result = self.script.code.run_session::<false>(
             &self.script.steps,
+            |i| self.script.private_scalar(i),
             self.run.depth,
             self.script.word_calls.as_deref(),
             None,

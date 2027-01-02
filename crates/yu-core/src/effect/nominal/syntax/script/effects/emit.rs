@@ -634,7 +634,7 @@ mod tests {
             .unwrap()
             .compile_script(source.into())
             .unwrap();
-        let steps = code.steps;
+        let steps = code.steps.read();
         let entry = steps
             .iter()
             .find_map(|step| match step {
@@ -661,7 +661,7 @@ mod tests {
                 "act ask:\n    our get: () -> int\nmy h (a:[ask] _) = catch a: ask::get(), k -> {body}\nh (ask::get() + 3)"
             );
             let s = prelude.compile_script(text.into()).unwrap();
-            let steps = s.steps;
+            let steps = s.steps.read();
             let mode = steps.iter().find_map(|step| match step {
                 Step::Handler(op) => match op.as_ref() {
                     Control::Enter(h) => Some(h.snapshot),

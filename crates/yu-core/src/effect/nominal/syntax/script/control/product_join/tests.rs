@@ -31,16 +31,17 @@ say $checks"#;
     assert!(
         script
             .steps
+            .read()
             .iter()
             .any(|s| matches!(s, Step::Select(batch) if batch.replay_row_shape() == Some((4, 3))))
     );
     let original = script
         .code
-        .replay_assignments(&script.steps, |i| {
+        .replay_assignments(&script.steps.read(), |i| {
             matches!(script.publish.get(i), Some(Event::Private))
         })
         .unwrap();
-    script.steps = original;
+    script.steps = crate::recursive::branch::Tape::fixed(original);
     let mut plain = Vec::new();
     script.run(&mut plain, 100).unwrap();
     assert_eq!(plain, output);
@@ -76,6 +77,7 @@ for i in 0..<4:
     assert!(
         script
             .steps
+            .read()
             .iter()
             .any(|s| matches!(s, Step::Select(batch) if batch.replay_row_shape() == Some((4, 2))))
     );

@@ -214,6 +214,7 @@ fn check_strict_exit_replay() {
         for mut trace in traces {
             trace.prepared = script
                 .steps
+                .read()
                 .iter()
                 .map(|op| Op::observe(op, &script.publish, true))
                 .collect();
@@ -302,6 +303,7 @@ fn check_strict_exit_replay() {
     assert_eq!(out, b"8\n");
     trace.prepared = script
         .steps
+        .read()
         .iter()
         .map(|op| Op::observe(op, &script.publish, true))
         .collect();
@@ -335,6 +337,7 @@ fn check_strict_exit_replay() {
         assert_eq!(out, b"8\n");
         trace.prepared = script
             .steps
+            .read()
             .iter()
             .map(|op| Op::observe(op, &script.publish, true))
             .collect();
@@ -503,6 +506,7 @@ fn check_owned_exit_cuts(prelude: &Prelude, proof: &mut String) {
         );
         trace.code.prepared = script
             .steps
+            .read()
             .iter()
             .map(|op| Op::observe(op, &script.publish, true))
             .collect();

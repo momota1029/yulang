@@ -211,7 +211,7 @@ mod tests {
             .unwrap()
             .compile_script(src.into())
             .unwrap();
-        let steps = code.steps;
+        let steps = code.steps.read();
         let mut bodies = Vec::new();
         let mut calls = Vec::new();
         for (pc, step) in steps.iter().enumerate() {

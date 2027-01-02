@@ -60,7 +60,7 @@ impl TestSuite {
                     selected[i] = true;
                     reached.push(i);
                     if let Some(block) = &self.plan.gates[i] {
-                        self.script.steps[block.start] = Step::Jump(block.start + 1);
+                        self.script.steps.get_mut()[block.start] = Step::Jump(block.start + 1);
                     }
                     pending.extend(self.plan.edges[i].iter().copied());
                 }
@@ -73,7 +73,7 @@ impl TestSuite {
             for i in reached.drain(..) {
                 selected[i] = false;
                 if let Some(block) = &self.plan.gates[i] {
-                    self.script.steps[block.start] = Step::Jump(block.end);
+                    self.script.steps.get_mut()[block.start] = Step::Jump(block.end);
                 }
             }
         }

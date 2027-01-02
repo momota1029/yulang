@@ -44,7 +44,7 @@ run()"#;
     let roots = script.run(&mut Vec::new(), 64).unwrap();
     let value = roots[0].parse::<u64>().unwrap();
     assert_eq!(value, 25);
-    let (steps, publish) = (&script.steps, &script.publish);
+    let (steps, publish) = (&script.steps.read(), &script.publish);
     let (gate, from, tags, target) = steps
         .iter()
         .enumerate()

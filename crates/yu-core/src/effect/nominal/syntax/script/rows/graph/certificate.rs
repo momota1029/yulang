@@ -36,7 +36,7 @@ impl crate::effect::nominal::syntax::script::Script {
     fn collector_steps(&self) -> Vec<crate::recursive::branch::Step> {
         use crate::effect::nominal::syntax::script::Event;
         self.code
-            .replay_assignments(&self.steps, |i| {
+            .replay_assignments(&self.steps.read(), |i| {
                 matches!(self.publish.get(i), Some(Event::Private))
             })
             .expect("prepared assignments must match the executable image")

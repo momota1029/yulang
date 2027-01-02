@@ -34,7 +34,7 @@ run 4"#
         };
         assert_eq!(plan.name, *name);
         assert_eq!(plan.captures.len(), 2);
-        let steps = &script.steps;
+        let steps = &script.steps.read();
         let Projection {
             sources,
             parent,
