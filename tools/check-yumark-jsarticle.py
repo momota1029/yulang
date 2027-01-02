@@ -939,6 +939,83 @@ $$ z=3 $$
         compare_math_anchors(root, tool, yu + tail, tex + end + r"\end{document}", marks, .12)
 
 
+def check_display_boundaries(root, tool):
+    # A theorem's closing skip and the final display precede the
+    # heading's null box. A list immediately after it has no topsep.
+    tex = HEAD_LIST_TEX.split("上の結果")[0].replace("topsep=0.4em", "topsep=1.2em") + r"""甲。
+\begin{lemma}
+乙。
+\[x=y\]
+\end{lemma}
+\section*{丙}
+\begin{enumerate}
+\item 丁。
+\item 戊。
+\end{enumerate}
+己。
+\begin{lemma}
+庚。
+\[\begin{aligned}x&=a\\&=b\\&=c\end{aligned}\]
+\end{lemma}
+\paragraph{辛}壬。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""甲。
+
+\lemma:
+    乙。
+    $$ x=y $$
+
+\section_title[丙]
+
+\enumerate(spacing=0.25, margin=2, around=1.2):
+    1. 丁。
+
+    2. 戊。
+
+己。
+
+\lemma:
+    庚。
+    $$ aligned(x & =a; & =b; & =c) $$
+
+\paragraph_title[辛]壬。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁戊己庚辛壬"), .08)
+
+    # Each list boundary replaces the preceding 9pt display skip.
+    # Counting its cancelled shrink would fit the last line on page 1.
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=51.5mm")
+    tex = tex.replace(r"\begin{document}", "\\usepackage{enumitem}\n\\begin{document}")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+甲。
+\[x=y\]
+\begin{enumerate}[topsep=1.2em,itemsep=1.1em]
+\item 乙。
+\[y=z\]
+\item 丙。
+\[u=v\]
+\end{enumerate}
+丁。
+
+戊。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=51.5, folio="none",')
+    yu = yu.replace("BODY", r"""甲。
+$$ x=y $$
+
+\enumerate(spacing=1.1, around=1.2):
+    1. 乙。
+        $$ y=z $$
+
+    2. 丙。
+        $$ u=v $$
+
+丁。
+
+戊。""")
+    compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁戊"), .08)
+
+
 def check_statement_glue(root, tool):
     # The skips of two consecutive statements coalesce. An ordinary
     # paragraph following the second one adds its own \parskip.
@@ -5876,6 +5953,7 @@ def main():
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_lesson_glue(Path(folder), str(Path(tool).resolve()))
+        check_display_boundaries(Path(folder), str(Path(tool).resolve()))
         check_statement_glue(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_theorem_math_text(Path(folder), str(Path(tool).resolve()))

@@ -1077,9 +1077,15 @@ impl PageStyle {
                             0.
                         };
                     }
-                    // The list's ending glue precedes the null box in
-                    // jsclasses' startsection. It survives addvspace.
-                    v += closing_skip;
+                    // Both the last formula and the enclosing trivlist
+                    // end before the heading's null box. \addvspace
+                    // replaces the display skip only with a larger one.
+                    if before == Display {
+                        r.replaces_below_display = closing_skip > after_display;
+                        v += (closing_skip - after_display).max(0.);
+                    } else {
+                        v += closing_skip;
+                    }
                     if matches!(before, Title | Subtitle | Author | Date) && !self.columns {
                         v = 2.3 * em + self.cv;
                     }
@@ -1386,13 +1392,18 @@ impl PageStyle {
                         v = (v - parskip).max(0.);
                     }
                     if let Some(item) = p.composition.item.as_ref() {
+                        let opening = seq.group.top(item.em, list_top(&p.composition));
                         if item.first {
                             // A list on the proof heading's line has no
                             // separate topsep. Keep the proof's own skip.
-                            if self.xe != 0 || !seq.headed || p.composition.proof.is_none() {
-                                v = v.max(
-                                    seq.group.top(item.em, list_top(&p.composition)) + parskip,
-                                );
+                            // After a jsclasses heading \@nbitem also
+                            // suppresses the opening topsep, not the end.
+                            if self.xe != 0
+                                || (!(seq.headed && p.composition.proof.is_some())
+                                    && (self.columns
+                                        || !matches!(before, Section | Subsection | SmallSection)))
+                            {
+                                v = v.max(opening + parskip);
                             }
                         } else if self.xe > 0 && before == Display {
                             v = v.max(item.sep) + if seq.group.compact { 0. } else { parsep };
@@ -1401,13 +1412,21 @@ impl PageStyle {
                             // its below-display skip, even at an item end.
                             v = v.max(item.sep + if seq.group.compact { 0. } else { parsep });
                         }
+                        if before == Display && self.xe == 0 {
+                            let skip = if item.first { opening } else { item.sep };
+                            r.replaces_below_display = skip > after_display;
+                        }
                     }
                 } else if let Some(seq) = prior.sequence {
                     // A standalone proof box starts after the list's
                     // closing topsep, just like a following paragraph.
                     if seq.closing_skip() {
                         let em = prior.item.as_ref().map_or(self.em, |it| it.em);
-                        v = end_list(v, seq.group.top(em, list_top(prior)));
+                        let closing = seq.group.top(em, list_top(prior));
+                        if before == Display && closing > after_display {
+                            r.replaces_below_display = true;
+                        }
+                        v = end_list(v, closing);
                     }
                 } else if let Some(item) = p.composition.item.as_ref() {
                     v = if item.first && before != Statement {
@@ -1892,7 +1911,10 @@ impl PageStyle {
     // a fresh baseline, even when the formula extends below the line.
     fn display_heading_pitch(&self, p: &Paragraph, depth: u64, pitch: u64) -> Option<u64> {
         let role = p.composition.role;
-        if self.xe != 0 || !matches!(role, Section | Subsection | SmallSection) {
+        if self.xe != 0
+            || !(matches!(role, Section | Subsection | SmallSection)
+                || !self.columns && role == Body && p.composition.runin)
+        {
             return None;
         }
         let positive = p
@@ -1903,14 +1925,7 @@ impl PageStyle {
             return None;
         }
         let body = mp(self.leading);
-        Some(
-            pitch
-                + if depth > body {
-                    depth - body + mp(self.line_skip())
-                } else {
-                    0
-                },
-        )
+        Some(pitch + (depth + mp(self.line_skip())).saturating_sub(body))
     }
 
     fn heading_flex(&self, p: &Paragraph) -> (f32, f32) {
@@ -2290,18 +2305,18 @@ impl PageStyle {
                                 // space occupied by the line itself.
                                 let next = &ps[r.paragraph];
                                 let (above, shrink) = if a == Display {
-                                    let short = !next.composition.ams_first
-                                        && (b == Display || self.empty_display_line(next, b));
-                                    self.display_elasticity(next, short)
+                                    self.display_elasticity(next, r.short_display)
                                 } else {
                                     (0., 0.)
                                 };
-                                let (below, reduce) =
-                                    if b == Display && detached_tag(prev, ps, shaped) <= 0. {
-                                        self.display_elasticity(&ps[prev.paragraph], false)
-                                    } else {
-                                        (0., 0.)
-                                    };
+                                let (below, reduce) = if b == Display
+                                    && !r.replaces_below_display
+                                    && detached_tag(prev, ps, shaped) <= 0.
+                                {
+                                    self.display_elasticity(&ps[prev.paragraph], false)
+                                } else {
+                                    (0., 0.)
+                                };
                                 // The empty box separates the below-display
                                 // glue from the heading's own before-skip.
                                 let (plus, minus) = if heading.is_some() {
