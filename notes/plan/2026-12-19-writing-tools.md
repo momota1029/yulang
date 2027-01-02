@@ -125,8 +125,8 @@ GitHub Releases にも VSIX を残し、GitHub Actions から同じ成果物を
 発行者は [momota1029](https://marketplace.visualstudio.com/publishers/momota1029)。
 VS Code 拡張を `0.3.1` からプレリリースとして配布する。CLI のタグと GitHub Releases は独立に管理する。
 [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
-の登録先は所有者 `momota1029`、リポジトリ `yulang`、ワークフロー `marketplace.yml`、
-Environment は空欄。発行者のポリシーは管理画面で管理する。
+の設定は発行者の管理画面で確認する。所有者は `momota1029`、リポジトリは `yuami`（旧名 `yulang`）、
+ワークフローは `marketplace.yml`、Environment は空欄とする。
 
 1. `main` から [release.yml](../../.github/workflows/release.yml) を手動実行する。
    Windows x64、Linux x64、macOS arm64・x64 のテストを通した VSIX をその実行の成果物に残す。
@@ -141,3 +141,15 @@ Environment は空欄。発行者のポリシーは管理画面で管理する�
 
 ローカルでの照合は `gh run download "$run_id" --pattern 'yulang-*' --dir "$out"` と
 `python3 -B scripts/marketplace.py "$out" "$version"`。この二つのコマンドは公開を行わない。
+
+#### preview.29 と同じコミットから 0.3.30 を配布する場合〔2027-01-02、ユーザー決定〕
+
+手順 1 のビルド中に `main` に組版の修正が入ったため、今回だけ手順 2 で `preview_29` を有効にできる。
+GitHub で `v0.2.0-preview.29` をプレリリースとして公開した後、`run_id` に
+[手動ビルドの実行番号](https://github.com/momota1029/yuami/actions/runs/53270106296)、
+`version` に `0.3.30` を指定する。タグを push した際の実行番号は使えない。
+
+タグと検査済みの手動ビルドがともに [`0ac8b47d3f`](https://github.com/momota1029/yuami/commit/0ac8b47d3f8e8e16d8c822d7a5e3c7a381202f81)
+を指し、そのコミットが公開操作時の `main` の履歴に含まれることを照合する。
+`apps/vscode/package.json` と `apps/vscode/package-lock.json` に差分がある場合も停止する。
+手順 3 の四環境の検査は通常どおり行う。

@@ -11,6 +11,10 @@ on:
         description: VSIX version to publish as a pre-release (for example 0.3.1)
         type: string
         required: true
+      preview_29:
+        description: Publish 0.3.30 from the tested main build matching the published preview.29 tag
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -37,6 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+          PREVIEW_29: ${{ inputs.preview_29 }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
@@ -51,9 +57,29 @@ jobs:
           fi
           echo "Using release build $RUN_ID at $sha"
           git fetch --no-tags --depth=1 origin "$sha"
-          git diff --exit-code --stat "$sha" "$GITHUB_SHA" -- . \
-            ':(exclude)notes/**' ':(exclude).github/workflows/marketplace.yml' \
-            ':(exclude)scripts/marketplace.py'
+          if [[ "$PREVIEW_29" == true ]]; then
+            # Only this release may use an earlier main build. Pin the commit as well as the tag.
+            tag=v0.2.0-preview.29
+            if [[ "$VERSION" != 0.3.30 || "$sha" != 0ac8b47d3f8e8e16d8c822d7a5e3c7a381202f81 ]]; then
+              echo "::error::Expected the preview.29 build of VS Code 0.3.30"
+              exit 1
+            fi
+            repo="repos/$GITHUB_REPOSITORY"
+            published=$(gh api "$repo/releases/tags/$tag" --jq '
+              select(.draft == false and .prerelease == true and .published_at != null) | .tag_name')
+            tagged=$(gh api "$repo/git/ref/tags/$tag" --jq 'select(.object.type == "commit") | .object.sha')
+            base=$(gh api "$repo/compare/$sha...$GITHUB_SHA?per_page=1" --jq '.merge_base_commit.sha')
+            if [[ "$published" != "$tag" || "$tagged" != "$sha" || "$base" != "$sha" ]]; then
+              echo "::error::Expected a published preview.29 at the tested commit on main"
+              exit 1
+            fi
+            git diff --exit-code --stat "$sha" "$GITHUB_SHA" -- \
+              apps/vscode/package.json apps/vscode/package-lock.json
+          else
+            git diff --exit-code --stat "$sha" "$GITHUB_SHA" -- . \
+              ':(exclude)notes/**' ':(exclude).github/workflows/marketplace.yml' \
+              ':(exclude)scripts/marketplace.py'
+          fi
           gh run download "$RUN_ID" --pattern 'yulang-*' --dir "$RUNNER_TEMP/packages"
 
       - uses: actions/setup-node@v5
