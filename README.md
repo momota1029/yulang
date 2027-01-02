@@ -479,9 +479,8 @@ Development happens on `main`, and the website is rebuilt from it.
 
 ## Why Yuami?
 
-Yuami (湯浴み, “bathing”) is named after the favorite pastime of Yukiyu, the author's teddy bear.
-
-Yukiyu has never actually been in the water.
+Yuami (湯浴み, “bathing”) owes its name to Yukiyu, the author's teddy bear, who loves taking baths.
+Its predecessors, Yuki and Yulang, were also named after Yukiyu.
 
 ## License
 
