@@ -1840,11 +1840,13 @@ impl Paper {
                     }
                     spans = rest;
                     let claim = claim_number.take();
+                    let named_claim =
+                        claim.is_some() && page.as_ref().is_some_and(ArticlePage::is_native);
                     let env = structure.environment(part, info.family, claim.is_some())?;
                     let label = index.label(part.name, part.family, data)?;
                     let note = structured::note(&mut spans, index, &info.text, None)?;
                     if let Some(n) = claim {
-                        structure.claim(n, &env, body)?;
+                        structure.claim(n, &env, named_claim, body)?;
                     }
                     part.statement_color(body);
                     write!(body, "\n\\begin{{{env}}}{note}{label}").unwrap();
@@ -1858,7 +1860,11 @@ impl Paper {
                     {
                         body.push_str(r"\leavevmode");
                     }
-                    body.push('\n');
+                    // A JS claim is already in horizontal mode. Starting its
+                    // text on another source line adds a word space after the label.
+                    if !named_claim {
+                        body.push('\n');
+                    }
                     if claim.is_some()
                         && let Some(page) = &page
                     {
@@ -3060,7 +3066,8 @@ impl Paper {
             self.structure.cleveref(&mut out, &self.index.names)?;
         }
         self.statements.declare(&mut out, class)?;
-        self.structure.declare(&mut out, class)?;
+        self.structure
+            .declare(&mut out, class, self.page.as_ref())?;
         // bm replaces amsmath's \boldsymbol, which can change the size
         // of a surrounding \left...\right pair. It also changes the
         // initial \@tempcnta used by amsart captions in [H] floats.

@@ -221,6 +221,54 @@ jsarticle(size=11, manuscript::get())
 }
 
 #[test]
+fn js_claim_keeps_a_live_number_and_a_heading_instead_of_a_theorem_list() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::ams::theorem::*
+use std::mark::print::*
+
+jsarticle(size=11, parindent=0, custom=true, sub_before=7, sub_after=1, blueink="225c8f", manuscript::get())
+...
+
+\claim(3):
+    \lemma(ref="first"):
+        交点の個数　\link_to("dest")[証明]\thinspace()\scriptsize[p.\page_number:dest;]
+
+続く段落。
+
+\lemma(ref="other"):
+    通常の本文。
+
+\claim(7):
+    \proposition(ref="next"):
+        他の種類の見出し
+
+#:dest 証明
+
+\ref:first;
+"#;
+    let output = render_latex(source);
+    for part in [
+        r"\newcounter{lemma}",
+        r"\newenvironment{lemma}",
+        r"\noindent\headfont\bfseries\color[HTML]{225C8F}",
+        r"\refstepcounter{lemma}補題\thelemma\qquad",
+        r"\setcounter{lemma}{2}",
+        r"\begin{lemma}\label{first}交点の個数\hfill{}",
+        r"\newtheorem{lemmaA}{補題}[section]",
+        r"\begin{lemmaA}\label{other}",
+        r"\ref{first}",
+        r"\newenvironment{proposition}",
+        r"\refstepcounter{lemma}命題\thelemma\qquad",
+        r"\setcounter{lemma}{6}",
+    ] {
+        assert!(output.contains(part), "{part}: {output}");
+    }
+}
+
+#[test]
 fn proof_wraps_do_not_turn_source_indents_into_word_spaces() {
     for end in ["\n", "\r\n"] {
         let tex = concat!(

@@ -187,11 +187,39 @@ impl Metrics {
 }
 
 impl ArticlePage {
+    fn claim_color(&self) -> String {
+        self.link_ink
+            .map_or(String::new(), |rgb| format!(r"\color[HTML]{{{rgb:06X}}}"))
+    }
+
+    // Native JS headings keep the editable environment and counter,
+    // with the type and spacing of a heading rather than a theorem list.
+    pub(in super::super) fn declare_named_claim(
+        &self,
+        out: &mut String,
+        name: &str,
+        title: &str,
+        owner: &str,
+    ) {
+        let before = self.unscaled(self.sub.0 as f32);
+        let after = self.unscaled(self.sub.1 as f32);
+        let color = self.claim_color();
+        if name == owner {
+            writeln!(out, r"\newcounter{{{owner}}}").unwrap();
+        }
+        writeln!(
+            out,
+            r"\newenvironment{{{name}}}{{%
+  \par\addvspace{{{before:.5}bp}}\noindent\headfont\bfseries{color}%
+  \refstepcounter{{{owner}}}{title}\the{owner}\qquad%
+}}{{\par\nobreak\vspace{{{after:.5}bp}}}}"
+        )
+        .unwrap();
+    }
+
     pub(in super::super) fn declare_claim(&self, out: &mut String) {
         let (before, after) = self.sub;
-        let color = self
-            .link_ink
-            .map_or(String::new(), |rgb| format!(r"\color[HTML]{{{rgb:06X}}}"));
+        let color = self.claim_color();
         // Keep hyperref's internal destination unique even if an author
         // repeats a printed number or starts a manuscript halfway through.
         writeln!(

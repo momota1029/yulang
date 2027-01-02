@@ -28,6 +28,7 @@ pub(super) struct Structure {
     styles: styles::Styles,
     proof: Option<(String, bool)>,
     last_claim: u32,
+    claim_counter: Option<String>,
 }
 
 pub(super) struct Ams {
@@ -487,6 +488,7 @@ impl Structure {
         &mut self,
         number: &str,
         env: &str,
+        native: bool,
         out: &mut String,
     ) -> Result<(), String> {
         let number = number
@@ -494,6 +496,15 @@ impl Structure {
             .ok()
             .filter(|n| *n < i32::MAX as u32)
             .ok_or("invalid lemma number")?;
+        // The numbered JS headings share a sequence even when their
+        // titles alternate. The first heading supplies the counter name.
+        let env = if native {
+            self.claim_counter
+                .get_or_insert_with(|| env.to_owned())
+                .as_str()
+        } else {
+            env
+        };
         if number != self.last_claim + 1 {
             writeln!(out, "\\setcounter{{{env}}}{{{}}}", number as i32 - 1).unwrap();
         }
@@ -632,7 +643,12 @@ impl Structure {
         Ok(())
     }
 
-    pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
+    pub(super) fn declare(
+        &self,
+        out: &mut String,
+        class: Class,
+        page: Option<&super::ArticlePage>,
+    ) -> Result<(), String> {
         self.styles.declare(out);
         if let Some((caption, bold)) = &self.proof
             && (caption != "Proof" || *bold)
@@ -652,6 +668,12 @@ impl Structure {
             let name = &s.name;
             let title = escape(&s.title)?;
             let family = s.series();
+            if family == "claim"
+                && let (Some(page), Some(owner)) = (page, &self.claim_counter)
+            {
+                page.declare_named_claim(out, name, &title, owner);
+                continue;
+            }
             if style != s.style {
                 style = &s.style;
                 writeln!(out, "\\theoremstyle{{{style}}}").unwrap();
@@ -734,7 +756,7 @@ fn counter_aliases_keep_distinct_labels_and_share_one_section_reset() {
         .unwrap();
     let mut tex = String::new();
     manuscript.cleveref(&mut tex, &names).unwrap();
-    manuscript.declare(&mut tex, Class::Article).unwrap();
+    manuscript.declare(&mut tex, Class::Article, None).unwrap();
     assert_eq!(tex.matches("[section]").count(), 1, "{tex}");
     assert!(tex.contains(r"\newtheorem{theorem}{Theorem}[section]"));
     assert!(tex.contains(
@@ -816,7 +838,7 @@ fn cleveref_names_belong_to_the_counter_even_with_duplicate_captions() {
     names.read("ref-name appendix\t付録定理\t付録定理").unwrap();
     let mut tex = String::new();
     manuscript.cleveref(&mut tex, &names).unwrap();
-    manuscript.declare(&mut tex, Class::Article).unwrap();
+    manuscript.declare(&mut tex, Class::Article, None).unwrap();
     assert_ne!(intro, body);
     assert!(tex.contains(&format!(r"\newtheorem{{{lemma}}}[{body}]{{Lemma}}")));
     assert!(tex.contains(&format!(
