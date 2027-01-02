@@ -17,7 +17,7 @@ ulimit -s 65536
 mkdir "$d/old" "$d/new"
 # Isolate this change from unrelated work merged after the timed revision.
 base=d6b8f228056920cec12128da3e802d9e6ada7101
-change=$(git rev-list -1 --diff-filter=A HEAD -- "$here/replay.sh")
+change=$(git log -1 --format=%H --diff-filter=A HEAD -- "$here/replay.sh")
 test -n "$change"
 git archive "$base" | tar xf - -C "$d/old"
 git archive "$base" | tar xf - -C "$d/new"
