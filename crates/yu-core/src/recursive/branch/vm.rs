@@ -399,10 +399,7 @@ impl Program {
         steps: &mut [Step],
         kind: impl Fn(usize) -> handlers::Kind,
     ) -> Option<Self> {
-        let image = super::Image::load_print(input)?;
-        if count != image.initializers {
-            return None;
-        }
+        let image = super::Image::load_print(input, count)?;
         let (executable, types) = image.link_with_types().ok()?;
         let program = Self {
             executable,

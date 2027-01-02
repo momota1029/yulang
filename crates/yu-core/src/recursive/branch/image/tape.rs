@@ -70,13 +70,13 @@ impl Image {
     // script. Otherwise LLVM can inline the entire loop into the caller
     // and leave a call for every short operand inside it.
     #[inline(never)]
-    pub(crate) fn load_print(input: &[u8]) -> Option<Self> {
+    pub(crate) fn load_print(input: &[u8], events: usize) -> Option<Self> {
         let ((initializers, layouts, len), mut rest): ((usize, Layouts, usize), _) =
             postcard::take_from_bytes(input).ok()?;
-        if initializers > len || len > rest.len() / 2 {
+        if initializers != events || initializers > len || len > rest.len() / 2 {
             return None;
         }
-        let mut bodies = Packed::new(len, rest.len());
+        let mut bodies = Packed::new(len, rest.len(), events);
         for index in 0..len {
             let (&tag, source) = rest.split_first()?;
             let base = index.saturating_sub(len - initializers);
@@ -167,10 +167,13 @@ pub(in super::super) struct Packed {
 }
 
 impl Packed {
-    fn new(len: usize, bytes: usize) -> Self {
+    fn new(len: usize, bytes: usize, events: usize) -> Self {
         // A binary expression occupies four instructions. Reserve at most
         // one per encoded byte and cap speculation even for corrupt counts.
-        let count = len.min(1 << 17);
+        // The event column is already decoded. For large programs allow
+        // another block only when that many actual rows were observed.
+        let cap = if events > 1 << 17 { 1 << 18 } else { 1 << 17 };
+        let count = len.min(cap);
         let mut rows = Vec::with_capacity(count + 1);
         rows.push(Boundary { end: 0, entry: 0 });
         Self {
@@ -376,7 +379,8 @@ mod tests {
         };
         let mut bytes = vec![];
         original.save_print(&mut bytes).unwrap();
-        let restored = Image::load_print(&bytes).unwrap();
+        assert!(Image::load_print(&bytes, original.initializers + 1).is_none());
+        let restored = Image::load_print(&bytes, original.initializers).unwrap();
         assert_eq!(original.initializers, restored.initializers);
         assert_eq!(original.bodies.len(), restored.bodies.len());
         let mut saved = vec![];
@@ -391,9 +395,9 @@ mod tests {
                 postcard::to_io(&new.code, vec![]).unwrap()
             );
         }
-        assert!(Image::load_print(&bytes[..bytes.len() - 1]).is_none());
+        assert!(Image::load_print(&bytes[..bytes.len() - 1], original.initializers).is_none());
         bytes.push(0);
-        assert!(Image::load_print(&bytes).is_none());
+        assert!(Image::load_print(&bytes, original.initializers).is_none());
     }
 
     #[test]
@@ -489,13 +493,13 @@ mod tests {
             prefix.extend([READ | MASK, 0]);
             let tail = bytes.strip_prefix(prefix.as_slice()).unwrap();
             assert_eq!(tail[0], tag | MASK);
-            let loaded = Image::load_print(&bytes).unwrap();
+            let loaded = Image::load_print(&bytes, original.initializers).unwrap();
             assert_eq!(
                 postcard::to_stdvec(original.bodies.at(2).code).unwrap(),
                 postcard::to_stdvec(loaded.bodies.at(2).code).unwrap()
             );
             for end in prefix.len()..bytes.len() {
-                assert!(Image::load_print(&bytes[..end]).is_none());
+                assert!(Image::load_print(&bytes[..end], original.initializers).is_none());
             }
         }
     }
@@ -513,13 +517,13 @@ mod tests {
         };
         let mut bytes = vec![];
         image.save_print(&mut bytes).unwrap();
-        let loaded = Image::load_print(&bytes).unwrap();
+        let loaded = Image::load_print(&bytes, 0).unwrap();
         assert_eq!(
             serde_json::to_vec(&image).unwrap(),
             serde_json::to_vec(&loaded).unwrap()
         );
         for end in 0..bytes.len() {
-            assert!(Image::load_print(&bytes[..end]).is_none());
+            assert!(Image::load_print(&bytes[..end], 0).is_none());
         }
     }
 
@@ -528,10 +532,10 @@ mod tests {
         let mut record = postcard::to_io(&(0_usize, Layouts::new(), 1_usize), vec![]).unwrap();
         let tag = record.len();
         record.extend([READ, 4]);
-        assert!(Image::load_print(&record).is_some());
+        assert!(Image::load_print(&record, 0).is_some());
         for invalid in (NUMBER | MASK) + 1..FULL {
             record[tag] = invalid;
-            assert!(Image::load_print(&record).is_none());
+            assert!(Image::load_print(&record, 0).is_none());
         }
     }
 }

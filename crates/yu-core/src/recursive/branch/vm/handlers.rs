@@ -393,9 +393,9 @@ impl Code {
         Some(())
     }
 
-    // ScriptHandler.elide. A straight-line arm may only exit or transfer
-    // to a fresh installation in tail position. Its payload, locals and
-    // explicit writes must leave the suspended region unchanged.
+    // ScriptHandler.elide. Every path to a tail transfer must leave the
+    // suspended region unchanged. A forward guard can skip ordinary work
+    // (e.g. emitting a line) but cannot skip a transfer or an exit.
     pub(crate) fn tail_only(&self, owner: usize, steps: &[Step]) -> bool {
         let outside = |i| !(self.first..self.body_end).contains(&i);
         if !self.clauses.iter().all(|a| a.payload.is_none_or(outside)) {
@@ -404,15 +404,24 @@ impl Code {
         let Some(start) = self.clauses.iter().map(|a| a.entry).min() else {
             return true;
         };
+        // All paths are subsequences of this scan. Track the furthest
+        // forward edge so nested guards still take a single linear pass.
+        // Leave the second frozen range of late callbacks on the snapshot path.
+        let mut target_end = 0;
         for (i, step) in steps.iter().enumerate().take(self.after).skip(start) {
             match step {
+                Step::Unless { target, .. } | Step::Jump(target)
+                    if self.limit == self.extent && i < *target && *target < self.after =>
+                {
+                    target_end = target_end.max(*target);
+                }
                 Step::Eval(i) if outside(*i) => (),
                 Step::EvalRange { start, end } if *end <= self.first || *start >= self.body_end => {
                     ()
                 }
                 Step::Set { to, .. } if outside(*to) => (),
                 Step::Match { result, .. } if *result >= self.body_end => (),
-                Step::Handler(control) => match control.as_ref() {
+                Step::Handler(control) if i >= target_end => match control.as_ref() {
                     Op::Finish { owner: id, .. } if *id == owner => (),
                     Op::Resume {
                         owner: id,
@@ -1437,6 +1446,62 @@ fn deliver(
     } else {
         put(code.out, value, cells, choices)?;
         Some(code.after)
+    }
+}
+
+#[test]
+fn guarded_tail_arms_cannot_skip_a_transfer_or_hide_an_action_write() {
+    let mut code = Code {
+        collect: None,
+        snapshot: false,
+        first: 2,
+        body_end: 5,
+        initial: Box::new([]),
+        limit: 7,
+        extent: 7,
+        value: None,
+        out: None,
+        after: 7,
+        clauses: vec![Clause {
+            operation: 0,
+            payload: Some(5),
+            entry: 1,
+        }],
+    };
+    let guard = |target| Step::Unless { test: 5, target };
+    let finish = || {
+        Step::Handler(Box::new(Op::Finish {
+            owner: 0,
+            result: None,
+        }))
+    };
+    let mut steps = [
+        Step::Jump(1),
+        guard(5),
+        guard(4),
+        Step::Eval(6),
+        Step::Jump(5),
+        finish(),
+        finish(),
+    ];
+    assert!(code.tail_only(0, &steps));
+    code.extent += 1;
+    assert!(!code.tail_only(0, &steps));
+    code.extent -= 1;
+    for target in [0, 1, 6, 7, usize::MAX] {
+        steps[1] = guard(target);
+        assert!(!code.tail_only(0, &steps));
+    }
+    steps[1] = guard(5);
+    for step in [
+        Step::Eval(4),
+        Step::Set { from: 6, to: 2 },
+        Step::Jump(1),
+        Step::Jump(6),
+        finish(),
+    ] {
+        steps[3] = step;
+        assert!(!code.tail_only(0, &steps));
     }
 }
 

@@ -173,6 +173,8 @@ fn repeated_math_after_edits_has_the_same_pages_sites_and_pdf_as_a_fresh_session
             };
             for (i, (before, first)) in [
                 ("前", "x"), ("前文", "x"), ("本文", "sqrt(9)"),
+                // Reuse a measured formula, then draw ordinary nodes after it.
+                ("前", "widehat(widetilde(x+y))"), ("後", "widehat(widetilde(x+y))"),
                 ("後", "x^2+y^2"), ("後", "x"), ("戻る", "x"),
             ].into_iter().enumerate() {
                 let text = format!("{before} $ {first} $ と $sqrt(9)$、$x^2+y^2=1$ と $sqrt(9)$。\n\n$$ (x+1)/(x-1) $$\n");

@@ -90,15 +90,19 @@ my act drawing:
     our store: str -> int
     our cursor: () -> int
     our advance: int -> ()
-// Keep all arms straight-line and tail-resuming. A host request or a
-// branch inside a store arm would snapshot the suspended article per node.
-my draw_boxes(a: [drawing] _, n) = catch a:
+    our measure: () -> ()
+// Start each measurement with private IDs from zero. Advancing to a
+// saved cursor restores normal drawing. The guard only skips a command
+// before the same tail resumption, so it needs no article snapshot.
+my draw_boxes(a: [drawing] _, n, measuring) = catch a:
     drawing::store line, k -> {
-        print_job::line line
-        draw_boxes(k n, n+1)
+        // Both branches return unit. An implicit optional result would need a snapshot.
+        if not measuring: print_job::line line else: ()
+        draw_boxes(k n, n+1, measuring)
     }
-    drawing::cursor(), k -> draw_boxes(k n, n)
-    drawing::advance after, k -> draw_boxes(k(), after)
+    drawing::cursor(), k -> draw_boxes(k n, n, measuring)
+    drawing::advance after, k -> draw_boxes(k(), after, false)
+    drawing::measure(), k -> draw_boxes(k(), 0, true)
     x -> x
 
 my options = print_job::options()
@@ -4301,38 +4305,50 @@ my bind_references(source: str, refs: list str) =
                 my shown = ((escaped.join "&lt;").split ">").join "&gt;"
                 &out = $out + "<mtext data-number='" + kind + "'>" + name + "\t" + shown + "</mtext>" + after
         $out
-// amsfonts measures the argument in text style even when the actual
-// accent is inside an index. Consume the measurement's drawing effects
-// locally so they neither emit marks nor advance the page's cursor.
-my measure_boxes(a: [drawing] _, n) = catch a:
-    drawing::store _, k -> measure_boxes(k n, n+1)
-    drawing::cursor(), k -> measure_boxes(k n, n)
-    drawing::advance after, k -> measure_boxes(k(), after)
-    x -> x
-my wide_choices(f: metrics, source: str) =
-    // The threshold is two text em (cmr), not two symbol quads.
-    my quad = if not (f.design < 16500): 917237
+// Measure amsfonts accents from the inside out in text style.
+// The last iteration uses the requested style and is the only one
+// that can emit marks. Keep one copy of math_parts in the print script.
+my shape_formula(f: metrics, level, source: str, wrap, height, measure_wide, first) =
+    // The threshold is two text em (cmr), even inside an index.
+    my quad = if not measure_wide: 0 else if not (f.design < 16500): 917237
         else: [1361133,1222209,1138894,1062515,1027771,1000003,979157][f.levels.main_index]
+    my words = if measure_wide: source.split "<" else: []
+    my count = builtin::length words
+    my $result = (empty,"")
     my $starts: list int = []
     my $out: list str = []
-    for word in source.split "<":
-        if word.starts_with "mover " or word == "mover>":
-            &starts = [builtin::length $out + 1] + $starts
-        else if word == "/mover>":
-            case $starts:
-                [_,..rest] -> &starts = rest
-                _ -> builtin::abort "unmatched mover"
-        my wide = word == "mo class='wide' stretchy='true'>̂" or word == "mo class='wide' stretchy='true'>̃"
-        my token = if wide and builtin::length $starts > 0:
+    for i in 0..<(count+1):
+        my final = i == count
+        my word = if final: "" else: words[i]
+        if not final:
+            if word.starts_with "mover " or word == "mover>":
+                &starts = [builtin::length $out + 1] + $starts
+            else if word == "/mover>":
+                case $starts:
+                    [_,..rest] -> &starts = rest
+                    _ -> builtin::abort "unmatched mover"
+            my wide = word == "mo class='wide' stretchy='true'>̂" or word == "mo class='wide' stretchy='true'>̃"
+            if not (wide and builtin::length $starts > 0):
+                &out = $out + [word]
+                next
+        my text = if final:
+            if measure_wide: ($out).join "<" else: source
+        else:
             my emitted = $out
             my $body = ""
             for j in ($starts[0])..<(builtin::length emitted):
                 &body = $body + "<" + emitted[j]
-            my (nucleus,_) = measure_boxes(math_parts(f, 1, math {mathml:$body,}, false, 0), 0)
-            if nucleus.advance > 2 * quad: (word.split "'wide'").join "'amswide'" else: word
-        else: word
-        &out = $out + [token]
-    ($out).join "<"
+            $body
+        my style = if final: level else: 1
+        my pass_height = if final: height else: 0
+        if not final: drawing::measure()
+        my (b,parts) = math_parts(f, style, math {mathml:text,}, final and wrap, pass_height)
+        if final: &result = (b,parts)
+        else:
+            drawing::advance first
+            my token = if b.advance > 2 * quad: (word.split "'wide'").join "'amswide'" else: word
+            &out = $out + [token]
+    $result
 my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool, measure:float, ptex_zw:int) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
@@ -4356,8 +4372,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool,
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
-            my selected = if amsfonts and accents: wide_choices f source else: source
-            my (b,parts) = math_parts(f, level, math {mathml:selected,}, wrap, height)
+            my (b,parts) = shape_formula(f, level, source, wrap, height, amsfonts and accents, first)
             my after = drawing::cursor()
             my recorded = print_job::remember: ([after.show,b.id.show,b.width.show,b.rise.show,b.depth.show,b.slot.show,parts]).join "\t"
             (b.id,b.width,b.rise,b.depth,b.slot,parts)
@@ -7210,7 +7225,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw), 0, false)
         if words: print_job::line "language-end" else: ()
 // These calls enclose the entire layout, including nested display math.
 // Set the defaults together to keep the caller stack shallow.

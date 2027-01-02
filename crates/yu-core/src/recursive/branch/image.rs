@@ -231,12 +231,16 @@ impl Image {
             if i >= self.public() && !body.entries.only_boolean() {
                 return false;
             }
-            for e in body.entries.stored().iter().flatten() {
-                todo.extend(e.calls.iter().map(|op| op / STRIDE));
-            }
-            available(body.code, ready)
+            dependencies(body, ready, todo)
         })
     }
+}
+
+fn dependencies(body: BodyRef<'_>, ready: usize, todo: &mut Vec<usize>) -> bool {
+    for e in body.entries.stored().iter().flatten() {
+        todo.extend(e.calls.iter().map(|op| op / STRIDE));
+    }
+    available(body.code, ready)
 }
 
 pub(super) fn available(code: &[Instruction], ready: usize) -> bool {
@@ -269,7 +273,7 @@ pub(super) fn check_order(
     // Each initializer is a root exactly once and can never be a
     // callee, so only the public prefix needs visited bits. Validate
     // every target before indexing that prefix, even on a repeated call.
-    let mut seen = vec![false; first];
+    let mut visited = None;
     let mut todo = Vec::new();
     let mut expand = |i, ready, todo: &mut Vec<usize>| {
         let start = todo.len();
@@ -281,6 +285,7 @@ pub(super) fn check_order(
     for ready in 0..initializers {
         expand(first + ready, ready, &mut todo)?;
         while let Some(i) = todo.pop() {
+            let seen = visited.get_or_insert_with(|| vec![false; first]);
             if !std::mem::replace(&mut seen[i], true) {
                 expand(i, ready, &mut todo)?;
             }
@@ -316,37 +321,72 @@ impl Image {
         }
     }
 
-    // A private scalar with no calls cannot extend the public worklist.
-    // Scan it with exactly the prefix available at its initialization
-    // and publish its declared mask only after validating the result.
-    // On any miss, verify_all restores the original diagnostic order.
+    // Check each initializer against the already verified prefix. A call
+    // additionally makes its public dependencies subject to that same
+    // frontier. On any miss, verify_all restores the original error order.
     fn scalar_initializers(&self) -> Option<Check<Vec<Union>>> {
         if self.initializers == 0 || self.initializers >= self.bodies.len() {
             return None;
         }
-        // Only scalar return masks are published in this prefix. A byte per
-        // slot is enough even when a public body later reads the whole list.
         let mut check: Check<Vec<Union>> = Check::default();
         check.globals.reserve(self.initializers);
-        for index in self.public()..self.bodies.len() {
-            let body = self.bodies.at(index);
-            let Entries::Scalar(Some(e)) = body.entries else {
-                return None;
-            };
-            if !e.calls.is_empty() || e.nominal.is_some() || !e.valid(&self.layouts) {
-                return None;
-            }
-            // The scan reads captures and entire list spans from the
-            // already checked prefix, including both arms of a branch.
-            // A cached span stays available as the prefix only grows.
-            if !check
-                .scalar_result(&self.layouts, body.code)?
-                .subset(e.returns)
-            {
-                return None;
-            }
-            check.globals.push(e.returns);
-        }
+        let public = self.public();
+        check_order(
+            self.bodies.len(),
+            self.initializers,
+            |index, ready, todo| {
+                let body = self.bodies.at(index);
+                if index < public {
+                    // Check availability at first use, even for unselected
+                    // arms and other entries. Types are checked after the sweep.
+                    return dependencies(body, ready, todo);
+                }
+                debug_assert_eq!(check.globals.len(), ready);
+                let e = match body.entries {
+                    Entries::Scalar(Some(e)) => {
+                        if !e.calls.is_empty()
+                            || e.nominal.is_some()
+                            || !e.valid(&self.layouts)
+                            || !check
+                                .scalar_result(&self.layouts, body.code)
+                                .is_some_and(|out| out.subset(e.returns))
+                        {
+                            return false;
+                        }
+                        e
+                    }
+                    Entries::Boolean(entry) => {
+                        let Some(e) = entry.as_ref() else {
+                            return false;
+                        };
+                        if e.nominal.is_some() {
+                            return false;
+                        }
+                        for op in &e.calls {
+                            let callee = op / STRIDE;
+                            let Some(target) = self.public_body(callee) else {
+                                return false;
+                            };
+                            // Public signatures are still unchecked. Leave
+                            // cloning nominal columns to the full verifier.
+                            if target.entries.indexed().any(|(_, e)| e.nominal.is_some()) {
+                                return false;
+                            }
+                            todo.push(callee);
+                        }
+                        if !self.verify_entry(&mut check, body.code, Base::Bool, e) {
+                            return false;
+                        }
+                        e
+                    }
+                    _ => return false,
+                };
+                // Record the declared mask, which can be wider than the result.
+                check.globals.push(e.returns);
+                true
+            },
+        )
+        .ok()?;
         Some(check)
     }
 
@@ -374,23 +414,32 @@ impl Image {
         for (function, body) in self.bodies.iter().take(end).enumerate() {
             for (index, e) in body.entries.indexed() {
                 let input = KINDS[index];
-                let mut used = 0;
-                let out = check.scan::<true>(&self.layouts, body.code, input, |slot, arg| {
-                    if slot != used {
-                        return None;
-                    }
-                    used += 1;
-                    self.result(*e.calls.get(slot)?, arg)
-                });
-                if !e.valid(&self.layouts)
-                    || used != e.calls.len()
-                    || !out.is_some_and(|out| out.subset(&e.mask()))
-                {
+                if !self.verify_entry(check, body.code, input, e) {
                     return Err(LinkError { function, input });
                 }
             }
         }
         Ok(())
+    }
+
+    fn verify_entry<T: Clone + Into<Mask>>(
+        &self,
+        check: &mut Check<Vec<T>>,
+        code: &[Instruction],
+        input: Base,
+        e: &Entry,
+    ) -> bool {
+        let mut used = 0;
+        let out = check.scan::<true>(&self.layouts, code, input, |slot, arg| {
+            if slot != used {
+                return None;
+            }
+            used += 1;
+            self.result(*e.calls.get(slot)?, arg)
+        });
+        e.valid(&self.layouts)
+            && used == e.calls.len()
+            && out.is_some_and(|out| out.subset(&e.mask()))
     }
 
     fn result(&self, op: usize, arg: Union) -> Option<Mask> {
@@ -514,6 +563,60 @@ mod readiness {
                 input: Base::Bool
             }
         );
+    }
+
+    #[test]
+    fn private_calls_check_transitive_reads_and_both_arms_at_first_use() {
+        use super::super::Value;
+        use Instruction::{Capture, Invoke, Jump, JumpUnless, Push, Return};
+        let bit = || Push(Value::Bit(true));
+        let boolean = Base::Bool as usize;
+        let body = |code, calls| Body {
+            code,
+            entries: Entries::boolean(Some(Entry {
+                returns: Union::ALL,
+                nominal: None,
+                calls,
+            })),
+        };
+        let invoke = || vec![bit(), Invoke(0), Return];
+        for slot in [0, 1, 2, usize::MAX] {
+            for calls in [
+                vec![boolean],
+                vec![],
+                vec![boolean, boolean],
+                vec![Base::Int as usize],
+                vec![2 * STRIDE + boolean],
+                vec![usize::MAX],
+            ] {
+                let image = Image {
+                    layouts: Layouts::new(),
+                    initializers: 2,
+                    bodies: vec![
+                        body(invoke(), vec![STRIDE + boolean]),
+                        body(vec![Capture(slot), Return], vec![]),
+                        body(vec![bit(), Return], vec![]),
+                        body(
+                            vec![
+                                bit(),
+                                JumpUnless(4),
+                                bit(),
+                                Jump(6),
+                                bit(),
+                                Invoke(0),
+                                Return,
+                            ],
+                            calls.clone(),
+                        ),
+                    ]
+                    .into(),
+                };
+                let expected = image.verify_all();
+                assert_eq!(expected.is_ok(), slot == 0 && calls == [boolean]);
+                assert_eq!(image.scalar_initializers().is_some(), expected.is_ok());
+                assert_eq!(image.link().map(|_| ()), expected);
+            }
+        }
     }
 
     #[test]
