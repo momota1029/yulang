@@ -8,6 +8,11 @@ pub(crate) fn row_gap(data: &str) -> Option<Gap> {
     (gap.value != 0 && format!("{} {}", gap.value, gap.unit) == data).then_some(gap)
 }
 
+pub(crate) fn horizontal_space(data: &str, width: &str) -> Option<Gap> {
+    let gap = Gap::parse_horizontal(width)?;
+    (gap.length(true) == width && format!("{} {}", gap.value, gap.unit) == data).then_some(gap)
+}
+
 #[derive(Debug)]
 pub(crate) struct Array<'a> {
     pub spec: &'a str,

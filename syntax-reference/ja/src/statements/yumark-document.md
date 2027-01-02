@@ -371,6 +371,17 @@ AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は Te
 どれも長い二重矢印の左右に5muずつ空きを加える。
 矢印だけを置くときは`arrow.l.r.double.long`、`arrow.r.double.long`、`arrow.l.double.long`を使う。
 
+長い矢印の名前に`.not`を付けると、矢印の幅を保って斜線を重ねる。
+
+| 向き | 一重矢印 | 二重矢印 |
+| --- | --- | --- |
+| 左 | `arrow.l.long.not` | `arrow.l.double.long.not` |
+| 右 | `arrow.r.long.not` | `arrow.r.double.long.not` |
+| 左右 | `arrow.l.r.long.not` | `arrow.l.r.double.long.not` |
+
+`x arrow.r.long.not y`はTeXの`x\not\longrightarrow y`に対応する。
+短い矢印の`arrow.r.not`は`\nrightarrow`に対応する。
+
 引数の中で数式のコンマを打つには`comma`と書く。
 たとえば`inline(a comma b)`は`inline`に式を1つ渡し、TeXにはコンマを`,`で書き出す。
 引数の外では従来どおり`$ a,b $`と書ける。
@@ -406,6 +417,12 @@ TeXには`\dots`と書き出すため、TeX側で次の記号を編集したと�
 
 数式の `a space b` は TeX の `a\ b` に対応する。本文書体の単語間の幅を空ける。
 `a " " b` の引用符内の空白は本文の一部として扱い、TeX にも `\text{ }` として出力する。
+
+`x hspace(38mm) y`は横に38 mm空け、TeXには`\hspace{38mm}`と書き出す。
+`hspace(-0.5em)`は後続の式を0.5 em左に寄せる。
+小数第3位まで指定でき、単位は省略できない。
+絶対値の上限は`350mm`、`1000pt`、`100em`である。
+TeXから取り込むときは、星のない`\hspace`に数値と単位を指定する。
 
 ノルムの `|| x ||` は TeX の `\|x\|`、`fixed(|| x ||)` は
 `\lVert x\rVert` に対応する。前者は通常の記号、後者は開き括弧と閉じ括弧の間隔で組む。

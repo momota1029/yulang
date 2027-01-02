@@ -185,19 +185,21 @@ impl<'s> Formula<'s, '_> {
     fn emit(&mut self, text: &str) {
         let out = &mut self.out.text;
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
-            || matches!(
-                text,
-                "colon"
-                    | "iff"
-                    | "implies"
-                    | "impliedby"
-                    | "comma"
-                    | "semicolon"
-                    | "bmod"
-                    | "bin"
-                    | "space"
-                    | "thin"
-            ) && out.ends_with([')', ']', '′'])
+            || (text.starts_with("arrow.")
+                || matches!(
+                    text,
+                    "colon"
+                        | "iff"
+                        | "implies"
+                        | "impliedby"
+                        | "comma"
+                        | "semicolon"
+                        | "bmod"
+                        | "bin"
+                        | "space"
+                        | "thin"
+                ))
+                && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
             || out.ends_with(['-', '=']) && text == ">"
@@ -206,6 +208,23 @@ impl<'s> Formula<'s, '_> {
             out.push(' ');
         }
         out.push_str(text);
+    }
+
+    fn emit_spaced_call(&mut self, name: &str, arg: &str) {
+        if self.out.text.ends_with([')', ']', '′']) {
+            self.emit(" ");
+        }
+        self.emit(name);
+        self.emit(&format!("({arg})"));
+        let rest = self.rest().trim_start();
+        if !rest.is_empty()
+            && !rest.starts_with([')', ']', '}', ',', '^', '_', '\'', '&'])
+            && ![r"\right", r"\rvert", r"\rVert", r"\\", r"\end"]
+                .iter()
+                .any(|s| rest.starts_with(s))
+        {
+            self.emit(" ");
+        }
     }
 
     fn array(&mut self, env: &str, depth: usize) -> Result<(), String> {
@@ -834,22 +853,14 @@ impl<'s> Formula<'s, '_> {
                 }
                 self.stacked_rows("substack(", "}", depth)?;
             }
-            "not" => {
-                self.space();
-                let symbol = if self.take_command("Rightarrow")? {
-                    "⇏"
-                } else if self.take_command("Leftarrow")? {
-                    "⇍"
-                } else if self.take_command("Leftrightarrow")? {
-                    "⇎"
-                } else if self.take_command("in")? {
-                    "∉"
-                } else if self.consume("=") {
-                    "≠"
-                } else {
-                    return Err("unsupported negated relation".into());
-                };
-                self.emit(symbol);
+            "not" => self.negated_relation()?,
+            "hspace" => {
+                let (arg, tail) =
+                    super::scan::group(self.rest(), '{', '}').ok_or("expected horizontal space")?;
+                let gap = yu_syntax::yumark_array::Gap::parse_horizontal(arg)
+                    .ok_or("unsupported horizontal space")?;
+                self.at = self.s.len() - tail.len();
+                self.emit_spaced_call("hspace", &gap.length(true));
             }
             "frac" => self.call("frac", 2, depth, command)?,
             "vec" => self.call("arrow", 1, depth, command)?,
@@ -875,6 +886,32 @@ impl<'s> Formula<'s, '_> {
             _ => return Err(format!("unsupported command: {command}")),
         }
         Ok(())
+    }
+
+    fn negated_relation(&mut self) -> Result<(), String> {
+        self.space();
+        if self.consume("=") {
+            self.emit("≠");
+            return Ok(());
+        }
+        for (command, symbol) in [
+            ("in", "∉"),
+            ("Rightarrow", "⇏"),
+            ("Leftarrow", "⇍"),
+            ("Leftrightarrow", "⇎"),
+            ("longrightarrow", "arrow.r.long.not"),
+            ("longleftarrow", "arrow.l.long.not"),
+            ("longleftrightarrow", "arrow.l.r.long.not"),
+            ("Longrightarrow", "arrow.r.double.long.not"),
+            ("Longleftarrow", "arrow.l.double.long.not"),
+            ("Longleftrightarrow", "arrow.l.r.double.long.not"),
+        ] {
+            if self.take_command(command)? {
+                self.emit(symbol);
+                return Ok(());
+            }
+        }
+        Err("unsupported negated relation".into())
     }
 
     fn call(

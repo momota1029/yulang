@@ -315,6 +315,59 @@ fn double_bars_letters_and_arrow_labels_keep_their_roles() {
 }
 
 #[test]
+fn negated_long_arrows_keep_length_direction_and_stroke() {
+    for (tex, yu) in [
+        (r"x\not\longrightarrow y", "x arrow.r.long.not y"),
+        (r"x\not \longleftarrow y", "x arrow.l.long.not y"),
+        (r"x\not\longleftrightarrow y", "x arrow.l.r.long.not y"),
+        (r"x\not\Longrightarrow y", "x arrow.r.double.long.not y"),
+        (r"x\not\Longleftarrow y", "x arrow.l.double.long.not y"),
+        (
+            r"f(x)\not \Longleftrightarrow y",
+            "f(x) arrow.l.r.double.long.not y",
+        ),
+        (r"x\longrightarrow y", "x⟶y"),
+        (r"x\not\Rightarrow y", "x⇏y"),
+        (r"x\not\in A", "x∉A"),
+        (r"x\not=y", "x≠y"),
+    ] {
+        assert_eq!(simple(tex).as_deref(), Ok(yu), "{tex}");
+    }
+    assert!(simple(r"x\not\longrightarrowtail y").is_err());
+    let mut lookup = |name: &str| Ok((name == "longrightarrow").then_some(Target::Value));
+    assert!(translate(r"x\not\longrightarrow y", false, &mut lookup).is_err());
+}
+
+#[test]
+fn horizontal_space_keeps_explicit_units_and_is_independent_of_row_gap() {
+    for (tex, yu) in [
+        (
+            r"\begin{aligned}x&=a\\[2pt]&\hspace{38mm}\le b\end{aligned}",
+            "aligned(x & =a; rowgap(2); & hspace(38mm) ≤b)",
+        ),
+        (r"x\hspace {-.5em}y", "x hspace(-0.5em) y"),
+        (r"f(x)\hspace{2pt}y", "f(x) hspace(2pt) y"),
+        (r"\hspace{350mm}a", "hspace(350mm) a"),
+        (r"\hspace{-1000pt}a", "hspace(-1000pt) a"),
+        (r"\hspace{100em}a", "hspace(100em) a"),
+    ] {
+        assert_eq!(simple(tex).as_deref(), Ok(yu), "{tex}");
+    }
+    for tex in [
+        r"\hspace*{1pt}x",
+        r"\hspace{38}x",
+        r"\hspace{\linewidth}x",
+        r"\hspace{2pt plus 1pt}x",
+        r"\hspace{350.001mm}x",
+        r"\hspace{-1000.001pt}x",
+        r"\hspace{100.001em}x",
+        r"\begin{aligned}x&=a\\[38mm]&=b\end{aligned}",
+    ] {
+        assert!(simple(tex).is_err(), "{tex}");
+    }
+}
+
+#[test]
 fn translates_math_tokens_without_accidental_names() {
     for (tex, yu) in [
         (r"\arg;", r#"op("arg");"#),

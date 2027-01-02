@@ -109,20 +109,7 @@ impl Formula<'_, '_> {
     }
 
     fn emit_sized_atom(&mut self, size: &str, atom: &str) {
-        if self.out.text.ends_with([')', ']', '′']) {
-            self.emit(" ");
-        }
-        self.emit(size);
-        self.emit(&format!("({atom})"));
-        let rest = self.rest().trim_start();
-        if !rest.is_empty()
-            && !rest.starts_with([')', ']', '}', ',', '^', '_', '\'', '&'])
-            && ![r"\right", r"\rvert", r"\rVert", r"\\", r"\end"]
-                .iter()
-                .any(|s| rest.starts_with(s))
-        {
-            self.emit(" ");
-        }
+        self.emit_spaced_call(size, atom);
         self.tall_operators += 1;
     }
 

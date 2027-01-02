@@ -365,6 +365,17 @@ as `\implies` and `\impliedby`. Each adds 5mu on both sides of the
 corresponding long double arrow. Use `arrow.l.r.double.long`,
 `arrow.r.double.long` or `arrow.l.double.long` for the arrow alone.
 
+Append `.not` to a long arrow name to overlay a slash without changing the width of the arrow.
+
+| Direction | Single arrow | Double arrow |
+| --- | --- | --- |
+| Left | `arrow.l.long.not` | `arrow.l.double.long.not` |
+| Right | `arrow.r.long.not` | `arrow.r.double.long.not` |
+| Both | `arrow.l.r.long.not` | `arrow.l.r.double.long.not` |
+
+`x arrow.r.long.not y` corresponds to `x\not\longrightarrow y` in TeX.
+The short arrow `arrow.r.not` corresponds to `\nrightarrow`.
+
 Inside an argument, `comma` prints a math comma. For example,
 `inline(a comma b)` gives `inline` one expression and exports the comma
 as `,`. Write `$ a,b $` as usual outside an argument. A quoted `","`
@@ -403,6 +414,12 @@ fit at their natural height. In `(x)^2` the script attaches to the closing paren
 
 In math, `a space b` leaves a word space in the text font, corresponding to
 TeX's `a\ b`. The quoted space in `a " " b` is a text fragment and exports as `\text{ }`.
+
+`x hspace(38mm) y` inserts a horizontal space of 38 mm and exports the space as `\hspace{38mm}`.
+`hspace(-0.5em)` moves the rest of the formula 0.5 em to the left.
+Specify a unit and use up to three decimal places.
+The maximum absolute values are `350mm`, `1000pt` and `100em`.
+For TeX import, use the unstarred `\hspace` with a number and a unit.
 
 For norms, `|| x ||` corresponds to the ordinary symbols in `\|x\|`.
 Use `fixed(|| x ||)` for the opening and closing delimiters in `\lVert x\rVert`.

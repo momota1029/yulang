@@ -138,6 +138,9 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     }
     let mut chars = text.chars();
     let first = chars.next().unwrap();
+    if n.has_tag_name("mo") && matches!(first, '⟵'..='⟺') && chars.as_str() == "\u{338}" {
+        return Ok(format!(r"\not{}", symbol(first)?));
+    }
     if chars.next().is_some() {
         return Err("expected one MathML symbol".into());
     }

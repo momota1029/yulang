@@ -100,6 +100,7 @@ def lookup():
     add("cmsy", "≍≡⊆⊇≤≥⪯⪰∼≈⊂⊃≪≫≺≻", 16)
     add("cmsy", "←→↑↓↔↗↘≃⇐⇒⇑⇓⇔↖↙∝", 32)
     add("cmsy", "′∞∈∋△▽", 48)
+    add("cmsy", "\u0338", 54)  # \not, a zero-advance relation
     add("cmsy", "∀∃¬∅ℜℑ⊤⊥", 56)
     add("cmsy", "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵", 65)
     add("cmsy", "∪∩⊎∧∨⊢⊣⌊⌋⌈⌉{}⟨⟩∣∥", 91)

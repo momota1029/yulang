@@ -1000,6 +1000,20 @@ LaTeX に書き出すと `\mathsf{x_{i} + \mathcal{P}}` のようにまとまっ
 [Typst の数式定義](https://github.com/typst/typst/blob/main/crates/typst-library/src/math/mod.rs)、
 [記号一覧](https://typst.app/docs/reference/symbols/sym/)。
 
+`hspace(38mm)` は数式のその位置に 38 mm の横の空きを置く。
+引数には符号を付けられる十進数を小数第 3 位まで指定し、単位を明記する。
+絶対値の上限は `350mm`、`1000pt`、`100em` とする。
+`hspace(-0.5em)` は後続の式を 0.5 em 左に寄せる。
+`rowgap(2)` と異なり、`hspace(2pt)` の `pt` は省略できない。
+
+LaTeX との間では星のない `\hspace{38mm}` と相互に変換し、単位を保つ。
+`\hspace*{1pt}`、`\hspace{\linewidth}`、`\hspace{2pt plus 1pt}` は変換対象に含めない。
+横の空きは既存の数式の組版処理で扱い、評価核に演算や効果を追加しない。
+
+出典　2027-01-02 のユーザー決定（数式中の `hspace`）、
+[長さの検査](../crates/yu-syntax/src/yumark/math_array.rs)、
+[TeX からの変換例](../crates/yu-core/src/yumark/tex_draft/formula/tests.rs)。
+
 ## 場合分け、行列と数式中の本文〔確定〕
 
 - `cases(x & x>=0, -x & "それ以外",)` は行をコンマで分け、左に波括弧を付ける。
@@ -1093,6 +1107,26 @@ LaTeX に書き出すと `\mathsf{x_{i} + \mathcal{P}}` のようにまとまっ
 `op` の添字は常に右に置く。`limits` の添字は行内では右、別行では演算子の上下に置く。
 
 出典　2026-12-17 のユーザー決定（省略可能な注記、矢印の引数、演算子名と添字）。
+
+長い矢印の名前に `.not` を付けると、元の矢印に斜線を重ねた一つの関係記号になる。
+LaTeX との変換では、次の 6 種類を区別する。
+
+| Yumark | LaTeX |
+| --- | --- |
+| `arrow.l.long.not` | `\not\longleftarrow` |
+| `arrow.r.long.not` | `\not\longrightarrow` |
+| `arrow.l.r.long.not` | `\not\longleftrightarrow` |
+| `arrow.l.double.long.not` | `\not\Longleftarrow` |
+| `arrow.r.double.long.not` | `\not\Longrightarrow` |
+| `arrow.l.r.double.long.not` | `\not\Longleftrightarrow` |
+
+`x arrow.r.long.not y` の矢印は `arrow.r.long` の幅を保つ。
+短い `arrow.r.not` は従来どおり `\nrightarrow` に対応する。
+いずれも既存の数式の記号として扱い、評価核に演算や効果を追加しない。
+
+出典　2027-01-02 のユーザー決定（長い否定矢印の向きと二重矢印の区別）、
+[記号名の判定](../crates/yu-syntax/src/yumark/math_symbols.rs)、
+[TeX からの変換例](../crates/yu-core/src/yumark/tex_draft/formula/tests.rs)。
 
 `varprojlim_i X_i` と `varinjlim_i X_i` は `lim` の下にそれぞれ左向き、右向きの
 矢印を置く。`varlimsup` は上に、`varliminf` は下に横線を引く。行内では右に、

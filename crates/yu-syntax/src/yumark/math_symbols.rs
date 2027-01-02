@@ -58,6 +58,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "infer"
             | "premises"
             | "array"
+            | "hspace"
             | "rowgap"
             | "colspan"
             | "cases"
@@ -404,6 +405,16 @@ pub fn yumark_math_symbol(name: &str) -> Option<char> {
     })
 }
 
+/// A long negative arrow has no single codepoint. Keep the original
+/// relation and a combining long solidus overlay in one operator token.
+pub fn yumark_negated_arrow(name: &str) -> Option<char> {
+    let base = name.strip_suffix(".long.not")?;
+    if !base.starts_with("arrow.") {
+        return None;
+    }
+    yumark_math_symbol(name.strip_suffix(".not")?).filter(|c| matches!(c, '⟵'..='⟺'))
+}
+
 // Match a complete modifier at a word boundary. The fixed bound exceeds
 // every registered spelling and avoids scanning long prose-like chains.
 pub(super) fn dotted(s: &str, first: usize) -> Option<usize> {
@@ -421,7 +432,7 @@ pub(super) fn dotted(s: &str, first: usize) -> Option<usize> {
         if end == start || s[end..].starts_with(char::is_alphanumeric) {
             break;
         }
-        if yumark_math_symbol(&s[..end]).is_some() {
+        if yumark_math_symbol(&s[..end]).is_some() || yumark_negated_arrow(&s[..end]).is_some() {
             best = Some(end);
         }
     }

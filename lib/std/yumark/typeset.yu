@@ -1374,6 +1374,15 @@ my operator_glyph(s: str) = case s:
     "&gt;" -> ">"
     "&amp;" -> "&"
     _ -> s
+// A long arrow and its combining solidus form a single grapheme.
+my negated_arrow_base(s: str) = case s:
+    "⟶\u{338}" -> "⟶"
+    "⟵\u{338}" -> "⟵"
+    "⟷\u{338}" -> "⟷"
+    "⟹\u{338}" -> "⟹"
+    "⟸\u{338}" -> "⟸"
+    "⟺\u{338}" -> "⟺"
+    _ -> ""
 my atom_class(s: str) = case s:
     "(" -> "open"
     "[" -> "open"
@@ -1426,7 +1435,7 @@ my atom_class(s: str) = case s:
     "∑" -> "limits"
     "∏" -> "limits"
     "∫" -> "op"
-    _ -> "ord"
+    _ -> if negated_arrow_base s == "": "ord" else: "rel"
 // AMS and Computer Modern binary operators and relations. Apply atom
 // spacing before the engine's ordinary binary-to-unary correction.
 my integral_count(s: str) = case s:
@@ -1598,6 +1607,29 @@ my relation_parts(s: str) =
         "⟸" -> ("⇐","=")
         "⟺" -> ("⇐","⇒")
         _ -> ("","")
+// TeX places the zero-width CMSY \not at the origin of the first
+// piece. Its ink is centred on the width of a minus in that design.
+// Only a fallback MATH overlay needs to move to that position.
+my negated_arrow(f: metrics, level, base: str) =
+    my size = em_at f level
+    my slot = data[f.offset+decoration(f)-10]
+    if slot < 0: builtin::abort "missing relation overlay"
+    my index = glyph_index f slot
+    my mark = glyph_box f size slot index 0
+    my arrow = if f.tex:
+        my (left,right) = relation_parts base
+        joined_relation f level left right
+    else: symbol_piece f level base
+    my id = if f.tex:
+        my minus = style_slot f level: find_slot "−"
+        my center = half: metric f size: glyph_index f minus
+        my delta = center - anchor f size mark
+        drawing::store: "sized " + f.slot.show + " " + xy slot size + " fallback " + delta.show
+    else:
+        my delta = half arrow.width - anchor f size mark
+        my glyph = drawing::store: "sized " + f.slot.show + " " + xy slot size
+        drawing::store: "shift " + at glyph delta 0
+    beside (with_edges id 0 mark slot) 0 arrow
 // Count row atoms so a one-atom macro expansion can carry the class
 // of its unwrapped contents. A new fenced row has no preceding glue.
 my first_child(p: frame, child: math_box, atom) =
@@ -1872,17 +1904,25 @@ my array_add(id: int, child: int, x: int, y: int) =
 my array_last(cells: list int, k, j, cols) =
     j+1 == cols or not (cells[k+4] == (-2))
 my array_offset(cells: list int, k) = if cells[k] == (-2): cells[k+1] else: 0
-my array_gap(f: metrics, n: int, unit: int) =
-    if unit == 0 and n > (-100001) and n < 100001:
+my math_length(f: metrics, n: int, unit: int, limit: int) =
+    if unit == 0 and n >= (0-100000*limit) and n <= 100000*limit:
         if n < 0: 0 - physical f (0-n) else: physical f n
-    else if unit == 1 and n > (-35001) and n < 35001:
+    else if unit == 1 and n >= (0-35000*limit) and n <= 35000*limit:
         my length = physical f: std::int::div(7227*(if n < 0: 0-n else: n) + 1270, 2540)
         if n < 0: 0-length else: length
-    else if unit == 2 and n > (-10001) and n < 10001:
+    else if unit == 2 and n >= (0-10000*limit) and n <= 10000*limit:
         // TeX evaluates em in the current text face, even inside a
         // display. A 12pt cmr12 quad is approximately 11.75pt.
         if n < 0: 0 - scaled (text_quad f) (0-n) else: scaled (text_quad f) n
-    else: builtin::abort "invalid array gap"
+    else: builtin::abort "invalid math dimension"
+my array_gap(f: metrics, n: int, unit: int) = math_length f n unit 1
+my horizontal_space(f: metrics, word: str) =
+    case word.split "'":
+        ["mspace data-hspace=",data," width=",_,"/>"] ->
+            case builtin::str_decimals(data.split " "):
+                [value,unit] -> math_length f value unit 10
+                _ -> builtin::abort "invalid horizontal space"
+        _ -> builtin::abort "invalid horizontal space"
 // amsart defines the array strut with the current size's baseline.
 // At 11pt the font is actually 10.95pt and the baseline is 13pt.
 my array_pitch(f: metrics) =
@@ -2558,6 +2598,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
+        my negated = if atom == "rel": negated_arrow_base text else: ""
         my leaf = if op:
             my i = find_slot text
             // A text integral can already exceed DisplayOperatorMinHeight.
@@ -2566,6 +2607,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             my slot = if level == 0: variant f em i large else: i
             tex_op f size level text slot em
         else if dots: tex_dots f level text
+        else if not (negated == ""): negated_arrow f level negated
         else: ordinary_token f level tag text slide: f.tex and atom == "rel"
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
@@ -3278,9 +3320,17 @@ my word_width(f: metrics) =
     if f.tex and f.body == 2:
         if f.design < 7500: 427 else if f.design < 8500: 384 else if f.design < 9500: 367 else if f.design < 11500: 358 else: 350
     else: std::int::div((text_quad f)+1,3)
-my add_space(f: metrics, p: frame, units: int, text: bool, binary: bool, word: bool) =
+my insert_space(f: metrics, p: frame, width: int) =
     if p.tag == "mtable": builtin::abort "expected matrix row"
     if p.tag == "mtr": builtin::abort "expected matrix cell"
+    my id = drawing::store "blank"
+    my b = grid_box(id, width, 0, 0, (-1))
+    if p.tag == "mrow":
+        my row = if p.a.id < 0: b else: beside p.a 0 b
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:after_space f p.atom,mark:p.mark,cols:0,rows:0}
+    else: push f p b "ord"
+
+my add_space(f: metrics, p: frame, units: int, text: bool, binary: bool, word: bool) =
     // Math spaces are expressed in eighteenth-em units (mu). A bare
     // negative kern must not turn a complete box into a negative width.
     my level = next_level p
@@ -3296,12 +3346,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool, binary: bool, word: b
         else if p.tag == "mrow": maximum(0 - p.a.width, kern)
         else: 0
     else: std::int::div(units * em + 9, 18)
-    my id = drawing::store "blank"
-    my b = grid_box(id, width, 0, 0, (-1))
-    if p.tag == "mrow":
-        my row = if p.a.id < 0: b else: beside p.a 0 b
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:after_space f p.atom,mark:p.mark,cols:0,rows:0}
-    else: push f p b "ord"
+    insert_space f p width
 
 my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
 // A combining accent and the preceding '>' form one grapheme.
@@ -4044,6 +4089,11 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             "mspace width='1em'/>" -> 18
             "mspace width='2em'/>" -> 36
             _ -> 0
+        if word.starts_with "mspace data-hspace=":
+            // This is a fixed text dimension even in a script. Retain
+            // the previous atom and allow signed offsets at cell start.
+            &top = insert_space f parent: horizontal_space f word
+            next
         if word == "mspace width='0em'/>":
             my id = drawing::store "blank"
             my zero = grid_box(id, 0, 0, 0, (-1))

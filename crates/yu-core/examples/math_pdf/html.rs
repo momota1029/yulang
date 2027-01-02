@@ -1030,7 +1030,13 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mspace width='-0.166667em'/>"
                 | "mspace width='1em'/>"
                 | "mspace width='2em'/>"
-        ) {
+        ) || part
+            .strip_prefix("mspace data-hspace='")
+            .and_then(|s| s.strip_suffix("'/>"))
+            .and_then(|s| s.split_once("' width='"))
+            .and_then(|(data, width)| super::scene::array::horizontal_space(data, width))
+            .is_some()
+        {
             if matches!(
                 stack.last().copied(),
                 Some("mtable" | "mtr" | "mi" | "mo" | "mn" | "mtext")
@@ -1271,6 +1277,9 @@ fn formula_links_point_at_independent_forward_labels_without_copying_markup() {
 
 #[test]
 fn only_fixed_empty_math_spaces_cross_into_html() {
+    validate("<mspace data-hspace='38000 1' width='38mm'/>").unwrap();
+    assert!(validate("<mspace data-hspace='38000 1' width='38em'/>").is_err());
+    assert!(validate("<mspace data-hspace='38000 1' width='38mm' onclick='x'/>").is_err());
     validate("<mspace width='0.333333em' class='word'/>").unwrap();
     assert!(validate("<mspace width='0.333333em' class='other'/>").is_err());
     let content = "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi><mspace width='0.222222em'/><mspace width='0.277778em'/><mspace width='-0.166667em'/></mrow>";

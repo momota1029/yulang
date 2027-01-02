@@ -5032,6 +5032,59 @@ $$
         compare_math_anchors(root, tool, draft, boxed, list("ABCDEF"), .25)
 
 
+def check_math_offsets_and_long_negation(root, tool):
+    # A physical skip uses the class magnification and retains the
+    # ord/rel glue at the alignment axis. The slash has zero advance.
+    tex = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\usepackage{amsmath,amssymb}
+\begin{document}
+\begin{align*}
+A &\le B\\
+C &\hspace{38mm}\le D\\
+E &\hspace{1.5em}\le F\\
+G &\hspace{-2pt}\le H
+\end{align*}
+\[
+I\not\longrightarrow J\qquad K\not\longleftarrow L\qquad M\not\longleftrightarrow N
+\]
+\[
+O\not\Longrightarrow P\qquad Q\not\Longleftarrow R\qquad S\not\Longleftrightarrow T
+\]
+\[
+x_{U\not\longrightarrow V}\quad x_{W\hspace{1em}X}\quad Y\nrightarrow Z
+\]
+\end{document}"""
+    yu = r"""use std::mark::ams::math::{*, align}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(size=11, manuscript::get())
+...
+\align:
+    $$ A & <= B $$
+
+    $$ C & hspace(38mm) <= D $$
+
+    $$ E & hspace(1.5em) <= F $$
+
+    $$ G & hspace(-2pt) <= H $$
+
+$$ I arrow.r.long.not J wide K arrow.l.long.not L wide M arrow.l.r.long.not N $$
+
+$$ O arrow.r.double.long.not P wide Q arrow.l.double.long.not R wide S arrow.l.r.double.long.not T $$
+
+$$ x_(U arrow.r.long.not V) quad x_(W hspace(1em) X) quad Y arrow.r.not Z $$
+"""
+    anchors = list("A≤BC≤DE≤FG≤HI\u0338JK\u0338LM\u0338NO\u0338PQ\u0338RS\u0338TU\u0338VWXYZ")
+    # A fallback MATH solidus uses a different origin for the same ink.
+    if not os.environ.get("TEX_SYMBOLS"):
+        anchors = [c for c in anchors if c != "\u0338"]
+    compare_math_anchors(root, tool, yu, tex, anchors, .12)
+
+
 def check_js_script_text(root, tool):
     # The Japanese gaps around a text fragment in a subscript keep the
     # surrounding text size. A preceding control space is independent.
@@ -6274,6 +6327,7 @@ def main():
         check_js_alignment_tags(Path(folder), str(Path(tool).resolve()))
         check_js_alignment_japanese_tags(Path(folder), str(Path(tool).resolve()))
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
+        check_math_offsets_and_long_negation(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

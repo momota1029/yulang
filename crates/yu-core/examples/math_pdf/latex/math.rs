@@ -55,7 +55,15 @@ fn convert(xml: &str, display: bool, output: impl FnOnce(Element<'_>) -> Tex) ->
     output(root)
 }
 
-fn space(n: Element<'_>) -> Result<&'static str, String> {
+fn space(n: Element<'_>) -> Tex {
+    if let Some(data) = n.attribute("data-hspace")
+        && n.attributes().len() == 2
+        && !n.has_children()
+        && let Some(width) = n.attribute("width")
+        && let Some(gap) = super::super::scene::array::horizontal_space(data, width)
+    {
+        return Ok(format!(r"\hspace{{{}}}", gap.length(true)));
+    }
     match (n.attribute("width"), n.attributes().len(), n.has_children()) {
         (Some("0.166667em"), 1, false) => Ok(r"\,"),
         (Some("0.222222em"), 1, false) => Ok(r"\:"),
@@ -69,6 +77,7 @@ fn space(n: Element<'_>) -> Result<&'static str, String> {
         (Some("2em"), 1, false) => Ok(r"\qquad"),
         _ => Err("expected a supported empty <mspace>".into()),
     }
+    .map(str::to_owned)
 }
 
 fn variant_limit(n: Element<'_>) -> Option<&'static str> {
@@ -343,7 +352,7 @@ fn render(n: Element<'_>) -> Tex {
             Ok(r"\varnothing".into())
         }
         "mi" | "mn" | "mo" => symbols::token(n, text),
-        "mspace" => space(n).map(str::to_owned),
+        "mspace" => space(n),
         "mtext" if n.has_attribute("data-ref") => {
             let command = n.attribute("data-ref").unwrap();
             if matches!(command, "link" | "link-page") {

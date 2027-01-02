@@ -31,6 +31,7 @@ fn relation(s: &str) -> Option<&str> {
 // glyph is identical to an explicit \ldots or \cdots.
 fn centered_dots(next: &str) -> bool {
     match next {
+        _ if yu_syntax::yumark_negated_arrow(next).is_some() => return true,
         "bot" => return false, // \bot and \perp share a glyph.
         "mid" | "sum" | "product" | "integral" | "mapsto" => return true,
         _ => {}
@@ -174,15 +175,19 @@ fn row_gap(part: &[Item]) -> Check<Option<yumark_array::Gap>> {
     if t.text() != "rowgap" || !arguments(g) {
         return Ok(None);
     }
-    let args = items(g);
-    if args.iter().any(|item| symbol(item).is_empty()) {
-        return Err(unsupported(g));
-    }
-    let text = args.iter().map(symbol).collect::<String>();
+    let text = dimension(g)?;
     yumark_array::Gap::parse(&text, false)
         .filter(|gap| gap.value != 0)
         .map(Some)
         .ok_or_else(|| unsupported(g))
+}
+
+fn dimension(g: &Node) -> Check<String> {
+    let args = items(g);
+    if args.iter().any(|item| symbol(item).is_empty()) {
+        return Err(unsupported(g));
+    }
+    Ok(args.iter().map(symbol).collect())
 }
 
 pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
@@ -1017,6 +1022,14 @@ impl Output {
                     }
                     "cases" | "rcases" | "aligned" | "stack" | "gathered" | "substack"
                     | "subarray" => self.grouped_rows(g, &inner, op)?,
+                    "hspace" => {
+                        let gap = yumark_array::Gap::parse_horizontal(&dimension(g)?)
+                            .ok_or_else(|| unsupported(g))?;
+                        self.push(&format!(
+                            "<mspace data-hspace='{} {}' width='{}'/>",
+                            gap.value, gap.unit, gap.length(true)
+                        ));
+                    }
                     "matrix" | "smallmatrix" => self.matrix(g, &inner, op == "smallmatrix")?,
                     "psmallmatrix" | "bsmallmatrix" | "Bsmallmatrix" | "vsmallmatrix" | "Vsmallmatrix" => {
                         // mathtools gives the scalable pair open/close spacing
@@ -1142,6 +1155,10 @@ impl Output {
             return Ok(());
         }
         let (tag, value) = match s {
+            _ if let Some(arrow) = yu_syntax::yumark_negated_arrow(s) => {
+                self.token("mo", &format!("{arrow}\u{338}"));
+                return Ok(());
+            }
             "space" => {
                 // A control space uses the text font's word space even
                 // in a script. Distinguish this from a six-mu kern.
@@ -1267,13 +1284,14 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
         T(t) => match t.text() {
             "underbrace" | "overbrace" | "xrightarrow" | "xleftarrow" | "xmapsto" | "op"
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
-            | "cancel" | "boxed" | "bin" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big"
-            | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array"
-            | "smallmatrix" | "psmallmatrix" | "bsmallmatrix" | "Bsmallmatrix" | "vsmallmatrix"
-            | "Vsmallmatrix" | "cases" | "infer" | "premises" | "rcases" | "aligned" | "stack"
-            | "substack" | "subarray" | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal"
-            | "mono" | "sans" | "italic" | "normal" | "upright" | "widehat" | "widetilde"
-            | "bar" | "hat" | "tilde" | "arrow" | "overline" | "underline" => {
+            | "hspace" | "cancel" | "boxed" | "bin" | "frac" | "abs" | "lr" | "fixed" | "big"
+            | "Big" | "bigg" | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix"
+            | "array" | "smallmatrix" | "psmallmatrix" | "bsmallmatrix" | "Bsmallmatrix"
+            | "vsmallmatrix" | "Vsmallmatrix" | "cases" | "infer" | "premises" | "rcases"
+            | "aligned" | "stack" | "substack" | "subarray" | "gathered" | "scr" | "frak"
+            | "bold" | "bb" | "cal" | "mono" | "sans" | "italic" | "normal" | "upright"
+            | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline"
+            | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

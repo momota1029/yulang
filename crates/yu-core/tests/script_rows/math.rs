@@ -13,6 +13,35 @@ fn output(src: &str) -> String {
 }
 
 #[test]
+fn horizontal_space_keeps_the_unit_and_long_negations_are_single_operators() {
+    let ml = output(r#"say ('$a hspace(38mm) <= b hspace(-.5em) c hspace(1pt) d$).mathml"#);
+    for (data, width) in [("38000 1", "38mm"), ("-500 2", "-0.5em"), ("1000 0", "1pt")] {
+        assert!(
+            ml.contains(&format!("<mspace data-hspace='{data}' width='{width}'/>")),
+            "{ml}"
+        );
+    }
+    let ml = output(
+        r#"say ('$arrow.l.long.not arrow.r.long.not arrow.l.r.long.not arrow.l.double.long.not arrow.r.double.long.not arrow.l.r.double.long.not arrow.r.not$).mathml"#,
+    );
+    for arrow in '⟵'..='⟺' {
+        assert!(ml.contains(&format!("<mo>{arrow}\u{338}</mo>")), "{ml}");
+    }
+    assert!(ml.contains("<mo>↛</mo>"), "{ml}");
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "hspace(1)",
+        "hspace()",
+        "hspace(351mm)",
+        "hspace(1pt,2pt)",
+        "hspace(1+1em)",
+    ] {
+        let src = format!("say ('$ {body} $).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}
+
+#[test]
 fn control_space_is_not_a_quoted_text_atom() {
     let ml = output(r#"say ('$a space b " " c$).mathml"#);
     assert!(

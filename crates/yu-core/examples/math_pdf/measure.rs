@@ -464,8 +464,10 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             }
         };
         // Keep the original decoration header, anchors and horizontal
-        // directory offsets intact. New combining marks occupy -9..-1
-        // relative to the header (see std::yumark::typeset::decorate).
+        // directory offsets intact. The relation overlay is at -10 and
+        // the accents at -9..-1 relative to the header.
+        let overlay = accent_slot('\u{338}');
+        extra.push(overlay);
         extra.extend(
             [
                 '\u{30c}', '\u{301}', '\u{300}', '\u{307}', '\u{308}', '\u{20db}', '\u{20dc}',
@@ -551,12 +553,17 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         let extended = info.and_then(|i| i.extended_shapes);
         for g in &glyphs {
             let id = GlyphId(g.id);
-            // Negative anchors are valid, especially for zero-advance marks.
-            extra.push(
+            // A solidus overlays a relation at the middle of its ink.
+            // Unlike top accents its anchor is not supplied by MATH.
+            let anchor = if g.symbol == '\u{338}' {
+                face.glyph_bounding_box(id)
+                    .map(|b| thousandths(i32::from(b.x_min) + i32::from(b.x_max), 2 * em))
+            } else {
                 anchors
                     .and_then(|a| a.get(id))
-                    .map_or(i32::MIN, |a| scale(a.value.into())),
-            );
+                    .map(|a| scale(a.value.into()))
+            };
+            extra.push(anchor.unwrap_or(i32::MIN));
             extra.push(i32::from(
                 extended.is_some_and(|coverage| coverage.contains(id)),
             ));
@@ -573,7 +580,11 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             .map_err(|_| "large MATH table")?;
         let mut directory = vec![0; 1 + glyphs.len()];
         directory[0] = glyphs.len() as i32;
-        for (i, base) in glyphs[..count].iter().enumerate() {
+        // The zero-advance CMSY slash is a combining mark in Unicode.
+        // Give its private slot a TFM bank and the optical companion
+        // outline just like a base glyph, without adding it to SYMBOLS.
+        for i in (0..count).chain(usize::try_from(overlay).ok()) {
+            let base = &glyphs[i];
             let Some(records) = tex_metrics::dimensions(base.symbol) else {
                 continue;
             };
@@ -603,7 +614,8 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             directory.extend([-i32::from(latin.is_some()), -1]);
             let bank = tex + directory.len() as i32;
             directory.extend([0, 1, 2]);
-            for level in 0..3 {
+            let levels = if i < count { 3 } else { 1 };
+            for level in 0..levels {
                 let slot = match level {
                     0 => i,
                     _ => stack_data[6 + 2 * i + level - 1] as usize,
@@ -653,6 +665,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
 fn overlaid_relations_measure_the_latex_box() {
     for i in 0..7 {
         let get = |c| tex_metrics::dimensions(c).unwrap()[i];
+        assert_eq!(get('\u{338}'), [0, 694, 194, 0]);
         assert_eq!(get('≠'), [get('=')[0], 694, 194, 0]);
         assert_eq!(get('∉'), [get('∈')[0], get('/')[1], get('∈')[2], 0]);
     }

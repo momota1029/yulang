@@ -195,6 +195,31 @@ fn affiliation_numbers_have_no_spurious_text_atom() {
 }
 
 #[test]
+fn explicit_horizontal_space_and_negated_long_arrows() {
+    for (data, width) in [("38000 1", "38mm"), ("-500 2", "-0.5em"), ("1000 0", "1pt")] {
+        let ml = format!("<mspace data-hspace='{data}' width='{width}'/>");
+        assert_eq!(formula(&ml).unwrap(), format!(r"\hspace{{{width}}}"));
+    }
+    for bad in ["38000 2", "38001 1", "38000 1 0"] {
+        assert!(formula(&format!("<mspace data-hspace='{bad}' width='38mm'/>")).is_err());
+    }
+    for (c, cmd) in ('⟵'..='⟺').zip([
+        "longleftarrow",
+        "longrightarrow",
+        "longleftrightarrow",
+        "Longleftarrow",
+        "Longrightarrow",
+        "Longleftrightarrow",
+    ]) {
+        assert_eq!(
+            formula(&format!("<mo>{c}\u{338}</mo>")).unwrap(),
+            format!(r"\not\{cmd}")
+        );
+    }
+    assert!(formula("<mo>↦\u{338}</mo>").is_err());
+}
+
+#[test]
 fn all_measured_symbols_have_a_tex_spelling() {
     for c in super::super::super::measure::SYMBOLS.chars() {
         let xml = match c {
