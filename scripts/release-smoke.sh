@@ -40,6 +40,16 @@ check_binary() {
     exit 1
   fi
   "$bin" check "$main" >/dev/null
+  # Check the distributed CLI, including the installed copy, against the doc workflow.
+  cat >"$tmp/api.yu" <<'YUAMI'
+-- Double an integer.
+pub twice(n: int) = n + n
+YUAMI
+  local api
+  api="$(mktemp -d "$tmp/doc.XXXXXX")/index.html"
+  "$bin" doc "$tmp/api.yu" -o "$api"
+  grep -Fq 'Double an integer.' "$api"
+  grep -Fq 'int -&gt; int' "$api"
   lsp="$(dirname "$bin")/yuami-lsp"
   dap="$(dirname "$bin")/yuami-dap"
   if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; dap="$dap.exe"; fi
