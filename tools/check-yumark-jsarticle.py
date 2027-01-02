@@ -400,6 +400,27 @@ def check_scripted_pairs(root, tool):
             raise ValueError(((c, x, y), (d, u, v)))
 
 
+def check_js_limit_measure(root, tool):
+    # The preceding line clears the centered display by just 0.03bp.
+    # Rounding each operator with its lower limit loses the short skip.
+    # An extra character on the previous line must keep the normal skip.
+    tex = HEAD_LIST_TEX.split("上の結果")[0]
+    yu = HEAD_LIST_YU.split("上の結果")[0]
+    for prefix, anchor in (("", "短"), ("次", "長")):
+        tex += "\n\\noindent " + prefix + r"""の$\kappa>0$に対し，
+\[
+F(\kappa)=\lim_{\varepsilon\downarrow0}\liminf_{n\to\infty}F_n(\kappa+\varepsilon)
+=\lim_{\varepsilon\downarrow0}\limsup_{n\to\infty}F_n(\kappa+\varepsilon)
+\]
+""" + anchor + "。\n\n"
+        yu += "\n\\noindent()\n\n" + prefix + """の$ kappa>0 $に対し，
+
+$$ F(kappa)=limits("lim")_(epsilon arrow.b 0)limits("lim inf")_(n -> infinity)F_n(kappa+epsilon)=limits("lim")_(epsilon arrow.b 0)limits("lim sup")_(n -> infinity)F_n(kappa+epsilon) $$
+
+""" + anchor + "。\n\n"
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", ["短", "長"], .03)
+
+
 def check_script_measure(root, tool):
     # A sub-unit error per script accumulates in the first line.
     # In the second, the centered display clears \predisplaysize by
@@ -6445,6 +6466,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_small_bold(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_js_limit_measure(Path(folder), str(Path(tool).resolve()))
         check_script_measure(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_overlined_set(Path(folder), str(Path(tool).resolve()))

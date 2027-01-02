@@ -117,11 +117,37 @@ impl Advance {
             Item::Pair(a, b) if a.x == 0 && a.y == 0 && b.y == 0 && b.x > 0 => {
                 Self::beside(prior[a.id], b.x, prior[b.id]?)
             }
-            Item::Pair(a, b) if a.x == 0 && a.y == 0 && b.x > 0 && b.y != 0 => {
+            Item::Pair(a, b) if a.y == 0 && b.y != 0 => {
+                let small = prior[b.id]?;
+                let (_, base, _, parent) = script(design, small.size)?;
+                // limits() rounds the common center up and each half-width
+                // down. The drawing can therefore gain a unit for every
+                // odd-width operator. TeX measures the wider box exactly.
+                // Check both shifts before reusing that width for a display.
+                if parent == 1000
+                    && let Some(main) = prior[a.id]
+                    && main.size == parent
+                    && main.edge > 0
+                    && small.edge > 0
+                {
+                    let center = main.edge.max(small.edge).checked_add(1)? / 2;
+                    if a.x == center - main.edge / 2 && b.x == center - small.edge / 2 {
+                        return Some(Self {
+                            edge: a
+                                .x
+                                .checked_add(main.edge)?
+                                .max(b.x.checked_add(small.edge)?),
+                            width: main.width.max(small.width),
+                            size: parent,
+                        });
+                    }
+                }
+                if a.x != 0 || b.x <= 0 {
+                    return None;
+                }
                 // scripts() attaches the upper script first, then the
                 // lower one to the same nucleus. Both end in a single
                 // 0.5pt \scriptspace, including in nested scripts.
-                let small = prior[b.id]?;
                 let (root, upper) = match nodes[a.id].item {
                     Item::Pair(l, r) if b.y > 0 && r.y < 0 && prior[r.id]?.size == small.size => {
                         // Reading the upper pair already checked both offsets.
@@ -134,7 +160,6 @@ impl Advance {
                     return None;
                 };
                 let main = prior[root]?;
-                let (_, base, _, parent) = script(design, small.size)?;
                 if main.size != parent {
                     return None;
                 }
@@ -321,6 +346,35 @@ impl Scene {
 mod tests {
     use super::super::Placement;
     use super::*;
+
+    #[test]
+    fn centered_limits_keep_the_grid_edge_and_measure_the_wider_box() {
+        let measure = |x, dx, edge, width| {
+            let at = |id, x, y| Placement { id, x, y };
+            let node = |item| Node { item, leaves: 1 };
+            let nodes = [
+                node(Item::Blank),
+                node(Item::Blank),
+                node(Item::Pair(at(0, x, 0), at(1, dx, 650))),
+            ];
+            let prior = [
+                Some(Advance {
+                    edge: 1389,
+                    width: 1388.89,
+                    size: 1000,
+                }),
+                Some(Advance {
+                    edge,
+                    width,
+                    size: 700,
+                }),
+            ];
+            Advance::read(&nodes, &prior, &[], 5).map(|a| (a.edge, a.width))
+        };
+        assert_eq!(measure(1, 102, 1186, 1186.15), Some((1390, 1388.89)));
+        assert_eq!(measure(350, 0, 2088, 2088.78), Some((2088, 2088.78)));
+        assert!(measure(1, 101, 1186, 1186.15).is_none());
+    }
 
     #[test]
     fn fractional_advances_survive_horizontal_lists_and_centered_rows() {
