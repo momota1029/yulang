@@ -1,0 +1,4 @@
+// 番号とラベルの組を1行ずつ整形する
+my fields = ["sun", "moon"].enumerate
+my line (i, name) = "%{i}=%{name}"
+say: (fields.map line).join "\n"

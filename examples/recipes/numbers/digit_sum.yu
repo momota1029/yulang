@@ -1,0 +1,8 @@
+// 10進の各桁の和を求める
+my digit_sum n =
+    if n < 10: n
+    else:
+        my ones = builtin::int_mod n 10
+        my rest = builtin::int_div n 10
+        ones + digit_sum rest
+say: digit_sum 80423

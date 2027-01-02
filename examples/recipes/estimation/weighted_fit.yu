@@ -1,0 +1,8 @@
+// 観測ごとに重みを変えて直線を推定する
+use std::stats::model::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+my rows = x.map: \v -> [v]
+my fit = weighted_lm [2, 1, 2, 3, 1] rows y
+say fit.coefficients

@@ -1,0 +1,4 @@
+// 各明細の小計を合算する
+my cart = [{unit:80, qty:3}, {unit:150, qty:2}]
+my cost row = row.unit * row.qty
+say: cart.fold 0: \s row -> s + cost row

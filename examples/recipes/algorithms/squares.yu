@@ -1,0 +1,3 @@
+// 平方数のうち2桁のものを集める
+my squares = (1..12).map: \x -> x * x
+say: squares.filter: \x -> x >= 10 and x < 100

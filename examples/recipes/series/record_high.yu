@@ -1,0 +1,5 @@
+// 観測開始からの最高気温をたどる
+use std::stats::series::*
+
+my readings = [7, 6, 9, 2, 14]
+say: cummax readings

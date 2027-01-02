@@ -1,0 +1,4 @@
+// 指定位置で前半と後半を入れ替える
+my xs = [10, 20, 30, 40, 50]
+my pivot = 2
+say: xs[pivot..] + xs[..<pivot]

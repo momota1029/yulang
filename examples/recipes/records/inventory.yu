@@ -1,0 +1,8 @@
+// 単価表にない品目を0円として合計する
+use std::data::map::*
+
+my prices = from_list (\a b -> a < b) [("tea", 120), ("milk", 80)]
+my price name = case get prices name:
+    opt::just value -> value
+    opt::nil -> 0
+say: ["tea", "water", "milk"].fold 0: \s name -> s + price name

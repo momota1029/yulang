@@ -1,0 +1,5 @@
+// 20回中14回成功した試行で成功率を推定する
+use std::stats::infer::*
+
+my test = binomial_test 0.5 14 20
+say [test.estimate, test.p_value]

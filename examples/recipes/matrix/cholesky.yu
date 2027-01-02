@@ -1,0 +1,5 @@
+// 正定値行列を下三角行列とその転置の積に分解する
+use std::stats::matrix::*
+
+my s = [[4, 2], [2, 5]]
+say: cholesky s

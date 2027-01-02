@@ -1,0 +1,6 @@
+// 欠測した行を除いて測定値を選ぶ
+use std::stats::table::*
+
+my t = delimited "," "id,temp\n1,20\n2,\n3,21\n4,19"
+my temps = numeric_column "temp" t
+say temps.values[temps.present]

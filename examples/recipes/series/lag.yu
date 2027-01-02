@@ -1,0 +1,5 @@
+// 2日離れた値の差を求める
+use std::stats::series::*
+
+my readings = [4, 7, 6, 11, 13]
+say: diff 2 readings

@@ -1,0 +1,5 @@
+// 上下の各2割を除いた平均を求める
+use std::stats::*
+
+my durations = [1, 4, 5, 8, 80]
+say: trimmed_mean 0.2 durations

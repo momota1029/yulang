@@ -1,0 +1,6 @@
+// 最後のページに残った項目だけを取り出す
+my xs = [..1..8]
+my page = 2
+my width = 3
+my start = page * width
+say xs[start ..< start + width]

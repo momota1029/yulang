@@ -1,0 +1,5 @@
+// 連続する同じ値を一つにまとめる
+my collapse out n = case out.last:
+    opt::just prev -> if prev == n: out else: out + [n]
+    opt::nil -> [n]
+say: [1, 1, 2, 1, 3, 3, 3].fold [] collapse

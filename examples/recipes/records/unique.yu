@@ -1,0 +1,5 @@
+// 集合で重複を除いて番号を昇順に並べる
+use std::data::set::*
+
+my ids = from_list (\a b -> a < b) [5, 2, 5, 3, 2]
+say: to_list ids

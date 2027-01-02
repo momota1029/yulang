@@ -1,0 +1,5 @@
+// ユークリッドの互除法で最大公約数を求める
+my gcd a b =
+    if b == 0: a
+    else: gcd b: builtin::int_mod a b
+say: gcd 84 30

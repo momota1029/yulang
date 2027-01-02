@@ -1,0 +1,3 @@
+// ファイル名の末尾で拡張子を判定する
+my name = "scores.csv"
+say: name.ends_with ".csv"

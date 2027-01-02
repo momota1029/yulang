@@ -1,0 +1,4 @@
+// 複数の条件でデータを絞り込む
+my ages = [19, 20, 22, 29, 30, 31]
+my twenties = ages.map: \age -> age >= 20 and age < 30
+say ages[twenties]

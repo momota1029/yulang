@@ -1,0 +1,6 @@
+// 整数に変換できた項目だけを合計する
+my values = "7,?,12,-2".split ","
+say: values.fold 0: \acc text ->
+    case text.to_int:
+        opt::just n -> acc + n
+        opt::nil -> acc

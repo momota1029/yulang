@@ -1,0 +1,3 @@
+// 単語の2文字目を char として読む
+my letter: char = "yuami"[1]
+say letter

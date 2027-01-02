@@ -1,0 +1,5 @@
+// 倍率を順に掛け合わせる
+use std::stats::series::*
+
+my readings = [1.2, 0.9, 1.1]
+say: cumprod readings

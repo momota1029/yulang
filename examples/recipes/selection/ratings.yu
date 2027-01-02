@@ -1,0 +1,4 @@
+// 点数から作ったマスクで名前を選ぶ
+my people = ["Aki", "Yuki", "Haru"]
+my passed = [72, 59, 80].map: \n -> n >= 60
+say: people[passed].join ", "

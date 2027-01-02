@@ -1,0 +1,4 @@
+// 有効な項目だけを名前で取り出す
+my labels = ["red", "green", "blue"]
+my active = [true, false, true]
+say: labels[active].join "/"

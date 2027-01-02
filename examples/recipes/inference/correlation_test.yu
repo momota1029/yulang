@@ -1,0 +1,7 @@
+// 相関係数が0という仮説を検定する
+use std::stats::infer::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+my result = pearson_test x y
+say result.p_value

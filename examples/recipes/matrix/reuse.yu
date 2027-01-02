@@ -1,0 +1,6 @@
+// 一度の分解で二つの右辺について解く
+use std::stats::matrix::*
+
+my s = [[4, 2], [2, 5]]
+my f = factor_spd s
+say [f.solve [1, 0], f.solve [0, 1]]

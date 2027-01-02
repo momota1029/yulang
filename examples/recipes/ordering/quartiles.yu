@@ -1,0 +1,5 @@
+// 補間を含む四分位点を求める
+use std::stats::*
+
+my sample = [3, 8, 12, 17, 25, 36]
+say: quantiles [0.25, 0.5, 0.75] sample

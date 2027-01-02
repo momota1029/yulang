@@ -1,0 +1,4 @@
+// 隣り合う2回の読み取り値の差を求める
+my readings = [2, 5, 3, 8]
+my pairs = readings.zip readings[1..]
+say: pairs.map: \(a, b) -> b - a

@@ -1,0 +1,6 @@
+// 二つのベクトルの内積を求める
+use std::stats::matrix::*
+
+my x = [2, -1, 3]
+my y = [4, 2, 1]
+say: inner x y

@@ -1,0 +1,7 @@
+// サイコロを2回振って和が7になる組を数える
+my pairs = nondet::list:
+    my a = each (1..6)
+    my b = each (1..6)
+    guard (a + b == 7)
+    (a, b)
+say pairs.len

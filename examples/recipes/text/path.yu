@@ -1,0 +1,5 @@
+// 最後の区切りの後からファイル名を取り出す
+my parts = "log/today/rain.csv".split "/"
+say: case parts.last:
+    opt::just name -> name
+    opt::nil -> ""

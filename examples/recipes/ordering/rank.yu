@@ -1,0 +1,5 @@
+// 同点に平均順位を割り当てる
+use std::stats::*
+
+my points = [10, 40, 10, 20]
+say: rank points

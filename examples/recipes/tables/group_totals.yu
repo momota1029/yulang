@@ -1,0 +1,9 @@
+// 地区ごとの売上合計を求める
+use std::stats::*
+
+my district = [1, 2, 1, 2, 2]
+my sales = [4.0, 2.0, 5.0, 6.0, 7.0]
+my total d =
+    my keep = district.map: \i -> i == d
+    sum sales[keep]
+say: [1, 2].map total

@@ -1,0 +1,5 @@
+// 経過秒を時、分、秒に分ける
+my t = 7543
+my minutes = builtin::int_div t 60
+my hours = builtin::int_div minutes 60
+say [hours, builtin::int_mod minutes 60, builtin::int_mod t 60]

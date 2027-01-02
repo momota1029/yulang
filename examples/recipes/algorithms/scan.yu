@@ -1,0 +1,7 @@
+// 入出金を順に反映し残高の履歴を作る
+my changes = [20, -3, 6, -9]
+my step (balance, log) delta =
+    my next_balance = balance + delta
+    (next_balance, log + [next_balance])
+my (balance, log) = changes.fold (100, []) step
+say log

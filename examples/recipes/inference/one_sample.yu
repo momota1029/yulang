@@ -1,0 +1,5 @@
+// 基準値からの平均のずれを検定する
+use std::stats::infer::*
+
+my result = t_test 10 [9, 11, 15, 12, 17]
+say result.p_value

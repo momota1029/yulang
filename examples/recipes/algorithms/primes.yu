@@ -1,0 +1,4 @@
+// 小さい因数を持つ数を除いて素数を並べる
+my prime n = (2..<n).fold true: \ok d ->
+    ok and builtin::int_mod n d != 0
+say: (2..30).filter prime

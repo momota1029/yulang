@@ -1,0 +1,7 @@
+// 対応のある2回の測定から平均変化量を推定する
+use std::stats::infer::*
+
+my before = [3, 7, 6, 8]
+my after = [4, 9, 6, 11]
+my test = paired_t after before
+say [test.estimate, test.p_value]

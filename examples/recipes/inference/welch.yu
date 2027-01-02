@@ -1,0 +1,5 @@
+// 分散の異なる2群をウェルチの方法で比べる
+use std::stats::infer::*
+
+my t = welch_t [2, 4, 7, 5] [4, 11, 3, 8, 12]
+say [t.statistic, t.p_value]

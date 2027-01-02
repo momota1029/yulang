@@ -1,0 +1,9 @@
+// 単回帰の決定係数を求める
+use std::stats::model::*
+use std::stats::metrics::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+my rows = x.map: \v -> [v]
+my fit = lm rows y
+say: r_squared y fit.fitted

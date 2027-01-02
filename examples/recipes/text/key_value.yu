@@ -1,0 +1,5 @@
+// 最初の等号の後を値として読む
+my row = "query=a=b"
+say: case row.split_once "=":
+    opt::just (key, value) -> value
+    opt::nil -> ""

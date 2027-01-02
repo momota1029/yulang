@@ -1,0 +1,5 @@
+// 二項比率のウィルソン区間を求める
+use std::stats::infer::*
+
+my ci = wilson_interval 0.95 14 20
+say [ci.lower, ci.upper]

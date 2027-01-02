@@ -1,0 +1,5 @@
+// 正定値行列の逆行列を求める
+use std::stats::matrix::*
+
+my s = [[4, 2], [2, 5]]
+say: inverse_spd s

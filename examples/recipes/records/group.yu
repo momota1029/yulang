@@ -1,0 +1,8 @@
+// 区分ごとに件数と総額を求める
+my rows = [("A", 12), ("B", 6), ("A", 8)]
+my totals label =
+    my step (n, s) (key, amount) =
+        if key == label: (n + 1, s + amount) else: (n, s)
+    my (count, total) = rows.fold (0, 0) step
+    [count, total]
+say: ["A", "B"].map totals

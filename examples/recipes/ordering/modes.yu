@@ -1,0 +1,4 @@
+// 最頻値が複数あるときにすべて列挙する
+use std::stats::*
+
+say: sorted: modes [3, 1, 1, 2, 3]

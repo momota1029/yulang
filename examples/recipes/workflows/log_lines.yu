@@ -1,0 +1,5 @@
+// エラー行だけを行番号付きで抜き出す
+my lines = ["ok", "error disk", "ok", "error read"]
+my errors = lines.enumerate.filter: \(i, s) -> s.starts_with "error"
+my report (i, s) = "%{i + 1}: %{s}"
+say: (errors.map report).join "\n"

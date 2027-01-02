@@ -1,0 +1,7 @@
+// 4項目ずつに区切り、端数も残す
+my data = [..1..10]
+my size = 4
+my n = builtin::int_div (data.len + size - 1) size
+say: (0..<n).map: \i ->
+    my start = i * size
+    data[start ..< start + size]

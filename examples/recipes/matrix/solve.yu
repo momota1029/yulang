@@ -1,0 +1,5 @@
+// 連立一次方程式を解く
+use std::stats::matrix::*
+
+my s = [[4, 2], [2, 5]]
+say: solve_spd s [6, 7]

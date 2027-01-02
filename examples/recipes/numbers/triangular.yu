@@ -1,0 +1,3 @@
+// 最初の10個の三角数を並べる
+my triangle n = (1..n).fold 0: \a b -> a + b
+say: (1..10).map triangle

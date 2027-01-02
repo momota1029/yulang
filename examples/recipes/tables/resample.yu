@@ -1,0 +1,6 @@
+// 同じ行を複数回含む再標本の平均を求める
+use std::stats::*
+
+my x = [4, 11, 9]
+my draws = [1, 2, 1, 0]
+say: mean x[draws]

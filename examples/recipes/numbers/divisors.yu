@@ -1,0 +1,5 @@
+// 正の約数を小さい順に並べる
+my n = 36
+say: (1..n).fold []: \out i ->
+    if builtin::int_mod n i == 0: out + [i]
+    else: out

@@ -1,0 +1,2 @@
+// 範囲から3の倍数を選ぶ
+say: (1..14).filter: \n -> builtin::int_mod n 3 == 0

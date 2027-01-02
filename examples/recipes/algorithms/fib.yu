@@ -1,0 +1,4 @@
+// 隣り合う2項を更新してフィボナッチ数を求める
+my step (a, b) _ = (b, a + b)
+my (value, following) = (1..12).fold (0, 1) step
+say value

@@ -1,0 +1,5 @@
+// 移動中央値で単発の外れ値をならす
+use std::stats::series::*
+
+my readings = [2, 7, 99, 6, 8]
+say: rolling_median 3 readings

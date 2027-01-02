@@ -1,0 +1,7 @@
+// 新記録が出た日だけを1始まりで返す
+my heights = [2, 4, 4, 1, 5, 3]
+my step (peak, days) (i, x) =
+    if x > peak: (x, days + [i + 1])
+    else: (peak, days)
+my (peak, days) = heights.enumerate.fold (0, []) step
+say days

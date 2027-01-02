@@ -1,0 +1,5 @@
+// 行どうしの内積を表にする
+use std::stats::matrix::*
+
+my a = [[1, 2, 3], [4, 0, 1]]
+say: tcrossprod a

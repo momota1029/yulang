@@ -1,0 +1,6 @@
+// 同点を含む順位相関を求める
+use std::stats::*
+
+my a = [1, 1, 2, 3, 4]
+my b = [3, 5, 2, 4, 1]
+say: spearman a b

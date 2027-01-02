@@ -1,0 +1,5 @@
+// 二項比率の正確な信頼区間を求める
+use std::stats::infer::*
+
+my ci = binomial_interval 0.95 14 20
+say [ci.lower, ci.upper]

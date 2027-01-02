@@ -1,0 +1,5 @@
+// 除外対象の番号を飛ばす
+use std::data::set::*
+
+my blocked = from_list (\a b -> a < b) [3, 5]
+say: (1..6).filter: \n -> not (contains blocked n)

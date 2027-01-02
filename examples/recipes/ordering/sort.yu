@@ -1,0 +1,5 @@
+// 小さい順に並べて下位3件を取り出す
+use std::stats::*
+
+my times = [9, 3, 5, 3, 8]
+say: (sorted times)[..<3]

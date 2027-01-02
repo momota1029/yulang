@@ -1,0 +1,7 @@
+// 外れ値を含む直線の傾きを2点間の傾きの中央値で推定する
+use std::stats::robust::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [3, 5, 7, 9, 50]
+my fit = theil_sen x y
+say fit.slope

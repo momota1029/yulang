@@ -1,0 +1,5 @@
+// 正負のずれから二乗平均平方根を求める
+use std::stats::*
+
+my error = [-2, 3, 0, -4]
+say: rms error

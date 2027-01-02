@@ -1,0 +1,5 @@
+// 直近3日間の降水量を合計する
+use std::stats::series::*
+
+my readings = [2, 0, 4, 7, 1]
+say: rolling_sum 3 readings

@@ -1,0 +1,6 @@
+// 2人の順位の一致度を求める
+use std::stats::robust::*
+
+my a = [4, 2, 3, 1]
+my b = [3, 1, 4, 2]
+say: kendall a b

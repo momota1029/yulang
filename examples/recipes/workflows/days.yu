@@ -1,0 +1,5 @@
+// 月ごとの日数から各月の初日の通算日を求める
+my months = [31, 29, 31, 30]
+my step (day, out) count = (day + count, out + [day])
+my (end, starts) = months.fold (1, []) step
+say starts

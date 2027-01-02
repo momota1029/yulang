@@ -1,0 +1,5 @@
+// 2日連続の売上の最高額を求める
+my sales = [6, 11, 4, 15, 17, 3]
+my pairs = sales.zip sales[1..]
+say: pairs.fold 0: \best (a, b) ->
+    if a + b > best: a + b else: best

@@ -1,0 +1,6 @@
+// 得点の昇順に別の列を並べ替える
+use std::stats::*
+
+my id = [11, 12, 13, 14]
+my score = [7, 2, 2, 5]
+say id[order score]

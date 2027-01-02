@@ -1,0 +1,6 @@
+// ピアソンの相関係数を求める
+use std::stats::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+say: pearson x y

@@ -1,0 +1,4 @@
+// 氏名から頭文字をつなぐ
+my words = "Ada Lovelace".split " "
+my letters = words.map: \word -> word[0..<1]
+say: letters.join ""

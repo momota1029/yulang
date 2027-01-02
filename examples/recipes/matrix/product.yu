@@ -1,0 +1,6 @@
+// 長方形の行列を掛ける
+use std::stats::matrix::*
+
+my a = [[1, 2, 3], [4, 0, 1]]
+my b = [[1, 1], [0, 1], [1, 0]]
+say: matmul a b

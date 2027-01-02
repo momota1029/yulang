@@ -1,0 +1,4 @@
+// 正の差分だけを残す
+my changes = [-2, 3, 0, 8, -1]
+my up = changes.map: \n -> n > 0
+say changes[up]

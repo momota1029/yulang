@@ -1,0 +1,5 @@
+// 欠けた測定値だけを既定値で埋める
+my read x = case x:
+    opt::just n -> n
+    opt::nil -> -1
+say: [just 4, nil, just 0, nil].map read

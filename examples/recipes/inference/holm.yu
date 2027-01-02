@@ -1,0 +1,5 @@
+// 複数の検定結果をホルム法で補正する
+use std::stats::adjust::*
+
+my ps = [0.02, 0.001, 0.04, 0.7]
+say: holm ps

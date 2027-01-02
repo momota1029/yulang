@@ -1,0 +1,5 @@
+// ベンジャミニ・ホッホベルク法で補正する
+use std::stats::adjust::*
+
+my ps = [0.02, 0.001, 0.04, 0.7]
+say: benjamini_hochberg ps

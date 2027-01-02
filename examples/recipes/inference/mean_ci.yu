@@ -1,0 +1,6 @@
+// 標本平均の95%信頼区間を求める
+use std::stats::infer::*
+
+my sample = [9, 11, 15, 12, 17]
+my interval = t_interval 0.95: t_test 0 sample
+say [interval.lower, interval.upper]

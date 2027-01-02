@@ -1,0 +1,4 @@
+// 空のリストと重複を含むリストの要素数を比べる
+my empty: list int = []
+my votes = [3, 3, 2, 1]
+say [empty.len, votes.len]

@@ -1,0 +1,8 @@
+// 回帰直線上の当てはめ値を取り出す
+use std::stats::model::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+my rows = x.map: \v -> [v]
+my fit = lm rows y
+say fit.fitted

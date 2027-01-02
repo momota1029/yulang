@@ -1,0 +1,5 @@
+// 平均と中央値が外れ値から受ける影響を比べる
+use std::stats::*
+
+my x = [3, 4, 4, 5, 34]
+say [mean x, median x]

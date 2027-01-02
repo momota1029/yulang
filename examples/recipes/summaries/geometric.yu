@@ -1,0 +1,5 @@
+// 3期間の倍率から1期間あたりの成長率を求める
+use std::stats::*
+
+my factors = [1.1, 0.95, 1.2]
+say: geometric_mean factors - 1.0

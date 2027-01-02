@@ -1,0 +1,5 @@
+// 単価と数量の両方がある行だけで売上を計算する
+my prices = [80, 120, 250]
+my counts = [2, 3]
+my rows = prices.zip counts
+say: rows.fold 0: \total (price, n) -> total + price * n

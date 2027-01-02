@@ -1,0 +1,9 @@
+// 二乗平均平方根誤差を求める
+use std::stats::model::*
+use std::stats::metrics::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+my rows = x.map: \v -> [v]
+my fit = lm rows y
+say: rmse y fit.fitted

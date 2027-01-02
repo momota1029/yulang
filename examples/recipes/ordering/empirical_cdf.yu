@@ -1,0 +1,5 @@
+// 同じ観測値が複数ある経験分布関数を評価する
+use std::stats::*
+
+my cdf = ecdf [2, 2, 3, 7]
+say: [1, 2, 5, 7].map cdf

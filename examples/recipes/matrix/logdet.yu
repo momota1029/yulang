@@ -1,0 +1,5 @@
+// 行列式の自然対数を求める
+use std::stats::matrix::*
+
+my s = [[4, 2], [2, 5]]
+say: logdet_spd s

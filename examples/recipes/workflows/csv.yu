@@ -1,0 +1,7 @@
+// 区切り文字付きの表から売上列を選んで合計する
+use std::stats::table::*
+use std::stats::*
+
+my table = delimited "," "day,sales\nMon,16\nTue,9\nWed,12"
+my sales = required_column "sales" table
+say: sum sales

@@ -1,0 +1,5 @@
+// パスカルの三角形の漸化式で組合せを数える
+my choose n k =
+    if k == 0 or k == n: 1
+    else: choose(n - 1, k - 1) + choose(n - 1, k)
+say: choose 8 3

@@ -1,0 +1,4 @@
+// ホーナー法で多項式に値を代入する
+my coeff = [2, 0, -3, 4]
+my evaluate x = coeff.fold 0: \value a -> value * x + a
+say: [0, 2, 5].map evaluate

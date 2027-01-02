@@ -1,0 +1,6 @@
+// 平均との差が最大の測定値を選ぶ
+my data = [8, 10, 3, 11]
+my center = (data.fold 0: \s x -> s + x) / data.len
+my distance x = if x > center: x - center else: center - x
+say: data.fold data[0]: \a b ->
+    if distance a < distance b: b else: a

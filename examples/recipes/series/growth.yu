@@ -1,0 +1,5 @@
+// 直前の値に対する増減率を求める
+use std::stats::series::*
+
+my readings = [80, 100, 90, 99]
+say: pct_change 1 readings

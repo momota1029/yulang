@@ -1,0 +1,4 @@
+// 在庫切れの品目の位置を探す
+my stock = [5, 0, 7, 0]
+my missing = stock.enumerate.filter: \(i, n) -> n == 0
+say: missing.map: \(i, n) -> i

@@ -1,0 +1,7 @@
+// 件数が異なる2店舗の平均時間を求める
+my times = [8, 14]
+my counts = [4, 2]
+my rows = times.zip counts
+my total = rows.fold 0: \s (x, n) -> s + x * n
+my visits = counts.fold 0: \a b -> a + b
+say: 1.0 * total / visits

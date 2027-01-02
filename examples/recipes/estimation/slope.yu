@@ -1,0 +1,7 @@
+// 回帰直線の切片と傾きを推定する
+use std::stats::model::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+my fit = linear_fit x y
+say [fit.intercept, fit.slope]

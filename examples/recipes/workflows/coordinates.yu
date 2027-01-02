@@ -1,0 +1,5 @@
+// 点の列を縦横それぞれの座標に分ける
+my points = [(1, 5), (7, 9), (3, 0)]
+my xs = points.map: \(x, y) -> x
+my ys = points.map: \(x, y) -> y
+say [xs, ys]

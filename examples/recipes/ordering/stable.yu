@@ -1,0 +1,5 @@
+// 同じ値の順序を保って並べ替え位置を返す
+use std::stats::*
+
+my times = [9, 3, 3, 8]
+say: order times

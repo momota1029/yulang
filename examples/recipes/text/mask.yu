@@ -1,0 +1,4 @@
+// 末尾の4文字だけを残す
+my code = "AB123456"
+my cut = code.len - 4
+say: "*".repeat(cut) + code[cut..]

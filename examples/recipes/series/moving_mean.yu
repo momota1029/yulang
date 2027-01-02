@@ -1,0 +1,5 @@
+// 3点がそろった位置から移動平均を求める
+use std::stats::series::*
+
+my readings = [2, 7, 3, 6, 8]
+say: rolling_mean 3 readings

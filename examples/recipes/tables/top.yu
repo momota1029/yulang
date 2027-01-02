@@ -1,0 +1,7 @@
+// 売上の上位2件に対応する番号を取り出す
+use std::stats::*
+
+my id = [12, 23, 34, 45]
+my sales = [34, 12, 41, 22]
+my top = (order sales).reverse[..<2]
+say id[top]

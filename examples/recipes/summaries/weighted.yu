@@ -1,0 +1,6 @@
+// 人数を重みとして全体の平均点を推定する
+use std::stats::*
+
+my class_sizes = [12, 24, 18]
+my scores = [60, 75, 80]
+say: weighted_mean class_sizes scores

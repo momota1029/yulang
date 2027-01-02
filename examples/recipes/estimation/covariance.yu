@@ -1,0 +1,6 @@
+// 説明変数と観測値の標本共分散を求める
+use std::stats::*
+
+my x = [1, 2, 3, 4, 5]
+my y = [2, 5, 5, 8, 11]
+say: covariance x y

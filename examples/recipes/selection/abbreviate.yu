@@ -1,0 +1,3 @@
+// 文字数を越えた名前に省略記号を付ける
+my shorten (s: str) n = if s.len > n: s[..<n] + "…" else: s
+say: shorten "温泉めぐり" 3

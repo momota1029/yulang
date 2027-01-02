@@ -1,0 +1,6 @@
+// 標本標準偏差を使って標準化する
+use std::stats::*
+
+my heights = [152, 160, 166, 174]
+my s = sd heights
+say: (center heights).map: \x -> x / s

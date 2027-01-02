@@ -1,0 +1,5 @@
+// 前日からの差を求める
+use std::stats::series::*
+
+my readings = [4, 7, 6, 11]
+say: diff 1 readings

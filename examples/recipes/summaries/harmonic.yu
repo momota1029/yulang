@@ -1,0 +1,5 @@
+// 往復の距離が等しいときの平均速度を求める
+use std::stats::*
+
+my speeds = [40, 60]
+say: harmonic_mean speeds

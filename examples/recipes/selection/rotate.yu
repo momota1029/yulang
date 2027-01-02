@@ -1,0 +1,3 @@
+// 末尾の一文字を先頭に移す
+my s = "水金地火木"
+say: s[s.len - 1].to_string + s[..<s.len - 1]

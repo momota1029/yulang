@@ -1,0 +1,11 @@
+// 数をキーにした辞書で出現回数を数える
+use std::data::map::*
+
+my less a b = a < b
+my bump counts n =
+    my old = case get counts n:
+        opt::just value -> value
+        opt::nil -> 0
+    insert counts n (old + 1)
+my counts = [3, 2, 3, 1, 2, 3].fold (empty less) bump
+say: (to_list counts).map: \(key, count) -> count

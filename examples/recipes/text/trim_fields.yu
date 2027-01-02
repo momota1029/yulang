@@ -1,0 +1,4 @@
+// 区切りの前後の空白を除く
+my fields = "tea , cocoa, milk ".split ","
+my cleaned = fields.map: \s -> s.trim
+say: cleaned.join "/"

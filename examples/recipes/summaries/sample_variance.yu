@@ -1,0 +1,5 @@
+// 分母を標本数と標本数引く1にした分散を比べる
+use std::stats::*
+
+my x = [2, 5, 4, 9]
+say [pvariance x, variance x]

@@ -1,0 +1,5 @@
+// 測定値から標本平均を引く
+use std::stats::*
+
+my x = [10, 11, 6, 9]
+say: center x
