@@ -1,0 +1,85 @@
+pass 1 total 17499 candidates 577 entry/end ns 2258631 2620365
+frozen [(('key_hash', 'match'), 35), (('log_one_plus', 'match'), 38)] bodies 321 ns 2543053
+prior ready [(('key_hash', 'ok', 'match', '0'), 35), (('log_one_plus', 'ok', 'match', '0'), 38)]
+applied [('visits', 17251), ('attempts', 577), ('stores', 30), ('skips', 73)]
+changed [('22_variable_fit.yu', '73')]
+visits saved 248 predicted descendants 248
+already handled 0 entry/end ns 0 0
+anchor failures 386 recovered 250 self ns 6016562
+numbers [(('anchor', 'overlap', '407:5|568:12', '-'), 15), (('cold', 'cold', '-', '-'), 14), (('match', 'overlap', '407:5|568:12', '-'), 21)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 0 work 0 ns 0
+check_label [(('anchor', 'match', '407:5|568:12', '-'), 27), (('cells', 'cells', '-', '-'), 6), (('cells', 'cells', '568:12', '-'), 1), (('cold', 'cold', '-', '-'), 28), (('match', 'match', '407:5|568:12', '-'), 38)]
+observations [(('junction', 'same', 'enter_condition', '99'), 99), (('junction', 'table', 'enter_condition', '20'), 1)]
+matched 65 work 65 ns 836404
+select_row [(('anchor', 'literal', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('anchor', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17), (('cells', 'cells', '-', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('cold', 'cold', '-', '-'), 14), (('match', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 34 work 374 ns 5141341
+incomplete [(('anchor', 'overlap', '407:5|568:12', '-'), 5), (('cold', 'cold', '-', '-'), 11), (('outside', 'outside', '-', '-'), 20), (('outside', 'outside', '407:5|568:12', '-'), 5), (('steps', 'overlap', '407:5|568:12', '-'), 9)]
+observations [(('junction', 'effect', 'push', '1'), 50)]
+matched 0 work 0 ns 0
+pass 2 total 17499 candidates 577 entry/end ns 2150340 2570430
+frozen [(('key_hash', 'match'), 35), (('log_one_plus', 'match'), 38)] bodies 321 ns 2575364
+prior ready [(('key_hash', 'ok', 'match', '0'), 35), (('log_one_plus', 'ok', 'match', '0'), 38)]
+applied [('visits', 17251), ('attempts', 577), ('stores', 30), ('skips', 73)]
+changed [('22_variable_fit.yu', '73')]
+visits saved 248 predicted descendants 248
+already handled 0 entry/end ns 0 0
+anchor failures 386 recovered 250 self ns 5428799
+numbers [(('anchor', 'overlap', '407:5|448:6|568:6', '-'), 11), (('anchor', 'overlap', '407:5|568:12', '-'), 4), (('cold', 'cold', '-', '-'), 14), (('match', 'overlap', '407:5|448:6|568:6', '-'), 10), (('match', 'overlap', '407:5|568:12', '-'), 11)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 0 work 0 ns 0
+check_label [(('anchor', 'match', '407:5|568:12', '-'), 27), (('cells', 'cells', '-', '-'), 6), (('cells', 'cells', '568:12', '-'), 1), (('cold', 'cold', '-', '-'), 28), (('match', 'match', '407:5|568:12', '-'), 38)]
+observations [(('junction', 'same', 'enter_condition', '99'), 99), (('junction', 'table', 'enter_condition', '20'), 1)]
+matched 65 work 65 ns 743727
+select_row [(('anchor', 'literal', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('anchor', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17), (('cells', 'cells', '-', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('cold', 'cold', '-', '-'), 14), (('match', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 34 work 374 ns 4780700
+incomplete [(('anchor', 'overlap', '407:5|448:6|568:6', '-'), 4), (('anchor', 'overlap', '407:5|568:12', '-'), 1), (('cold', 'cold', '-', '-'), 11), (('outside', 'outside', '-', '-'), 20), (('outside', 'outside', '407:5|448:6|568:6', '-'), 3), (('outside', 'outside', '407:5|568:12', '-'), 2), (('steps', 'overlap', '407:5|448:6|568:6', '-'), 4), (('steps', 'overlap', '407:5|568:12', '-'), 5)]
+observations [(('junction', 'effect', 'push', '1'), 50)]
+matched 0 work 0 ns 0
+control predictions [(('bad-use', 'match'), 1), (('boundary', 'match'), 2), (('good-use', 'match'), 2), (('int_return', 'match'), 1), (('loop', 'match'), 2), (('same', 'match'), 3)]
+observed operations [(('alias', 'perform'), 1), (('boolean', 'perform'), 1), (('boundary', 'perform'), 4), (('callback', 'perform'), 1), (('capture', 'perform'), 1), (('closed-over', 'perform'), 1), (('control', 'perform'), 4), (('effect', 'perform'), 6), (('exit', 'perform'), 2), (('int_return', 'perform'), 3), (('key', 'perform'), 1), (('loop', 'perform'), 1), (('missing', 'perform'), 5), (('repeat', 'perform'), 1), (('rotate', 'perform'), 3), (('same', 'perform'), 1), (('scope', 'exit'), 6), (('scope', 'perform'), 3)]
+early fit cpu changes ['+32.637%', '+16.461%', '+17.009%']
+early cpu 1 1834994888 1811808659 -1.264%
+early cpu 2 1944312754 1991445712 +2.424%
+early cpu 3 1944387959 1952636605 +0.424%
+early cpu median and range +0.424% [-1.264%, +2.424%]
+early wall 1 1849568158 1828815945 -1.122%
+early wall 2 1952079684 2012941001 +3.118%
+early wall 3 1951451779 1960686129 +0.473%
+early wall median and range +0.473% [-1.122%, +3.118%]
+base fit cpu changes ['-21.514%', '-2.901%', '+27.106%']
+base cpu 1 2240527991 2069476666 -7.634%
+base cpu 2 2172342924 2134710701 -1.732%
+base cpu 3 1986795904 2036653546 +2.509%
+base cpu median and range -1.732% [-7.634%, +2.509%]
+base wall 1 2349271623 2107390701 -10.296%
+base wall 2 2203672479 2157231002 -2.107%
+base wall 3 2008334349 2044399566 +1.796%
+base wall median and range -2.107% [-10.296%, +1.796%]
+v1-mapping 1 stable, gained, lost 4478 130 308
+v1-mapping 2 stable, gained, lost 4478 130 308
+early-mapping 1 stable, gained, lost 4648 250 138
+early-mapping 2 stable, gained, lost 4648 250 138
+mapping 1 stable, gained, lost 4648 250 138
+mapping 2 stable, gained, lost 4648 250 138
+v1-controls [(('flat',), 4), (('match',), 11)]
+early-controls [(('match',), 11)]
+controls [(('match',), 11)]
+observed paths [(('key_hash', '28', '0', '0'), 35), (('log_one_plus', '10', '0', '0'), 38)]
+key_hash distinct sources 12 most uses 6
+log_one_plus distinct sources 13 most uses 5
+named matches 4786
+before matches 4898
+status matches 5100
+named changed [(('anchor', 'match', 'False', 'True'), 334), (('match', 'untraced', 'False', 'True'), 20)]
+before changed [(('overlap', 'match', 'False', 'True'), 202)]
+numbers 50 matches 36 self ns 1429887 closure count changed 36
+check_label 100 matches 65 self ns 743727 closure count changed 0
+select_row 50 matches 34 self ns 1988198 closure count changed 34
+incomplete 50 matches 0 self ns 0 closure count changed 0
+parse 168 matches 106 self ns 3656342 closure count changed 106
+for_in 1688 matches 1023 self ns 35755260 closure count changed 782
+all overlapping slots [(('6', '0', '0', '0', 'cells'), 2), (('6', '0', '0', '0', 'match'), 202), (('6', '0', '0', '0', 'missing-name'), 1), (('6', '0', '0', '0', 'steps'), 21)]
+overlap recovered [(('append', '0', '0', '0'), 36), (('for_in', '0', '0', '0'), 29), (('numbers', '0', '0', '0'), 36), (('parse', '0', '0', '0'), 101)]

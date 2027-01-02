@@ -1,0 +1,48 @@
+--- a/install.py
++++ b/install.py
+@@ -182,9 +181,0 @@
+-
+-# If a previously compiled child installed a scalar specialization, the
+-# following invocation can have a different cell count and no labels.
+-where = "        let body = self.closed(d, &result);"
+-sub(
+-    "scalar_calls.rs",
+-    where,
+-    where + "\n        if body.is_some(){" + pilot + 'action("scalar-save",false);}',
+-)
+--- a/pilot.rs
++++ b/pilot.rs
+@@ -116 +115,0 @@
+-        shared_start: 0,
+--- a/scratch.py
++++ b/scratch.py
+@@ -33 +32,0 @@
+-    shared_start:usize,
+@@ -40 +38,0 @@
+-            shared_start:h.executed.len(),
+@@ -54,20 +51,0 @@
+-# Resolve nesting with the *old* call's actual shared invocations.
+-# No event from the current body participates in the address prediction.
+-splice("struct History {", "struct History {\n    executed:Vec<usize>,")
+-splice(
+-    "let (key, b) = h.stack.pop().unwrap();",
+-    """let (key, mut b) = h.stack.pop().unwrap();
+-        b.scratch_pool.retain(|x| h.executed[b.shared_start..].contains(&x.input));""",
+-)
+-src += """
+-pub(super) fn shared(input:usize) {
+-    LOG.with_borrow_mut(|h|{
+-        if !h.stack.is_empty(){h.executed.push(input)}
+-    });
+-}
+-"""
+-sc = script / "scalar_calls.rs"
+-text = sc.read_text()
+-point = "        d.steps.reserve(control.len() + sources.len() + 1);"
+-assert text.count(point) == 1
+-sc.write_text(text.replace(point, "        relocate::shared(self.input);\n" + point))
+--- a/scratch.rs
++++ b/scratch.rs
+@@ -9 +9 @@
+-    pub(super) input: usize,
++    input: usize,

@@ -1,0 +1,42 @@
+pass 1 total 17499 candidates 1525 entry/end ns 1906200 1917298
+frozen [(('key_hash', 'match'), 35), (('log_one_plus', 'match'), 38)] bodies 321 ns 2543053
+prior ready [(('key_hash', 'ok', 'match', '0'), 35), (('log_one_plus', 'ok', 'match', '0'), 38)]
+applied [('visits', 17251), ('attempts', 1525), ('stores', 30), ('skips', 73)]
+changed [('22_variable_fit.yu', '73')]
+visits saved 248 predicted descendants 248
+already handled 894 entry/end ns 753471 240421
+anchor failures 386 recovered 130 self ns 3368483
+numbers [(('anchor', 'overlap', '407:5|448:6|568:6', '-'), 15), (('cold', 'cold', '-', '-'), 14), (('match', 'overlap', '407:5|448:6|568:6', '-'), 21)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 0 work 0 ns 0
+check_label [(('anchor', 'overlap', '407:5|448:6|568:6', '-'), 27), (('cells', 'cells', '-', '-'), 6), (('cells', 'overlap', '448:6|568:6', '-'), 1), (('cold', 'cold', '-', '-'), 28), (('match', 'overlap', '407:5|448:6|568:6', '-'), 38)]
+observations [(('junction', 'same', 'enter_condition', '99'), 99), (('junction', 'table', 'enter_condition', '20'), 1)]
+matched 0 work 0 ns 0
+select_row [(('anchor', 'literal', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('anchor', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17), (('cells', 'cells', '-', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('cold', 'cold', '-', '-'), 14), (('match', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 34 work 374 ns 5141341
+incomplete [(('anchor', 'overlap', '407:5|448:6|568:6', '-'), 5), (('cold', 'cold', '-', '-'), 11), (('outside', 'outside', '-', '-'), 20), (('outside', 'outside', '407:5|448:6|568:6', '-'), 5), (('steps', 'overlap', '407:5|448:6|568:6', '-'), 9)]
+observations [(('junction', 'effect', 'push', '1'), 50)]
+matched 0 work 0 ns 0
+pass 2 total 17499 candidates 1525 entry/end ns 1612068 1707671
+frozen [(('key_hash', 'match'), 35), (('log_one_plus', 'match'), 38)] bodies 321 ns 2575364
+prior ready [(('key_hash', 'ok', 'match', '0'), 35), (('log_one_plus', 'ok', 'match', '0'), 38)]
+applied [('visits', 17251), ('attempts', 1525), ('stores', 30), ('skips', 73)]
+changed [('22_variable_fit.yu', '73')]
+visits saved 248 predicted descendants 248
+already handled 894 entry/end ns 565872 215096
+anchor failures 386 recovered 130 self ns 3153227
+numbers [(('anchor', 'overlap', '407:5|568:12', '-'), 15), (('cold', 'cold', '-', '-'), 14), (('match', 'overlap', '407:5|568:12', '-'), 21)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 0 work 0 ns 0
+check_label [(('anchor', 'overlap', '407:5|568:12', '-'), 27), (('cells', 'cells', '-', '-'), 6), (('cells', 'overlap', '568:12', '-'), 1), (('cold', 'cold', '-', '-'), 28), (('match', 'overlap', '407:5|568:12', '-'), 38)]
+observations [(('junction', 'same', 'enter_condition', '99'), 99), (('junction', 'table', 'enter_condition', '20'), 1)]
+matched 0 work 0 ns 0
+select_row [(('anchor', 'literal', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('anchor', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17), (('cells', 'cells', '-', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 1), (('cold', 'cold', '-', '-'), 14), (('match', 'match', '407:5', '/"$row_key"/storage/0|/"$row_key"/storage/1'), 17)]
+observations [(('junction', 'effect', 'enter_condition', '1'), 50)]
+matched 34 work 374 ns 4780700
+incomplete [(('anchor', 'overlap', '407:5|568:12', '-'), 5), (('cold', 'cold', '-', '-'), 11), (('outside', 'outside', '-', '-'), 20), (('outside', 'outside', '407:5|568:12', '-'), 5), (('steps', 'overlap', '407:5|568:12', '-'), 9)]
+observations [(('junction', 'effect', 'push', '1'), 50)]
+matched 0 work 0 ns 0
+control predictions [(('bad-use', 'match'), 1), (('boolean', 'flat'), 4), (('boundary', 'match'), 2), (('good-use', 'match'), 2), (('int_return', 'match'), 1), (('loop', 'match'), 2), (('same', 'match'), 3)]
+observed operations [(('alias', 'perform'), 1), (('boolean', 'perform'), 1), (('boundary', 'perform'), 4), (('callback', 'perform'), 1), (('capture', 'perform'), 1), (('closed-over', 'perform'), 1), (('control', 'perform'), 4), (('effect', 'perform'), 6), (('exit', 'perform'), 2), (('int_return', 'perform'), 3), (('key', 'perform'), 1), (('loop', 'perform'), 1), (('missing', 'perform'), 5), (('repeat', 'perform'), 1), (('rotate', 'perform'), 3), (('same', 'perform'), 1), (('scope', 'exit'), 6), (('scope', 'perform'), 3)]
