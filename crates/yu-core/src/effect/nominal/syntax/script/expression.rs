@@ -1784,9 +1784,16 @@ impl Driver<'_> {
         {
             Some(Member::Function(f.clone()))
         } else if let Some(path) = self.fold_default(key, t) {
-            // Scalar companions, like list companions above, take priority
-            // over Fold defaults (notably str.find versus predicate search).
-            if let Some(f) = self.scalar_method(&v, key)? {
+            // Imported fields can be opaque during row inference. A scalar
+            // list register rules out concatenation once specialized. Leave
+            // unpinned empties on the path chosen by the type checker.
+            if path == "std::data::list::sum"
+                && let Data::Sequence(i) = &v
+                && !self.unpinned_empty(*i)
+                && let Some(f) = self.open_method(key, t)
+            {
+                Some(Member::Function(f.clone()))
+            } else if let Some(f) = self.scalar_method(&v, key)? {
                 Some(Member::Function(f))
             } else {
                 let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;

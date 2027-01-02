@@ -17,6 +17,18 @@ empty.sum
 }
 
 #[test]
+fn sum_on_a_method_result_respects_its_element_type_and_nominal_owner() {
+    let source = r#"use std::stats::methods::*
+([1,2,3,4].window 2).sum
+[[1,2],[3,4]].transpose.sum
+([1,1].akaike_weights).sum"#;
+    assert_eq!(
+        roots(source),
+        ["[3.0, 5.0, 7.0]", "[1.0, 3.0, 2.0, 4.0]", "1.0"]
+    );
+}
+
+#[test]
 fn a_callers_default_cannot_replace_a_field_in_a_bundled_function() {
     let source = r#"use std::stats::missing::*
 pub role Collision 'x:
