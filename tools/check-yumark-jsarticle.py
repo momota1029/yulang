@@ -1760,6 +1760,36 @@ def check_mixed_list_hyphenation(root, tool):
         raise ValueError(lines)
 
 
+def check_proof_opening(root, tool):
+    # amsthm holds the label until the first paragraph has started.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""甲。
+\begin{proof}
+\smallskip
+\noindent\textbf{乙。}
+\[x=1\]
+丙。
+\end{proof}
+丁。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""甲。
+
+\proof:
+    \smallskip()
+
+    \noindent()
+
+    \strong[乙。]
+
+    $$ x=1 $$
+
+    丙。
+
+丁。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁"), .06)
+
+
 def check_named_proof_list(root, tool):
     # A rich proof title shares the first item's baseline, just like Proof.
     tex = HEAD_LIST_TEX.split(r"\setlist")[0] + r"""\begin{document}
@@ -5948,6 +5978,8 @@ def main():
         check_js_diagram_caption(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_mixed_list_hyphenation(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_proof_opening(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_proof_list(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

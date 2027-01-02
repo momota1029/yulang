@@ -1045,6 +1045,19 @@ pub proof_title(d: _ -> [typography] phrase) =
     else:
         my title = proof_intro: with_body(d(paper {site:"",}),2)
         phrase {items:[head_flag "proof-title"] + title.items,}
+// amsthm leaves the proof label pending until the first paragraph.
+// A leading vertical skip or \noindent has no text line of its own.
+my proof_opening(parts: list span, label: list span) = case parts:
+    [p,..rest] ->
+        if p.kind == "paragraph":
+            if has_head_flag rest "proof-title": parts else: [p]+label+rest
+        else if p.kind == any ["enter","leave"] or
+                (p.target.family == "layout" and p.target.name == any ["noindent","smallskip","medskip","bigskip"]):
+            my next = proof_opening(rest,label)
+            if builtin::length next > 0: [p]+next else: []
+        else: []
+    _ -> []
+
 my proof_with bold caption {title = caption, mark = true, separate = false, upright = false} (d: _ -> [typography] rows) =
     my body = fragment d
     my name = (if upright: "upright " else: "") + (if bold: "bold " else: "normal ") + caption
@@ -1070,7 +1083,10 @@ my proof_with bold caption {title = caption, mark = true, separate = false, upri
             if builtin::length leading > 0: leading
             else if named: body.items
             else if p.kind == "paragraph": [p] + start.items + rest
-            else: ((paper {site:"",}).render_block start).items + body.items
+            else:
+                my opening = if print_flow: proof_opening(body.items,start.items) else: []
+                if builtin::length opening > 0: opening
+                else: ((paper {site:"",}).render_block start).items + body.items
         _ -> ((paper {site:"",}).render_block start).items + body.items
     // A display closes the current paragraph. In vertical mode the
     // end-of-proof box starts a line of its own at the right margin.
