@@ -322,6 +322,16 @@ fn binary_steps_preserve_operand_order_abort_and_publications() {
         (Op::Less, int(-10), int(0)),
         (Op::Div, int(17), int(0)),
         (
+            Op::TextEq,
+            Value::Text("雨".into()),
+            Value::Text("雪".into()),
+        ),
+        (
+            Op::TextEq,
+            Value::Text("雨".into()),
+            Value::Text("雨".into()),
+        ),
+        (
             Op::Real(Arithmetic::Div),
             Value::float(-0.0),
             Value::float(3.0),

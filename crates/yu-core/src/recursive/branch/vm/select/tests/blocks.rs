@@ -223,3 +223,48 @@ fn a_list_selection_can_prepare_the_first_block_it_enters() {
         assert!(matches!(steps[128], Step::List(_)));
     });
 }
+
+#[test]
+fn a_text_guard_across_a_block_boundary_reads_the_live_input() {
+    let text = |s: &str| Expr::Literal(Value::Text(s.into()));
+    let bindings = vec![
+        text("雪"),
+        Expr::Binary(Op::TextEq, Box::new(Expr::Read(1)), Box::new(text("雪"))),
+        Expr::Literal(Value::Bit(true)),
+        Expr::Literal(Value::Bit(false)),
+    ];
+    let code = Program::prepare_script(
+        vec![Function {
+            bindings,
+            body: Expr::Literal(Value::Bit(false)),
+        }],
+        Links::default(),
+        None,
+    )
+    .unwrap()
+    .link()
+    .unwrap();
+    each_storage(code, |mut code| {
+        let mut steps = vec![Step::Jump(1100); 1100];
+        steps[0] = Step::Jump(62);
+        steps[62] = Step::Eval(0);
+        steps[63] = Step::Eval(1);
+        steps[64] = Step::Unless {
+            test: 1,
+            target: 128,
+        };
+        steps[65] = Step::Eval(2);
+        steps[128] = Step::Eval(3);
+        assert!(code.check_steps(&mut steps, |_| Kind::Scalar));
+        let private = |i| i < 2;
+        let tape = Tape::prepare(&code, steps, private);
+        assert_eq!(run(&code, &tape, private), [Value::Bit(true)]);
+        assert!(matches!(tape.read()[63], Step::Binary(_)));
+        assert!(tape.pending(128));
+        for (input, expected) in [("雨", false), ("雪", true), ("雪\0", false)] {
+            assert!(code.rebind_text(0, &[input.into()]));
+            assert_eq!(run(&code, &tape, private), [Value::Bit(expected)]);
+        }
+        assert!(!tape.pending(128));
+    });
+}
