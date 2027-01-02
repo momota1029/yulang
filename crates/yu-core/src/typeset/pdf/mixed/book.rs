@@ -625,7 +625,12 @@ impl Book {
 
     /// Default ink clearance used by both native and preview publishers.
     pub fn line_clearance(&self) -> f32 {
-        if matches!(self.position, Folio::Running(_)) {
+        if self.style == PageStyle::AmsArticle {
+            // amsart sets both lineskip and lineskiplimit to one TeX
+            // point. Use the page breaker's grid before the minimum
+            // clearance is rounded up, independently of the folio.
+            super::tex_pitch(1_000) as f32 / 1_000.
+        } else if matches!(self.position, Folio::Running(_)) {
             1.
         } else {
             2.
@@ -729,6 +734,19 @@ pub(super) fn abbreviate(text: &str, fraction: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ams_line_clearance_uses_tex_points_even_without_running_folios() {
+        let mut book = Book::symmetric(Settings::default());
+        assert_eq!(book.line_clearance(), 2.);
+        book.position = Folio::Running(0);
+        assert_eq!(book.line_clearance(), 1.);
+        book.style = PageStyle::AmsArticle;
+        for position in [Folio::Running(0), Folio::Center] {
+            book.position = position;
+            assert_eq!((book.line_clearance() * 1_000.).ceil(), 996.);
+        }
+    }
 
     #[test]
     fn running_head_omission_respects_words_and_graphemes() {

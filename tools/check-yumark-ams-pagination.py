@@ -1169,6 +1169,46 @@ Let $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y quad sqrt(x)+1=Z. $
             raise ValueError((name, ref, actual))
 
 
+def check_repeated_displays(root, yulang):
+    # Measure first-to-last advance within each series. This catches
+    # sub-point drift even if the first baseline has a different offset.
+    samples = [
+        (r"\frac{a}{b}", "frac(a,b)"),
+        (r"\sqrt{\frac{a}{b}}", "sqrt(frac(a,b))"),
+        (r"\sqrt{\sqrt{1+\frac{a}{b}}}+\sqrt{\frac{1+\frac{x}{y}}{a+b}}",
+         "sqrt(sqrt(1+frac(a,b)))+sqrt(frac(1+frac(x,y),a+b))"),
+    ]
+    count = 6
+    tex = TEX[:TEX.index(r"\title")] + "\\begin{document}\nRepeated displays.\n"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+Repeated displays.
+
+"""
+    for formula, source in samples:
+        tex += ("\\[" + formula + "=Z.\\]\n") * count
+        yu += ("$$ " + source + "=Z. $$\n\n") * count
+    roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, count * len(samples))
+
+    def advances(name):
+        xml = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name))
+        ys = [float(c.get("y")) for c in xml.iter("char") if c.get("c") in ("Z", "𝑍")]
+        if len(ys) != count * len(samples):
+            raise ValueError((name, ys))
+        return [ys[i+count-1] - ys[i] for i in range(0, len(ys), count)]
+
+    ref = advances("ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        actual = advances(name)
+        if max(abs(a-b) for a, b in zip(ref, actual)) > .012:
+            raise ValueError((name, ref, actual))
+
+
 def check_short_radicals(root, yulang):
     # Compare relative to the radicand, so rounding in the page builder
     # cannot conceal a shifted vinculum. Both signs use the one-em CMSY.
@@ -4750,7 +4790,7 @@ if __name__ == "__main__":
                      check_end_display_ink, check_ams_inked_citations,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_script_radicals, check_short_radicals, check_assembled_radicals,
+                     check_script_radicals, check_short_radicals, check_assembled_radicals, check_repeated_displays,
                      check_scripted_fences, check_power_fences, check_tall_pairs,
                      check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
                      check_variant_limits,

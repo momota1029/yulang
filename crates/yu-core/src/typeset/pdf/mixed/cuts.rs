@@ -507,7 +507,9 @@ fn display_skips(
         } else {
             leading
         };
-        let medium = u64::from(leading.get()) * 7 / 20;
+        let pitch = u64::from(leading.get());
+        let medium = ams::medium_skip(pitch);
+        let jot = (pitch + 2) / 4;
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
         // A display in vertical mode follows an empty first line, even
@@ -547,7 +549,7 @@ fn display_skips(
                         || after_display
                         || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]));
         if continued {
-            rows[start].before = u64::from(leading.get()) / 4;
+            rows[start].before = jot;
         } else {
             let natural = below + if short || offset < 0. { 0 } else { medium };
             if starts_paragraph {
@@ -571,12 +573,14 @@ fn display_skips(
         {
             let offset = (*rise as f32 * size).round() as u32;
             rows[start].pitch = NonZeroU32::new(leading.get().saturating_add(offset));
-            rows[start].before += u64::from(leading.get()) / 4;
+            rows[start].before += jot;
         }
         below = if offset > 0. {
             0
         } else if short {
-            medium / 2
+            // Round the short skip from the original pitch, not from
+            // an already rounded medium skip.
+            (7 * pitch + 20) / 40
         } else {
             medium
         };

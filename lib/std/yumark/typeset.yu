@@ -1117,6 +1117,46 @@ my radical(f: metrics, level, size, a: box) = {
     my extra = if ams: weight else: metric f size 14
     box {id:id,width:root.width+length,up:top+extra,down:y+root.down,slot:(-1)}
 }
+// Unscaled TFM ascenders and descenders used by display fractions.
+// Keep millionths of an em until the glyph and the shift have been
+// added. Only use the common CM metrics verified in metrics.py on
+// an unshifted glyph. Composite and OpenType boxes keep their bounds.
+my fraction_edge(f: metrics, b: box, top: bool) =
+    my value = if top: b.up else: b.down
+    my measured = value*1000
+    if b.slot < 0 or value == 0: measured
+    else:
+        my i = glyph_index f b.slot
+        if i == data[f.offset+18]+4*b.slot or
+            not (value == data[f.offset+i+(if top: 1 else: 2)]): measured
+        else if top:
+            case value:
+                431 -> cm_x_height_units*10
+                644 -> 644444
+                694 -> 694444
+                _ -> measured
+        else if value == 194: 194444
+        else: measured
+// cmsy5..10 num1, denom1, num2, denom2 in millionths of an em.
+my cm_fraction(f: metrics, size, display, a: box, b: box, high, low) =
+    my design = scaled size f.design
+    my (num,den,small_num,small_den) = if design < 5500: (925241,1025241,387464,531909)
+        else if design < 6500: (812698,863622,392331,429364)
+        else if design < 7500: (732313,752150,383903,344214)
+        else if design < 8500: (696331,749109,408833,392166)
+        else if design < 9500: (646739,678223,409702,339335)
+        else: (676508,685951,393732,344841)
+    my units n = std::int::div(n+500,1000)
+    if display and size == 1000:
+        // The extrema can belong to different fractions in a row.
+        // Round each edge independently of the opposite edge.
+        my rise = maximum num (high*1000)
+        my drop = maximum den (low*1000)
+        (units rise,units drop,units(rise+fraction_edge f a true),units(drop+fraction_edge f b false))
+    else:
+        my rise = maximum high: scaled size (units (if display: num else: small_num))
+        my drop = maximum low: scaled size (units (if display: den else: small_den))
+        (rise,drop,rise+a.up,drop+b.down)
 // Each empty delimiter reserves 1.2 pt, independently of the style.
 // The rule itself spans just the wider child.
 my frac(f: metrics, size, display, a: box, b: box) =
@@ -1125,28 +1165,22 @@ my frac(f: metrics, size, display, a: box, b: box) =
     // The fraction shifts belong to the symbol font. The extension
     // font controls rule thickness and minimum clearance independently.
     my ams = tex_rules f
-    my design = scaled size f.design
-    my (up,down) = if not ams: (metric f size base,metric f size (base+1))
-        else:
-            // cmsy5..10 num1, num2, denom1 and denom2.
-            my shifts = if design < 5500: [925,387,1025,532]
-                else if design < 6500: [813,392,864,429]
-                else if design < 7500: [732,384,752,344]
-                else if design < 8500: [696,409,749,392]
-                else if design < 9500: [647,410,678,339]
-                else: [677,394,686,345]
-            my i = if display: 0 else: 1
-            (scaled size shifts[i],scaled size shifts[i+2])
     my weight = if ams: extension_rule f size else: metric f size 1
     my gap = if display: 3*weight else: weight
     my pad = physical f 1200
     my w = maximum a.width b.width
-    my above = maximum(up, axis + half weight + (if ams: gap else: metric(f, size, base+2)) + a.down)
-    my below = maximum down: b.up + (if ams: gap else: metric(f, size, base+3)) + half weight - axis
+    my high = axis + half weight + (if ams: gap else: metric(f, size, base+2)) + a.down
+    my low = b.up + (if ams: gap else: metric(f, size, base+3)) + half weight - axis
+    my (above,below,rise,depth) = if ams:
+        cm_fraction f size display a b high low
+    else:
+        my u = maximum high: metric f size base
+        my d = maximum low: metric f size (base+1)
+        (u,d,u+a.up,d+b.down)
     my parts = pair(a.id, pad+half(w-a.width), 0-above, b.id, pad+half(w-b.width), below)
     my bar = stroke w 0 weight
     my id = pair parts 0 0 bar pad: 0-axis
-    box {id:id,width:w+2*pad,up:above+a.up,down:below+b.down,slot:(-1)}
+    box {id:id,width:w+2*pad,up:rise,down:depth,slot:(-1)}
 
 my stack_box(f: metrics, size, display, a: box, b: box) =
     my base = stack_info f + (if display: 0 else: 3)

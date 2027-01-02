@@ -3,6 +3,11 @@
 //! skips without remeasuring a paragraph or moving any ink.
 use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, book::FloatSettings, tex_pitch};
 
+// amsart's display skip and its stretch are both .35 baselines.
+pub(super) fn medium_skip(pitch: u64) -> u64 {
+    (7 * pitch + 10) / 20
+}
+
 // At 12pt, topskip + 41 baselines is exactly the AMS frame (584pt).
 // Rounding each 14pt step to 13.948bp independently loses a whole
 // line. Round the accumulated pitch and keep explicit local pitches.
@@ -205,7 +210,7 @@ impl Skips {
         goals: super::Goals,
     ) -> Self {
         let lead = u64::from(leading.get());
-        let medium = 7 * lead / 20;
+        let medium = medium_skip(lead);
         // The stream rounds to whole TeX points *before* conversion
         // to PDF units. In particular, half of 13pt is encoded as 7,
         // even though half of its PDF pitch is less than 6.5bp.

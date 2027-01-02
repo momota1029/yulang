@@ -783,6 +783,8 @@ TeX の段落が行内数式だけのとき、移行先では `\in_text[$ x_i $]
 
 根号の横棒は太さにかかわらず下端を根号に合わせる。jsclasses でも、添字に書いた `Big(bar)` や `bigg(paren.l)` は本文の数式サイズを基準にし、中の文字は添字のサイズを保つ。
 
+別行数式の高さと深さは、ページ上で合計を一度だけ丸めてから基準線の上下に分ける。標準の AMS 論文では高い数式どうしの最小間隔に 1 TeX pt（約 0.9963 bp）を使う。Computer Modern の分数では、分子・分母の位置と文字の寸法を合成してから箱の上端と下端を決める。行送りの検査では同じ式を繰り返し、最初と最後の基準線の間隔を原本、直接 PDF、再出力 TeX で比べる。
+
 `TEX_SYMBOLS=/path/to/FuzukueSymbols-Regular.otf python3 -B tools/tex-layout/test_ams_symbols.py` で、サイズ別の字形の輪郭と横幅を TeX Live の元フォントと照合できる。
 
 AMS 論文、標準の `article`（`japanese="ptex"` を含む）、jsclasses で Computer Modern を使うとき、プレビューと直接出力の PDF は数式の大きさに応じて 5・6・7・8・9・10・12 pt の字形を選ぶ。12 pt の記号用書体は TeX と同じく cmsy10 を拡大する。jsclasses で紙面を一括拡大するときは、拡大前の大きさで字形を選ぶ。`nomag` では実際の大きさを使う。補助書体の内部番号は原稿や PDF の選択テキストに書き込まない。旧版の補助書体や未収録の字形では、従来の数式書体を使う。

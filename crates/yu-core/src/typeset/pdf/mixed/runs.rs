@@ -360,6 +360,34 @@ fn cell(size: f32, ascent: u16) -> (f64, f64) {
     )
 }
 
+// Two adjacent displays use the depth of one and height of the next.
+// Round their total once, so repeated boxes advance by their full
+// measured size without gaining two fractional units at each baseline.
+fn vertical_extent(p: &Paragraph, up: f64, down: f64) -> (u64, u64) {
+    if p.display_math && p.slide.is_none() && (p.article_ink || p.composition.enabled) {
+        let above = up.round() as u64;
+        (above, ((up + down).round() as u64).saturating_sub(above))
+    } else {
+        (up.ceil() as u64, down.ceil() as u64)
+    }
+}
+
+#[test]
+fn a_tex_display_rounds_its_extent_without_rounding_both_halves_up() {
+    let mut p = Paragraph {
+        display_math: true,
+        ..Paragraph::default()
+    };
+    assert_eq!(vertical_extent(&p, 1234.6, 345.6), (1235, 346));
+    p.article_ink = true;
+    assert_eq!(vertical_extent(&p, 1234.6, 345.6), (1235, 345));
+    p.article_ink = false;
+    p.composition.enabled = true;
+    assert_eq!(vertical_extent(&p, 1234.4, 345.4), (1234, 346));
+    p.display_math = false;
+    assert_eq!(vertical_extent(&p, 1234.4, 345.4), (1235, 346));
+}
+
 // An author can also supply a hyphen in a compound. Require both
 // halves to be adjacent. A dash or an explicit newline is a different
 // break, even if the visible end of the line happens to be a hyphen.
@@ -579,7 +607,8 @@ pub(super) fn reflow<'a>(
                 factor * (extra as f64 - f64::from(face.descender())),
             )
         };
-        dims.push((em, up.ceil() as u64, down.ceil() as u64));
+        let (up, down) = vertical_extent(p, up, down);
+        dims.push((em, up, down));
     }
     p.measure_proof_boxes(&mut dims, f64::from(geo.scale));
     if (p.end_label.is_some() || !p.multline.is_empty() || p.equation.is_some())
@@ -767,8 +796,13 @@ pub(super) fn reflow<'a>(
             };
             if let Some(layout) = layout {
                 let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
-                dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
-                dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;
+                let (up, down) = vertical_extent(
+                    p,
+                    f64::from(layout.envelope.up) * size,
+                    f64::from(layout.envelope.down) * size,
+                );
+                dims[0].1 = up;
+                dims[0].2 = down;
                 shaped.wrapped = Some(Box::new(layout));
             }
         }
