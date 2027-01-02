@@ -5177,6 +5177,47 @@ $$ focus(Q_i) $$
     compare_math_anchors(root, tool, yu, tex, list("先Qi後"), .10)
 
 
+def check_claim_line(root, tool):
+    # The lemma used as a JS claim is a one-line heading with a right tab.
+    # Its automatic separator must not move the body to a new line.
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+use std::mark::ams::theorem::*
+jsarticle(size=11, parindent=0, custom=true, manuscript::get())
+...
+
+\claim(3):
+    \lemma(ref="first"):
+        交点の個数　\link_to("dest")[証明]\thinspace()\scriptsize[p.\page_number:dest;]
+
+続く段落。
+
+\lemma(ref="other"):
+    通常の本文。
+
+#:dest 証明
+
+\ref:first;
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    lines = rows(root, "native.pdf")
+    heads = [(i, text) for i, (_, _, text) in enumerate(lines) if text.startswith("補題")]
+    if (len(heads) < 2 or heads[0][1] != "補題3交点の個数証明p.1"
+            or lines[heads[0][0] + 1][2] != "続く段落。"
+            or lines[heads[1][0] + 1][2] != "通常の本文。"):
+        raise ValueError(lines)
+    xml = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf"))
+    positions = [(float(c.get("x")), float(c.get("y"))) for c in xml.iter("char")
+                 if c.get("c") in ("交", "証")]
+    (left, top), (right, baseline) = positions[:2]
+    if right - left < 150 or abs(top - baseline) > .05:
+        raise ValueError(positions)
+
+
 def check_js_limit_text(root, tool):
     # The script \text box carries the JFM height and depth, even if
     # the particular kana have shorter outlines. Check both the lower
@@ -6479,6 +6520,7 @@ def main():
         check_cases_skip_in_theorem(Path(folder), str(Path(tool).resolve()))
         check_japanese_fraction_edges(Path(folder), str(Path(tool).resolve()))
         check_bold_scripts(Path(folder), str(Path(tool).resolve()))
+        check_claim_line(Path(folder), str(Path(tool).resolve()))
         check_js_limit_text(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))

@@ -596,6 +596,10 @@ pub claim(n: int, d: _ -> [typography] rows) =
     else:
         my parts = body.items.map: \h ->
             if h.kind == "heading": span {font:h.font,kind:"caption",content:h.content + n.show,target:h.target}
+            // The claim row uses one tab after the number and a second
+            // before the page link. It owns its own line breaking.
+            else if h.target.family == "heading-option" and h.target.name == "display-gap":
+                span {font:h.font,kind:"text",content:"　",target:cite "" ""}
             else: h
         styled_block "claim" (rows {items:parts,})
 my section_span tag star (h:span) =

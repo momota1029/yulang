@@ -5003,7 +5003,9 @@ pub latex_note (note: phrase) =
 // Preserve a single paragraph, including its source anchor, for each
 // statement. Only separate a name at an explicit ideographic space.
 my display_statement(face: style, s: style, definition: bool, parts: list span) =
-    my gap = plain s "text" "　\n　"
+    // A compact heading may replace just this automatic separator.
+    // A line break supplied by the author still belongs to the body.
+    my gap = span {font:s,kind:"text",content:"　\n　",target:cite "heading-option" "display-gap"}
     case parts:
         [x,..rest] ->
             my (found,term,tail) = builtin::str_partition x.content "　"
