@@ -1,0 +1,5 @@
+stage,metric,guard_median,guard_min,guard_max,delta_median,delta_min,delta_max,change_pct_median,change_pct_min,change_pct_max
+record,thread_ms,0.51358,0.46843,0.55507,0.05134,0.0307,0.05416,-90.2431,-93.44568,-90.00368
+record,elapsed_ms,0.51365,0.46848,0.55524,0.05144,0.0308,0.05424,-90.23061,-93.42639,-89.98558
+replay,thread_ms,0.58345,0.53462,0.81485,0.03748,0.03662,0.06402,-92.98847,-93.72351,-92.14305
+replay,elapsed_ms,0.58351,0.53466,0.81496,0.03755,0.03664,0.06411,-92.97682,-93.72049,-92.13286
