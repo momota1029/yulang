@@ -79,6 +79,26 @@ bin="$(find "$tmp/unpack" -type f \( -name yuami -o -name yuami.exe \) -path '*/
 [[ -n "$bin" ]] || { echo "release smoke: yuami binary not found in archive" >&2; exit 1; }
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
+# The two archives contain the same executable. Check the full bundled
+# index once per platform, including different receivers of the same name.
+if [[ "${archive##*/}" != yuami-with-fonts-* ]]; then
+  "$bin" doc --std --json -o "$tmp/std.json"
+  "$python_bin" - "$tmp/std.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+rows = json.loads(Path(sys.argv[1]).read_bytes())
+for file, owner, name, signature in [
+    ("data/list.yu", "list", "first", "list 'a -> opt 'a"),
+    ("text/str.yu", "str", "len", "str -> int"),
+    ("text/bytes.yu", "bytes", "len", "std::text::bytes::bytes -> int"),
+]:
+    matches = [r for r in rows if (r["file"], r.get("owner"), r["name"]) == (file, owner, name)]
+    if len(matches) != 1 or matches[0].get("type") != signature or not matches[0]["doc"]:
+        raise SystemExit(f"release smoke: missing method documentation for {owner}.{name}")
+PYTHON
+fi
 # Check reachable standard declarations in the actual distribution.
 # Both entries are checked without running initializers or invoking TeX.
 for sample in yumark_statistics/sunlight yumark_article/en; do
