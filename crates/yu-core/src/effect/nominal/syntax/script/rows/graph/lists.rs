@@ -1323,7 +1323,7 @@ impl Graph {
         }
     }
 
-    // §3.2. A range selects a sublist. Calls may still have their argument
+    // §3.2. A range selects a slice. Calls may still have their argument
     // edges in pending when shape closure asks which result to connect.
     // Follow value flow only: common shapes cannot supply a range key.
     pub(super) fn range_keys(&self) -> PortSet {
@@ -1454,6 +1454,34 @@ impl Graph {
             .scalars
             .sole_atom()
             .is_some_and(|b| lower == Bound::scalar(b) && self.scalar_methods.has_receiver(b, role))
+    }
+
+    // A range alone cannot distinguish text from a list. Consume only
+    // built-in Index demands with a known string producer, including
+    // demands reopened at the call of a polymorphic indexing function.
+    pub(super) fn resolve_text_slices(&mut self) {
+        if self.elements.is_empty() {
+            return;
+        }
+        let ranges = self.range_keys();
+        if ranges.is_empty() {
+            return;
+        }
+        let text = Bound::scalar(Base::Str);
+        for (source, key, item) in std::mem::take(&mut self.elements) {
+            if let Some(k) = &key
+                && k.declaration.is_none()
+                && ranges.contains(&k.port)
+                && self.leaf(source)
+                && self.receiver_bound(source) == text
+            {
+                self.require(source, text);
+                self.require(k.port, Bound::RANGE);
+                self.supply(item, text);
+            } else {
+                self.elements.push((source, key, item));
+            }
+        }
     }
 
     // A matching field was already selected before a dictionary

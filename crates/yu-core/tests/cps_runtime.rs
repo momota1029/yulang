@@ -35,6 +35,58 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn string_range_reads_use_grapheme_offsets() {
+    check(
+        r#"say "yuami"[1..]
+say "yuami"[1..3]
+say "yuami"[1..<3]
+my text = "é👩‍🚀湯浴み"
+my span = 1..<3
+say text[span]
+say text[0..0]
+say text[1..][1..]
+say text[2..].len
+say text[5..].len"#,
+        "uami\nuam\nua\n👩‍🚀湯\né\n湯浴み\n3\n0\n",
+    );
+}
+
+#[test]
+fn string_range_reads_clip_both_ends_before_narrowing() {
+    check(
+        r#"my s = "é\r\n猫"
+say s[-2..0]
+say s[2..99]
+say s[2..1].len
+say s[0..<(-1)].len
+say s[1..<1].len
+say s[99..].len
+say ""[0..].len
+say s[99999999999999999999999999999..].len
+say s[-99999999999999999999999999999..99999999999999999999999999999].len
+my part b = if b: 1.. else: 0..<1
+say s[part true].len
+say s[part false]"#,
+        "é\n猫\n0\n0\n0\n0\n0\n0\n3\n2\né\n",
+    );
+}
+
+#[test]
+fn string_range_reads_through_a_shared_index_function() {
+    check(
+        r#"use std::list::*
+my at xs i = xs[i]
+my start() = {say "start"; 1}
+my stop() = {say "stop"; 3}
+say: at "yuami" (start()..<stop())
+say: at [1, 2, 3] (1..)
+say: at "初雪" (1..)
+say: at [1, 2, 3] 0"#,
+        "start\nstop\nua\n[2, 3]\n雪\n1\n",
+    );
+}
+
+#[test]
 fn list_range_reads_through_a_shared_index_function() {
     check(
         "use std::list::*

@@ -52,6 +52,37 @@ Here `e` and `\u{301}` form a single grapheme cluster.
 The range [`1..<2`](./collections.yu) selects only the second character.
 An out-of-bounds range aborts the program.
 
+## Read from the second character to the end with `s[1..]`
+
+A [range](./collections.yu) inside the brackets selects grapheme clusters and returns a `str`.
+Positions start at zero, as in the [string examples in the guide](https://yuami.momota.pw/guide/values.html#numbers-and-strings).
+The slice `s[i..j]` includes position `j`, while `s[i..<j]` stops just before it.
+Use `s[i..]` to read from position `i` to the end.
+
+```yuami
+say "yuami"[1..]
+say "yuami"[1..3]
+say "yuami"[1..<3]
+say "e\u{301}猫"[1..]
+say "湯浴み"[-2..1]
+say "湯浴み"[2..99]
+say "湯浴み"[3..].len
+```
+
+```text
+uami
+uam
+ua
+猫
+湯浴
+み
+0
+```
+
+The brackets clip the range to the string. Negative positions fall before the start.
+A reversed range or a range with no positions inside the string returns the empty string `""`.
+Use `std::text::str::index_range` to report an error for out-of-bounds positions.
+
 ## Split and join strings with `split` and `join`
 
 `s.split sep` splits `s` at each occurrence of the separator string `sep` and returns a `list str`.

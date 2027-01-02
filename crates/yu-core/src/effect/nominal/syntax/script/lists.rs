@@ -835,6 +835,12 @@ impl Driver<'_> {
         site: &Node,
         arg: &Node,
     ) -> Check<Data> {
+        if let Data::Range(span) = &key
+            && value.upper_tag() == Some(Base::Str)
+            && self.attached.explicit_index(site).is_none()
+        {
+            return self.read_string_slice(value, span, site);
+        }
         if self.attached.keyed_receiver(&value)
             && (self.attached.index_method("index", site)
                 || self.attached.explicit_index(site).is_some())

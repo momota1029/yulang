@@ -41,6 +41,22 @@ hello, Yuami
 length: 5
 ```
 
+Positions start at zero, so position 1 is the second character.
+Use `[1..]` to skip the first character or `[0..<2]` to keep the first two.
+
+```yuami
+say "yuami"[1..]
+say "湯浴み"[0..<2]
+```
+
+```text
+uami
+湯浴
+```
+
+For example, `"湯浴み"[1..9]` stops at the end of the string and returns `"浴み"`.
+If the [range](https://yuami.momota.pw/reference/text.html#read-from-the-second-character-to-the-end-with-s-1) contains no characters, the result is the empty string `""`.
+
 Strings compare in Unicode code point order.
 
 ```yuami

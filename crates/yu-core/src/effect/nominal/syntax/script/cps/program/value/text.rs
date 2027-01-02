@@ -12,7 +12,7 @@ fn bad() -> RuntimeError {
 }
 
 impl Interval {
-    pub(super) fn endpoints(&self, s: &str) -> Run<(usize, usize)> {
+    fn endpoints(&self, s: &str) -> Run<(usize, usize)> {
         match self {
             Self::Small(bounds) => bounds.endpoints(s),
             Self::Wide(bounds) => bounds.endpoints(s),
@@ -54,6 +54,18 @@ impl V {
             usize::try_from(lo).map_err(|_| bad())?,
             usize::try_from(hi).map_err(|_| bad())?,
         )
+    }
+
+    pub(in super::super) fn index_range(
+        &self,
+        range: &V,
+        positions: &mut primitive::Positions,
+    ) -> Run<Self> {
+        let Self::Range(span) = range else {
+            return Err(Invalid);
+        };
+        let (start, end) = span.endpoints(self.text()?)?;
+        self.cut(positions, start, end)
     }
 
     pub(super) fn cut(

@@ -206,6 +206,8 @@ import Lean
 #print axioms Yulang.ListSlice.length
 #print axioms Yulang.ListSlice.position
 #print axioms Yulang.ListSlice.covers
+#print axioms Yulang.ListSlice.text_empty
+#print axioms Yulang.ListSlice.text_tail
 #print axioms Yulang.InclusiveComparisons.inclusive_iff
 #print axioms Yulang.InclusiveComparisons.once
 #print axioms Yulang.InclusiveComparisons.int_iff

@@ -195,7 +195,7 @@ for (const [link, other] of Object.entries(en.alternate)) {
 function guideLinks(prefix, edition) {
   const links = [];
   for (const [guide, reference] of [
-    ["index", "cli"], ["values", "functions"], ["effects", "effects"], ["roles", "roles"],
+    ["index", "cli"], ["values", "text"], ["values", "functions"], ["effects", "effects"], ["roles", "roles"],
   ]) {
     const page = read(new URL(`../dist${prefix}/guide/${guide}.html`, import.meta.url));
     const target = `${prefix}/reference/${reference}.html#`;

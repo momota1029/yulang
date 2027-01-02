@@ -151,6 +151,13 @@ mod tests {
     }
 
     #[test]
+    fn string_range_reads_in_the_repl() {
+        let mut repl = Repl::new();
+        assert_eq!(submit(&mut repl, "", r#""yuami"[1..]"#), done("\"uami\"\n"));
+        assert_eq!(submit(&mut repl, "", r#""湯浴み"[4..]"#), done("\"\"\n"));
+    }
+
+    #[test]
     fn incomplete_input_can_be_replaced_and_the_matching_brace_submits() {
         let mut repl = Repl::new();
         for (input, indent) in [

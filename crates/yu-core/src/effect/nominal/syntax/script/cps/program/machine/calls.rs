@@ -27,7 +27,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return self
                 .read(s)?
-                .index(&self.read(x)?, &mut self.text_state.positions);
+                .index_range(&self.read(x)?, &mut self.text_state.positions);
         }
         let p = self.p;
         self.primitive_inputs(args, |values, state| op.run(p, values, state))

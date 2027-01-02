@@ -1691,6 +1691,7 @@ impl Graph {
     }
 
     fn resolve_dictionaries(&mut self) -> Option<bool> {
+        self.resolve_text_slices();
         let sent = self.operations.len();
         let mut divisions = divisions::Plan::new(self);
         loop {

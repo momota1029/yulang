@@ -14,6 +14,24 @@ fn a_prelude_export_and_a_file_import_supply_the_same_role() {
 }
 
 #[test]
+fn range_keys_on_text_return_text() {
+    check(
+        r#"our tail (s: str) = s[1..]
+our slice (s: str) (span: range) = s[span]
+our middle = "yuami"[1..<4]"#,
+        &[
+            ("tail", "str -> str"),
+            ("slice", "str -> range -> str"),
+            ("middle", "str"),
+        ],
+    );
+    assert_eq!(
+        cause("my bad (s: str): int = s[1..]"),
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn range_keys_preserve_the_element_type_of_the_list() {
     check(
         "our slice(xs: list int, span: range) = xs[span]

@@ -1,6 +1,7 @@
 //! A list tail shares its storage. Literal integer ranges also implement
 //! the element and length operations, without expanding to individual V's.
 use super::*;
+use crate::recursive::branch::primitive;
 
 impl V {
     pub(in super::super) fn integer(&self) -> Run<BigInt> {
@@ -53,15 +54,16 @@ impl V {
     pub(in super::super) fn index(
         &self,
         value: &V,
-        positions: &mut crate::recursive::branch::primitive::Positions,
+        positions: &mut primitive::Positions,
     ) -> Run<V> {
         if let Self::Range(span) = value {
             if self.is_list() {
                 let len = self.len()?;
-                let (start, end) = span.list_bounds(len);
+                let (start, end) = span.clipped_bounds(len);
                 return self.project(&Projection::Rest(start, len - end));
             }
-            let (start, end) = span.endpoints(self.text()?)?;
+            let len = primitive::length(self.text()?);
+            let (start, end) = span.clipped_bounds(len);
             return self.cut(positions, start, end);
         }
         self.at(self.checked_index(value)?)

@@ -2220,7 +2220,9 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 
 [`ListSlice.covers`](../../lean/Yulang/ListSlice.lean) は、リストと範囲の共通部分に属する位置を
 半開区間で特徴付ける。`length` と `position` は結果の長さと元のリスト上の位置を与える。
-対象は受け手と添字が決まった後の読み出しである。添字の型からの実装の選択と
+文字列では、入力をあらかじめ書記素に分けた列に同じ `read` を適用し、選んだ部分を
+[`readText`](../../lean/Yulang/ListSlice.lean) で連結する。`text_empty` は切り詰めた終点が始点以下のときの結果を与える。
+対象は受け手と添字が決まった後の読み出しである。Unicode の書記素分割、添字の型からの実装の選択と
 二つの実行機での表現との対応は証明の範囲外である。
 
 [`WeakProducts.check_iff`](../../lean/Yulang/WeakProducts.lean) は、

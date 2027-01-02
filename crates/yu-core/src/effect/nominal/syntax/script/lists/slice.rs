@@ -16,21 +16,13 @@ impl Driver<'_> {
         Ok(self.list_length(src))
     }
 
-    pub(super) fn slice_list(
+    // Lists count rows and strings count graphemes. Clamp the same
+    // half-open interval in either unit before narrowing the offsets.
+    pub(in super::super) fn clipped_bounds(
         &mut self,
-        value: Data,
+        len: &Expr,
         range: &flow::Range,
-        site: &Node,
-    ) -> Check<Data> {
-        if let Data::Choice(slot) = value
-            && self.effects.closure_bodies(slot).is_some_and(|mut arms| {
-                arms.next().is_some_and(Data::is_sequence) && arms.all(Data::is_sequence)
-            })
-        {
-            return self.dispatch(slot, site, |d, item| d.slice_list(item, range, site));
-        }
-        let len = self.sequence_length(&value, site)?;
-        let len = Expr::Read(self.slot(len) + 1);
+    ) -> (usize, usize) {
         let mut clip = |x, lower: Expr| {
             let x = Expr::Read(self.slot(x) + 1);
             let less = |a: &Expr, b: &Expr| {
@@ -40,7 +32,7 @@ impl Driver<'_> {
                 Box::new(less(&x, &lower)),
                 Box::new(lower),
                 Box::new(Expr::Branch(
-                    Box::new(less(&len, &x)),
+                    Box::new(less(len, &x)),
                     Box::new(len.clone()),
                     Box::new(x),
                 )),
@@ -58,7 +50,27 @@ impl Driver<'_> {
                 Box::new(len.clone()),
             ),
         };
-        let end = clip(stop, lo.clone());
+        let end = clip(stop, lo);
+        (start, end)
+    }
+
+    pub(super) fn slice_list(
+        &mut self,
+        value: Data,
+        range: &flow::Range,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Data::Choice(slot) = value
+            && self.effects.closure_bodies(slot).is_some_and(|mut arms| {
+                arms.next().is_some_and(Data::is_sequence) && arms.all(Data::is_sequence)
+            })
+        {
+            return self.dispatch(slot, site, |d, item| d.slice_list(item, range, site));
+        }
+        let len = self.sequence_length(&value, site)?;
+        let len = Expr::Read(self.slot(len) + 1);
+        let (start, end) = self.clipped_bounds(&len, range);
+        let lo = Expr::Read(start + 1);
         let hi = Expr::Read(end + 1);
         let window = RowWindow::Slice(start, end);
         Ok(match value {

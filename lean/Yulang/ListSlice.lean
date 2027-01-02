@@ -40,4 +40,17 @@ theorem covers (xs : List α) (first : Int) (last : Option Int) (inclusive : Boo
       | some j => if inclusive then (i : Int) ≤ j else (i : Int) < j) := by
   cases last <;> cases inclusive <;> simp [clip, stop] <;> omega
 
+/-- The input is already segmented into extended grapheme clusters. -/
+def readText (xs : List String) (first : Int) (last : Option Int) (inclusive : Bool) : String :=
+  String.join (read xs first last inclusive)
+
+theorem text_empty (xs : List String) (first : Int) (last : Option Int) (inclusive : Bool)
+    (disjoint : stop xs.length last inclusive ≤ clip xs.length first) :
+    readText xs first last inclusive = "" := by
+  simp [readText, read, Nat.sub_eq_zero_of_le disjoint]
+
+theorem text_tail (head : String) (tail : List String) :
+    readText (head :: tail) 1 none true = String.join tail := by
+  simp [readText, read, clip, stop]
+
 end Yulang.ListSlice

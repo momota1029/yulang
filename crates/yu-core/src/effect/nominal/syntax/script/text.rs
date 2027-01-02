@@ -1059,6 +1059,21 @@ impl Driver<'_> {
         Ok([source, start, self.slot(stop)])
     }
 
+    // The explicit index_range function and assignments use checked
+    // endpoints. Only a subscript read clips to the source length.
+    pub(super) fn read_string_slice(
+        &mut self,
+        source: Data,
+        range: &flow::Range,
+        site: &Node,
+    ) -> Check<Data> {
+        let text = self.scalar_input(source, site).require(Base::Str, site)?;
+        let slot = self.slot(text);
+        let len = self.string_length(slot).int(site)?;
+        let (start, end) = self.clipped_bounds(&len, range);
+        Ok(self.primitive_call(Primitive::SliceRange, [slot, start, end]))
+    }
+
     pub(super) fn slice_string(
         &mut self,
         source: Data,
