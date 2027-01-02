@@ -773,3 +773,4 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
 
 mod blocks;
 mod integers;
+mod runs;

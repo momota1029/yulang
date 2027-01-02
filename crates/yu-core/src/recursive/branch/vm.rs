@@ -715,21 +715,39 @@ impl Program {
                         return Some(Exit::Abort(failure.message));
                     }
                 }
-                Step::List(ref op) => {
-                    if op.read_into(&mut machine.stack, &mut choices, &mut walks)?
-                        || op.write_range(&mut machine.stack, &mut choices)
-                    {
-                        continue;
+                Step::List(ref first_op) => {
+                    // Keep the original entry at every PC. Stop before a
+                    // selection so a cold block can still prepare its batch.
+                    let mut op = first_op;
+                    loop {
+                        if let (lists::Op::Alias(src), None) = (&op.op, op.cast) {
+                            let Slot::List(xs) = machine.stack.get(*src)? else {
+                                return None;
+                            };
+                            let value = Slot::List(xs.clone());
+                            *choices.destination(&mut machine.stack, op.to)? = value;
+                        } else if !op.read_into(&mut machine.stack, &mut choices, &mut walks)?
+                            && !op.write_range(&mut machine.stack, &mut choices)
+                        {
+                            let slot = match op.execute(
+                                &machine.stack,
+                                &mut walks,
+                                memo.as_deref_mut().map(|m| &mut m.lists),
+                            )? {
+                                Exit::Return(slot) => slot,
+                                Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                            };
+                            *choices.destination(&mut machine.stack, op.to)? = slot;
+                        }
+                        let Some(Step::List(next)) = steps.get(pc) else {
+                            break;
+                        };
+                        if matches!(next.op, lists::Op::Select { .. }) {
+                            break;
+                        }
+                        op = next;
+                        pc += 1;
                     }
-                    let slot = match op.execute(
-                        &machine.stack,
-                        &mut walks,
-                        memo.as_deref_mut().map(|m| &mut m.lists),
-                    )? {
-                        Exit::Return(slot) => slot,
-                        Exit::Abort(msg) => return Some(Exit::Abort(msg)),
-                    };
-                    *choices.destination(&mut machine.stack, op.to)? = slot;
                 }
                 Step::Match {
                     input,
@@ -805,17 +823,23 @@ impl Program {
                         *choices.destination(&mut machine.stack, i)? = x;
                     }
                 }
-                Step::Set { to, from } => {
-                    let x = machine.stack.get(from)?;
-                    let destination = exe.0.bodies.get(first + to)?.entries
-                        [super::Base::Bool as usize]
-                        .as_ref()?;
-                    if let Some(a) = x.atom()
-                        && !destination.returns.contains(a.value.kind())
-                    {
-                        return None;
+                Step::Set { .. } => {
+                    // Each transfer sees the preceding writes, including
+                    // their snapshots. A resumed entry starts at its own PC.
+                    pc -= 1;
+                    while let Some(&Step::Set { to, from }) = steps.get(pc) {
+                        let x = machine.stack.get(from)?;
+                        let destination = exe.0.bodies.get(first + to)?.entries
+                            [super::Base::Bool as usize]
+                            .as_ref()?;
+                        if let Some(a) = x.atom()
+                            && !destination.returns.contains(a.value.kind())
+                        {
+                            return None;
+                        }
+                        choices.transfer(&mut machine.stack, from, to)?;
+                        pc += 1;
                     }
-                    choices.transfer(&mut machine.stack, from, to)?;
                 }
                 Step::Jump(to) => {
                     handlers.jump(to, steps)?;
