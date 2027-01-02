@@ -1,0 +1,9 @@
+version,perms,offset,size_kib,rss_kib,file_pmd_kib
+before,r--p,00000000,33984,7168,0
+before,r-xp,0212f000,33244,18700,0
+before,r--p,041a5000,1236,1236,0
+before,rw-p,042d9000,16,16,0
+after,r--p,00000000,33964,8440,0
+after,r-xp,0212a000,33244,21004,0
+after,r--p,041a0000,1236,1236,0
+after,rw-p,042d4000,16,16,0
