@@ -3,6 +3,26 @@
 //! edge is a cheap hint, never evidence that a reference resolves to it.
 use super::*;
 
+// Follow Source::block_statements only to the first mandatory read.
+// A plain initializer runs in the incoming scope, before its name binds.
+fn first_expression(block: &Node) -> Option<Node> {
+    use bindings::{LocalStep, ValuePattern};
+    let stmt = block
+        .children()
+        .find(|s| s.kind() != K::BlockStatementSeparator)?;
+    if stmt.kind() != K::Statement {
+        return None;
+    }
+    match LocalStep::read(&stmt).ok()? {
+        LocalStep::Expr(expr) => Some(expr),
+        LocalStep::Value(_, ValuePattern::Check(pattern), rhs) => {
+            bindings::plain_local(&pattern, &pattern.first_child()?)?;
+            Some(rhs)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn missing(
     d: &Driver<'_>,
     group: &[Rc<Definition>],
@@ -19,15 +39,22 @@ pub(super) fn missing(
         return None;
     }
     let f = &group[owner];
-    if f.body.kind() != K::OperatorChain
-        || f.result.is_some()
-        || f.scheme.is_some()
-        || f.local_loop.is_some()
-        || !f.clauses.is_empty()
-    {
+    if f.result.is_some() || f.scheme.is_some() || f.local_loop.is_some() || !f.clauses.is_empty() {
         return None;
     }
-    let mut parts = f.body.children();
+    let first;
+    let call = match f.body.kind() {
+        K::OperatorChain => &f.body,
+        K::IndentedStatementBlock if !schedule.shape_only => {
+            first = first_expression(&f.body)?;
+            if first.kind() != K::OperatorChain {
+                return None;
+            }
+            &first
+        }
+        _ => return None,
+    };
+    let mut parts = call.children();
     let head = parts.next()?;
     if head.kind() != K::IdentifierExpression {
         return None;
@@ -127,6 +154,13 @@ say (demand 5)"#;
         let lib = Prelude::standard().unwrap();
         for (declaration, call, ok) in [
             ("demand x = inner x", "demand 5", true),
+            ("demand x =\n    my y = inner x\n    y", "demand 5", true),
+            ("demand x =\n    inner x\n    x", "demand 5", true),
+            (
+                "demand x =\n    my y = inner x\n    y",
+                r#"demand "bad""#,
+                false,
+            ),
             ("demand x = inner: x+1", "demand 5", true),
             ("demand x = inner (x+1)", r#"demand "bad""#, false),
             ("demand x = inner x", r#"demand "bad""#, false),
@@ -149,7 +183,12 @@ say (demand 5)"#;
     #[test]
     fn annotated_and_shadowed_heads_stay_on_the_ordinary_path() {
         let lib = Prelude::standard().unwrap();
-        for declaration in ["demand (x:int) = inner x", "demand inner = inner 1"] {
+        for declaration in [
+            "demand (x:int) = inner x",
+            "demand inner = inner 1",
+            "demand inner =\n    my y = inner 1\n    y",
+            "demand x =\n    my z = x\n    inner z",
+        ] {
             let src: Arc<str> =
                 format!("my seed = {{say 4; 1+2}}\nmy inner x = x+seed\nour {declaration}\nsay 0")
                     .into();

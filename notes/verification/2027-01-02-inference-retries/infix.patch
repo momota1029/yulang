@@ -1,0 +1,104 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs
+index e851219456..4cb28e3626 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/envelope.rs
+@@ -149,0 +150,56 @@ impl Graph {
++    // Prepared only for a decision with no outstanding projections. The
++    // collector retains the operators and all output tables for the real solve.
++    pub(in super::super) fn infix_model(&self) -> Option<(ShapeWork, usize)> {
++        if !self.has_structured_bounds()
++            || !self.pending_calls.is_empty()
++            || !self.defaults.is_empty()
++            || !self.indexed_writes.is_empty()
++            || !self.elements.is_empty()
++            || !self.shared.values.is_empty()
++            || self.casts.is_some()
++            || self.families.is_some()
++            || self.may_meet_option_inputs()
++        {
++            return None;
++        }
++        debug_assert!(
++            self.decision_only && self.positions.is_empty() && self.pending_reads.is_empty()
++        );
++        let model = Envelope::build(self)?;
++        model
++            .covers_literals(self)
++            .then_some((ShapeWork::Closed(model), self.pending.len()))
++    }
++
++    // LeafExtension.same_head. Only ordinary_infix may have run since
++    // taking the decision snapshot. Keep the directed solve, including
++    // the new operators and all weak observations, on the live graph.
++    pub(in super::super) fn finish_infix(
++        &mut self,
++        plan: ShapeWork,
++        prefix: usize,
++    ) -> Option<bool> {
++        let ShapeWork::Closed(mut model) = plan else {
++            unreachable!()
++        };
++        if !self.has_dense_operations() {
++            model.shapes.extend_leaves(self.ports.len());
++            if let Some(shapes) = model
++                .shapes
++                .with_leaf_edges(self.pending.iter().skip(prefix).copied())
++                && self.covers_queries(&shapes)
++            {
++                model.shapes = shapes;
++                if model.covers_literals(self) {
++                    #[cfg(test)]
++                    let cold = self.clone().solve();
++                    let result = self.solve_inner(Some(&mut ShapeWork::Closed(model)));
++                    #[cfg(test)]
++                    assert_eq!(result, cold);
++                    return result;
++                }
++            }
++        }
++        self.solve()
++    }
++
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+index 31a41aaec0..fdd73b26ee 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+@@ -290,0 +291,6 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
++    // Ordinary infix lowering creates only fresh leaves and value edges.
++    pub(super) fn extend_leaves(&mut self, len: usize) {
++        debug_assert!(self.top.is_empty() && self.len() <= len);
++        self.parent.resize(len, Cell::FREE);
++    }
++
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
+index 52910adf3c..24692795be 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
+@@ -1700 +1700,15 @@ fn solve_in(
+-        match cut.solve(&mut solved, g) {
++        let mut model = if dots.is_empty()
++            && reads.is_empty()
++            && positions.is_empty()
++            && g.field_uses.is_empty()
++        {
++            solved.infix_model()
++        } else {
++            None
++        };
++        let answer = if let Some((plan, _)) = model.as_mut() {
++            solved.solve_inner(Some(plan))
++        } else {
++            cut.solve(&mut solved, g)
++        };
++        match answer {
+@@ -1845,0 +1860,10 @@ fn solve_in(
++        // A declared method can introduce arbitrary structure. Only a
++        // wave made up entirely of ordinary operators is an extension.
++        if !projected && let Some((model, prefix)) = model {
++            ordinary_infix(d, g)?;
++            if !g.finish_infix(model, prefix)? {
++                return Some(false);
++            }
++            finished = true;
++            break;
++        }

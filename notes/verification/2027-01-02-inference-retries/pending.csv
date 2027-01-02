@@ -1,0 +1,13 @@
+wave,equations,same_ports,count
+dot,append,False,880
+read,append,True,161
+infix,append,False,103
+dot,same,True,67
+dot+read,append,False,52
+dot,append,True,51
+dot+infix,append,False,20
+dot,other,False,5
+dot,same,False,4
+dot+position,append,False,2
+position,append,True,1
+position,same,True,1
