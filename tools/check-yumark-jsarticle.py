@@ -5156,12 +5156,12 @@ $$ e lr(|| L^prime ||)_k f <= g lr(| bold(L)^prime |) h $$
 """
     compare_math_anchors(root, tool, yu, tex, list("先abcndekfgh後"), .05)
 
-    # In \bm{Q_i} the script is inside the bold expression. Its
+    # In \bm{Q_i(z)} the script is inside the bold expression. Its
     # baseline is set by sub1, without an extra drop from the tail of Q.
     tex = HEAD_LIST_TEX.split("上の結果")[0].replace(
         "amsmath,", "amsmath,bm,xcolor,") + r"""先。
 \[
-  \begingroup\setlength{\fboxsep}{2.5pt}\colorbox{yellow}{$\bm{Q_i}$}\endgroup
+  \begingroup\setlength{\fboxsep}{2.5pt}\colorbox{yellow}{$\bm{Q_i(z)}$}\endgroup
 \]
 後。
 \end{document}
@@ -5170,11 +5170,11 @@ $$ e lr(|| L^prime ||)_k f <= g lr(| bold(L)^prime |) h $$
 my focus arg = highlight {pad:2500, heavy:true} arg
 my lemma""") + """先。
 
-$$ focus(Q_i) $$
+$$ focus(Q_i(z)) $$
 
 後。
 """
-    compare_math_anchors(root, tool, yu, tex, list("先Qi後"), .10)
+    compare_math_anchors(root, tool, yu, tex, list("先Qi(z)後"), .10)
 
 
 def check_claim_line(root, tool):

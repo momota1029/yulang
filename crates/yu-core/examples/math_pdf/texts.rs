@@ -58,6 +58,19 @@ impl Texts {
         )
     }
 
+    // Small round and square fences in a bold math expression use OT1
+    // bold roman. The optional optical designs are independent families.
+    fn bold_fences(slots: &mut Vec<(String, usize)>, family: SlideFonts) {
+        slots.push(("bx10".to_owned(), 3));
+        slots.push(("bx12".to_owned(), 15));
+        if let Some(i) = family.small_bold {
+            slots.extend([("bx8".to_owned(), i), ("bx9".to_owned(), i + 1)]);
+        }
+        if let Some(i) = family.script_bold {
+            slots.push(("bx7".to_owned(), i));
+        }
+    }
+
     // The prose slots of a jsclasses layout are assigned only after all
     // optional families have been identified. Give the formula engine stable
     // design names and store the actual PDF face with each measured run.
@@ -69,7 +82,8 @@ impl Texts {
     ) -> Self {
         let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
         let capitals = sans_math(source);
-        if (!strings.is_empty() || capitals)
+        let bold_fences = !slides && highlight_math(source);
+        if (!strings.is_empty() || capitals || bold_fences)
             && !slides
             && !japanese_article(source)
             && ams_text(source)
@@ -90,6 +104,9 @@ impl Texts {
             }
             if let Some(family) = extended_fonts(&faces[7..]) {
                 slots.extend([("rm9".to_owned(), 13), ("rm12".to_owned(), 12)]);
+                if bold_fences {
+                    Self::bold_fences(&mut slots, family);
+                }
                 if let Some(first) = family.italic {
                     for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
                         slots.push((format!("ti{size}"), first + i));
@@ -142,7 +159,7 @@ impl Texts {
                 false,
             );
         }
-        if !slides && (strings.is_empty() || !japanese_article(source)) {
+        if !slides && ((strings.is_empty() && !bold_fences) || !japanese_article(source)) {
             return Self::prepare(faces.iter().map(AsRef::as_ref), args, strings);
         }
         let scale = japanese_scale(source).unwrap_or(1000);
@@ -165,6 +182,9 @@ impl Texts {
         let mut slots = vec![("0".to_owned(), 0), ("1".to_owned(), 1)];
         if source.contains("infer(") || source.contains("class='infer'") {
             slots.push(("sc".to_owned(), 5));
+        }
+        if bold_fences {
+            Self::bold_fences(&mut slots, extended);
         }
         let mixed = !slides && strings.iter().any(|s| mixed_text(s));
         if needs_roman(source)
@@ -322,6 +342,9 @@ impl Texts {
                 &alphabet
             } else if name.starts_with("js-ti") {
                 &latin
+            } else if name.starts_with("bx") {
+                alphabet = "()[]".chars().map(|c| c.to_string()).collect();
+                &alphabet
             } else if name.starts_with("sg") {
                 alphabet = "ΓΔΘΛΞΠΣΥΦΨΩ".chars().map(|c| c.to_string()).collect();
                 &alphabet
@@ -558,9 +581,18 @@ pub(super) fn sans_text(source: &str) -> bool {
     source.contains("sans_serif") || source.contains(r"\tex_sans[")
 }
 
+// A formula can need additional body fonts even without text literals.
+pub(super) fn math_faces(source: &str) -> bool {
+    sans_math(source) || highlight_math(source)
+}
+
+fn highlight_math(source: &str) -> bool {
+    source.contains("highlight") || source.contains("mpadded data-yu=")
+}
+
 // The argument can come from a macro. A standalone formula need not
 // contain any quoted text to request an optical Greek capital.
-pub(super) fn sans_math(source: &str) -> bool {
+fn sans_math(source: &str) -> bool {
     ams_text(source) && (source.contains("sans") || source.contains("mathsf"))
 }
 
@@ -1069,6 +1101,35 @@ mod tests {
                 assert!(texts.runs.iter().any(|(i, s, _)| *i == slot && s == "Γ"));
             }
         }
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS including the Roman bold designs"]
+    fn bold_fences_without_literals_use_only_installed_designs() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(super::ROMAN.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        let source = "use std::mark::js::*\nmy focus arg = highlight {heavy:true} arg";
+        assert!(super::math_faces(source));
+        let prepare = |faces: &[Vec<u8>]| {
+            let mut args = vec!["--flow".to_owned(), "symbols".to_owned()];
+            super::Texts::prepare_flow(faces, &mut args, Default::default(), source)
+        };
+        assert!(prepare(&faces).runs.is_empty());
+        faces.extend(super::JAPANESE.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        let basic = prepare(&faces);
+        assert_eq!(basic.runs.len(), 8);
+        assert!(basic.runs.iter().any(|(i, s, _)| *i == 3 && s == "("));
+        assert!(basic.runs.iter().any(|(i, s, _)| *i == 15 && s == "]"));
+        faces.extend(super::SCRIPT_BOLD.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        let with_script = prepare(&faces);
+        assert_eq!(with_script.runs.len(), 12);
+        assert!(
+            with_script
+                .runs
+                .iter()
+                .any(|(i, s, _)| *i == 17 && s == "[")
+        );
     }
 
     #[test]

@@ -36,6 +36,7 @@ pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
                     || source.contains(r"\italic[")
                     || source.contains(r"\textit[")
                     || super::texts::needs_roman(source)
+                    || super::texts::math_faces(source)
                     || source.contains("<mtext")
                     || source.contains('$') && source.contains('"')))
         && let Some(roman) = super::fonts::roman(None)

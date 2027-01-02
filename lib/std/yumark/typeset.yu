@@ -1822,7 +1822,7 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
     my up = half(total)+axis
     my id = vertical_glyph f fallback (find_slot symbol) size design steps width up
     grid_box(id, width, up, half(total)-axis, (-1))
-my fence_box(f: metrics, size, symbol, need, axis, fixed) =
+my family_fence(f: metrics, size, symbol, need, axis, fixed, heavy) =
     my em = extension_em f size
     my ordinary = if not fixed and tex_rules f: delimiter_em f size need else: size
     // A tall CMEX fence can have an assembly, a finite series
@@ -1838,7 +1838,18 @@ my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     if assembly: tex_assembly f em symbol need axis (extension_index f size)
     else if large and (not tall or symbol == "⟨" or symbol == "⟩" or symbol == "/"):
         tex_fence f em symbol need axis (extension_index f size)
+    else if heavy and f.tex and "()[]".contains(symbol):
+        // Only natural-size delimiters change family under \bm.
+        // The extension font for a taller delimiter is still CMEX.
+        my design = optical_design: scaled ordinary f.design
+        my entry = locate_text ("bx"+design+":"+symbol) 0: builtin::length text_pool
+        if entry == "": ordinary_fence f ordinary symbol need axis fixed
+        else:
+            my b = measured_text ordinary entry
+            recenter axis: with_edges(b.id, b.width, b, (-2))
     else: ordinary_fence f ordinary symbol need axis fixed
+my fence_box(f: metrics, size, symbol, need, axis, fixed) =
+    family_fence f size symbol need axis fixed false
 my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
     // Ordinary round and square fences belong to the operators family.
@@ -1861,13 +1872,13 @@ my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
             glyph f size chosen
         else: stretch f size slot need
     recenter axis b
-my enclose(f: metrics, size, l, a: math_box, r, binomial, level, plain) =
+my enclose(f: metrics, size, l, a: math_box, r, binomial, level, plain, heavy) =
     my axis = metric f size 0
     my need = if plain: 0
         else if binomial: scaled(size, if level == 0: 2400 else: 1010)
         else: fence_need f axis a
-    my left = fence_box f size l need axis binomial
-    my right = fence_box f size r need axis binomial
+    my left = family_fence f size l need axis binomial heavy
+    my right = family_fence f size r need axis binomial heavy
     my group = beside(beside left 0 a, 0, right)
     // Scripts after an ordinary right parenthesis belong to that
     // character. A tall or extensible delimiter is a box nucleus.
@@ -1878,7 +1889,7 @@ my enclose(f: metrics, size, l, a: math_box, r, binomial, level, plain) =
 // A \middle delimiter does not contribute to the size request. Measure
 // all the intervening math lists first, then size each delimiter against
 // the same axis. The stack also holds any unfinished outer groups.
-my divided_pair(f: metrics, p: frame, right: str, depth: int, parts: list (int,math_box)) =
+my divided_pair(f: metrics, p: frame, right: str, depth: int, parts: list (int,math_box), heavy) =
     if not (matches p.mark right) or p.a.id < 0: builtin::abort "unmatched middle delimiter"
     my size = em_at f p.level
     my axis = metric f size 0
@@ -1899,8 +1910,8 @@ my divided_pair(f: metrics, p: frame, right: str, depth: int, parts: list (int,m
                 &body = beside(beside b 0 bar, 0, $body)
                 &rest = tail
             _ -> builtin::abort "missing middle operand"
-    my l = fence_box f size p.mark $need axis false
-    my r = fence_box f size right $need axis false
+    my l = family_fence f size p.mark $need axis false heavy
+    my r = family_fence f size right $need axis false heavy
     (beside(beside l 0 $body, 0, r), $rest)
 
 // An array, unlike a matrix, includes the two outside half-gaps and
@@ -2775,7 +2786,7 @@ my add_right_bar(f: metrics, parent: frame, p: frame) =
         with_edges(id, body.width+pad, body, (-1))
     else: body
     first_child(start parent.tag parent.level parent.tight, full, "inner")
-my close_fence(f: metrics, parent: frame, p: frame, tall) =
+my close_fence(f: metrics, parent: frame, p: frame, tall, heavy) =
     my binomial = parent.mark == "binom" or parent.mark == "brack"
     my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
     my plain = p.atom == "plain-fence" or (f.tex and not tall and not binomial)
@@ -2785,7 +2796,7 @@ my close_fence(f: metrics, parent: frame, p: frame, tall) =
     my content = if plain and p.mark == "}" and kanji_end parent.atom:
         with_edges(a.id, a.width+kanji_gap(f,1000), a, a.slot)
     else: a
-    my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
+    my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain, heavy)
     my kind = if binomial: "ord"
         else if p.atom == "stretch-norm": "inner"
         // A \left ... \right group has thin glue before a comma
@@ -2835,7 +2846,7 @@ my add_table(f: metrics, parent: frame, p: frame, cells: list int) =
 
 // Keep the alternatives in one chain. The chosen arm returns its frame
 // directly, without a separate join for tables, fences and scripts.
-my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) =
+my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall, heavy) =
     my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed" or rule_parent parent)
     if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -2860,7 +2871,7 @@ my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) =
     else if fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}")):
         add_right_bar f parent p
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
-        close_fence f parent p tall
+        close_fence f parent p tall heavy
     // The front end preserves upper-first evaluation by nesting msup.
     else if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
@@ -4248,7 +4259,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             &top = frame {tag:"mrow",level:prev.level,tight:prev.tight,a:empty,b:empty,c:empty,atom:"",mark:prev.mark,cols:0,rows:0}
             next
         if p.atom == "middle-end":
-            my (body,rest) = divided_pair f prev p.mark (builtin::length $parents) $divided
+            my (body,rest) = divided_pair f prev p.mark (builtin::length $parents) $divided ($heavy > 0)
             &divided = rest
             &top = first_child(start "mrow" prev.level prev.tight, body, "inner")
             next
@@ -4340,7 +4351,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 &rise = combine_rise $rise (power_rise words i)
         my box = if lead > 0: release_skip p.a lead true else: p.a
         my item = frame {tag:p.tag,level:p.level,tight:p.tight,a:box,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:p.cols,rows:p.rows}
-        my reduced = reduce_frame f pending item $cells ($rise == 3)
+        my reduced = reduce_frame f pending item $cells ($rise == 3) ($heavy > 0)
         // A scripted large operator acquires its final class only
         // during reduction. Its own thin space follows the 6mu skip.
         if mapping: &space = $space + math_gap f level prev.atom reduced.atom
