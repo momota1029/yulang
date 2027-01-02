@@ -1,0 +1,35 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index 2533941961..ea925cfdc7 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -2881,6 +2881,30 @@ impl<'a, 'lib> Source<'a, 'lib> {
+     }
+
+     fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, save: bool) -> Option<Id> {
++        // No application, path, projection or operator can follow this
++        // sole expression. Retain the chain for CPS and let expr record
++        // the inner site. Editor holes still use the full application path.
++        if let [head] = nodes
++            && self.d.selections.is_none()
++            && matches!(
++                head.kind(),
++                K::IntegerLiteral
++                    | K::FloatLiteral
++                    | K::StringLiteral
++                    | K::ParenthesizedExpression
++                    | K::ListExpression
++                    | K::IfExpression
++                    | K::CaseExpression
++                    | K::CatchExpression
++                    | K::LambdaExpression
++                    | K::BracedStatementBlockExpression
++            )
++        {
++            if save {
++                self.d.chains.operand(n, nodes);
++            }
++            return self.expr(head, now);
++        }
+         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
+             let value = self.group(
+                 condition::parse_in(self.d.lib, self.d.link, operand, n).ok()?,

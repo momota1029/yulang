@@ -1,0 +1,240 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs b/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs
+index 00aef9c68c..6a1a4c74c5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/branch/condition.rs
+@@ -150,10 +150,76 @@ impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Tree<N, P> {
+
+ // §1.5. Only an operator adjacent to all its operands gets the
+ // stronger precedence. Preserve the two declared powers within a tier.
+-#[derive(Clone, Copy)]
+ struct Power<'a> {
+-    tight: bool,
+     declared: &'a [i8],
++    site: &'a Node,
++    index: usize,
++    tight: std::cell::OnceCell<bool>,
++}
++
++impl Power<'_> {
++    fn tight(&self) -> bool {
++        *self.tight.get_or_init(|| {
++            (self.site.kind() == K::PrefixOperatorUse || adjacent(self.site, self.index, Prev))
++                && adjacent(self.site, self.index, Next)
++        })
++    }
++}
++
++// The pending operator is always rest[0]. Its site belongs to the
++// caller's slice. Retain no green token or expression between parses.
++struct Pending<'lib> {
++    index: usize,
++    def: Definition<'lib>,
++    tight: std::cell::OnceCell<bool>,
++}
++
++enum Definition<'lib> {
++    Linked(&'lib yu_syntax::HeaderOperator),
++    Standard(yu_syntax::OperatorDefinition<'lib>, Action),
++}
++
++#[derive(Clone, Copy)]
++enum Action {
++    Body,
++    Binary(Option<Infix>),
++}
++
++impl<'lib> Pending<'lib> {
++    fn read(lib: &'lib Prelude, link: Option<&'lib Link>, site: &Node) -> Result<Self, Diagnostic> {
++        let green = site.green();
++        let (index, text) = operator(&green).ok_or_else(|| unsupported(site))?;
++        let def = if let Some(op) = link.and_then(|l| l.infix(site, text)) {
++            Definition::Linked(op)
++        } else {
++            let standard = lib
++                .syntax
++                .operators()
++                .definition(text)
++                .ok_or_else(|| unsupported(site))?;
++            let action = if lib.bodies.infix(text) {
++                Action::Body
++            } else {
++                Action::Binary(lib.binary_by_name(text))
++            };
++            Definition::Standard(standard, action)
++        };
++        Ok(Self {
++            index,
++            def,
++            tight: Default::default(),
++        })
++    }
++
++    fn powers(&self) -> Option<(&[i8], &[i8])> {
++        match &self.def {
++            Definition::Linked(op) => {
++                let bp = op.binding_power();
++                Some((bp.left()?.components(), bp.right()?.components()))
++            }
++            Definition::Standard(def, _) => def.infix_binding_powers(),
++        }
++    }
+ }
+
+ // Keep the raw child index (including trivia and nodes) for the two
+@@ -200,11 +266,12 @@ fn adjacent(site: &Node, mut index: usize, direction: Direction) -> bool {
+ }
+
+ // Absent trailing components are zero, including with signed components.
+-fn weaker(left: Power<'_>, right: Power<'_>) -> bool {
+-    if left.tight != right.tight {
+-        return right.tight;
++fn weaker(tight: bool, lhs: &[i8], right: &Power<'_>) -> bool {
++    let other = right.tight();
++    if tight != other {
++        return other;
+     }
+-    let (lhs, rhs) = (left.declared, right.declared);
++    let rhs = right.declared;
+     (0..lhs.len().max(rhs.len()))
+         .map(|i| lhs.get(i).unwrap_or(&0).cmp(rhs.get(i).unwrap_or(&0)))
+         .find(|order| !order.is_eq())
+@@ -226,17 +293,18 @@ pub(in super::super) fn parse_in<'a>(
+     site: &Node,
+ ) -> Result<Group<'a>, Diagnostic> {
+     let mut rest = ns;
+-    let g = group(lib, link, &mut rest, None, site)?;
++    let g = group(lib, link, &mut rest, &mut None, None, site)?;
+     if let Some(n) = rest.first() {
+         return Err(unsupported(n));
+     }
+     Ok(g)
+ }
+
+-fn group<'a>(
+-    lib: &Prelude,
+-    link: Option<&Link>,
++fn group<'a, 'lib>(
++    lib: &'lib Prelude,
++    link: Option<&'lib Link>,
+     rest: &mut &'a [Node],
++    pending: &mut Option<Pending<'lib>>,
+     min: Option<Power<'_>>,
+     site: &Node,
+ ) -> Result<Group<'a>, Diagnostic> {
+@@ -257,10 +325,12 @@ fn group<'a>(
+             .ok_or_else(|| unsupported(head))?;
+         *rest = tail;
+         let right = Power {
+-            tight: adjacent(head, index, Next),
++            tight: Default::default(),
++            site: head,
++            index,
+             declared: right,
+         };
+-        let argument = Box::new(group(lib, link, rest, Some(right), head)?);
++        let argument = Box::new(group(lib, link, rest, pending, Some(right), head)?);
+         if lib.bodies.prefix(text) {
+             Group::Prelude(head, argument, None)
+         } else if lib.projections.contains_key(text) {
+@@ -283,51 +353,45 @@ fn group<'a>(
+         Group::Operand(atom)
+     };
+     while let Some((site, tail)) = rest.split_first() {
+-        let green = site.green();
+-        let (index, text) = operator(&green).ok_or_else(|| unsupported(site))?;
+-        let declared = link.and_then(|link| link.infix(site, text));
+-        let table;
+-        let def;
+-        let (left, right) = if let Some(op) = declared {
+-            let powers = op.binding_power();
+-            (
+-                powers.left().ok_or_else(|| unsupported(site))?.components(),
+-                powers
+-                    .right()
+-                    .ok_or_else(|| unsupported(site))?
+-                    .components(),
+-            )
+-        } else {
+-            table = lib.syntax.operators();
+-            def = table.definition(text).ok_or_else(|| unsupported(site))?;
+-            def.infix_binding_powers()
+-                .ok_or_else(|| unsupported(site))?
+-        };
+-        let tight = adjacent(site, index, Prev) && adjacent(site, index, Next);
+-        let left = Power {
+-            tight,
+-            declared: left,
++        let op = match pending.take() {
++            Some(op) => op,
++            None => Pending::read(lib, link, site)?,
+         };
+-        let right = Power {
+-            tight,
++        let (left, right) = op.powers().ok_or_else(|| unsupported(site))?;
++        if let Some(min) = &min {
++            let tight = *op
++                .tight
++                .get_or_init(|| adjacent(site, op.index, Prev) && adjacent(site, op.index, Next));
++            if weaker(tight, left, min) {
++                *pending = Some(op);
++                break;
++            }
++        }
++        let bound = Power {
+             declared: right,
++            site,
++            index: op.index,
++            tight: op.tight.clone(),
+         };
+-        if min.is_some_and(|p| weaker(left, p)) {
+-            break;
+-        }
+         *rest = tail;
+-        let rhs = group(lib, link, rest, Some(right), site)?;
+-        lhs = if let Some(op) = declared {
+-            Group::Declared {
++        let rhs = group(lib, link, rest, pending, Some(bound), site)?;
++        // Keep the original diagnostic order, including RHS failures
++        // before the rejection of an unsupported builtin.
++        lhs = match op.def {
++            Definition::Linked(header) => Group::Declared {
+                 op: site,
+-                lazy: op.is_lazy(),
++                lazy: header.is_lazy(),
+                 left: Box::new(lhs),
+                 right: Box::new(rhs),
++            },
++            Definition::Standard(_, Action::Body) => {
++                Group::Prelude(site, Box::new(lhs), Some(Box::new(rhs)))
+             }
+-        } else if lib.bodies.infix(text) {
+-            Group::Prelude(site, Box::new(lhs), Some(Box::new(rhs)))
+-        } else {
+-            Group::Binary(lib.binary_operator(site)?, Box::new(lhs), Box::new(rhs))
++            Definition::Standard(_, Action::Binary(kind)) => Group::Binary(
++                kind.ok_or_else(|| unsupported(site))?,
++                Box::new(lhs),
++                Box::new(rhs),
++            ),
+         };
+     }
+     Ok(lhs)
+diff --git a/crates/yu-core/src/effect/nominal/syntax/scalar/expression.rs b/crates/yu-core/src/effect/nominal/syntax/scalar/expression.rs
+index 876cfca3ce..84a4a39bbb 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/scalar/expression.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/scalar/expression.rs
+@@ -137,10 +137,13 @@ impl Prelude {
+         let (_, text) = super::super::spellings(&green)
+             .next()
+             .ok_or_else(|| unsupported(op))?;
++        self.binary_by_name(text).ok_or_else(|| unsupported(op))
++    }
++
++    pub(in super::super) fn binary_by_name(&self, text: &str) -> Option<Infix> {
+         self.infix
+             .get(text)
+             .copied()
+             .filter(|kind| *kind != Infix::Other)
+-            .ok_or_else(|| unsupported(op))
+     }
+ }
