@@ -349,7 +349,20 @@ impl<'s> Formula<'s, '_> {
                 self.emit("semicolon");
                 continue;
             }
+            // Grouping a literal pair, as in {(x)}y, must not turn it
+            // into \left(x\right)y with extra thin glue. Only the sole
+            // atom of a group can collide with the lr((...)) spelling.
+            let grouped_parens =
+                end == End::Group && self.out.text.len() == start && self.rest().starts_with('(');
             self.atom(depth, false)?;
+            if grouped_parens
+                && self.can_fix_group(start - "lr(".len())
+                && self.out.text[start..].starts_with('(')
+                && self.out.text.ends_with(')')
+                && self.out.text.len() > start + 2
+            {
+                self.fix_pair(start - "lr(".len(), first_use, "lr(");
+            }
             let (mut lower, mut upper) = (false, false);
             loop {
                 self.space();
@@ -371,6 +384,30 @@ impl<'s> Formula<'s, '_> {
                 }
             }
         }
+    }
+
+    fn can_fix_group(&self, start: usize) -> bool {
+        let Some(rest) = self.rest().trim_start().strip_prefix('}') else {
+            return false;
+        };
+        // A following script belongs to the whole group, not just
+        // its closing parenthesis. Keep the group then.
+        if rest
+            .trim_start()
+            .starts_with(|c: char| "_^'′⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉".contains(c))
+        {
+            return false;
+        }
+        // An operator such as \sin expects the thin space before
+        // a grouped argument. Only simplify after a plain variable,
+        // an unambiguous separator, or at the start of a row.
+        let before = self.out.text[..start].trim_end();
+        before.is_empty()
+            || before.ends_with(['=', '+', '-', '<', '>', '(', '[', ',', '&', ';'])
+            || before
+                .rsplit(|c: char| !c.is_alphanumeric())
+                .next()
+                .is_some_and(|s| s.len() == 1)
     }
 
     fn digit_script(&mut self, upper: bool) -> bool {

@@ -156,6 +156,33 @@ fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
 }
 
 #[test]
+fn a_group_around_literal_parentheses_keeps_their_size_and_spacing() {
+    for (tex, yu) in [
+        (r"{(x)}y", "fixed((x))y"),
+        (r"{(x)}^{1/2}", "lr((x))^(1 slash 2)"),
+        (r"{(x)} _i", "lr((x))_i"),
+        (r"{(x)}²", "lr((x))^2"),
+        (r"\sin{(x)}", r#"op("sin")lr((x))"#),
+        (r"f{ (x,y) }g", "f fixed((x,y))g"),
+        (r"{(x)(y)}z", "lr((x)(y))z"),
+        (r"{(x)\over y}", "frac((x),y)"),
+        (r"{\left(x\right)}y", "lr((x))y"),
+        (r"{(\frac12)}y", "lr(fixed((frac(1,2))))y"),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+    let t = translate(r"{(\A)}{\A}", false, &mut |s| {
+        Ok((s == "A").then_some(Target::Value))
+    })
+    .unwrap();
+    assert_eq!(t.text, r"fixed((\A;))lr(\A;)");
+    assert_eq!(t.uses.len(), 2);
+    for u in t.uses {
+        assert_eq!(&t.text[u.yu_start..u.yu_end], "A");
+    }
+}
+
+#[test]
 fn infix_fraction_moves_the_whole_group_and_each_macro_range() {
     for (tex, yu) in [
         (r"1+x\over 1-y", "frac(1+x,1-y)"),
