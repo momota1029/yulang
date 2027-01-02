@@ -33,7 +33,7 @@
 全体では A が平均で 0.5 g 重い。日照 1 時間以上に絞ると両群の平均は等しくなり、2 時間以上では B が 0.5 g 重くなる。
 4 時間以上の株はない。灰色の棒は日照条件に合わず集計に含めなかった株、右端の「該当なし」は平均を計算できなかったことを示す。
 
-[日本語の紙面](https://yulang.momota.pw/sunlight/ja/)と[英語の紙面](https://yulang.momota.pw/sunlight/)で
+[日本語の紙面](https://yuami.momota.pw/sunlight/ja/)と[英語の紙面](https://yuami.momota.pw/sunlight/)で
 日照時間の下限を選べる。[英語の原稿](sunlight/main_en.yu)も同じ[集計](sunlight/plants.yu)と[作図](sunlight/chart.yu)を使う。
 
 [標準書体](../yumark_graphics/README.md)を用意し、リポジトリのルートで実行する。

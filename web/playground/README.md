@@ -34,8 +34,8 @@ Yumark を選んだときだけ読み込む。エディタのフォント、行�
 
 ## Yumark のプロジェクト
 
-[プロジェクト一覧](https://yulang.momota.pw/yumark/projects/?lang=ja)は、Playground 上部の「Yumark プロジェクト」や
-[組版プレビュー](https://yulang.momota.pw/yumark/)の「プロジェクト一覧」からも開ける。
+[プロジェクト一覧](https://yuami.momota.pw/yumark/projects/?lang=ja)は、Playground 上部の「Yumark プロジェクト」や
+[組版プレビュー](https://yuami.momota.pw/yumark/)の「プロジェクト一覧」からも開ける。
 「新規プロジェクト」で名前とフォルダを指定し、白紙、日本語の論文、英語の論文から始める。
 表示中の言語に組版プレビューや Playground の下書きがあれば、テンプレートからそのコピーも選べる。
 入力を確定すると、原稿と添付資料をこのブラウザの IndexedDB に自動保存する。

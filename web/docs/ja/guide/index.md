@@ -50,13 +50,13 @@ just (3, 4, 5)
 手元で動かすときは、`yuami` コマンドをインストールします。
 
 ```sh
-curl -fsSL https://yulang.momota.pw/install.sh | sh
+curl -fsSL https://yuami.momota.pw/install.sh | sh
 ```
 
 Windows では PowerShell で次を実行します。
 
 ```powershell
-irm https://yulang.momota.pw/install.ps1 | iex
+irm https://yuami.momota.pw/install.ps1 | iex
 ```
 
 `~/.yuami/bin` に入り、`PATH` に追加されます。すでに `~/.yulang` がある場合は `~/.yulang/bin` を使います。

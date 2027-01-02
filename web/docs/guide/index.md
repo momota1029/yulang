@@ -50,13 +50,13 @@ The easiest way is the <a href="/" target="_self">Playground</a>, which runs the
 To run it locally, install the `yuami` command.
 
 ```sh
-curl -fsSL https://yulang.momota.pw/install.sh | sh
+curl -fsSL https://yuami.momota.pw/install.sh | sh
 ```
 
 On Windows, run this in PowerShell.
 
 ```powershell
-irm https://yulang.momota.pw/install.ps1 | iex
+irm https://yuami.momota.pw/install.ps1 | iex
 ```
 
 The installer adds `~/.yuami/bin` to `PATH`. If you already have `~/.yulang`, it uses `~/.yulang/bin`.

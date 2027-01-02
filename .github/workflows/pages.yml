@@ -1,7 +1,7 @@
 name: deploy web site
 
 # Builds the Yuami 0.2.0-preview playground and guide into web/dist and deploys it to
-# GitHub Pages (yulang.momota.pw) whenever main moves, or by hand.
+# GitHub Pages (yuami.momota.pw) whenever main moves, or by hand.
 on:
   push:
     branches:
@@ -106,7 +106,7 @@ jobs:
 
       - name: Add custom domain
         shell: bash
-        run: printf '%s\n' 'yulang.momota.pw' > web/dist/CNAME
+        run: printf '%s\n' 'yuami.momota.pw' > web/dist/CNAME
 
       - name: Verify Pages artifact
         shell: bash

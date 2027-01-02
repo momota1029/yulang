@@ -1,4 +1,4 @@
-// Serve the installers from the site root, e.g. https://yulang.momota.pw/install.sh
+// Serve the installers from the site root, e.g. https://yuami.momota.pw/install.sh
 import { copyFile, mkdir } from "node:fs/promises";
 
 const repoRoot = new URL("../../", import.meta.url);

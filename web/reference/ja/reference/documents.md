@@ -78,7 +78,7 @@ say: label web
 
 ## `write_article`で数式と`drawing`の図を組む
 
-[ブラウザ版のYumark](https://yulang.momota.pw/yumark/)で`main.yu`の内容を次の原稿に置き換える。
+[ブラウザ版のYumark](https://yuami.momota.pw/yumark/)で`main.yu`の内容を次の原稿に置き換える。
 手元でPDFを作る場合は、同じ内容を`dots.yu`に保存する。
 `n`を3から4に変えると、本文の点の数が9から16に変わり、図も縦横4個ずつになる。
 

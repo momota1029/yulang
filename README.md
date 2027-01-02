@@ -4,15 +4,15 @@ Yuami is a functional scripting language with type inference and algebraic effec
 Use one calculation to draw a chart and write the sentence that explains it.
 The same [drawing library](lib/std/mark/drawing.yu) can animate a musical score or draw the screen of a desktop game.
 
-**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yuami](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Reference](https://yulang.momota.pw/reference/) · [Install](#installing) · [日本語](README.ja.md)
+**[Try the sunlight experiment](https://yuami.momota.pw/sunlight/)** · [Try Yuami](https://yuami.momota.pw/) · [Try Yumark](https://yuami.momota.pw/yumark/) · [Guide](https://yuami.momota.pw/guide/) · [Reference](https://yuami.momota.pw/reference/) · [Install](#installing) · [日本語](README.ja.md)
 
 ## Which group has heavier plants?
 
 Of eight fictional plants, four get fertilizer A and four get B.
-On average, the plants in group A weigh 0.5 g more. [Open the paper](https://yulang.momota.pw/sunlight/) and choose **1 h**, then **2 h**, as the minimum sunlight.
+On average, the plants in group A weigh 0.5 g more. [Open the paper](https://yuami.momota.pw/sunlight/) and choose **1 h**, then **2 h**, as the minimum sunlight.
 
-[<img src="examples/yumark_statistics/sunlight/plants-0.png" width="411" alt="For all eight plants, the mean is 0.5 g higher in A.">](https://yulang.momota.pw/sunlight/)
-[<img src="examples/yumark_statistics/sunlight/plants-2.png" width="411" alt="With at least two hours of sunlight, the mean is 0.5 g higher in B.">](https://yulang.momota.pw/sunlight/)
+[<img src="examples/yumark_statistics/sunlight/plants-0.png" width="411" alt="For all eight plants, the mean is 0.5 g higher in A.">](https://yuami.momota.pw/sunlight/)
+[<img src="examples/yumark_statistics/sunlight/plants-2.png" width="411" alt="With at least two hours of sunlight, the mean is 0.5 g higher in B.">](https://yuami.momota.pw/sunlight/)
 
 Watch the sentence above the chart. The groups draw even, then B pulls ahead by 0.5 g.
 
@@ -27,7 +27,7 @@ Sunlight ≥ \label; h. \summary(data).
 \weights(plants, data)
 ```
 
-One [manuscript](examples/yumark_statistics/sunlight/main_en.yu) produces a [printable PDF](https://yulang.momota.pw/sunlight/paper.pdf) and an HTML page with all five choices typeset in advance.
+One [manuscript](examples/yumark_statistics/sunlight/main_en.yu) produces a [printable PDF](https://yuami.momota.pw/sunlight/paper.pdf) and an HTML page with all five choices typeset in advance.
 
 [Analysis and tests](examples/yumark_statistics/sunlight/plants.yu) · [Chart](examples/yumark_statistics/sunlight/chart.yu) · [Build the paper](#building)
 
@@ -149,11 +149,11 @@ side have `k` petals each. The one in the middle has eight.
 
 <img src="examples/yumark_graphics/roses.png" width="555" alt="The equation r = cos(kθ) above three rose curves with 3, 8 and 5 petals.">
 
-[Open Yumark in your browser](https://yulang.momota.pw/yumark/). Turn on
+[Open Yumark in your browser](https://yuami.momota.pw/yumark/). Turn on
 **Edit on page** to type directly on the typeset page, then choose **PDF**
 to export your work.
 
-[Open Yumark Projects](https://yulang.momota.pw/yumark/projects/?lang=en) to organize manuscripts in folders.
+[Open Yumark Projects](https://yuami.momota.pw/yumark/projects/?lang=en) to organize manuscripts in folders.
 Projects are saved in this browser. To continue on another device, choose **Download ZIP**,
 include **Source files** and use **Import** on the other device.
 
@@ -209,13 +209,13 @@ The examples and commands here target `main`. Some features may be missing from 
 ## Installing
 
 ```sh
-curl -fsSL https://yulang.momota.pw/install.sh | sh
+curl -fsSL https://yuami.momota.pw/install.sh | sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-irm https://yulang.momota.pw/install.ps1 | iex
+irm https://yuami.momota.pw/install.ps1 | iex
 ```
 
 The installer adds `~/.yuami/bin` to `PATH`. If `~/.yulang` already exists, it uses that directory instead.
@@ -281,7 +281,7 @@ yuami paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME
 
 ### Try an expression
 
-Open the **REPL** tab in the [Playground](https://yulang.momota.pw/) to use
+Open the **REPL** tab in the [Playground](https://yuami.momota.pw/) to use
 definitions and imports from the editor. Try putting `my twice x = x + x` in
 the editor, then enter `twice 21` in the REPL and press Enter to get `42`.
 Use Shift+Enter for a new line and ↑ for history. Switching tabs keeps your

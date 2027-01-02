@@ -11,7 +11,7 @@ Visit the [project gallery](./gallery.md) to see the results and download the pr
 
 | Project | First task | What you need |
 | --- | --- | --- |
-| [Documents and slides](./documents.md) | [Chart a bike ride in an illustrated PDF.](./first-document.md) | Try [Yumark in the browser](https://yulang.momota.pw/yumark/). Local typesetting needs fonts. |
+| [Documents and slides](./documents.md) | [Chart a bike ride in an illustrated PDF.](./first-document.md) | Try [Yumark in the browser](https://yuami.momota.pw/yumark/). Local typesetting needs fonts. |
 | [Games](./games.md) | [Photograph an eclipse in Solar Snap.](./first-game.md) | A desktop build with the `window` feature to open a window. |
 | [Music](./music.md) | [Compare two timbres in a WAV file.](./first-music.md) | The native CLI for WAV files. Direct playback also needs the `playback` feature. |
 | [Video](./video.md) | [Animate a firefly in a three-second MP4.](./first-video.md) | A typesetting setup, Python with the video dependencies, FFmpeg and related tools. Dialogue also needs speech synthesis. |
@@ -67,7 +67,7 @@ The block below each example shows the expected output in order.
 Follow the instructions in each section for programs that open a window or produce files such as PDFs and WAVs.
 For examples that read files, use the input files listed with the example.
 
-For a first program, start with the [guide](https://yulang.momota.pw/guide/).
+For a first program, start with the [guide](https://yuami.momota.pw/guide/).
 To look up a public declaration, see [how to read the library index](./library.md).
 Syntax and the way the compiler prints types can change during the preview.
 The [language specification (in Japanese)](https://github.com/momota1029/yuami/tree/main/spec) tracks which rules are settled.

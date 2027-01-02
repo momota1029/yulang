@@ -124,7 +124,7 @@ function structure(lang, name) {
   return read(url).split(/^## /m).map(section => ({
     fences: section.match(/^```\S+$/gm) || [],
     links: [...section.matchAll(/\]\(([^)]+)\)/g)]
-      .map(match => match[1].replace("yulang.momota.pw/ja/guide/", "yulang.momota.pw/guide/")).sort(),
+      .map(match => match[1].replace("yuami.momota.pw/ja/guide/", "yuami.momota.pw/guide/")).sort(),
   }));
 }
 for (const name of en.pages.keys()) assert.deepEqual(structure("en", name), structure("ja", name), name);

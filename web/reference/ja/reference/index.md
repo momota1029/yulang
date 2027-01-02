@@ -11,7 +11,7 @@ Yuami 0.2.0-previewの書き方と標準ライブラリを、目的、記号、�
 
 | 作りたいもの | 最初に試すこと | 必要な環境 |
 | --- | --- | --- |
-| [文書・スライド](./documents.md) | [自転車旅の距離を集計し、図入りのPDFにする](./first-document.md) | [ブラウザ版Yumark](https://yulang.momota.pw/yumark/)で原稿を試せる。手元での組版にはフォントが必要。 |
+| [文書・スライド](./documents.md) | [自転車旅の距離を集計し、図入りのPDFにする](./first-document.md) | [ブラウザ版Yumark](https://yuami.momota.pw/yumark/)で原稿を試せる。手元での組版にはフォントが必要。 |
 | [ゲーム](./games.md) | [日食を狙ってシャッターを切るゲームを作る](./first-game.md) | 窓を開くには`window`機能付きのデスクトップ版。 |
 | [音楽](./music.md) | [和音の音色を聴き比べ、WAVにする](./first-music.md) | WAVにはネイティブ版のCLI。直接再生には`playback`機能も必要。 |
 | [動画](./video.md) | [蛍の飛ぶ様子を3秒のMP4にする](./first-video.md) | 組版環境と動画用のPython環境、FFmpegなど。台詞には音声合成も必要。 |
@@ -67,6 +67,6 @@ Yuami 0.2.0-previewの書き方と標準ライブラリを、目的、記号、�
 PDFやWAVなどを書き出す例や、窓を開く例は、各節の手順に従う。
 ファイルを読む例では、指定した入力ファイルも用意する。
 
-初めて書くときは[ガイド](https://yulang.momota.pw/ja/guide/)、公開宣言を調べるときは[索引の読み方](./library.md)を参照。
+初めて書くときは[ガイド](https://yuami.momota.pw/ja/guide/)、公開宣言を調べるときは[索引の読み方](./library.md)を参照。
 プレビュー版では構文や型の表示が変わることがある。
 言語の規則とその確定状況は[日本語の仕様](https://github.com/momota1029/yuami/tree/main/spec)にある。

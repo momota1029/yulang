@@ -97,7 +97,7 @@ To leave blank lines between several definitions, enclose them in `:{` and `:}`.
 
 ## Use editor definitions in the Playground REPL
 
-Enter `my double n = n * 2` in the [Playground](https://yulang.momota.pw/) editor and select **REPL** in the output pane.
+Enter `my double n = n * 2` in the [Playground](https://yuami.momota.pw/) editor and select **REPL** in the output pane.
 Try these two [calls](./functions.md) to see how `:` changes which value gets doubled.
 
 ```text

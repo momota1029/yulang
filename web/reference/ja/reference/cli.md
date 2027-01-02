@@ -98,7 +98,7 @@ yu> say:
 
 ## PlaygroundのREPLでエディタの定義を使う
 
-[Playground](https://yulang.momota.pw/)のエディタに`my double n = n * 2`と書き、出力欄で「REPL」を選ぶ。
+[Playground](https://yuami.momota.pw/)のエディタに`my double n = n * 2`と書き、出力欄で「REPL」を選ぶ。
 次の2通りの[呼び出し](./functions.md)を試すと、`:`の有無で何を2倍にするかが変わる。
 
 ```text

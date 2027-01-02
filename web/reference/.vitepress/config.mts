@@ -40,7 +40,7 @@ export default {
   themeConfig: {
     nav: [
       { text: ja ? "リファレンス" : "Reference", link: "/" },
-      { text: ja ? "ガイド" : "Guide", link: ja ? "https://yulang.momota.pw/ja/guide/" : "https://yulang.momota.pw/guide/" },
+      { text: ja ? "ガイド" : "Guide", link: ja ? "https://yuami.momota.pw/ja/guide/" : "https://yuami.momota.pw/guide/" },
       { text: ja ? "仕様" : "Spec (Japanese)", link: "https://github.com/momota1029/yuami/tree/main/spec" },
       { component: "ReferenceLanguage" },
     ],
@@ -61,7 +61,7 @@ export default {
     const path = relativePath === "index.md" ? "" : relativePath.replace(/\.md$/, ".html");
     return ["en", "ja"].map(hreflang => [
       "link", { rel: "alternate", hreflang,
-        href: "https://yulang.momota.pw" + (hreflang === "ja" ? "/ja" : "") + "/reference/" + path },
+        href: "https://yuami.momota.pw" + (hreflang === "ja" ? "/ja" : "") + "/reference/" + path },
     ]);
   },
   // Keep VitePress's actual fragment IDs, including headings with punctuation.

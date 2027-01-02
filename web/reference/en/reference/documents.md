@@ -81,7 +81,7 @@ See the [Yumark specification (in Japanese)](https://github.com/momota1029/yuami
 
 ## Typeset equations and figures with `write_article` and `drawing`
 
-In the [Yumark browser editor](https://yulang.momota.pw/yumark/), replace the contents of `main.yu` with this manuscript.
+In the [Yumark browser editor](https://yuami.momota.pw/yumark/), replace the contents of `main.yu` with this manuscript.
 To make a PDF locally, save the same source as `dots.yu`.
 Changing `n` from 3 to 4 changes the count in the text from 9 to 16 and draws four rows of four dots.
 

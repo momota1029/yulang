@@ -4,15 +4,15 @@ Yuami は型推論と代数的エフェクトを備えた関数型スクリプ�
 一度の集計から、論文のグラフとその結果を説明する一文を作れます。
 グラフを描くのと同じ[作図ライブラリ](lib/std/mark/drawing.yu)で、動画の一コマもゲームの画面も描けます。
 
-**[紙面で日照時間を選ぶ](https://yulang.momota.pw/sunlight/ja/)** · [Yuami を試す](https://yulang.momota.pw/) · [Yumark を試す](https://yulang.momota.pw/yumark/) · [ガイド](https://yulang.momota.pw/ja/guide/) · [リファレンス](https://yulang.momota.pw/ja/reference/) · [インストール](#インストール) · [English](README.md)
+**[紙面で日照時間を選ぶ](https://yuami.momota.pw/sunlight/ja/)** · [Yuami を試す](https://yuami.momota.pw/) · [Yumark を試す](https://yuami.momota.pw/yumark/) · [ガイド](https://yuami.momota.pw/ja/guide/) · [リファレンス](https://yuami.momota.pw/ja/reference/) · [インストール](#インストール) · [English](README.md)
 
 ## どちらの株が重い？
 
 肥料 A と B で育てた架空の 8 株を比べます。4 株ずつの平均では、A のほうが 0.5 g 重いという結果です。
-[紙面を開いて](https://yulang.momota.pw/sunlight/ja/)「1 時間以上」、次に「2 時間以上」を選んでみてください。
+[紙面を開いて](https://yuami.momota.pw/sunlight/ja/)「1 時間以上」、次に「2 時間以上」を選んでみてください。
 
-[<img src="examples/yumark_statistics/sunlight/plants-0.ja.png" width="411" alt="全 8 株では A が平均で 0.5 g 重い。">](https://yulang.momota.pw/sunlight/ja/)
-[<img src="examples/yumark_statistics/sunlight/plants-2.ja.png" width="411" alt="日照 2 時間以上の 4 株では B が平均で 0.5 g 重い。">](https://yulang.momota.pw/sunlight/ja/)
+[<img src="examples/yumark_statistics/sunlight/plants-0.ja.png" width="411" alt="全 8 株では A が平均で 0.5 g 重い。">](https://yuami.momota.pw/sunlight/ja/)
+[<img src="examples/yumark_statistics/sunlight/plants-2.ja.png" width="411" alt="日照 2 時間以上の 4 株では B が平均で 0.5 g 重い。">](https://yuami.momota.pw/sunlight/ja/)
 
 日照が 1 時間以上の株では両群の平均が等しくなり、2 時間以上に絞ると逆転します。
 棒グラフの上の一文も「A が 0.5 g 重い」から「B が 0.5 g 重い」に変わります。
@@ -28,7 +28,7 @@ Yumark は Yuami で文書を書くためのマークアップ記法です。
 \weights(plants, data)
 ```
 
-同じ[原稿](examples/yumark_statistics/sunlight/main.yu)から、[印刷用の PDF](https://yulang.momota.pw/sunlight/ja/paper.pdf) も作れます。
+同じ[原稿](examples/yumark_statistics/sunlight/main.yu)から、[印刷用の PDF](https://yuami.momota.pw/sunlight/ja/paper.pdf) も作れます。
 ブラウザで開く HTML には、5 通りの条件であらかじめ組版した結果が入っています。
 
 [集計とテスト](examples/yumark_statistics/sunlight/plants.yu) · [作図](examples/yumark_statistics/sunlight/chart.yu) · [出力手順](#ビルド)
@@ -143,10 +143,10 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 <img src="examples/yumark_graphics/roses.png" width="555" alt="式 r = cos(kθ) の下に、花びらが左から 3 枚、8 枚、5 枚のバラ曲線が並ぶ。">
 
-[ブラウザ版の Yumark](https://yulang.momota.pw/yumark/) で「紙面編集」をオンにすると、組み上がった紙面に直接書き込めます。
+[ブラウザ版の Yumark](https://yuami.momota.pw/yumark/) で「紙面編集」をオンにすると、組み上がった紙面に直接書き込めます。
 仕上がったら「PDF」で書き出せます。
 
-[プロジェクト一覧](https://yulang.momota.pw/yumark/projects/?lang=ja)では、複数の原稿をフォルダにまとめて管理できます。
+[プロジェクト一覧](https://yuami.momota.pw/yumark/projects/?lang=ja)では、複数の原稿をフォルダにまとめて管理できます。
 原稿はこのブラウザに自動保存されます。別の端末で続きを書くには、「一括ダウンロード」で「原稿一式」を選び、
 保存した ZIP を移動先の「取り込む」で開きます。
 
@@ -197,13 +197,13 @@ $$ r = cos(k theta) quad (k = 3, 4, 5) $$
 ## インストール
 
 ```sh
-curl -fsSL https://yulang.momota.pw/install.sh | sh
+curl -fsSL https://yuami.momota.pw/install.sh | sh
 ```
 
 Windows では PowerShell で次を実行します。
 
 ```powershell
-irm https://yulang.momota.pw/install.ps1 | iex
+irm https://yuami.momota.pw/install.ps1 | iex
 ```
 
 新規インストールでは `~/.yuami/bin` を `PATH` に追加します。すでに `~/.yulang` がある場合は、その中の `bin` を使います。
@@ -268,7 +268,7 @@ yuami paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME
 
 ### 式を試す
 
-[Playground](https://yulang.momota.pw/) の「REPL」タブでは、エディタの定義や `use` で
+[Playground](https://yuami.momota.pw/) の「REPL」タブでは、エディタの定義や `use` で
 取り込んだ名前をそのまま使えます。例えばエディタに `my twice x = x + x` と書き、
 REPL に `twice 21` と入力して Enter を押すと、`42` が返ります。
 Shift+Enter で改行、↑ で履歴を呼び出せます。タブを切り替えても入力した定義は残ります。
