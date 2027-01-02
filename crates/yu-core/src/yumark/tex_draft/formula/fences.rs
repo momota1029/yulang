@@ -334,11 +334,19 @@ impl Formula<'_, '_> {
         // f(...) is a tight call. TeX's explicit \left(...) pair is
         // Inner instead, with thin glue even when it stays short.
         let preceding = self.out.text[..start].trim_end();
+        // A value macro ends in a semicolon. Only a recorded call
+        // immediately before the delimiter counts as an operand.
+        let follows_macro = preceding.strip_suffix(';').is_some_and(|head| {
+            self.out.uses[..first_use]
+                .last()
+                .is_some_and(|site| site.yu_end == head.len())
+        });
         let explicit_pair = prefix == Some("right")
             && matches!(open, "(" | "[")
             && self.s[..self.at].ends_with(close)
             && (Self::starts_script(self.rest())
                 || Powers::of(value, &self.out.uses[first_use..]).needs_fixed()
+                || follows_macro
                 || preceding.ends_with(char::is_alphanumeric)
                 || preceding.ends_with([')', ']', '′']));
         // Intervals may use a closing bracket different from the opener.

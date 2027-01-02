@@ -183,6 +183,21 @@ fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
 }
 
 #[test]
+fn a_value_macro_is_an_operand_before_explicit_parentheses() {
+    for (tex, target) in [
+        (r"\eps\left(x\right)", r"\eps;lr((x))"),
+        (r"\eps(x)", r"\eps;(x)"),
+        (r"\eps;\left(x\right)", r"\eps;;(x)"),
+    ] {
+        let result = translate(tex, false, &mut |s| {
+            Ok((s == "eps").then_some(Target::Value))
+        })
+        .unwrap();
+        assert_eq!(result.text, target, "{tex}");
+    }
+}
+
+#[test]
 fn ordinary_fences_count_powers_in_constants_without_expanding_their_uses() {
     let mut macros = super::super::macros::Catalog::read(
         r"\newcommand{\Wing}{z^k}
