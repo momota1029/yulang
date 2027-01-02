@@ -177,7 +177,7 @@ my japanese family engine {
     english = engine == "article", cover = not (family == "article"), twoside = family == "book",
     opening = if family == "book": 1 else: 0,
     scale = design size, magnify = engine == "js", fixed = engine == "lua",
-    lmodern = false, modern = engine == "lua" or engine == "xe" or lmodern, xurl = false, width = -1.0, height = -1.0,
+    amsfonts = true, lmodern = false, modern = engine == "lua" or engine == "xe" or lmodern, xurl = false, width = -1.0, height = -1.0,
     microtype = false, protrusion = microtype, expansion = microtype,
     headheight = -1.0, headsep = -1.0, footskip = -1.0, sheetscale = 1.0,
     japanese = "auto",
@@ -351,7 +351,7 @@ my japanese family engine {
     // The formula text pool is prepared before the article is evaluated.
     // Supply the actual pTeX zw after the class has selected its scale.
     my ptex_zw = if ptex_article: nearest(1000.0*zw/em) else: 0
-    write_article_with_zw continuous column_width ptex_zw: language {} "en": \f ->
+    write_article_with_zw continuous column_width ptex_zw amsfonts: language {} "en": \f ->
         my setup = page_setup(area=just (line_size,880,w,h,true), breaks=just policy, left=head, right=head, position=folio, page)
         my body = paragraph(with_size(f.render manuscript,10), para {align:"auto",indent:nearest indent,before:0})
         my start = setup.items.map: \p -> structural style p

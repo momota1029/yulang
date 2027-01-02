@@ -18,6 +18,7 @@ pub(super) fn microtype_package(mode: Microtype) -> &'static str {
 #[derive(Default)]
 pub(super) struct Structure {
     pub ams: Option<Ams>,
+    pub cm_accents: bool,
     pub numbered_depth: u8,
     pub document_equations: bool,
     statements: Vec<Statement>,

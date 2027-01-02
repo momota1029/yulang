@@ -1783,6 +1783,9 @@ impl Paper {
                 "amsart" if structure.ams.is_none() && page.is_none() => {
                     structure.ams = Some(structured::Ams::parse(data)?);
                 }
+                "cm-accents" if !structure.cm_accents && page.is_none() => {
+                    structure.cm_accents = true;
+                }
                 "abstract-start" if abstract_start.is_none() => {
                     abstract_start = Some((body.len(), data, part.family == "column"));
                 }
@@ -2923,6 +2926,19 @@ impl Paper {
             )
         };
         let uses = |cmd: &str| document.contains(cmd) || self.front.contains(cmd);
+        // amssymb loads amsfonts for other glyphs as well. Restore the
+        // kernel's two accents without taking those glyphs away.
+        if self.structure.cm_accents {
+            for (name, slot) in [("widehat", "62"), ("widetilde", "65")] {
+                if uses(&format!("\\{name}{{")) {
+                    writeln!(
+                        out,
+                        r#"\DeclareMathAccent{{\{name}}}{{\mathord}}{{largesymbols}}{{"{slot}}}"#,
+                    )
+                    .unwrap();
+                }
+            }
+        }
         let paired_matrix = uses("smallmatrix}")
             && [
                 r"\begin{psmallmatrix}",
@@ -3324,6 +3340,27 @@ mod tests {
         );
         assert!(doc.contains("\\author{Alex\\\\\n  {}*Institute}"), "{doc}");
         assert!(doc.contains("First\\newline\nLast"), "{doc}");
+    }
+
+    #[test]
+    fn original_wide_accents_restore_only_the_used_kernel_commands() {
+        let print = |settings: &str, mark: &str| {
+            export(&format!(
+                "amsart 0 \n\n|10 letter 0 document left\n{settings}paragraph 1 \n\n|\ninline 1 \n\n|<mover accent='true'><mi>x</mi><mo class='wide' stretchy='true'>{mark}</mo></mover>\n"
+            ))
+            .unwrap()
+        };
+        for (mark, name, slot) in [("\u{302}", "widehat", "62"), ("\u{303}", "widetilde", "65")] {
+            let plain = print("cm-accents 0 \n\n|\n", mark);
+            assert!(
+                plain.contains(&format!(
+                    r#"\DeclareMathAccent{{\{name}}}{{\mathord}}{{largesymbols}}{{"{slot}}}"#
+                )),
+                "{plain}"
+            );
+            assert_eq!(plain.matches(r"\DeclareMathAccent").count(), 1);
+            assert!(!print("", mark).contains(r"\DeclareMathAccent"));
+        }
     }
 
     #[test]

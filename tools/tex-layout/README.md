@@ -306,6 +306,18 @@ TeX 式では、最後の試行でも次の改行候補が一つも残らない�
 幅より長い分割不能な単語やオブジェクトがあるときは、分割位置や版面も調整する。
 自動分綴を許せるなら、`hyphen_penalty` を 10000 未満に下げる方法もある。
 
+### 長い式の上の帽子とチルダを選ぶ
+
+Computer Modern の数式では、`widehat(A(n))` と `widetilde(M(n))` は既定で
+AMS の規則に従う。添字の中でも、本文の数式サイズで測った幅が 2 em を超えると
+AMS の字形を使う。実際に置く記号の大きさは添字のサイズに合わせる。
+
+元の TeX が `amsmath` だけを読み込む場合など、LaTeX 標準の字形を保つには
+`article(amsfonts=false, manuscript::get())` と書く。`amsart`、`jsarticle`、
+`jsbook`、`jsreport` でも同じ指定を使える。数式の書き方は共通で、
+この設定が切り替えるのは `widehat` と `widetilde` の二つだけである。
+TeX に戻すときは使用した記号だけ標準の定義に戻し、他の AMS 記号を保つ。
+
 ### 欧文の行端と字幅を調整する
 
 `amsart(lmodern=true, manuscript::get())` は本文の欧文に Latin Modern の

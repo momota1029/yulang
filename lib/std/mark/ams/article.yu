@@ -161,7 +161,7 @@ pub amsart({
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
     caption_indent=36.0, above_caption_skip=12.0, below_caption_skip=12.0,
     in_text_sep = -1.0, text_float_sep = -1.0, float_sep = -1.0,
-    mathtools=false, xurl=false, lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
+    mathtools=false, amsfonts=true, xurl=false, lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
@@ -232,5 +232,5 @@ pub amsart({
             my extras = if local == "": "" else: " "+local
             class+" "+spacing+policy.penalties+extras+policy.optical
         else: local
-    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure,0)
+    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure,0,amsfonts)
 pub write_article manuscript = amsart {} manuscript

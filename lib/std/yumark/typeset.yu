@@ -4330,7 +4330,7 @@ my wide_choices(f: metrics, source: str) =
         else: word
         &out = $out + [token]
     ($out).join "<"
-my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float, ptex_zw:int) = catch a:
+my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool, measure:float, ptex_zw:int) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
         // jsclasses switches to narrow baselines in everydisplay.
@@ -4344,7 +4344,8 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
         my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw,fine:fine,accents:accents}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
-        my profile = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
+        my style = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
+        my profile = if amsfonts or not accents: style else: style+"+cm-accents"
         my context = if source.contains("<mtable class='premises'>"): profile+"+line"+measure.show else: profile
         my family = if mathtools: context+"+mathtools"
             else if ptex_zw > 0 and source.contains("<mtext"): context+"+ptex"+ptex_zw.show
@@ -4352,7 +4353,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
-            my selected = if accents: wide_choices f source else: source
+            my selected = if amsfonts and accents: wide_choices f source else: source
             my (b,parts) = math_parts(f, level, math {mathml:selected,}, wrap, height)
             my after = drawing::cursor()
             my recorded = print_job::remember: ([after.show,b.id.show,b.width.show,b.rise.show,b.depth.show,b.slot.show,parts]).join "\t"
@@ -4363,7 +4364,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
                     drawing::advance number(after)
                     (number id,number w,number u,number d,number g,parts)
                 _ -> builtin::abort "invalid formula replay"
-        compose_math(k result, refs, mathtools, measure, ptex_zw)
+        compose_math(k result, refs, mathtools, amsfonts, measure, ptex_zw)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
@@ -7157,7 +7158,7 @@ my math_references(doc: rows, continuous) =
     if $used: with_counters(collect_numbers doc, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0)
     else: []
 
-our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float, ptex_zw:int) =
+our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float, ptex_zw:int, amsfonts:bool) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -7182,6 +7183,10 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
             print_job::line "amsart 1 "
             print_job::line ""
             print_job::line: "|" + field ams
+        if not amsfonts:
+            print_job::line "cm-accents 0 "
+            print_job::line ""
+            print_job::line "|"
         latex_rows doc "" base.size line (not (ams == ""))
     else:
         my english = kind == "english-article" and (flow or web)
@@ -7200,12 +7205,12 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, line, ptex_zw), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw), 0)
         if words: print_job::line "language-end" else: ()
 // These calls enclose the entire layout, including nested display math.
 // Set the defaults together to keep the caller stack shallow.
 pub article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0 0
+    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0 0 true
 pub article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =

@@ -511,6 +511,10 @@ def check_js_scripted_accents(root, tool):
         tex += rf"\[\sum_{{\substack{{k\in \{command}{{{arg}}}\\ k(-1)=-I}}}}x_k\]" + f"\n{mark}\n"
         yu += f"$$ sum_(substack(k in {command}({arg}); k(-1)=-I))x_k $$\n\n{mark}\n\n"
     compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲乙丙"), .025)
+    # amsmath alone keeps the kernel's CMEX accents, including under
+    # the sum. Only the document setting changes in the Yumark source.
+    compare_math_anchors(root, tool, yu.replace("size=11,", "size=11, amsfonts=false,"),
+                         tex.replace("amssymb,", "") + "\\end{document}\n", list("甲乙丙"), .025)
     if not os.environ.get("TEX_SYMBOLS"):
         return
 
