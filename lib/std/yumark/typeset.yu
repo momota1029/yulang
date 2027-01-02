@@ -2577,52 +2577,49 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
 }
 my tally(p: frame, cols, rows, gaps) = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:gaps,mark:p.mark,cols:cols,rows:rows}
 my rule_parent(p: frame) = p.tag == "mrow" and p.mark == "infer"
-my add_script_or_atom(f: metrics, parent: frame, p: frame) =
-    // The front end preserves upper-first evaluation by nesting msup.
-    if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
+my add_atom(f: metrics, parent: frame, p: frame) =
+    // A rule takes a conclusion and at most one text label. Check
+    // the label before running any drawing code for its contents.
+    my rule = rule_parent parent
+    if rule and parent.a.id > (-1) and (not (p.tag == "mtext") or parent.b.id > (-1)):
+        builtin::abort "expected a rule name"
+    my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
+        // Both LaTeX braces are math operators, with or without a limit.
+        else if f.tex and is_annotation p and (p.mark == "brace-note" or p.mark == "⏟" or p.mark == "⏞"): "op"
+        else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
+        else if f.tex and p.tag == "mrow" and p.atom == "paired" and p.cols == 1: "paired"
+        else if f.tex and p.tag == "mrow" and p.atom == "inner" and p.cols == 1: "inner"
+        // The LaTeX writer braces automatically enlarged pairs
+        // when they form a script base. The braces make them Ord.
+        else if p.tag == "mrow" and p.cols == 1 and (p.atom == "auto-pair" or p.atom == "auto-call") and parent.tag == "mrow": p.atom
+        else if p.tag == "mtext" and parent.tag == "mrow": p.atom
+        else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
+        else: "ord"
+    // Finish the inner brace with the same code as an ordinary atom.
+    // Its parent still needs the mark to place the note as a limit.
+    my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
+    my child = if p.tag == "mpadded" and not brace and not rule: padded f p else: finish f p
+    if rule: reduce_rule f parent p child
+    else if brace:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
+    // TeX chooses the delimiters of a generalized fraction from
+    // the style, including square brackets around q-binomials.
+    else if (parent.mark == "(" or parent.mark == "[") and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
+        my pair = if parent.mark == "[": "brack" else: "binom"
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:pair,cols:0,rows:0}
+    // A script nucleus still has no left context. Keep its binary
+    // class until the complete scripted atom joins the outer row.
+    else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
+    // A scripted letter starts with its nucleus but ends in a
+    // script box. The latter interrupts pTeX's inter-script glue
+    // only on the right, so keep the normal class on entry.
     else:
-        // A rule takes a conclusion and at most one text label. Check
-        // the label before running any drawing code for its contents.
-        my rule = rule_parent parent
-        if rule and parent.a.id > (-1) and (not (p.tag == "mtext") or parent.b.id > (-1)):
-            builtin::abort "expected a rule name"
-        my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
-            // Both LaTeX braces are math operators, with or without a limit.
-            else if f.tex and is_annotation p and (p.mark == "brace-note" or p.mark == "⏟" or p.mark == "⏞"): "op"
-            else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
-            else if f.tex and p.tag == "mrow" and p.atom == "paired" and p.cols == 1: "paired"
-            else if f.tex and p.tag == "mrow" and p.atom == "inner" and p.cols == 1: "inner"
-            // The LaTeX writer braces automatically enlarged pairs
-            // when they form a script base. The braces make them Ord.
-            else if p.tag == "mrow" and p.cols == 1 and (p.atom == "auto-pair" or p.atom == "auto-call") and parent.tag == "mrow": p.atom
-            else if p.tag == "mtext" and parent.tag == "mrow": p.atom
-            else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
-            else: "ord"
-        // Finish the inner brace with the same code as an ordinary atom.
-        // Its parent still needs the mark to place the note as a limit.
-        my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
-        my child = if p.tag == "mpadded" and not brace and not rule: padded f p else: finish f p
-        if rule: reduce_rule f parent p child
-        else if brace:
-            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
-        // TeX chooses the delimiters of a generalized fraction from
-        // the style, including square brackets around q-binomials.
-        else if (parent.mark == "(" or parent.mark == "[") and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
-            my pair = if parent.mark == "[": "brack" else: "binom"
-            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:pair,cols:0,rows:0}
-        // A script nucleus still has no left context. Keep its binary
-        // class until the complete scripted atom joins the outer row.
-        else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
-            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
-        // A scripted letter starts with its nucleus but ends in a
-        // script box. The latter interrupts pTeX's inter-script glue
-        // only on the right, so keep the normal class on entry.
-        else:
-            my row = push f parent child kind
-            if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
-                frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:after_space f row.atom,mark:row.mark,cols:row.cols,rows:row.rows}
-            else: row
+        my row = push f parent child kind
+        my next_atom = if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
+            after_space f row.atom
+        else: row.atom
+        frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:next_atom,mark:row.mark,cols:row.cols,rows:row.rows}
 // Standard TeX classes keep ordinary brackets at the text size around
 // scripts and accents. Track structural height through nested groups, as
 // in the LaTeX writer. An inner fraction must enlarge both pairs, but a
@@ -2679,62 +2676,48 @@ my tall_atom(p: frame) = case p.tag:
     "mtable" -> true
     "menclose" -> true
     _ -> false
-my add_child(f: metrics, parent: frame, p: frame, tall) =
-    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed" or rule_parent parent)
-    my opening = p.atom == "open" or (p.atom == "plain-fence" and atom_class(p.mark) == "open") or p.mark == "|" or p.mark == "‖"
-    if fence and parent.a.id < 0 and parent.mark == "" and opening:
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
-    else if fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}")):
-        my size = em_at f parent.level
-        my axis = metric f size 0
-        my right = fence_box(f, size, p.mark, fence_need(f, axis, parent.a), axis, false)
-        my body = beside parent.a 0 right
-        // A null left delimiter adds TeX's 1.2 pt before the nucleus.
-        // Keep both scripts on the box that includes the stretched bar.
-        my full = if f.tex and p.atom == "evaluation":
-            my pad = physical f 1200
-            my id = drawing::store: "shift " + at body.id pad 0
-            with_edges(id, body.width+pad, body, (-1))
-        else: body
-        first_child(start parent.tag parent.level parent.tight, full, "inner")
-    else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
-        my binomial = parent.mark == "binom" or parent.mark == "brack"
-        my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
-        my plain = p.atom == "plain-fence" or (f.tex and not tall and not binomial)
-        // A short right brace uses a CMSY slot with xspcode=3. A
-        // stretched delimiter is a box and has no inter-script glue.
-        my a = parent.a
-        my content = if plain and p.mark == "}" and kanji_end parent.atom:
-            with_edges(a.id, a.width+kanji_gap(f,1000), a, a.slot)
-        else: a
-        my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
-        my kind = if binomial: "ord"
-            else if p.atom == "stretch-norm": "inner"
-            // A \left ... \right group has thin glue before a comma
-            // and between adjacent operands, unlike a pair of glyphs.
-            else if f.tex and not plain: "auto-pair"
-            // A short abs(...) and fixed(| ... |) both export as
-            // \lvert ... \rvert. They open immediately after an operator.
-            // Literal ordinary bars were already separated by ordinary_bar.
-            else if f.tex and (atom_class(left) == "open" or left == "‖" or left == "|"): "paired"
-            else: "close"
-        first_child(start parent.tag parent.level parent.tight, body, kind)
-    else: add_script_or_atom f parent p
+my opening_fence(p: frame) =
+    p.atom == "open" or (p.atom == "plain-fence" and atom_class(p.mark) == "open") or p.mark == "|" or p.mark == "‖"
+my add_right_bar(f: metrics, parent: frame, p: frame) =
+    my size = em_at f parent.level
+    my axis = metric f size 0
+    my right = fence_box(f, size, p.mark, fence_need(f, axis, parent.a), axis, false)
+    my body = beside parent.a 0 right
+    // A null left delimiter adds TeX's 1.2 pt before the nucleus.
+    // Keep both scripts on the box that includes the stretched bar.
+    my full = if f.tex and p.atom == "evaluation":
+        my pad = physical f 1200
+        my id = drawing::store: "shift " + at body.id pad 0
+        with_edges(id, body.width+pad, body, (-1))
+    else: body
+    first_child(start parent.tag parent.level parent.tight, full, "inner")
+my close_fence(f: metrics, parent: frame, p: frame, tall) =
+    my binomial = parent.mark == "binom" or parent.mark == "brack"
+    my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
+    my plain = p.atom == "plain-fence" or (f.tex and not tall and not binomial)
+    // A short right brace uses a CMSY slot with xspcode=3. A
+    // stretched delimiter is a box and has no inter-script glue.
+    my a = parent.a
+    my content = if plain and p.mark == "}" and kanji_end parent.atom:
+        with_edges(a.id, a.width+kanji_gap(f,1000), a, a.slot)
+    else: a
+    my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
+    my kind = if binomial: "ord"
+        else if p.atom == "stretch-norm": "inner"
+        // A \left ... \right group has thin glue before a comma
+        // and between adjacent operands, unlike a pair of glyphs.
+        else if f.tex and not plain: "auto-pair"
+        // A short abs(...) and fixed(| ... |) both export as
+        // \lvert ... \rvert. They open immediately after an operator.
+        // Literal ordinary bars were already separated by ordinary_bar.
+        else if f.tex and (atom_class(left) == "open" or left == "‖" or left == "|"): "paired"
+        else: "close"
+    first_child(start parent.tag parent.level parent.tight, body, kind)
 my reduce_rule(f: metrics, parent: frame, p: frame, child: math_box) =
     my first = parent.a.id < 0
     my body = if not first: parent.a else if p.tag == "mrow": rule_strut f child else: child
     my label = if first: empty else: child
     frame {tag:"mrow",level:0,tight:false,a:body,b:label,c:empty,atom:"",mark:"infer",cols:0,rows:0}
-my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
-    if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
-    else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
-    else if (parent.tag == "mover" or parent.tag == "munder") and not (has_note parent) and parent.a.id > (-1):
-        if not (p.tag == "mo") or p.a.id > (-1): builtin::abort "expected math accent"
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:parent.a,b:empty,c:empty,atom:parent.atom,mark:p.mark,cols:0,rows:0}
-    else: reduce_cell f parent p cells tall
-}
 my cell_columns(p: frame) =
     if p.mark == "": 1
     else:
@@ -2743,8 +2726,40 @@ my cell_columns(p: frame) =
                 if n < 2 or n > 64: builtin::abort "invalid column span"
                 n
             _ -> builtin::abort "invalid column span"
-my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
-    if p.tag == "mtd" and parent.tag == "mtr":
+my add_table(f: metrics, parent: frame, p: frame, cells: list int) =
+    my rows = matrix f p.level cells p.cols p.rows p.mark p.atom
+    // An array sets its cells in text style, but TeX centres its
+    // vcenter on the surrounding axis. In a 7pt script those axes
+    // differ by 0.75pt, enough to move a whole pair of delimiters.
+    my array = p.mark == "" or p.mark == "cases" or array_table p.mark
+    my level = if f.tex and array: next_level parent else: p.level
+    my size = em_at f level
+    my body = if level > 1 and p.level < 2: recenter(metric f size 0, rows) else: rows
+    if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
+        my axis = metric f size 0
+        my left = fence_box(f, size, "{", fence_need(f, axis, body), axis, false)
+        // The right edge of a cases array is a null delimiter.
+        my b = beside left 0 body
+        my full = if f.tex:
+            with_edges(b.id, b.width + physical f 1200, b, (-1))
+        else: b
+        first_child(start parent.tag parent.level parent.tight, full, "ord")
+    else:
+        my table = (p.mark == "aligned" or p.mark == "split" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == ""
+        push f parent body: if table: "table" else: "ord"
+
+// Keep the alternatives in one chain. The chosen arm returns its frame
+// directly, without a separate join for tables, fences and scripts.
+my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) =
+    my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed" or rule_parent parent)
+    if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
+    else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
+    else if (parent.tag == "mover" or parent.tag == "munder") and not (has_note parent) and parent.a.id > (-1):
+        if not (p.tag == "mo") or p.a.id > (-1): builtin::abort "expected math accent"
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:parent.a,b:empty,c:empty,atom:parent.atom,mark:p.mark,cols:0,rows:0}
+    else if p.tag == "mtd" and parent.tag == "mtr":
         tally(parent, parent.cols + cell_columns p, 0, "")
     else if p.tag == "mtr" and parent.tag == "mtable":
         if parent.rows > 0 and not (parent.cols == p.cols): builtin::abort "unequal matrix row lengths"
@@ -2754,28 +2769,17 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
             else: parent.atom + (if parent.atom == "": "" else: " ") + parent.rows.show + " " + p.mark
         tally(parent,p.cols,parent.rows+1,gaps)
     else if p.tag == "mtable" and not (rule_parent parent):
-        my rows = matrix f p.level cells p.cols p.rows p.mark p.atom
-        // An array sets its cells in text style, but TeX centres its
-        // vcenter on the surrounding axis. In a 7pt script those axes
-        // differ by 0.75pt, enough to move a whole pair of delimiters.
-        my array = p.mark == "" or p.mark == "cases" or array_table p.mark
-        my level = if f.tex and array: next_level parent else: p.level
-        my size = em_at f level
-        my body = if level > 1 and p.level < 2: recenter(metric f size 0, rows) else: rows
-        if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
-            my axis = metric f size 0
-            my left = fence_box(f, size, "{", fence_need(f, axis, body), axis, false)
-            // The right edge of a cases array is a null delimiter.
-            my b = beside left 0 body
-            my full = if f.tex:
-                with_edges(b.id, b.width + physical f 1200, b, (-1))
-            else: b
-            first_child(start parent.tag parent.level parent.tight, full, "ord")
-        else:
-            my table = (p.mark == "aligned" or p.mark == "split" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == ""
-            push f parent body: if table: "table" else: "ord"
-    else: add_child f parent p tall
-}
+        add_table f parent p cells
+    else if fence and parent.a.id < 0 and parent.mark == "" and opening_fence p:
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
+    else if fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}")):
+        add_right_bar f parent p
+    else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
+        close_fence f parent p tall
+    // The front end preserves upper-first evaluation by nesting msup.
+    else if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
+        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:parent.b,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    else: add_atom f parent p
 my closes(tag: str, word: str) =
     my limits = (word == "/munder>" and tag == "msub") or (word == "/mover>" and tag == "msup") or (word == "/munderover>" and tag == "msubsup")
     word == "/" + tag + ">" or limits
@@ -3355,7 +3359,7 @@ my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implic
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
     frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
-my prefix_box(prefix: math_box, gap, prev: frame) = if prefix.id < 0: prev.a else: beside prefix gap prev.a
+my prefix_box(prefix: math_box, gap, part: math_box) = if prefix.id < 0: part else: beside prefix gap part
 // A strut reserves space above and below the baseline without adding ink.
 // Apply it to every break candidate too, since a row takes component maxima.
 my strut(height: int, b: math_box) =
@@ -3365,9 +3369,9 @@ my strut(height: int, b: math_box) =
         grid_box(b.id, b.width, maximum b.up up, maximum(b.down, height-up), b.slot)
 // Delay the gap width until its right atom is known. In particular a
 // \qquad does not cancel the thin space between a comma and that atom.
-my break_info(height, prev: frame, kind, prefix: math_box, space: int) =
+my break_info(height, part: math_box, kind, prefix: math_box, space: int) =
     my lead = if prefix.id < 0: "" else: space.show + " "
-    lead + dimensions(strut height prev.a) + " " + kind + " "
+    lead + dimensions(strut height part) + " " + kind + " "
 // Only a direct child of the outer mrow can start a continuation.
 // Keep its left space separate so the line breaker can discard it.
 // Keep the current frame in scalar slots. An element immediately followed
@@ -3842,7 +3846,7 @@ my row_delimiter(f: metrics, level, word: str, before, opening_bar) =
     my (_,_,text) = builtin::str_partition word ">"
     my size = em_at f level
     my glyph = fence_box f size text 0 (metric f size 0) false
-    // A flattened set bypasses add_child's closing brace. Keep the
+    // A flattened set bypasses the closing brace in reduce_frame. Keep the
     // xkanjiskip between a Japanese condition and the short CMSY glyph.
     my b = if text == "}" and kanji_end before:
         my gap = kanji_gap f 1000
@@ -3885,12 +3889,10 @@ my reopen_script(f: metrics, p: frame, word: str) =
 
 // Move an explicit \; from the arrow box into an adjacent line-breaking
 // space. Keep the same ink and total width when the line stays unbroken.
-my release_skip(p: frame, size, left) =
-    my a = p.a
+my release_skip(a: math_box, size, left) =
     my id = if left: drawing::store: "shift " + at a.id (0-size) 0
         else: a.id
-    my b = with_edges(id, a.width-size, a, (-1))
-    frame {tag:p.tag,level:p.level,tight:p.tight,a:b,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:p.cols,rows:p.rows}
+    with_edges(id, a.width-size, a, (-1))
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
@@ -3965,8 +3967,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 _ -> 0
             if mu > 0:
                 my prior = $top
-                &parts = $parts + break_info height prior "wide" $whole $space
-                &whole = prefix_box $whole $space prior
+                &parts = $parts + break_info height prior.a "wide" $whole $space
+                &whole = prefix_box $whole $space prior.a
                 my em = math_quad f level
                 &space = if level == 0: em else: std::int::div(mu*em+9,18)
                 &top = resume_row level prior
@@ -4033,8 +4035,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my elastic = control and level == 1 and adjust and not (parent.atom == any ["rel","bin","bmod"])
             if (units == 36 or elastic) and can_break(parent, wrap, $parents, $implicit) and i+1 < count and not closes_next(parent.tag, words, i, count):
                 my edge = if not control: "wide" else if f.body == 2: "pre-word-it" else: "pre-word"
-                &parts = $parts + break_info height parent edge $whole $space
-                &whole = prefix_box $whole $space parent
+                &parts = $parts + break_info height parent.a edge $whole $space
+                &whole = prefix_box $whole $space parent.a
                 &word_gap = control
                 &space = if control: word_width f else: two_quads
                 &top = resume_row level parent
@@ -4218,7 +4220,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my gap = if mapping: 0 else: math_gap f level prev.atom following
             my edge = if mapping: "pre-mapping" else if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
             my tail = if mapping: $mapping_tail else if after: $arrow_tail else: 0
-            my part = if tail > 0: release_skip prev tail false else: prev
+            my part = if tail > 0: release_skip prev.a tail false else: prev.a
             &parts = $parts + break_info height part edge $whole $space
             &whole = prefix_box $whole $space part
             &space = gap+lead+tail
@@ -4232,7 +4234,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             if tall_atom p: &rise = 3
             else if word == "/msup>" or word == "/msubsup>":
                 &rise = combine_rise $rise (power_rise words i)
-        my item = if lead > 0: release_skip p lead true else: p
+        my box = if lead > 0: release_skip p.a lead true else: p.a
+        my item = frame {tag:p.tag,level:p.level,tight:p.tight,a:box,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:p.cols,rows:p.rows}
         my reduced = reduce_frame f pending item $cells ($rise == 3)
         // A scripted large operator acquires its final class only
         // during reduction. Its own thin space follows the 6mu skip.
