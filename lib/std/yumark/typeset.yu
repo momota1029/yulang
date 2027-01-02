@@ -1496,10 +1496,16 @@ my math_quad(f: metrics, level: int) =
         scaled size: tex_quad: level_points f (maximum 0 (level-1))
     else: size
 my five_mu(f: metrics, level) = std::int::div(5 * math_quad(f, level) + 9, 18)
+my italic_quad(f: metrics) = f.tex and f.body == 2 and (is_ams f.alphabet or f.alphabet == "")
 // \quad and \qquad use the text font's dimension 6, including in
 // scripts. cmr12 and ec-lmr12 are narrower than a 12pt symbol quad.
 my text_quad(f: metrics) =
-    if not (cm_symbols f.alphabet): 1000
+    // In a plain theorem the text quad comes from cmti, including
+    // explicit em skips and the intercolumn material in cases.
+    if italic_quad f:
+        if f.design < 7500: 1206 else if f.design < 8500: 1097
+        else if f.design < 9500: 1049 else if f.design < 11500: 1022 else: 1000
+    else if not (cm_symbols f.alphabet): 1000
     else if not (f.design < 11500) and f.design < 16500: 979
     else: tex_quad f.design
 // The pTeX format sets xkanjiskip to 2.40555pt at initialization.
@@ -2124,7 +2130,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, sma
     // smallmatrix places \thickspace in text mode between columns.
     my column_gap = if small: std::int::div((text_quad f)*2777+5000,10000)
         else if aligned: 0 else if not f.tex: scaled size 800
-        else if flush_left: size else: physical f 10000
+        else if flush_left: text_quad f else: physical f 10000
     my (small_pitch,small_skip) = if small: smallmatrix_skips f else: (0,0)
     my strut = if flush_left: scaled pitch 1200 else: pitch
     my h = scaled strut 700 - (if js_align: 150 else if ams_align: physical f 1500 else: 0)
@@ -2801,7 +2807,8 @@ my add_table(f: metrics, parent: frame, p: frame, cells: list int) =
         my full = if f.tex:
             with_edges(b.id, b.width + physical f 1200, b, (-1))
         else: b
-        first_child(start parent.tag parent.level parent.tight, full, "ord")
+        // amsmath wraps the entire array in a left/right pair.
+        first_child(start parent.tag parent.level parent.tight, full, if f.tex: "inner" else: "ord")
     else:
         my table = (p.mark == "aligned" or p.mark == "split" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == ""
         push f parent body: if table: "table" else: "ord"
@@ -3335,7 +3342,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool, binary: bool, word: b
     // negative kern must not turn a complete box into a negative width.
     my level = next_level p
     my em = if not text: math_quad f level
-        else if cm_symbols f.alphabet: text_quad f
+        else if cm_symbols f.alphabet or italic_quad f: text_quad f
         else: em_at f level
     my width = if word: word_width f
     else if units < 0:
@@ -6180,7 +6187,11 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
         my (with_text,_,_) = builtin::str_partition part.content "<mtext>"
         my (prefix,_,_) = builtin::str_partition part.content "<mo form='prefix'"
         my (explanation,_,_) = builtin::str_partition part.content "<intertext>"
-        if with_text or explanation: text_face font else if prefix: font.fonts.regular else: 0
+        // A text quad can also occur without a text run. Carry the
+        // enclosing italic face into the formula cache for those skips.
+        my italic_space = scale > 0 and text_face font == 2 and
+            (part.content.contains "<mspace " or part.content.contains "<mtable ")
+        if with_text or explanation or italic_space: text_face font else if prefix: font.fonts.regular else: 0
     else: text_face font
     // The row pitch includes half an em of padding. Compact default
     // article cells only, preserving any distinct author-supplied size.

@@ -5085,6 +5085,32 @@ $$ x_(U arrow.r.long.not V) quad x_(W hspace(1em) X) quad Y arrow.r.not Z $$
     compare_math_anchors(root, tool, yu, tex, anchors, .12)
 
 
+def check_cases_skip_in_theorem(root, tool):
+    # The cases array is an inner atom even before an explicit skip.
+    # Both its intercolumn material and text skips use the surrounding
+    # font's quad. Test upright text and the italic body of a theorem.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""前。
+\[
+A=\begin{cases}B&C\\ D&E\end{cases}\qquad F
+\]
+\begin{lemma}後。
+\[
+G=\begin{cases}H&I\\ J&K\end{cases}\qquad L\hspace{2em}M
+\]
+\end{lemma}
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""前。
+
+$$ A = cases(B & C, D & E) wide F $$
+
+\lemma:
+    後。
+
+    $$ G = cases(H & I, J & K) wide L hspace(2em) M $$
+"""
+    compare_math_anchors(root, tool, yu, tex, list("ABCDEFLGHIJKLM"), .12)
+
+
 def check_js_script_text(root, tool):
     # The Japanese gaps around a text fragment in a subscript keep the
     # surrounding text size. A preceding control space is independent.
@@ -6328,6 +6354,7 @@ def main():
         check_js_alignment_japanese_tags(Path(folder), str(Path(tool).resolve()))
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_math_offsets_and_long_negation(Path(folder), str(Path(tool).resolve()))
+        check_cases_skip_in_theorem(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
