@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.29
+## Work with LaTeX in 0.3.30
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.28).
+[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.29).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -52,6 +52,19 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.30
+
+The bundled typesetter preserves explicit word spaces after displayed
+equations and keeps subscripts and superscripts attached to grouped
+parentheses. For an AMS article, use `amsfonts=false` to keep the standard
+LaTeX wide accents.
+
+To look up a method by its receiver, try
+[`list.map`](https://yuami.momota.pw/reference/?q=list.map) and
+[`result.map`](https://yuami.momota.pw/reference/?q=result.map).
+For an offline copy, install the matching CLI and run
+`yuami doc --std -o doc/std.html` in a terminal.
 
 ## New in 0.3.29
 
