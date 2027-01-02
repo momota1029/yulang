@@ -1,0 +1,6 @@
+file,groups,retried_here,waves,max_ready,collect,outer,replay,dots,selectors,missed_slot,hits,definitions,multi,exported,preview,with_dots,with_dots_failed,with_selectors,with_selectors_failed,with_optional,with_optional_failed,with_residual,with_residual_failed,external_wait,external_wait_failed,internal_wait,internal_wait_failed,late_hit,late_reader,future_write,new_wait,lex_ready,start_ready,reads_ready,at_turn,lost_at_start,no_export_ready,opaque,strict,checked,initial_ready_export,additional,missing_later,pre,good,ready_ge1,ready_ge2,ready_ge8,ready_ge32,receiver,misses,added,wait
+0,4,0,4,2,9,9,0,2,0,0,4,9,0,8,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,7,7,9,0,1,0,7,7,6,0,0,7,7,4,3,0,0,0,0,0,0
+1,1,0,1,10,10,10,0,10,0,0,9,10,0,10,0,10,0,0,0,0,0,0,0,0,0,0,0,9,9,0,0,10,10,1,10,9,0,0,0,0,10,0,0,0,0,1,1,1,0,9,0,0,0
+2,1,2,2,2,3,3,0,8,0,0,0,4,1,1,0,3,2,0,0,0,0,0,0,0,0,2,2,0,0,0,2,3,3,3,3,0,2,0,0,0,1,0,0,0,0,2,1,0,0,4,2,2,2
+3,1,0,1,1,32,32,0,0,0,0,31,32,0,32,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,32,0,0,0,32,32,1,0,0,32,32,1,0,0,0,0,0,0,0
+4,1,0,1,32,32,32,0,0,0,0,0,32,0,32,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,32,32,32,0,0,0,32,32,32,0,0,32,32,1,1,1,1,0,0,0,0
