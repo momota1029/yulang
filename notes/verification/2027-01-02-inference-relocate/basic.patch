@@ -1,0 +1,168 @@
+--- a/relocate.rs
++++ b/relocate.rs
+@@ -157,4 +157,3 @@
+             (Atom::Read(i), Atom::Read(j)) | (Atom::Write(i), Atom::Write(j)) => {
+-                let target = moved(*i)?;
+-                if target != *j && *i < a.cell {
++                if moved(*i)? != *j && *i < a.cell {
+                     return Err(if a.env.slots.contains_key(i) {
+@@ -165,3 +164,3 @@
+                 }
+-                target == *j
++                moved(*i)? == *j
+             }
+@@ -243,10 +242,2 @@
+             let (set, i) = match token {
+-                Atom::Tag("opaque-scalar" | "opaque-list" | "opaque-closure") => {
+-                    risk |= 1 << 22;
+-                    continue;
+-                }
+-                Atom::Tag("module-call") => {
+-                    risk |= 1 << 23;
+-                    continue;
+-                }
+                 Atom::Tag("handler") => {
+--- a/ambient.rs
++++ b/ambient.rs
+@@ -78,29 +78,2 @@
+             }
+-            Data::Dense(v) => {
+-                self.bind(format!("{key}/data"), v.data);
+-                if let Some(i) = v.rows {
+-                    self.bind(format!("{key}/rows"), i)
+-                }
+-            }
+-            Data::Range(r) => {
+-                self.opaque = true;
+-                if let Some(i) = r.checked_start {
+-                    self.bind(format!("{key}/checked"), i)
+-                }
+-                for (part, x) in [
+-                    ("start", Some(&r.start)),
+-                    ("end", r.end.as_ref()),
+-                    ("bounded", r.bounded.as_ref()),
+-                ] {
+-                    if let Some(Expr::Read(i)) = x
+-                        && *i > 0
+-                    {
+-                        self.bind(format!("{key}/{part}"), i - 1)
+-                    }
+-                }
+-            }
+-            Data::Callback(c) => {
+-                self.opaque = true;
+-                self.value(&c.callee, site, format!("{key}/callback"), depth + 1)
+-            }
+             Data::Partial(p) => {
+--- a/encode.rs
++++ b/encode.rs
+@@ -93,32 +93,3 @@
+             }
+-            Expr::Index(span, arg) => {
+-                self.tag("index");
+-                self.num(span.count);
+-                if span.count == 0 {
+-                    self.num(span.start)
+-                } else {
+-                    if span.count > 8192 {
+-                        return Err("index-size");
+-                    }
+-                    for i in
+-                        span.start..span.start.checked_add(span.count).ok_or("index-overflow")?
+-                    {
+-                        self.read(i)
+-                    }
+-                }
+-                self.expr(arg)?;
+-            }
+-            Expr::Call(address, arg) => {
+-                self.tag("module-call");
+-                self.num(*address);
+-                self.expr(arg)?;
+-            }
+-            Expr::Format(spec, arg) => {
+-                self.tag("format");
+-                self.text(format!("{spec:?}"));
+-                self.expr(arg)?;
+-            }
+-            Expr::Capture(_) | Expr::CapturedIndex(..) => return Err("capture"),
+-            Expr::Make(..) | Expr::Case(..) => return Err("variant"),
+-            Expr::Action(_) => return Err("action"),
++            _ => return Err("expression"),
+         }
+@@ -160,8 +131,3 @@
+             Event::Write => self.tag("print"),
+-            Event::Opaque(k) => self.tag(match k {
+-                Kind::Scalar => "opaque-scalar",
+-                Kind::List => "opaque-list",
+-                Kind::Closure => "opaque-closure",
+-                _ => return Err("opaque-channel"),
+-            }),
++            Event::Opaque(_) => return Err("opaque"),
+             Event::Pending(_) => return Err("pending"),
+@@ -251,13 +217,2 @@
+             }
+-            Data::Columns(xs) => {
+-                self.tag("columns");
+-                self.num(xs.len());
+-                for &i in xs.iter() {
+-                    self.read(i)
+-                }
+-            }
+-            Data::Dense(v) => {
+-                self.tag("dense-output");
+-                self.operand(*v);
+-            }
+             Data::Tuple(xs) => {
+--- a/list.rs
++++ b/list.rs
+@@ -4,9 +4,2 @@
+ impl Encode<'_> {
+-    pub(super) fn operand(&mut self, v: dense::Operand) {
+-        self.read(v.data);
+-        self.bit(v.rows.is_some());
+-        if let Some(i) = v.rows {
+-            self.read(i)
+-        }
+-    }
+     pub(super) fn list(&mut self, inst: &Instruction) -> Result<(), &'static str> {
+@@ -15,27 +8,3 @@
+         match &inst.op {
+-            Op::Dense(kernel) => {
+-                use crate::recursive::branch::lists::Dense;
+-                self.tag("dense");
+-                let (op, base) = kernel.relocation_parts();
+-                self.num(base as usize);
+-                match op {
+-                    Dense::Build(a) => {
+-                        self.tag("build");
+-                        self.operand(a)
+-                    }
+-                    Dense::Widths(a, b) => self.list_reads("widths", &[a, b]),
+-                    Dense::Dot(a, b) => self.list_reads("dot", &[a, b]),
+-                    Dense::Binary(op, a, b) => {
+-                        self.tag("binary");
+-                        self.num(op as usize);
+-                        self.operand(a);
+-                        self.operand(b)
+-                    }
+-                    Dense::QrUpdate(a, b) => {
+-                        self.tag("qr-update");
+-                        self.operand(a);
+-                        self.operand(b)
+-                    }
+-                }
+-            }
++            Op::Dense(_) => return Err("list-dense"),
+             Op::Flatten(i) => self.list_reads("flatten", &[*i]),
+--- a/install.py
++++ b/install.py
+@@ -102,8 +102 @@
+ )
+-
+-add(
+-    "../../../../recursive/branch/vm/lists/dense.rs",
+-    """impl Kernel {
+-    pub(crate) fn relocation_parts(&self) -> (Dense, Base) { (self.op, self.base) }
+-}""",
+-)
