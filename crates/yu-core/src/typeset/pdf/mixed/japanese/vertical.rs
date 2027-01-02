@@ -2448,13 +2448,13 @@ impl PageStyle {
                             }
                         }
                         last = end;
-                        // An explicit \newpage inserts \vfil before its
-                        // penalty. The depth of the last line is already
-                        // part of the total when TeX packs that page.
+                        // \newpage, including the final \clearpage, inserts
+                        // \vfil after the line depth has entered the total.
+                        // The depth of a float is already in used(end).
                         break_depth = if self.xe == 0
                             && !self.custom
-                            && end < rows.len()
-                            && ps[rows[end].paragraph].composition.new_page
+                            && !block.float_end
+                            && (end == rows.len() || ps[rows[end].paragraph].composition.new_page)
                             && used(end) + pending_depth(&rows[at]) <= capacity + elastic
                         {
                             pending_depth(&rows[at])

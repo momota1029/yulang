@@ -1286,6 +1286,12 @@ def check_depth_before_newpage(root, tool):
         raise ValueError(a)
     check_export_rows(root, a)
 
+    # The implicit \clearpage at the end ships the same lines.
+    a, _, _ = typeset(root, tool, yu.split(r"\newpage")[0],
+                      tex.split(r"\newpage")[0] + "\\end{document}\n")
+    if [p for p, _, _ in a] != [0] * 8:
+        raise ValueError(a)
+
 
 def check_reserved_lines(root, tool):
     # At this height three lines fit after the sixth paragraph. Asking
