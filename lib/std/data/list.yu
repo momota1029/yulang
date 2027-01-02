@@ -1,7 +1,10 @@
 pub type list 'a with:
-    pub xs.map f = std::data::list::map_fold xs f
+    pub xs.map f = std::data::list::map_fold xs f -- 各要素に f を適用し、元の順序で結果を並べたリストを返す。
+    -- 隣り合う要素の間に sep を入れて、文字列のリストを連結する。
     pub xs.join sep = builtin::str_join xs sep
+    -- 先頭の要素を just で包んで返す。空のリストなら nil を返す。
     pub xs.first = std::data::list::first xs
+    -- 末尾の要素を just で包んで返す。空のリストなら nil を返す。
     pub xs.last = std::data::list::last xs
 
 -- 先頭の要素を just で包んで返す。空のリストなら nil を返す。

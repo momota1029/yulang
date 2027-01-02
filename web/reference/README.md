@@ -67,6 +67,7 @@ If you change the example, review the type and emphasis assertions in the [build
 
 Add a [documentation comment](./en/reference/syntax.yu) to a public declaration in `lib/std`.
 For a one-line description, place `--` and the text on the preceding line at the same indentation as the declaration.
+For a method immediately after `with:`, put `--` and the description at the end of the declaration line, as in [`xs.map`](../../lib/std/data/list.yu).
 A blank line, another statement, or an ordinary comment breaks the association.
 Search results display the text of the comment.
 

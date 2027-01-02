@@ -2,15 +2,24 @@
 pub type bytes with:
     struct self:
         data: list int
+    -- バイト数を返す。
     pub b.len = std::text::bytes::len b
+    -- バイト数が0なら true を返す。
     pub b.is_empty = std::text::bytes::is_empty b
+    -- 二つのバイト列を順につなぐ。
     pub b.concat other = std::text::bytes::concat b other
+    -- バイト列を UTF-8 として読み、不正な部分を置換文字に替える。
     pub b.to_utf8_lossy = std::text::bytes::to_utf8_lossy b
 
+-- バイト数を返す。
 pub len(b: bytes) = builtin::length b.data
+-- バイト数が0なら true を返す。
 pub is_empty(b: bytes) = b.len == 0
 pub index_raw(b: bytes, i: int) = b.data[i]
+-- 二つのバイト列を順につなぐ。
 pub concat(a: bytes, b: bytes) = std::text::bytes::bytes { data: a.data + b.data }
+-- バイト列を UTF-8 として読み、不正な部分を置換文字に替える。
 pub to_utf8_lossy(b: bytes) = builtin::bytes_to_utf8_lossy b.data
 
+-- 二つのバイト列が同じかを返す。
 pub eq(a: bytes, b: bytes) = a.data == b.data

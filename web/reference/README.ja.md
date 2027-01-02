@@ -65,6 +65,7 @@ python3 web/docs/tools/check_examples.py --bin target/debug/yuami web/reference/
 
 [文書コメント](./ja/reference/syntax.yu)を`lib/std`の公開宣言に付ける。
 たとえば`--`から始めた説明を宣言と同じ深さで直前の行に置く。
+`with:`の直後にメソッドを書く場合は、[`xs.map`](../../lib/std/data/list.yu)のように宣言行の末尾に`--`と説明を書く。
 空行、別の文、通常のコメントを挟むと直前の説明としては扱わない。
 文書の中身は検索結果にテキストとして表示する。
 

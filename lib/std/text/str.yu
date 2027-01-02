@@ -7,25 +7,40 @@ pub type char with:
 
 -- 文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。
 pub type ref with:
-    pub r.lines = std::text::str::line_view r
+    pub r.lines = std::text::str::line_view r -- 行ごとに読み書きできるように、文字列への参照を行の集まりとして扱う。
+    -- 参照先で最初に見つかった pattern を replacement に置き換える。pattern が空なら変更しない。
     pub r.replace_once pattern replacement =
         r.update: \old -> std::text::str::replace_once old pattern replacement
 
 pub type str with:
-    pub s.eq t = std::text::str::eq s t
+    pub s.eq t = std::text::str::eq s t -- 二つの文字列が等しいかを返す。
+    -- 文字列を行ごとにたどったり、行番号で読んだりできる形にする。
     pub s.lines = std::text::str::str_line_view s
+    -- 文字列の長さを書記素の数で返す。
     pub s.len = builtin::str_len s
+    -- 文字列の両端から空白を取り除く。
     pub s.trim = builtin::str_trim s
+    -- 文字列の先頭から空白を取り除く。
     pub s.trim_start = builtin::str_trim_start s
+    -- 文字列の末尾から空白を取り除く。
     pub s.trim_end = builtin::str_trim_end s
+    -- 最初に見つかった部分文字列の範囲を just で包む。見つからなければ nil を返す。
     pub s.find needle = std::text::str::find s needle
+    -- 文字列に needle が含まれるかを返す。
     pub s.contains needle = std::text::str::contains s needle
+    -- 同じ文字列を count 回並べて一つの文字列にする。
     pub s.repeat count = std::text::str::repeat s count
+    -- 文字列が prefix で始まるかを返す。
     pub s.starts_with prefix = builtin::str_starts_with s prefix
+    -- 文字列が suffix で終わるかを返す。
     pub s.ends_with suffix = builtin::str_ends_with s suffix
+    -- 文字列 s を区切り文字列 sep で分割し、リストを返す。
     pub s.split sep = builtin::str_split s sep
+    -- 最初の区切りの前後を組にして just で包む。区切りがなければ nil を返す。
     pub s.split_once sep = std::text::str::split_once s sep
+    -- 最初に見つかった pattern を replacement に置き換えた文字列を返す。pattern が空なら元の文字列を返す。
     pub s.replace_once pattern replacement = std::text::str::replace_once s pattern replacement
+    -- 十進の整数に変換できれば just で包んで返す。変換できなければ nil を返す。
     pub s.to_int = std::text::str::to_int s
 
 pub type ref_lines with:
@@ -54,14 +69,18 @@ pub type lines with:
     pub ls.fold z f = (builtin::str_lines ls.source).fold z f
     pub ls.index i = std::text::str::index_range ls.source: std::text::str::line_range ls.source i
 
+-- 文字列を行ごとにたどったり、行番号で読んだりできる形にする。
 pub str_line_view(s: str) = std::text::str::lines { source: s }
+-- 文字列の行数を返す。
 pub line_count s = builtin::str_line_count s
+-- 指定した行の先頭から末尾までの範囲を、終端を含まない形で返す。
 pub line_range s i =
     my (start, end) = builtin::str_line_bounds s i
     start..<end
 pub index_range s r = builtin::str_index_range s r
 
 pub concat(s: str, t: str) = s + t
+-- 二つの文字列が等しいかを返す。
 pub eq(s: str, t: str) = s == t
 -- 文字列の長さを書記素の数で返す。
 pub len s = builtin::str_len s
@@ -69,8 +88,11 @@ pub len s = builtin::str_len s
 pub index_raw(s:str, i:int) = char {text:builtin::str_index_range_raw s i (i + 1),}
 pub index_range_raw s start end = builtin::str_index_range_raw s start end
 pub word_prefix_at source start = builtin::str_word_prefix_at source start
+-- 文字列の両端から空白を取り除く。
 pub trim s = builtin::str_trim s
+-- 文字列の先頭から空白を取り除く。
 pub trim_start s = builtin::str_trim_start s
+-- 文字列の末尾から空白を取り除く。
 pub trim_end s = builtin::str_trim_end s
 
 -- 最初に見つかった部分文字列の範囲を just で包む。見つからなければ nil を返す。
@@ -82,16 +104,20 @@ pub find source needle =
     else:
         opt::nil
 
+-- 文字列に needle が含まれるかを返す。
 pub contains source needle =
     my (found, _, _) = builtin::str_partition source needle
     found
 
+-- 同じ文字列を count 回並べて一つの文字列にする。
 pub repeat(source: str, count: int) = builtin::str_repeat source count
 
 -- 隣り合う要素の間に sep を入れて、文字列のリストを連結する。
 pub join(parts: list str, sep: str) = builtin::str_join parts sep
 
+-- 文字列が prefix で始まるかを返す。
 pub starts_with s prefix = builtin::str_starts_with s prefix
+-- 文字列が suffix で終わるかを返す。
 pub ends_with s suffix = builtin::str_ends_with s suffix
 -- 文字列 s を区切り文字列 sep で分割し、リストを返す。
 pub split s sep = builtin::str_split s sep
@@ -114,6 +140,7 @@ pub splice_raw(source: str, start: int, end: int, insert: str) =
     my suffix = std::text::str::index_range_raw source end: std::text::str::len source
     prefix + insert + suffix
 
+-- 最初に見つかった pattern を replacement に置き換えた文字列を返す。pattern が空なら元の文字列を返す。
 pub replace_once(source: str, pattern: str, replacement: str) =
     if pattern == "":
         source

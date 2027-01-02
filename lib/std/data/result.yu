@@ -1,7 +1,9 @@
 // The enum and its constructor glob are shared with std::prelude.
 pub type result 'ok 'err with:
-    pub r.map f = std::data::result::map r f
+    pub r.map f = std::data::result::map r f -- 成功した値だけを f で変換し、再び ok で包む。失敗はそのまま返す。
+    -- 成功した値を f に渡し、f が返した結果をそのまま使う。失敗なら f を呼ばない。
     pub r.and_then f = std::data::result::and_then r f
+    -- 成功なら中の値を、失敗なら代わりの値 fallback を返す。
     pub r.unwrap_or fallback = std::data::result::unwrap_or r fallback
 
 -- 成功した値だけを f で変換し、再び ok で包む。失敗はそのまま返す。

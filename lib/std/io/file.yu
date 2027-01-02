@@ -22,15 +22,18 @@ pub host act file:
 pub meta(path: std::text::path::path): file_meta =
     std::io::file::file::meta path
 
+-- パスが見つからない場合やアクセスを拒否された場合は false を返す。
 pub exists(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
     file_kind::missing -> false
     file_kind::denied -> false
     _ -> true
 
+-- パスが通常のファイルを指すかを返す。
 pub is_file(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
     file_kind::file -> true
     _ -> false
 
+-- パスがディレクトリを指すかを返す。
 pub is_dir(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
     file_kind::dir -> true
     _ -> false
@@ -45,6 +48,7 @@ pub read_chunk(path: std::text::path::path, start: int, size: int) =
 // every import of std::io::file or std::text::config.
 my next_line_chunk path start = std::io::file::read_chunk path start 65536
 
+-- 初期値 z から始めて、途中の結果と次の行を順に f に渡す。末尾が改行なら最後に空行も渡す。
 pub fold_lines(path: std::text::path::path, z, f) =
     std::io::file::fold_chunk_lines 0 (next_line_chunk path) z f
 
@@ -79,16 +83,19 @@ pub write_at(path: std::text::path::path, r, text: str) =
         result::ok value -> value
         result::err failure -> failure.throw
 
+-- ファイル全体を文字列として読む。読めなければ io_err を投げる。
 pub read_text(path: std::text::path::path): str =
     case std::io::file::file::load path:
         result::ok value -> value
         result::err failure -> failure.throw
 
+-- 文字列をファイルに書く。書けなければ io_err を投げる。
 pub write_text(path: std::text::path::path, text: str): unit =
     case std::io::file::file::store (path, text):
         result::ok value -> value
         result::err failure -> failure.throw
 
+-- ファイルの内容を f に渡す。f が返す組の第2要素を書き戻し、第1要素を返す。
 pub text_with(path: std::text::path::path, f) =
     my initial = std::io::file::read_text path
     my (result, final) = f initial

@@ -3,10 +3,12 @@ pub struct instant { epoch_nanos: int } with:
     pub x.lt(y: instant) = x.epoch_nanos < y.epoch_nanos
     pub x.gt(y: instant) = x.epoch_nanos > y.epoch_nanos
     pub x.debug = "instant { epoch_nanos: " + x.epoch_nanos.show + " }"
+    -- 時刻を UTC に直し、RFC 3339 形式の文字列で返す。
     pub x.show: [] str = instant_rfc3339_utc x
 
 pub struct duration { nanos: int } with:
-    pub x.add y = std::time::duration_add x y
+    pub x.add y = std::time::duration_add x y -- 二つの時間の長さを足す。
+    -- 時間の長さ x から y を引く。
     pub x.sub y = std::time::duration_sub x y
     pub x.eq(y: duration) = x.nanos == y.nanos
     pub x.lt(y: duration) = x.nanos < y.nanos
@@ -16,18 +18,23 @@ pub struct duration { nanos: int } with:
 pub host act clock:
     pub now: () -> instant
 
+-- 時刻 t に長さ delta の時間を足す。
 pub instant_add(t: instant, delta: duration): instant =
     std::time::instant { epoch_nanos: t.epoch_nanos + delta.nanos }
 
+-- 時刻 t から長さ delta の時間を引く。
 pub instant_sub(t: instant, delta: duration): instant =
     std::time::instant { epoch_nanos: t.epoch_nanos - delta.nanos }
 
+-- later から earlier を引いた時間を返す。
 pub instant_since(later: instant, earlier: instant): duration =
     std::time::duration { nanos: later.epoch_nanos - earlier.epoch_nanos }
 
+-- 二つの時間の長さを足す。
 pub duration_add(x: duration, y: duration): duration =
     std::time::duration { nanos: x.nanos + y.nanos }
 
+-- 時間の長さ x から y を引く。
 pub duration_sub(x: duration, y: duration): duration =
     std::time::duration { nanos: x.nanos - y.nanos }
 
