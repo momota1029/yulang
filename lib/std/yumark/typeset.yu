@@ -6070,6 +6070,8 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
         "text" ->
             if not web and part.target.family == "section-sign" and part.content == "§":
                 print_job::line "section-sign"
+            else if not web and part.target.family == "word-space" and part.content == "\u{a0}":
+                print_job::line "word-space"
             else if not web and part.target.family == "ja-dash" and part.content == "–":
                 print_job::line "ja-dash"
             else if not web and part.target.family == "ja-fraction":

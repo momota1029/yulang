@@ -294,8 +294,21 @@ fn joined_ties(p: &Paragraph) -> Vec<Tie> {
     }
     let mut tail = p.text.as_str();
     while let Some(i) = tail.find('\u{a0}') {
+        // \space is protected against trimming at paragraph edges,
+        // but each occurrence contributes its own glue, unlike ~.
+        let byte = p.text.len() - tail.len() + i;
+        if p.script_mark_at(byte) {
+            tail = &tail[i + '\u{a0}'.len_utf8()..];
+            continue;
+        }
         let start = p.text.len() - tail.len() + tail[..i].trim_end_matches(' ').len();
-        tail = tail[i..].trim_start_matches([' ', '\u{a0}']);
+        let run = &tail[i..];
+        tail = run
+            .char_indices()
+            .find_map(|(j, c)| {
+                (c != ' ' && (c != '\u{a0}' || p.script_mark_at(byte + j))).then(|| &run[j..])
+            })
+            .unwrap_or("");
         let end = p.text.len() - tail.len();
         if end - start > '\u{a0}'.len_utf8() {
             let keep = start + p.text[start..end].trim_end_matches(' ').len() - '\u{a0}'.len_utf8();
@@ -303,6 +316,21 @@ fn joined_ties(p: &Paragraph) -> Vec<Tie> {
         }
     }
     ties
+}
+
+#[test]
+fn explicit_word_spaces_do_not_collapse_into_ams_ties() {
+    let mut p = Paragraph {
+        article_ink: true,
+        ..Paragraph::default()
+    };
+    p.text("A\u{a0}");
+    for _ in 0..2 {
+        p.mark_script_sign();
+        p.text("\u{a0}");
+    }
+    p.text("\u{a0}B");
+    assert!(joined_ties(&p).is_empty());
 }
 
 #[test]

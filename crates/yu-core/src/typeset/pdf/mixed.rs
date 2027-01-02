@@ -627,7 +627,7 @@ impl Paragraph {
         self.mark_script_sign();
     }
 
-    /// The next character is an explicit Latin § or Japanese dash or fraction.
+    /// The next character is an explicit word space, Latin § or Japanese dash or fraction.
     pub fn mark_script_sign(&mut self) {
         self.script_signs.push(self.text.len());
     }

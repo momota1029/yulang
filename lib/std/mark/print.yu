@@ -137,6 +137,9 @@ pub chars = literal
 // Preserve the requested script when neighbours suggest the other
 // face. Text and web output keep the ordinary Unicode characters.
 my struct script_sign {text:str, family:str}
+// Keep an explicit word space even at an edge where source indentation
+// would otherwise be removed. It inherits the current font's space width.
+pub space = script_sign {text:"\u{a0}", family:"word-space"}
 pub section_sign = script_sign {text:"§", family:"section-sign"}
 pub ja_dash = script_sign {text:"–", family:"ja-dash"}
 pub ja_quarter = script_sign {text:"¼", family:"ja-fraction"}

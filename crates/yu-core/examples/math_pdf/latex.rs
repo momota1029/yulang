@@ -747,6 +747,9 @@ fn inline_fragment(
         "line-break" if data.is_empty() => "\\newline\n".into(),
         "line-break" => super::scene::line_gap::latex(data).ok_or("invalid line gap")?,
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
+        // The opening brace stops \ignorespaces after a display before
+        // TeX expands \space. A trailing {} alone would lose that glue.
+        "text" if s.family == "word-space" && data == "\u{a0}" => r"{\space}".into(),
         "text" if s.family == "section-sign" && data == "§" => r"\S{}".into(),
         "text" if s.family == "ja-dash" && data == "–" => "–".into(),
         "text" if s.family == "ja-fraction" && matches!(data.as_str(), "¼" | "½" | "¾") => {
@@ -3625,6 +3628,16 @@ mod tests {
             tex.contains("\\begin{proof}{}\n  [Ref] First.\n\\end{proof}"),
             "{tex}"
         );
+    }
+
+    #[test]
+    fn explicit_word_space_has_its_own_latex_command() {
+        let out = export(concat!(
+            "paragraph 1 \n\n|\ntext 1 word-space\n\n|\u{a0}\n",
+            "text 1 \n\n|Next sentence.\n",
+        ))
+        .unwrap();
+        assert!(out.contains(r"{\space}Next sentence."), "{out}");
     }
 
     #[test]

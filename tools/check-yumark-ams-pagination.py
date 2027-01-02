@@ -3554,6 +3554,52 @@ amsart(manuscript::get())
     assert r"\href{" + address + "}{13.4}" in returned
 
 
+def check_display_word_space(root, yulang):
+    # A closing brace stops \ignorespaces after the display. A bare
+    # \space{} at that point would be expanded and discarded as well.
+    tex = r"""\documentclass{amsart}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+First {\[x=y\]}
+Next statement.
+
+Second \[y=z\]{\space}{\space}Two spaces.
+
+Third \[z=x\]No extra space.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+First
+
+$$ x=y $$
+
+\space;Next statement.
+
+Second
+
+$$ y=z $$
+
+\space;\space;Two spaces.
+
+Third
+
+$$ z=x $$
+
+No extra space.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 45)
+    assert r"{\space}Next statement." in returned
+    assert r"{\space}{\space}Two spaces." in returned
+
+
 def optical_article():
     tex = TEX[:TEX.index(r"\title")].replace("10pt", "11pt")
     tex += r"""\usepackage[T1]{fontenc}
@@ -4813,7 +4859,8 @@ if __name__ == "__main__":
                      check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
-                     check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
+                     check_ams_ties, check_display_word_space, check_ligature_breaks, check_nested_spacing,
+                     check_final_protrusion, check_lower_arrows,
                      check_abstract_measure, check_local_emergency_stretch, check_textup_correction,
                      check_compound_slashes, check_theorem_number, check_reference_expansion,
                      check_operator_expansion, check_proof_labels, check_citation_expansion,

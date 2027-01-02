@@ -1621,6 +1621,7 @@ impl Scene {
                 .strip_prefix("text ")
                 .or_else(|| line.strip_prefix("heading "))
                 .or_else(|| (line == "section-sign").then_some("§"))
+                .or_else(|| (line == "word-space").then_some("\u{a0}"))
                 .or_else(|| (line == "ja-dash").then_some("–"))
                 .or_else(|| {
                     line.strip_prefix("ja-fraction ")
@@ -1641,7 +1642,9 @@ impl Scene {
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
                 let start = p.byte_len();
-                if matches!(line, "section-sign" | "ja-dash") || line.starts_with("ja-fraction ") {
+                if matches!(line, "section-sign" | "ja-dash" | "word-space")
+                    || line.starts_with("ja-fraction ")
+                {
                     p.mark_script_sign();
                 }
                 if let Some(class) = &article {
