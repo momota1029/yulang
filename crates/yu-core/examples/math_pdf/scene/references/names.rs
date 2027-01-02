@@ -218,18 +218,19 @@ fn consecutive(left: &Number<'_>, right: &Number<'_>) -> bool {
 
 impl Names {
     // English cleveref binds "and" and "to" to the following target.
-    // Groups of different families have independent conjunctions.
-    fn conjunction(&self, index: usize, total: usize, groups: bool) -> &str {
+    // cleveref copies explicit pair and middle conjunctions across
+    // families. For the last group it prefixes the literal with ", ".
+    fn conjunction(&self, index: usize, total: usize, groups: bool) -> String {
         let (key, default) = match (index, total) {
             (_, 2) => ("pair", " and\u{a0}"),
             (i, n) if i + 1 < n => ("middle", ", "),
-            _ if groups => return ", and\u{a0}",
+            _ if groups => ("last", ", and\u{a0}"),
             _ => ("last", " and\u{a0}"),
         };
-        if groups {
-            default
-        } else {
-            self.conjunctions.get(key).map_or(default, String::as_str)
+        match self.conjunctions.get(key) {
+            Some(text) if groups && key == "last" => format!(", {text}"),
+            Some(text) => text.clone(),
+            None => default.into(),
         }
     }
 }
@@ -378,15 +379,12 @@ impl Index<'_> {
             let plural = spans.len() > 1 || spans[0].0 != spans[0].1;
             let (name, separate_initial) = self.names.name(g == 0 && op == "Cref", kind, plural);
             if g != 0 {
-                parts.push(Part::new(
-                    self.names.conjunction(g, count, true).into(),
-                    None,
-                ));
+                parts.push(Part::new(self.names.conjunction(g, count, true), None));
             }
             for (i, &(first, last)) in spans.iter().enumerate() {
                 if i != 0 {
                     parts.push(Part::new(
-                        self.names.conjunction(i, spans.len(), false).into(),
+                        self.names.conjunction(i, spans.len(), false),
                         None,
                     ));
                 }
@@ -508,6 +506,7 @@ fn literal_conjunctions_keep_live_ranges_and_family_boundaries() {
         "paragraph\nanchor texsec-thm c\nheading Theorem 1.3\n",
         "paragraph\nanchor texsec-thm d\nheading Theorem 2.1\n",
         "paragraph\nanchor section s\nheading 4. Title\n",
+        "paragraph\nanchor equation e\ntag (8)\ndisplay x\n",
     );
     let index = Index::read(source).unwrap();
     let render = |keys| {
@@ -519,7 +518,11 @@ fn literal_conjunctions_keep_live_ranges_and_family_boundaries() {
     assert_eq!(render("a,b,c,d"), "定理\u{a0}1.1から1.3および2.1");
     assert_eq!(
         render("a,c,s"),
-        "定理\u{a0}1.1および1.3 and\u{a0}section\u{a0}4"
+        "定理\u{a0}1.1および1.3およびsection\u{a0}4"
+    );
+    assert_eq!(
+        render("a,s,e"),
+        "定理\u{a0}1.1，section\u{a0}4, ，およびeq.\u{a0}(8)"
     );
     let parts = index.parts("Cref", "b,c,a").unwrap();
     assert_eq!(parts.iter().filter(|p| p.target.is_some()).count(), 2);
@@ -527,6 +530,9 @@ fn literal_conjunctions_keep_live_ranges_and_family_boundaries() {
     let mut names = Names::default();
     names.read("ref-style\tpair= or ").unwrap();
     assert_eq!(names.conjunction(1, 2, false), " or ");
+    assert_eq!(names.conjunction(1, 2, true), " or ");
+    assert_eq!(names.conjunction(1, 3, true), ", ");
+    assert_eq!(names.conjunction(2, 3, true), ", and\u{a0}");
     assert_eq!(names.conjunction(2, 3, false), " and\u{a0}");
     assert!(names.read("ref-style\tpair=again").is_err());
     assert!(names.read("ref-style\texternal=bad").is_err());

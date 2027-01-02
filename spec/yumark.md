@@ -387,16 +387,27 @@ ID、題名は従来どおりである。
 [定理と自作の環境](../examples/yumark_references/main.yu)と
 [子の原稿](../examples/yumark_references/method.yu)を参照。
 
-同じ種類の複数のラベルを `\cref` や `\Cref` で参照するとき、接続語は
+複数のラベルを `\cref` や `\Cref` で参照するとき、接続語は
 `\ref_style(pair="および", middle="、", final="、および", range="から")`
-で指定できる。例えば表示する番号が 1 と 3 なら「1および3」、1 と 3 と 5
+で指定できる。同じ種類の番号が 1 と 3 なら「1および3」、1 と 3 と 5
 なら「1、3、および5」、範囲にまとめた 1〜3 なら「1から3」となる。
-接続語の前後の空白も指定に含む。省略した接続語と、異なる種類どうしの
-接続には従来の規則を使う。`final` は TeX では `\creflastconjunction` に対応する。
 番号は原稿内のラベルから組版時に決まる。
 
-出典　2027-01-02 のユーザー決定、`cleveref.sty` の `\crefpairconjunction`、
-`\crefmiddleconjunction`、`\creflastconjunction`、`\crefrangeconjunction`。
+定理と節のように参照先の種類が異なる場合は、種類ごとのまとまりをつなぐ。
+まとまりが 2 つなら `pair`、3 つ以上なら途中に `middle` を使う。
+まとまりが 3 つ以上のとき、最後のまとまりの前には半角のコンマと空白 `, ` に続けて `final` を置く。
+例えば `final="および"` と指定すると、同じ種類の番号を 3 つ並べたときの最後の接続語は「および」になる。
+定理、節、図の 3 種類を並べたときの最後の接続語は「, および」になる。
+`range` は番号の範囲の両端をつなぐときだけ使う。
+
+接続語の前後の空白も指定に含む。
+省略した接続語には、番号の間と種類の間でそれぞれ従来の規則を使う。
+`final` は TeX では `\creflastconjunction` に対応する。
+
+出典　2027-01-02 のユーザー決定（同じ種類の番号と異なる種類の間の接続語）、
+`cleveref.sty` の `\crefpairconjunction`、`\crefmiddleconjunction`、
+`\creflastconjunction`、`\crefrangeconjunction` と、種類の間の
+`\crefpairgroupconjunction`、`\crefmiddlegroupconjunction`、`\creflastgroupconjunction`。
 
 同じ位置の `\f:odd[題]{本文}` も `odd` を宣言する。`f` は題と本文の二つの
 文書を受け取る。最初の文書である題を描き始めるときに `odd::post(label::named())`
