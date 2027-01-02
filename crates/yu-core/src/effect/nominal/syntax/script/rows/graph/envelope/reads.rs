@@ -22,7 +22,8 @@ impl Reads {
         if g.elements.is_empty() || g.list_heads.is_empty() && g.variants.is_empty() {
             return Some(plan);
         }
-        let outputs = g.pending_list_keys(shapes);
+        plan.ranges = g.range_keys();
+        let outputs = g.pending_list_keys(shapes, &plan.ranges);
         if !outputs.is_empty()
             && g.elements.iter().any(|(_, key, _)| {
                 key.as_ref().is_some_and(|k| {
@@ -34,7 +35,6 @@ impl Reads {
             // The general closure can also suspend on an index key.
             return None;
         }
-        plan.ranges = g.range_keys();
         let mut equations = VecDeque::new();
         let mut unknown = false;
         for (i, (source, key, _)) in g.elements.iter().enumerate() {

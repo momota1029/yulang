@@ -1442,31 +1442,57 @@ impl Graph {
 
     // In xs[groups[i]] the inner read can supply a list head for the
     // outer key. Wait for that equation before defaulting to an integer.
-    pub(super) fn pending_list_keys(&self, shapes: &mut shape::Classes) -> PortSet {
-        if self.elements.len() < 2
-            || !self.elements.iter().any(|(_, key, _)| {
-                key.as_ref().is_some_and(|k| {
-                    k.declaration.is_none() && {
-                        let root = shapes.root(k.port);
-                        shapes.unstructured(root)
-                    }
-                })
-            })
-        {
-            return PortSet::default();
+    pub(super) fn pending_list_keys(
+        &self,
+        shapes: &mut shape::Classes,
+        ranges: &PortSet,
+    ) -> PortSet {
+        let mut outputs = PortSet::default();
+        if self.elements.len() < 2 {
+            return outputs;
         }
-        // A read may itself depend on another read or a range. Use the
-        // output classes of this wave, independent of source order.
-        self.elements
-            .iter()
-            .filter_map(|(_, key, item)| {
-                if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
-                    return None;
+        // Only positive list evidence may delay another read. An open
+        // scalar output (for example a loop counter) is not such evidence.
+        for (source, key, item) in &self.elements {
+            if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
+                continue;
+            }
+            let source = shapes.root(*source);
+            if let Some(child) = shapes.list(source) {
+                let child = shapes.root(child);
+                if shapes.list(child).is_some()
+                    || key.as_ref().is_some_and(|k| {
+                        let root = shapes.root(k.port);
+                        ranges.contains(&k.port) || shapes.list(root).is_some()
+                    })
+                {
+                    outputs.insert(shapes.root(*item));
                 }
-                let root = shapes.root(*item);
-                shapes.unstructured(root).then_some(root)
-            })
-            .collect()
+            }
+        }
+        if outputs.is_empty() {
+            return outputs;
+        }
+        // Follow a chain of reads such as p[p[p[..1]]] in either order.
+        let mut consumers = PortMap::<ProductLinks>::default();
+        for (source, key, item) in &self.elements {
+            if let Some(k) = key
+                && k.declaration.is_none()
+            {
+                let source = shapes.root(*source);
+                let root = shapes.root(k.port);
+                if shapes.list(source).is_some() && shapes.unstructured(root) {
+                    consumers.entry(root).or_default().push(shapes.root(*item));
+                }
+            }
+        }
+        let mut todo: Vec<_> = outputs.iter().copied().collect();
+        while let Some(root) = todo.pop() {
+            if let Some(items) = consumers.get(&root) {
+                todo.extend(items.iter().copied().filter(|item| outputs.insert(*item)));
+            }
+        }
+        outputs
     }
 
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
@@ -1475,7 +1501,7 @@ impl Graph {
             && (!self.list_heads.is_empty() || !self.variants.is_empty())
         {
             let mut equations = VecDeque::new();
-            let outputs = self.pending_list_keys(shapes);
+            let outputs = self.pending_list_keys(shapes, &ranges);
             for (source, key, item) in std::mem::take(&mut self.elements) {
                 if let Some(element) = shapes.list(source) {
                     // The list's Index impl cannot discharge an unrelated role.
