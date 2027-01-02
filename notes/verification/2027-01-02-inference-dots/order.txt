@@ -1,0 +1,5 @@
+different edge order initial stationarity 11108
+position 32 release 17:26 dev 16:25
+position 33 release 17:56 dev 16:66
+position 34 release 16:25 dev 17:26
+position 35 release 16:66 dev 17:56

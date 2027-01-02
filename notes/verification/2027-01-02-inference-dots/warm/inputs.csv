@@ -1,0 +1,8 @@
+case,built,ports,early_candidate,candidate_ports
+stationarity,126,7845,10,347
+regression,126,7845,10,347
+pcatools,21,1577,4,274
+21_streaming_fit,6,184,0,0
+22_variable_fit,12,592,0,0
+01_struct_with,1,12,1,12
+16_grouped_file,2,24,0,0

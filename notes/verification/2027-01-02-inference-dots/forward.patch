@@ -1,0 +1,131 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
+index 6b23afb7f1..5babf10138 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
+@@ -9,0 +10 @@ pub(super) use cut::Expansion;
++mod forward;
+@@ -35 +36 @@ pub(super) struct Width {
+-    after: PortMap<ProductLinks>,
++    after: forward::Forward,
+@@ -97 +98 @@ impl Width {
+-        self.after.entry(from).or_default().push(to);
++        self.after.push(from, to);
+@@ -183,3 +184 @@ impl Width {
+-            if let Some(items) = self.after.get(&id) {
+-                todo.extend_from_slice(items);
+-            }
++            todo.extend(self.after.successors(id));
+@@ -409 +408 @@ impl Width {
+-                    for &p in self.after.get(&id).into_iter().flatten() {
++                    for p in self.after.successors(id) {
+@@ -444 +443 @@ impl Width {
+-                for &p in self.after.get(&id).into_iter().flatten() {
++                for p in self.after.successors(id) {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/forward.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/forward.rs
+new file mode 100644
+index 0000000000..6c6fec0070
+--- /dev/null
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/forward.rs
+@@ -0,0 +1,88 @@
++//! Most width checks link only a few products. Keep those links in
++//! insertion order until a longer list or a spread needs an index.
++use super::{Id, PortMap, ProductLinks};
++use arrayvec::ArrayVec;
++
++pub(super) enum Forward {
++    Short(ArrayVec<(Id, Id), 4>),
++    Indexed(PortMap<ProductLinks>),
++}
++
++impl Default for Forward {
++    fn default() -> Self {
++        Self::Short(ArrayVec::new())
++    }
++}
++
++impl Forward {
++    pub(super) fn push(&mut self, from: Id, to: Id) {
++        if let Self::Short(edges) = self
++            && edges.try_push((from, to)).is_ok()
++        {
++            return;
++        }
++        self.index().entry(from).or_default().push(to);
++    }
++
++    fn index(&mut self) -> &mut PortMap<ProductLinks> {
++        if let Self::Short(edges) = self {
++            let mut map = PortMap::<ProductLinks>::default();
++            for &(from, to) in edges.iter() {
++                map.entry(from).or_default().push(to);
++            }
++            *self = Self::Indexed(map);
++        }
++        let Self::Indexed(map) = self else {
++            unreachable!()
++        };
++        map
++    }
++
++    pub(super) fn replace(&mut self, from: Id, to: Id) {
++        self.index().insert(from, smallvec::smallvec![to]);
++    }
++
++    pub(super) fn successors(&self, from: Id) -> impl Iterator<Item = Id> + '_ {
++        let (edges, targets): (&[(Id, Id)], &[Id]) = match self {
++            Self::Short(edges) => (edges, &[]),
++            Self::Indexed(map) => (&[], map.get(&from).map_or(&[][..], |ids| ids.as_slice())),
++        };
++        edges
++            .iter()
++            .filter_map(move |&(src, dst)| (src == from).then_some(dst))
++            .chain(targets.iter().copied())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn promotion_preserves_duplicates_and_order() {
++        let mut links = Forward::default();
++        let mut edges = Vec::new();
++        for i in 0..40 {
++            let (from, to) = (i % 2, (i / 4) % 3);
++            links.push(from, to);
++            edges.push((from, to));
++            assert_eq!(matches!(links, Forward::Short(_)), i < 4);
++            for src in 0..3 {
++                let expected = edges.iter().filter_map(|&(s, t)| (s == src).then_some(t));
++                assert!(links.successors(src).eq(expected));
++            }
++        }
++    }
++
++    #[test]
++    fn spread_replaces_only_its_source() {
++        let mut links = Forward::default();
++        links.push(7, 2);
++        links.push(8, 2);
++        links.push(7, 3);
++        links.replace(7, 4);
++        links.push(7, 5);
++        assert!(links.successors(7).eq([4, 5]));
++        assert!(links.successors(8).eq([2]));
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/spreads.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/spreads.rs
+index 987c381e3d..64b5f7a12d 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/spreads.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/spreads.rs
+@@ -36 +36 @@ impl Width {
+-            self.after.insert(tail, smallvec::smallvec![out]);
++            self.after.replace(tail, out);
+@@ -61,4 +61,2 @@ impl Width {
+-            if g.open_records.insert(i)
+-                && let Some(next) = self.after.get(&i)
+-            {
+-                open.extend_from_slice(next);
++            if g.open_records.insert(i) {
++                open.extend(self.after.successors(i));

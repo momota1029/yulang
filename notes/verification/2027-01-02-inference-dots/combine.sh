@@ -1,0 +1,5 @@
+sed '/^CASE 1 /,$d' "$P/events" >"$P/initial"
+sed '/^CASE 0 /,$d' "$P/r1.events" >>"$P/initial"
+sed '/^CASE 0 /,$d;s/^CASE 1 /CASE 2 /' "$P/r2.events" >>"$P/initial"
+sed -n '/^CASE 0 /,$p' "$P/r1.events" >"$P/warm"
+sed -n '/^CASE 1 /,$p' "$P/events" >>"$P/warm"
