@@ -2,7 +2,7 @@
   "name": "yulang-yumark",
   "displayName": "Yuami and Yumark",
   "description": "Edit Yuami and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
-  "version": "0.3.28",
+  "version": "0.3.29",
   "publisher": "momota1029",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/momota1029/yuami", "directory": "apps/vscode" },
