@@ -1603,24 +1603,27 @@ my relation_parts(s: str) =
 my first_child(p: frame, child: math_box, atom) =
     my count = if p.tag == "mrow": 1 else: 0
     frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:count,rows:0}
-my push(f: metrics, p: frame, child: math_box, kind) = {
-    my a = p.a
+my push_atom(p: frame, kind) =
     // amsmath's \colon starts with \mathpunct{} and ends with an
     // ordinary nucleus. The incoming class suppresses the thin space
     // after an operator, while the outgoing class still admits it.
-    my atom = if kind == "mapping": "ord"
-        else: normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
-    if a.id < 0: first_child p child atom
-    else if p.tag == "mrow":
-        my incoming = if kind == "mapping": "punct" else: atom
-        my row = beside(a, math_gap f p.level p.atom incoming, child)
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:p.cols+1,rows:0}
-    else if p.b.id < 0:
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
-    else if p.tag == "msubsup" and p.c.id < 0:
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    if kind == "mapping": "ord"
+    else: normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
+my push_row(f: metrics, p: frame, child: math_box, kind, atom, outgoing) =
+    my incoming = if kind == "mapping": "punct" else: atom
+    my row = beside(p.a, math_gap f p.level p.atom incoming, child)
+    frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:outgoing,mark:p.mark,cols:p.cols+1,rows:0}
+my second_child(p: frame, child: math_box) =
+    frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:child,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+my third_child(p: frame, child: math_box) =
+    frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:child,atom:p.atom,mark:p.mark,cols:0,rows:0}
+my push(f: metrics, p: frame, child: math_box, kind) =
+    my atom = push_atom p kind
+    if p.a.id < 0: first_child p child atom
+    else if p.tag == "mrow": push_row f p child kind atom atom
+    else if p.b.id < 0: second_child p child
+    else if p.tag == "msubsup" and p.c.id < 0: third_child p child
     else: builtin::abort: "too many children in " + p.tag
-}
 // Display sums and products carry their limits above and below the axis.
 // The slant displaces the two centers in opposite directions.
 my limits(f: metrics, size, italic, a: math_box, sub: math_box, sup: math_box) = {
@@ -2214,11 +2217,15 @@ my padded(f: metrics, p: frame) =
 // neither the script nor the annotation machinery.
 my finish_group(f: metrics, p: frame) =
     if p.mark == "infer": finish_rule f p else: finish_row f p
-my finish(f: metrics, p: frame) = {
+my finish(f: metrics, p: frame, pad) =
     my a = p.a
     my b = p.b
-    if p.tag == "mrow": finish_group f p
-    else if a.id < 0: builtin::abort: "empty " + p.tag
+    my row = p.tag == "mrow"
+    // Groups and highlights check their own contents. Reject an empty
+    // ordinary element before selecting its box, including a lone token.
+    if a.id < 0 and not row and not pad: builtin::abort: "empty " + p.tag
+    if row: finish_group f p
+    else if pad: padded f p
     else if b.id < 0 and (p.tag == "mi" or p.tag == "mn" or p.tag == "mo" or p.tag == "mtext"): a
     else:
         my size = em_at f p.level
@@ -2226,7 +2233,6 @@ my finish(f: metrics, p: frame) = {
         // may need a full glyph assembly and has no annotation to finish.
         if is_annotation p: finish_annotation f p size a b
         else: finish_atom f p size a b
-}
 my overprint(p: frame, size, a: math_box, b: math_box) =
     if b.id < 0 or p.c.id > (-1): builtin::abort "expected one overscript"
     my raw = std::text::str::index_range_raw p.mark 1 p.mark.len
@@ -2587,7 +2593,10 @@ my add_atom(f: metrics, parent: frame, p: frame) =
     my rule = rule_parent parent
     if rule and parent.a.id > (-1) and (not (p.tag == "mtext") or parent.b.id > (-1)):
         builtin::abort "expected a rule name"
-    my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
+    // Operators, TeX letters and scripts already carry their class.
+    my script = p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup"
+    my kind = if p.tag == "mo" or (f.tex and p.tag == "mi") or script: p.atom
+        else if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
         // Both LaTeX braces are math operators, with or without a limit.
         else if f.tex and is_annotation p and (p.mark == "brace-note" or p.mark == "⏟" or p.mark == "⏞"): "op"
         else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
@@ -2597,12 +2606,15 @@ my add_atom(f: metrics, parent: frame, p: frame) =
         // when they form a script base. The braces make them Ord.
         else if p.tag == "mrow" and p.cols == 1 and (p.atom == "auto-pair" or p.atom == "auto-call") and parent.tag == "mrow": p.atom
         else if p.tag == "mtext" and parent.tag == "mrow": p.atom
-        else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
         else: "ord"
     // Finish the inner brace with the same code as an ordinary atom.
     // Its parent still needs the mark to place the note as a limit.
     my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
-    my child = if p.tag == "mpadded" and not brace and not rule: padded f p else: finish f p
+    my child = finish f p (p.tag == "mpadded" and not brace and not rule)
+    // Only the right edge of a script interrupts pTeX's inter-script
+    // glue. The gap on entry still uses the normalized nucleus class.
+    my atom = push_atom parent kind
+    my outgoing = if script and parent.tag == "mrow": after_space f atom else: atom
     if rule: reduce_rule f parent p child
     else if brace:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
@@ -2613,17 +2625,13 @@ my add_atom(f: metrics, parent: frame, p: frame) =
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:pair,cols:0,rows:0}
     // A script nucleus still has no left context. Keep its binary
     // class until the complete scripted atom joins the outer row.
-    else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
+    else if f.tex and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup") and (kind == "bin" or integral_count p.mark > 0):
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
-    // A scripted letter starts with its nucleus but ends in a
-    // script box. The latter interrupts pTeX's inter-script glue
-    // only on the right, so keep the normal class on entry.
-    else:
-        my row = push f parent child kind
-        my next_atom = if parent.tag == "mrow" and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup") and japanese_math f:
-            after_space f row.atom
-        else: row.atom
-        frame {tag:row.tag,level:row.level,tight:row.tight,a:row.a,b:row.b,c:row.c,atom:next_atom,mark:row.mark,cols:row.cols,rows:row.rows}
+    else if parent.a.id < 0: first_child parent child outgoing
+    else if parent.tag == "mrow": push_row f parent child kind atom outgoing
+    else if parent.b.id < 0: second_child parent child
+    else if parent.tag == "msubsup" and parent.c.id < 0: third_child parent child
+    else: builtin::abort: "too many children in " + parent.tag
 // Standard TeX classes keep ordinary brackets at the text size around
 // scripts and accents. Track structural height through nested groups, as
 // in the LaTeX writer. An inner fraction must enlarge both pairs, but a
