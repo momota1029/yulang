@@ -1,0 +1,13 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index c173a7ede1..c8dc658d08 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -356,7 +356,7 @@ impl Stored {
+ }
+
+ impl Assignment {
+-    #[inline]
++    #[inline(always)]
+     pub(super) fn execute(
+         &self,
+         image: &Image,

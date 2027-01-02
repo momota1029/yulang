@@ -1,0 +1,6 @@
+case,binary,text_eq,cell_literal,groups,repeated,long_groups,long_tests,longest,duplicate,new_candidate
+math,339506,193200,193144,102977,90167,9918,56226,10,9252,80915
+paper,70898,53679,53655,31275,22380,2376,13423,10,851,21529
+rows,38976,4096,4096,4096,0,0,0,1,0,0
+fit,3555,56,56,56,0,0,0,1,0,0
+tiers,35968,0,0,0,0,0,0,0,0,0

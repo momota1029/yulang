@@ -1,0 +1,17 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/chain.rs b/crates/yu-core/src/recursive/branch/vm/select/chain.rs
+index 02ae250d10..553a8d0d9d 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/chain.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/chain.rs
+@@ -90,6 +90,11 @@ impl Chain {
+     pub(super) fn replay(&self, steps: &[Step], pc: usize) -> Option<Step> {
+         let test = self.test as usize;
+         let target = self.target();
+-        (Self::read(steps, pc, test, target)? == *self).then_some(Step::Unless { test, target })
++        let mut plan = Self::read(steps, pc, test, target)?;
++        // A later preparation may have exposed an optional third link.
++        if self.third.is_none() {
++            plan.third = None;
++        }
++        (plan == *self).then_some(Step::Unless { test, target })
+     }
+ }

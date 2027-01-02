@@ -1,0 +1,242 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index b837b3af44..336394b1da 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -352,6 +352,13 @@ pub(crate) enum Step {
+         first: usize,
+         value: usize,
+     },
++    Chain(
++        #[cfg_attr(
++            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
++            serde(with = "crate::recursive::branch::vm::print_skip")
++        )]
++        select::Chain,
++    ),
+ }
+
+ #[cfg(feature = "syntax")]
+@@ -489,7 +496,9 @@ impl Program {
+                         || (mask(result + 1 + width) == Some(super::Union::atom(super::Base::Int))
+                             && mask(result + 2 + width) == text))
+             }
+-            Step::Select(_) | Step::Assign(_) | Step::Binary(_) | Step::Sum(_) => false,
++            Step::Select(_) | Step::Assign(_) | Step::Binary(_) | Step::Sum(_) | Step::Chain(_) => {
++                false
++            }
+             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
+             Step::EvalRange { start, end } => {
+                 start < end
+@@ -775,6 +784,16 @@ impl Program {
+                         }
+                     }
+                 }
++                Step::Chain(ref chain) => {
++                    pc = chain.execute(
++                        pc,
++                        steps,
++                        &mut machine.stack,
++                        &mut handlers,
++                        &mut choices,
++                        &mut observe,
++                    )?;
++                }
+                 Step::Select(ref run) => {
+                     pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
+                 }
+diff --git a/crates/yu-core/src/recursive/branch/vm/tape.rs b/crates/yu-core/src/recursive/branch/vm/tape.rs
+index d2711e60e4..9236f3762f 100644
+--- a/crates/yu-core/src/recursive/branch/vm/tape.rs
++++ b/crates/yu-core/src/recursive/branch/vm/tape.rs
+@@ -1,7 +1,7 @@
+ //! Keep one checked control tape for every entry, including resumed PCs.
+ //! Only the selection pass is local to a block. Validation, handler plans
+ //! and recognition of reductions have already inspected the whole tape.
+-use super::{Program, Step, lists};
++use super::{Program, Step, lists, select::Chain};
+ use std::cell::{Cell, Ref, RefCell};
+
+ pub(crate) struct Tape {
+@@ -27,6 +27,8 @@ impl Tape {
+         // Keep short scripts in one piece, especially wide parallel selections.
+         if steps.len() <= WIDTH * 16 || code.relocation.is_some() {
+             code.group_selections(&mut steps, private);
++            let end = steps.len();
++            Chain::prepare(&mut steps, 0..end);
+             return Self::fixed(steps);
+         }
+         let blocks = steps.len().div_ceil(WIDTH);
+@@ -88,6 +90,7 @@ impl Tape {
+         }
+         let end = steps.len().min(past * WIDTH);
+         code.group_selections(&mut steps[first * WIDTH..end], private);
++        Chain::prepare(&mut steps, first * WIDTH..end);
+         for block in &self.ready[first..past] {
+             block.set(true);
+         }
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index f465b2dba7..c0e0f92798 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -48,7 +48,9 @@ enum Decoded {
+     Binary(Binary),
+ }
+
++mod chain;
+ mod rows;
++pub(crate) use chain::Chain;
+
+ #[derive(Clone)]
+ pub(crate) enum Selection {
+@@ -495,6 +497,10 @@ impl Program {
+                     original[pc] = eval;
+                     continue;
+                 }
++                Step::Chain(chain) => {
++                    original[pc] = chain.replay(steps, pc)?;
++                    continue;
++                }
+                 Step::Assign(a) => *a,
+                 Step::Select(batch) => {
+                     let run = match batch.as_ref() {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs b/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs
+index 86a94f56cc..3744199248 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs
+@@ -50,6 +50,7 @@ impl Op {
+             Step::Jump(to) if *to == usize::MAX => Self::Pending,
+             Step::Jump(to) => Self::Jump(*to),
+             Step::Unless { target, .. } => Self::Unless(*target),
++            Step::Chain(chain) if prepared => Self::Unless(chain.target()),
+             step if let Some((to, from, kind)) = lists::pack_replay(step) => {
+                 Self::ListPack(to, from, kind)
+             }
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/chain.rs b/crates/yu-core/src/recursive/branch/vm/select/chain.rs
+new file mode 100644
+index 0000000000..02ae250d10
+--- /dev/null
++++ b/crates/yu-core/src/recursive/branch/vm/select/chain.rs
+@@ -0,0 +1,123 @@
++//! A taken Unless can reach a private assignment which selects false
++//! on that same test. A second Unless on its result is then known to
++//! jump too. Only replace the first guard. Each PC remains an entry.
++use super::{Choices, Slot, Source, Step, Value};
++use crate::recursive::branch::vm::handlers;
++use std::{num::NonZeroU32, ops::Range};
++
++// Two or three links fit in the existing Step. Every target is strictly
++// forward, so zero is available for the absent third target.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) struct Chain {
++    test: u32,
++    first: Link,
++    second: Link,
++    third: Option<Link>,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++struct Link {
++    target: NonZeroU32,
++    to: u32,
++}
++
++impl Chain {
++    // The range is new, but the targets are absolute. A still-cold Eval
++    // is not an assignment and never causes expansion into a new block.
++    pub(in crate::recursive::branch::vm) fn prepare(steps: &mut [Step], range: Range<usize>) {
++        for pc in range {
++            if let Step::Unless { test, target } = steps[pc]
++                && let Some(plan) = Self::read(steps, pc, test, target)
++            {
++                steps[pc] = Step::Chain(plan);
++            }
++        }
++    }
++
++    fn read(steps: &[Step], pc: usize, test: usize, target: usize) -> Option<Self> {
++        let first = Link::read(steps, pc, test, target)?;
++        let second = first.next(steps)?;
++        Some(Self {
++            test: test.try_into().ok()?,
++            first,
++            second,
++            third: second.next(steps),
++        })
++    }
++
++    // Keep this path separate from the frequent single assignments and
++    // guards. A deferred invocation can stop before any link or guard.
++    #[inline(never)]
++    pub(in crate::recursive::branch::vm) fn execute(
++        &self,
++        mut pc: usize,
++        steps: &[Step],
++        cells: &mut [Slot],
++        handlers: &mut handlers::Runtime<'_>,
++        choices: &mut Choices,
++        publish: &mut impl FnMut(Option<usize>, &Value) -> Option<()>,
++    ) -> Option<usize> {
++        let Value::Bit(bit) = cells.get(self.test as usize)?.atom()?.value else {
++            return None;
++        };
++        if bit {
++            return Some(pc);
++        }
++        for link in [self.first, self.second].into_iter().chain(self.third) {
++            let target = link.target.get() as usize;
++            handlers.jump(target, steps)?;
++            choices.jump(target);
++            if target >= steps.len() {
++                return Some(target);
++            }
++            let to = link.to as usize;
++            publish(Some(to), &Value::Bit(false))?;
++            choices.destination(cells, to)?.write_bit(false);
++            pc = target + 1;
++            if pc == steps.len() {
++                break;
++            }
++        }
++        Some(pc)
++    }
++
++    #[cfg(test)]
++    pub(crate) fn target(&self) -> usize {
++        self.first.target.get() as usize
++    }
++
++    #[cfg(test)]
++    pub(super) fn replay(&self, steps: &[Step], pc: usize) -> Option<Step> {
++        let test = self.test as usize;
++        let target = self.target();
++        (Self::read(steps, pc, test, target)? == *self).then_some(Step::Unless { test, target })
++    }
++}
++
++impl Link {
++    fn read(steps: &[Step], pc: usize, test: usize, target: usize) -> Option<Self> {
++        let Step::Assign(a) = steps.get(target)? else {
++            return None;
++        };
++        if target <= pc || a.test? as usize != test || a.sources[0] != Source::Bit(false) {
++            return None;
++        }
++        Some(Self {
++            target: NonZeroU32::new(target.try_into().ok()?)?,
++            to: a.to,
++        })
++    }
++
++    fn next(self, steps: &[Step]) -> Option<Self> {
++        let pc = self.target.get() as usize + 1;
++        let (test, target) = match *steps.get(pc)? {
++            Step::Unless { test, target } => (test, target),
++            Step::Chain(c) => (c.test as usize, c.first.target.get() as usize),
++            _ => return None,
++        };
++        if test != self.to as usize {
++            return None;
++        }
++        Self::read(steps, pc, test, target)
++    }
++}
