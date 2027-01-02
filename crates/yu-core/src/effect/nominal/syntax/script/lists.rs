@@ -835,7 +835,19 @@ impl Driver<'_> {
         site: &Node,
         arg: &Node,
     ) -> Check<Data> {
-        if value.upper_tag() == Some(Base::Str) && self.attached.explicit_index(site).is_none() {
+        // An untagged scalar needs the graph's choice of built-in text
+        // indexing. A range alone is also a valid key for a list.
+        let selected = || {
+            env.representations
+                .as_ref()
+                .and_then(|p| p.index_key(site))
+                .or_else(|| self.decisions.representations.get(site).copied())
+        };
+        let text = value.upper_tag() == Some(Base::Str)
+            || (matches!(value, Data::Inferred(_, None))
+                && site.kind() == K::IndexTail
+                && selected() == Some(Base::Str));
+        if text && self.attached.explicit_index(site).is_none() {
             if let Data::Range(span) = &key {
                 return self.read_string_slice(value, span, site);
             }
@@ -858,16 +870,11 @@ impl Driver<'_> {
         }
         if key.is_sequence() && value.is_sequence() && self.attached.explicit_index(site).is_none()
         {
-            let base = env
-                .representations
-                .as_ref()
-                .and_then(|p| p.index_key(site))
-                .or_else(|| self.decisions.representations.get(site).copied())
-                .or_else(|| match &key {
-                    Data::Sequence(i) => self.fixed_list(*i).or_else(|| self.list_tag(*i)),
-                    Data::List(xs) => xs.first().and_then(Data::upper_tag),
-                    _ => None,
-                });
+            let base = selected().or_else(|| match &key {
+                Data::Sequence(i) => self.fixed_list(*i).or_else(|| self.list_tag(*i)),
+                Data::List(xs) => xs.first().and_then(Data::upper_tag),
+                _ => None,
+            });
             let path = match base {
                 Some(Base::Bool) => "std::data::list::select_mask",
                 Some(Base::Int) | None => "std::data::list::gather_positions",

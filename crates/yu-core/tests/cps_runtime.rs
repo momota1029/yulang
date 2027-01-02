@@ -52,6 +52,30 @@ say text[5..].len"#,
 }
 
 #[test]
+fn string_indices_on_elements_of_computed_lists() {
+    check(
+        r#"say: ["@a"].filter(\_ -> true).map(\s -> s[1..])
+my texts = ["@👩‍🚀b"].map(\x -> x)
+say: texts.map(\s -> s[1..1])
+say: texts.map(\s -> s[1].to_string)
+say: [[1,2]].filter(\_ -> true).map(\xs -> xs[1..])"#,
+        "[a]\n[👩‍🚀]\n[👩‍🚀]\n[[2]]\n",
+    );
+}
+
+#[test]
+fn string_indices_follow_the_selected_dictionary_through_a_shared_call() {
+    check(
+        r#"use std::list::*
+my at xs i = xs[i]
+say: ["@a"].filter(\_ -> true).map(\s -> at s (1..))
+say: at [1,2] (1..)
+say: at "yu" (1..)"#,
+        "[a]\n[2]\nu\n",
+    );
+}
+
+#[test]
 fn string_range_reads_clip_both_ends_before_narrowing() {
     check(
         r#"my s = "é\r\n猫"

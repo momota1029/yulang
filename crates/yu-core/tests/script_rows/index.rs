@@ -32,6 +32,32 @@ our middle = "yuami"[1..<4]"#,
 }
 
 #[test]
+fn string_indices_constrain_the_element_read_after_filter() {
+    let src = r#"our tails (xs: list str) = xs.filter(\_ -> true).map(\s -> s[1..])
+say: tails ["@a"]"#;
+    check(src, &[("tails", "list str -> list str")]);
+    let lib = Prelude::standard().unwrap();
+    for types in [false, true] {
+        lib.check_at(src.into(), None, types).unwrap();
+    }
+    for bad in [
+        r"say: [1].filter(\_ -> true).map(\s -> s[1..])",
+        r"my ys = [1].filter(\_ -> true).map(\s -> s[0])",
+        r"my ys = [].filter(\_ -> true).map(\s -> s[1..])",
+    ] {
+        assert_eq!(cause(bad), Cause::InconsistentTypes, "{bad}");
+    }
+    lib.check_at(
+        r"my xs: list str = []
+my ys = xs.filter(\_ -> true).map(\s -> s[1..])"
+            .into(),
+        None,
+        false,
+    )
+    .unwrap();
+}
+
+#[test]
 fn range_keys_preserve_the_element_type_of_the_list() {
     check(
         "our slice(xs: list int, span: range) = xs[span]

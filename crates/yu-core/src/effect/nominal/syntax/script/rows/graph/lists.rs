@@ -1559,6 +1559,18 @@ impl Graph {
             .is_some_and(|b| lower == Bound::scalar(b) && self.scalar_methods.has_receiver(b, role))
     }
 
+    // Both built-in text reads select the str implementation. Keep the
+    // choice at the subscript and in any reopened dictionary slot, since
+    // the physical scalar read from a computed list may have no tag.
+    fn retain_text_index(&mut self, source: Id, key: &Selector, item: Id) {
+        if let Some(site) = self.direct_inputs.get(&(source, key.port, item))
+            && site.kind() == K::IndexTail
+        {
+            self.inner_representations.push((site.clone(), Base::Str));
+        }
+        self.retain_role_key(item, key, Base::Str);
+    }
+
     // Calls may still have value edges in pending when their result
     // is first probed. A shape alone cannot distinguish text and lists.
     pub(super) fn resolve_characters(&mut self) -> bool {
@@ -1595,6 +1607,7 @@ impl Graph {
                 && value(self, source) == text
                 && value(self, k.port) == int
             {
+                self.retain_text_index(source, k, item);
                 self.require(source, text);
                 self.require(k.port, int);
                 let result = source::opaque(self, text::CHAR, true);
@@ -1624,6 +1637,7 @@ impl Graph {
                 && self.leaf(source)
                 && self.receiver_bound(source) == text
             {
+                self.retain_text_index(source, k, item);
                 self.require(source, text);
                 self.require(k.port, Bound::RANGE);
                 self.supply(item, text);
