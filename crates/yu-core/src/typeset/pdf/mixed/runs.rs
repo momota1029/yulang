@@ -556,10 +556,16 @@ pub(super) fn reflow<'a>(
         let (up, down) = if let Content::Glue(_) = run.content {
             (0., 0.)
         } else if let Content::Object(obj) = run.content {
-            (
-                f64::from(obj.up) * f64::from(size),
-                f64::from(obj.down) * f64::from(size),
-            )
+            let [up, down] = if let Some(edges) = p.display_bounds
+                && p.display_math
+                && p.slide.is_none()
+                && (p.article_ink || p.composition.enabled)
+            {
+                edges.map(|v| f64::from(v) / 1000.)
+            } else {
+                [f64::from(obj.up), f64::from(obj.down)]
+            };
+            (up * f64::from(size), down * f64::from(size))
         } else if let Content::Page(i) = run.content
             && (p.article_ink
                 || matches!(p.slots[i].kind, super::ReservationKind::Deferred(_))
@@ -795,14 +801,18 @@ pub(super) fn reflow<'a>(
                 None => Some(eq.layout(first_room, reserve, dims[0].0, index, elastic)?),
             };
             if let Some(layout) = layout {
-                let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
-                let (up, down) = vertical_extent(
-                    p,
-                    f64::from(layout.envelope.up) * size,
-                    f64::from(layout.envelope.down) * size,
-                );
-                dims[0].1 = up;
-                dims[0].2 = down;
+                // Shrinking only the horizontal glue preserves both fine
+                // edges. A real wrap instead supplies a new outer box.
+                let envelope = layout.envelope;
+                if layout.rows.len() != 1 || (envelope.up, envelope.down) != (whole.up, whole.down)
+                {
+                    let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
+                    (dims[0].1, dims[0].2) = vertical_extent(
+                        p,
+                        f64::from(envelope.up) * size,
+                        f64::from(envelope.down) * size,
+                    );
+                }
                 shaped.wrapped = Some(Box::new(layout));
             }
         }

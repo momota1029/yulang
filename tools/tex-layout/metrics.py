@@ -431,6 +431,7 @@ def generate():
     yield "    Some(match c {"
     latin = []
     widths = {}
+    edges = {}
     corrections = {}
 
     def advances(ch, font, index, sizes):
@@ -452,15 +453,20 @@ def generate():
             # Both ot1cmss.fd and ot1lmss.fd stop at the 8 pt design.
             sizes = (8, 8, 8, 8, 9, 10, 12)
         records = [tfm(font+str(n))[index] for n in sizes]
-        # glyph_height and fraction_edge in typeset.yu use the unrounded
-        # dimensions shared by these CM glyphs. Check every optical design.
+        # The drawing grid is too coarse for the vertical extent of a
+        # composite display. Keep both TFM edges until the final baseline.
+        extents = []
         for n, (_, height, depth, _) in zip(sizes, records):
             _, h, d, _ = read_metrics(font+str(n))[0][index]
+            extents.extend(round(max(0, v)*1_000_000/(1 << 20)) for v in (h, d))
+            # glyph_height and fraction_edge still use the shared
+            # heights for styles without the fine display metrics.
             expected = {431: 0.43056, 644: 0.644444, 694: 0.694444}.get(height)
             if expected is not None:
                 assert abs(h / (1 << 20) - expected) < 0.00001, (font, n, ch)
             if depth == 194:
                 assert abs(d / (1 << 20) - 0.194444) < 0.00001, (font, n, ch)
+        edges.setdefault(tuple(extents), []).append(repr(ch))
         advances(ch, font, index, sizes)
         yield f"        '{ch}' => {records},"
         # OT1 operators and bold OML use distinct shapes in lmodern.
@@ -505,6 +511,16 @@ def generate():
     for ch, slot in zip("∮⨀⨁⨂∑∏∫⋃⋂⨄⋀⋁∐", (72, 74, 76, 78, 80, 81, 82, 83, 84, 85, 86, 87, 96)):
         if ch not in names:
             advances(ch, "cmex", slot, [10] * 7)
+    yield "// Height and depth in millionths of an em for each optical design."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) fn edges(c: char) -> Option<[i32; 14]> {"
+    yield "    Some(match c {"
+    for values, chars in edges.items():
+        yield f"        {' | '.join(chars)} => {list(values)},"
+    yield "        _ => return None,"
+    yield "    })"
+    yield "}"
+    yield ""
     yield "// Text-style math advances including italic correction, in TFM fix_words."
     yield "#[rustfmt::skip]"
     yield "pub(super) fn advances(c: char) -> Option<[i32; 7]> {"

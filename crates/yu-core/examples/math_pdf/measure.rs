@@ -584,6 +584,12 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             // bank for Latin Modern. Older tables have a nonnegative
             // advance, correction or directory entry at that position.
             let latin = tex_metrics::lmodern(base.symbol);
+            // Preserve the original bank offsets used by older readers.
+            // The sentinel precedes the Latin Modern and newtx flags.
+            if let Some(edges) = tex_metrics::edges(base.symbol) {
+                directory.extend(edges);
+                directory.push(-2);
+            }
             directory.extend([-i32::from(latin.is_some()), -1]);
             let bank = tex + directory.len() as i32;
             directory.extend([0, 1, 2]);

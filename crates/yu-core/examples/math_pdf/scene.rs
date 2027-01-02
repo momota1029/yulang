@@ -479,6 +479,20 @@ impl Scene {
         let mut slide_jot = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
+            // The intact alternative can carry finer vertical metrics.
+            // Keep legacy displays, break candidates and inline objects
+            // on the drawing stream's ordinary thousandth-em grid.
+            let (line, bounds) = if line.starts_with("display ")
+                && let Some((line, rest)) = line.rsplit_once(" bounds ")
+            {
+                let edges = rest
+                    .split_once(' ')
+                    .and_then(|(u, d)| Some([u.parse().ok()?, d.parse().ok()?]))
+                    .ok_or_else(|| fail("invalid display bounds"))?;
+                (line, Some(edges))
+            } else {
+                (line, None)
+            };
             if pending_item.is_some() && line != "paragraph" {
                 return Err(fail("list item requires a paragraph"));
             }
@@ -1881,6 +1895,9 @@ impl Scene {
                 }
                 p.display_math = true;
                 p.article_ink = article.is_some();
+                if let Some(edges) = bounds {
+                    p.set_display_bounds(edges).map_err(fail)?;
+                }
             }
             if beamer
                 && let Some(p) = paragraphs.last_mut()
@@ -2610,6 +2627,32 @@ mod tests {
             let bad = format!("{prefix}ams-fields {valid}");
             assert!(Scene::flow(&bad, &[], 1).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn fractional_bounds_belong_to_the_intact_display() {
+        let commands = "stroke 1 0 1\npair 0 0 0 0 4 0\n";
+        for body in [
+            "display 1 7 1651 1416",
+            "display wrap 400 1 7 1651 1416 0 3 1651 1416 bin 1 0 3 1 1",
+        ] {
+            let line = format!("{commands}{body}");
+            assert!(Scene::flow(&line, &[], 2).is_ok());
+            let with = |edges| Scene::flow(&format!("{line} bounds {edges}"), &[], 2);
+            assert!(with("1651393 1415974").is_ok());
+            for invalid in [
+                "1651500 1415974",
+                "1651393 1415499",
+                "-1 0",
+                "0",
+                "0 0 0",
+                "4294967296 0",
+            ] {
+                assert!(with(invalid).is_err(), "{invalid}");
+            }
+        }
+        let inline = format!("{commands}paragraph\ninline 1 7 1651 1416 bounds 1651393 1415974");
+        assert!(Scene::flow(&inline, &[], 2).is_err());
     }
 
     #[test]

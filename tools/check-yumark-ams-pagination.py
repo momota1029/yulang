@@ -1170,6 +1170,11 @@ Let $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y quad sqrt(x)+1=Z. $
 
 
 def check_repeated_displays(root, yulang):
+    for size in (8, 10, 12):
+        check_display_series(root, yulang, size)
+
+
+def check_display_series(root, yulang, size):
     # Measure first-to-last advance within each series. This catches
     # sub-point drift even if the first baseline has a different offset.
     samples = [
@@ -1178,18 +1183,28 @@ def check_repeated_displays(root, yulang):
         (r"\sqrt{\sqrt{1+\frac{a}{b}}}+\sqrt{\frac{1+\frac{x}{y}}{a+b}}",
          "sqrt(sqrt(1+frac(a,b)))+sqrt(frac(1+frac(x,y),a+b))"),
     ]
-    count = 6
-    tex = TEX[:TEX.index(r"\title")] + "\\begin{document}\nRepeated displays.\n"
+    if size != 10:
+        # The fourth radical determines the top and the third determines
+        # the bottom at 12 pt. The sum uses both optical script metrics.
+        samples = [
+            (r"\sqrt{x}+\sqrt{x^2+y^2}+\sqrt{\frac{a}{b}}+\sqrt{1+\frac{a^2}{b^2}}",
+             "sqrt(x)+sqrt(x^2+y^2)+sqrt(frac(a,b))+sqrt(1+frac(a^2,b^2))"),
+            (r"\sum_{j=1}^n\frac{1}{j}", "sum_(j=1)^n frac(1,j)"),
+            (r"\frac{a^2}{1+t^2}", "frac(a^2,1+t^2)"),
+        ]
+    count = 5 if size == 12 else 6
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += "\\begin{document}\nRepeated displays.\n"
     yu = r"""use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::ams::article::*
-amsart(manuscript::get())
+amsart(size=SIZE, manuscript::get())
 
 ...
 
 Repeated displays.
 
-"""
+""".replace("SIZE", str(size))
     for formula, source in samples:
         tex += ("\\[" + formula + "=Z.\\]\n") * count
         yu += ("$$ " + source + "=Z. $$\n\n") * count
@@ -1206,7 +1221,7 @@ Repeated displays.
     for name in ("article.pdf", "returned.pdf"):
         actual = advances(name)
         if max(abs(a-b) for a, b in zip(ref, actual)) > .012:
-            raise ValueError((name, ref, actual))
+            raise ValueError((size, name, ref, actual))
 
 
 def check_short_radicals(root, yulang):

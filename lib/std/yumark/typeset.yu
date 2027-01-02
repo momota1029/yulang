@@ -151,7 +151,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 my struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int}
+my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int,fine:bool}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -163,7 +163,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str, pitch: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0,fine:false}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex "" 0
 my face slot = math_face slot 0 0 standard.size false
@@ -207,6 +207,8 @@ my extension_at(pt: int) =
     if pt < 7500: 0 else if pt < 8500: 1 else if pt < 9500: 2 else: 3
 my extension_index(f: metrics, size: int) =
     extension_at: extension_design f size
+// cmex7..10 fontdimen 8, in millionths of an em.
+my rule_units(f: metrics, size: int) = [48571,45000,42223,39999][extension_index f size]
 my extension_rule(f: metrics, size: int) =
     my (weight,_,_) = cm_extension: extension_design f size
     scaled (extension_em f size) weight
@@ -215,7 +217,18 @@ my xy(x: int, y: int) = x.show + " " + y.show
 my at(id: int, x, y) = id.show + " " + xy x y
 my stroke(x, y, w: int) = drawing::store: "stroke " + xy x y + " " + w.show
 my pair a x y b u v = drawing::store: "pair " + at a x y + " " + at b u v
-my empty = box {id:(-1),width:0,up:0,down:0,slot:(-1)}
+// Drawing positions and the public box stay in thousandths of an em.
+// The compositor also carries the unrounded upper and lower edges in
+// millionths. Each edge of a row can come from a different child.
+my struct math_box {id:int,width:int,up:int,down:int,slot:int,rise:int,depth:int}
+my grid_box(id,width,up,down,slot) =
+    math_box {id,width,up,down,slot,rise:up*1000,depth:down*1000}
+my with_edges(id,width,b: math_box,slot) =
+    math_box {id,width,up:b.up,down:b.down,slot,rise:b.rise,depth:b.depth}
+my rounded(n: int) = if n < 0: 0-std::int::div(500-n,1000) else: std::int::div(n+500,1000)
+my precise_box(id,width,rise,depth,slot) =
+    math_box {id,width,up:rounded rise,down:rounded depth,slot,rise,depth}
+my empty = grid_box((-1), 0, 0, 0, (-1))
 
 // Compare the escaped content, including leading and trailing spaces.
 my locate_text(key: str, lo: int, hi: int): str = {
@@ -230,7 +243,7 @@ my locate_text(key: str, lo: int, hi: int): str = {
 my measured_text_at(size: int, entry: str, ptex_zw: int) = {
     my place(slot: str, w: str, h: str, d: str, em: int) =
         my id = drawing::store: "mtext " + slot + " " + em.show
-        box {id:id,width:scaled em number(w),up:scaled em number(h),down:scaled em number(d),slot:(-1)}
+        grid_box(id, scaled em number(w), scaled em number(h), scaled em number(d), (-1))
     case entry.split " ":
         [slot,w,h,d] -> place slot w h d size
         [slot,w,h,d,ratio] -> place slot w h d: scaled size (if ptex_zw > 0: ptex_zw else: number ratio)
@@ -292,15 +305,46 @@ my glyph_height(f: metrics, size, slot: int, i: int) =
         (f.alphabet == "ams" or (f.alphabet == "" and f.article_pitch == 0)) and
         not (i == data[f.offset+18] + 4*slot): cm_x_height size
     else: signed size h
+// The script scale is itself rounded in the drawing stream. Recover
+// the actual point ratio before scaling the TFM height or depth.
+my fine_scale(f: metrics, size, value) =
+    if size == 1000: value
+    else:
+        my script = f.levels.script
+        my nested = f.levels.nested
+        my points = if size == std::int::div(script*1000 + half f.design, f.design): script
+            else if size == std::int::div(nested*1000 + half f.design, f.design): nested
+            else: 0
+        if points == 0: scaled size value
+        else: std::int::div(value*points + half f.design, f.design)
+// Only a TFM bank selected by glyph_index has the extra seven pairs.
+// Other outlines and old tables supply their normal measured bounds.
+my edge_index(f: metrics, slot, i) =
+    my tex = f.offset + data[f.offset+data[f.offset+18]-5]
+    if slot < 0 or not (slot < data[tex]) or data[tex+1+slot] < 1: 0
+    else:
+        my entry = f.offset+data[tex+1+slot]
+        my bank = entry-data[entry]
+        my design = level_index f data[entry]
+        if data[bank-3] == (-2) and f.offset+i == bank+3+4*design:
+            bank-17+2*design
+        else: 0
+my glyph_box(f: metrics, size, slot, i, id) =
+    my width = metric f size i
+    my index = if f.fine: edge_index f slot i else: 0
+    if index > 0:
+        precise_box(id,width,fine_scale(f,size,data[index]),fine_scale(f,size,data[index+1]),slot)
+    else: grid_box(id,width,glyph_height f size slot i,signed size data[f.offset+i+2],slot)
 my draw_glyph(f: metrics, size, slot: int, i: int) = {
     my id = drawing::store: "sized " + f.slot.show + " " + xy slot size
-    box {id:id,width:metric f size i,up:glyph_height f size slot i,down:signed size data[f.offset+i+2],slot:slot}
+    glyph_box f size slot i id
 }
 my glyph(f: metrics, size, slot: int) = draw_glyph f size slot: glyph_index f slot
-my beside(a: box, gap, b: box) = {
+my beside(a: math_box, gap, b: math_box) = {
     my x = a.width + gap
     my id = pair a.id 0 0 b.id x 0
-    box {id:id,width:x+b.width,up:maximum a.up b.up,down:maximum a.down b.down,slot:(-1)}
+    math_box {id,width:x+b.width,up:maximum a.up b.up,down:maximum a.down b.down,
+        slot:(-1),rise:maximum a.rise b.rise,depth:maximum a.depth b.depth}
 }
 my find_slot(s: str) = {
     my (found, left, _) = builtin::str_partition symbols s
@@ -492,7 +536,7 @@ my variable_box(size: int, entry: str, correct: bool) =
         [slot,w,h,d,italic] ->
             my extra = if correct: scaled size number(italic) else: 0
             my id = drawing::store: "mtext " + slot + " " + size.show
-            box {id:id,width:scaled(size,number(w))+extra,up:signed size number(h),down:signed size number(d),slot:(-2)-extra}
+            grid_box(id, scaled(size,number(w))+extra, signed size number(h), signed size number(d), (-2)-extra)
         _ -> builtin::abort "invalid variable metrics"
 // Beamer assigns pureletters to slanted cmss and OT1 operators to
 // upright cmss. A named Roman alphabet and the OML symbols stay intact.
@@ -509,10 +553,10 @@ my stock_kern(f: metrics, level, size, left: str, right: str, bold) =
     my steps = sans_steps left right false
     // The bold OT1 design has a 1.1 em quad at every script size.
     kern_units (if bold: scaled size 1100 else: size) (if bold: 5 else: design) steps
-my final_glyph(f: metrics, size, b: box, alt) =
+my final_glyph(f: metrics, size, b: math_box, alt) =
     if alt < 0: b else:
         my italic = metric f size: data[f.offset+18]+4*alt+3
-        box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
+        with_edges(b.id, b.width, b, (-2)-italic)
 // Only for fixed punctuation and arrow pieces. These are single glyphs
 // with no alphabet substitution, triangle scaling or neighbour kerning.
 // Keep the stock-sans face and the newtx correction used by token.
@@ -587,7 +631,7 @@ my token(f: metrics, level, tag: str, s: str) =
                 &until = i+lig.len
                 // The terminal ff carries the correction of f.
                 my correction = if lig == "ff" and $until == text.len: signed size data[f.offset+index+3] else: 0
-                my piece = box {id:run.id,width:run.width+correction,up:run.up,down:run.down,slot:(-1)}
+                my piece = with_edges(run.id, run.width+correction, run, (-1))
                 &out = if i == 0: piece else: beside $out 0 piece
                 next
         my entry = if roman: locate_text (face+ch) 0: builtin::length text_pool else: ""
@@ -595,7 +639,7 @@ my token(f: metrics, level, tag: str, s: str) =
         // OML slots 46 and 47 are small binary operators on the axis.
         my b = if not (entry == ""):
             my run = measured_text size entry
-            box {id:run.id,width:metric f size index,up:glyph_height f size chosen index,down:signed size data[f.offset+index+2],slot:chosen}
+            glyph_box f size chosen index run.id
         else if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
             my ink = data[f.offset+18] + 4*chosen
             my width = metric f size index
@@ -604,11 +648,11 @@ my token(f: metrics, level, tag: str, s: str) =
             my offset = half(metric(f,scale,ink+1)-metric(f,scale,ink+2)) - metric f size 0
             my drawn = draw_glyph f scale chosen index
             my id = drawing::store: "shift " + at drawn.id 0 offset
-            box {id:id,width:width,up:metric(f,size,index+1),down:0,slot:chosen}
+            grid_box(id, width, metric(f,size,index+1), 0, chosen)
         else: draw_glyph f size chosen index
         my next = if inner:
             my italic = signed size data[f.offset+index+3]
-            box {id:b.id,width:b.width-italic,up:b.up,down:b.down,slot:slot}
+            with_edges(b.id, b.width-italic, b, slot)
         else: final_glyph f size b alt
         my old = $out
         my kern = if i > 0 and upright:
@@ -623,7 +667,7 @@ my minimum(a: int, b: int) = if a < b: a else: b
 my struct edge {record:int,size:int,origin:int,high:int,low:int}
 // Signed anchors include negative positions on zero-advance marks.
 my decoration(f: metrics) = data[f.offset+data[f.offset+18]-2]
-my anchor(f: metrics, size, a: box) = {
+my anchor(f: metrics, size, a: math_box) = {
     if a.slot < 0: half a.width
     else:
         my pos = data[f.offset+(decoration f)+11+2*a.slot]
@@ -661,7 +705,7 @@ my cm_accent design lm i =
     else if lm: if design == 6: 69867 else: 68889
     else if i == (-9): 62847
     else: 69444
-my decorate(f: metrics, size, level, a: box, mark) = {
+my decorate(f: metrics, size, level, a: math_box, mark) = {
     my start = decoration f
     if mark == "‾" or mark == "_":
         my above = mark == "‾"
@@ -676,7 +720,7 @@ my decorate(f: metrics, size, level, a: box, mark) = {
         my id = pair a.id 0 0 bar 0 y
         my up = if above: a.up+extra else: a.up
         my down = if above: a.down else: a.down+extra
-        box {id:id,width:a.width,up:up,down:down,slot:(-1)}
+        grid_box(id, a.width, up, down, (-1))
     else:
         my i = case mark:
             "check" -> (-9)
@@ -730,14 +774,14 @@ my decorate(f: metrics, size, level, a: box, mark) = {
             // nucleus's glyph anchor to a second accent.
             my placed = if a.slot < 0: (-1)
                 else: (-2) - metric f size: glyph_index(f,a.slot)+3
-            box {id:id,width:a.width,up:up,down:a.down,slot:placed}
+            grid_box(id, a.width, up, a.down, placed)
         else:
             my rise = maximum 0: a.up - metric f size start
             my id = pair a.id 0 0 b.id x: 0-rise
-            box {id:id,width:a.width,up:maximum(a.up, rise+b.up),down:maximum(a.down, b.down-rise),slot:(-1)}
+            grid_box(id, a.width, maximum(a.up, rise+b.up), maximum(a.down, b.down-rise), (-1))
 }
 
-my edge_of(f: metrics, size, a: box, shift) = {
+my edge_of(f: metrics, size, a: math_box, shift) = {
     my metrics = data[f.offset+18]
     my record = if a.slot < 0: 0 else:
         my directory = data[f.offset+metrics-1]
@@ -800,7 +844,7 @@ my cm_subarray(pt: int) =
     else if pt < 8500: (850,135)
     else if pt < 9500: (789,127)
     else: (789,120)
-my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box, sup: box) = {
+my scripts(f: metrics, size, small, level, tight, italic, tall, a: math_box, sub: math_box, sup: math_box) = {
     my display = level == 0
     my both = sub.id > (-1) and sup.id > (-1)
     my ams = f.tex and cm_symbols f.alphabet
@@ -863,13 +907,22 @@ my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box
         else: maximum a.width extent + tail
     my up = if sup.id < 0: a.up else: maximum a.up: sup.up + u
     my down = if sub.id < 0: a.down else: maximum a.down: sub.down + d
-    box {id:id,width:width,up:up,down:down,slot:(-1)}
+    if f.fine and not tall and not both and sup.id > (-1):
+        // The cramped superscript shift and the script height can
+        // both be fractional, especially for 8pt scripts on 12pt text.
+        my design = tex_design pt
+        my shift = if tight: [294446,287038,285714,284721,287037,288889,288889]
+            else if display: [503555,502968,502543,415417,480367,412892,412892]
+            else: [403555,419635,431115,352917,424811,362892,362892]
+        my raise = maximum (fine_scale f size shift[design]) (sup.depth + fine_scale f size 107639)
+        precise_box(id,width,maximum a.rise (sup.rise+raise),a.depth,(-1))
+    else: grid_box(id, width, up, down, (-1))
 }
-my vertical(dy, a: box) = {
+my vertical(dy, a: math_box) = {
     my id = if dy == 0: a.id else: drawing::store: "shift " + at a.id 0 dy
-    box {id:id,width:a.width,up:a.up-dy,down:a.down+dy,slot:a.slot}
+    grid_box(id, a.width, a.up-dy, a.down+dy, a.slot)
 }
-my recenter(axis, a: box) = vertical(half(a.up-a.down) - axis, a)
+my recenter(axis, a: math_box) = vertical(half(a.up-a.down) - axis, a)
 my height(f: metrics, size, slot) = {
     my i = data[f.offset+18] + slot * 4
     metric(f, size, i+1) + metric(f, size, i+2)
@@ -949,8 +1002,8 @@ my assemble(f: metrics, size, r, need, across) = {
             &prev = high
             &y = y - step
     my down = metric f size: data[f.offset+18]+start*4+2
-    if across: box {id:$id,width:0 - $y,up:$top,down:$bottom,slot:(-1)}
-    else: box {id:$id,width:$w,up:0 - $y - down,down:down,slot:(-1)}
+    if across: grid_box($id, 0 - $y, $top, $bottom, (-1))
+    else: grid_box($id, $w, 0 - $y - down, down, (-1))
 }
 my stretch(f: metrics, size, slot, need) = {
     my i = variant f size slot need
@@ -977,23 +1030,23 @@ my wide(f: metrics, size, mark: str, need) = {
     if $choice < 0: assemble f size r need true else: glyph f size $choice
 }
 // Attach a centered mark or note while keeping the nucleus baseline.
-my annotated(a: box, b: box, gap, above) = {
+my annotated(a: math_box, b: math_box, gap, above) = {
     my w = maximum a.width b.width
     my rise = a.up + gap + b.down
     my drop = a.down + gap + b.up
     my dy = if above: 0 - rise else: drop
     my id = pair(a.id, half(w-a.width), 0, b.id, half(w-b.width), dy)
-    box {id:id,width:w,up:if above: rise + b.up else: a.up,down:if above: a.down else: drop + b.down,slot:(-1)}
+    grid_box(id, w, if above: rise + b.up else: a.up, if above: a.down else: drop + b.down, (-1))
 }
 // amsmath's \ext@arrow measures both labels with 14 script mu of
 // padding. The three extra mu in the actual limit are all on the head
 // side. The shaft uses \cleaders with two mu kerned off each bar end.
-my arrow_label(b: box, pad: int, left: bool) =
+my arrow_label(b: math_box, pad: int, left: bool) =
     if b.id < 0: b
     else:
         my id = if left: drawing::store("shift " + at b.id pad 0)
             else: b.id
-        box {id:id,width:b.width+pad,up:b.up,down:b.down,slot:(-1)}
+        with_edges(id, b.width+pad, b, (-1))
 my arrow_fill(f: metrics, mark, text: int) =
     my quad = if f.tex: tex_quad f.design else: 1000
     my join = std::int::div(7*quad+9,18)
@@ -1013,19 +1066,19 @@ my arrow_fill(f: metrics, mark, text: int) =
     for i in 0..<count:
         &id = pair $id 0 0 bar.id (start+i*step) 0
     my full = pair $id 0 0 last_mark.id (w-last_mark.width) 0
-    box {id:full,width:w,up:head.up,down:maximum 0 head.down,slot:(-1)}
-my tex_arrow(f: metrics, mark, top: box, bottom: box) =
+    grid_box(full, w, head.up, maximum 0 head.down, (-1))
+my tex_arrow(f: metrics, mark, top: math_box, bottom: math_box) =
     my script = scaled (em_at f 2): tex_quad: level_points f 1
     my pad = std::int::div(script+3,6)
     my text = maximum top.width bottom.width + std::int::div(14*script+9,18)
     my arrow = arrow_fill f mark text
     my left = mark == "←"
     limits f 1000 0 arrow (arrow_label bottom pad left) (arrow_label top pad left)
-my wide_arrow(f: metrics, size, mark, top: box, bottom: box) = {
+my wide_arrow(f: metrics, size, mark, top: math_box, bottom: math_box) = {
     if f.tex and size == 1000 and (mark == "→" or mark == "←"): tex_arrow f mark top bottom
     else: math_arrow f size mark top bottom
 }
-my math_arrow(f: metrics, size, mark, top: box, bottom: box) = {
+my math_arrow(f: metrics, size, mark, top: math_box, bottom: math_box) = {
     my need = maximum size: maximum top.width bottom.width + scaled size 600
     my arrow = recenter(metric f size 0, wide f size mark need)
     my upper = if top.id < 0: arrow else: annotated(arrow, top, metric f size 29, true)
@@ -1067,7 +1120,7 @@ my ams_root(f: metrics, level, current, need) =
         if style < 2 or delta == 0: draw_glyph f size sign i
         else:
             my id = drawing::store: "sized " + f.slot.show + " " + xy sign size + " fallback " + delta.show
-            box {id:id,width:width,up:glyph_height f size sign i,down:signed size data[f.offset+i+2],slot:sign}
+            grid_box(id, width, glyph_height f size sign i, signed size data[f.offset+i+2], sign)
     else:
         my em = extension_em f size
         my design = extension_index f size
@@ -1081,8 +1134,12 @@ my ams_root(f: metrics, level, current, need) =
         my b = stretch f em slot (total - scaled em 12)
         my fallback = drawing::store: "shift " + at b.id (width-b.width) (b.up-up)
         my id = vertical_glyph f fallback slot em design steps width up
-        box {id:id,width:width,up:up,down:total-up,slot:(-1)}
-my radical(f: metrics, level, size, a: box) = {
+        if f.fine:
+            // Each CMEX step measures about .600006 em in the TFM.
+            my height = fine_scale f em (rule_units f size)
+            precise_box(id,width,height,fine_scale(f,em,600006*steps)-height,(-1))
+        else: grid_box(id, width, up, total-up, (-1))
+my radical(f: metrics, level, size, a: math_box) = {
     if roots.share < 0 or roots.share > 1000 or roots.gap < 0 or roots.right < 0:
         builtin::abort "invalid radical settings"
     my ams = tex_rules f
@@ -1115,13 +1172,23 @@ my radical(f: metrics, level, size, a: box) = {
         else: stroke length 0 weight
     my id = pair parts 0 0 bar root.width: if ams: y else: half weight - top
     my extra = if ams: weight else: metric f size 14
-    box {id:id,width:root.width+length,up:top+extra,down:y+root.down,slot:(-1)}
+    if f.fine:
+        // TeX splits the spare depth of a radical between its edges.
+        // Rounding the radicand first can move only one of the two
+        // extrema when different radicals share the same row.
+        my line = rule_units f size
+        my quarter = if display: 107639 else: std::int::div(line+2,4)
+        my minimum = fine_scale f size (line+quarter+1000*roots.gap)
+        my spare = maximum 0: root.depth - a.rise - a.depth - minimum
+        my upper = a.rise + minimum + scaled roots.share spare + root.rise
+        precise_box(id,root.width+length,upper+root.rise,root.rise+root.depth-upper,(-1))
+    else: grid_box(id, root.width+length, top+extra, y+root.down, (-1))
 }
 // Unscaled TFM ascenders and descenders used by display fractions.
 // Keep millionths of an em until the glyph and the shift have been
 // added. Only use the common CM metrics verified in metrics.py on
 // an unshifted glyph. Composite and OpenType boxes keep their bounds.
-my fraction_edge(f: metrics, b: box, top: bool) =
+my fraction_edge(f: metrics, b: math_box, top: bool) =
     my value = if top: b.up else: b.down
     my measured = value*1000
     if b.slot < 0 or value == 0: measured
@@ -1138,7 +1205,7 @@ my fraction_edge(f: metrics, b: box, top: bool) =
         else if value == 194: 194444
         else: measured
 // cmsy5..10 num1, denom1, num2, denom2 in millionths of an em.
-my cm_fraction(f: metrics, size, display, a: box, b: box, high, low) =
+my cm_fraction(f: metrics, size, display, a: math_box, b: math_box, high, low) =
     my design = scaled size f.design
     my (num,den,small_num,small_den) = if design < 5500: (925241,1025241,387464,531909)
         else if design < 6500: (812698,863622,392331,429364)
@@ -1146,20 +1213,28 @@ my cm_fraction(f: metrics, size, display, a: box, b: box, high, low) =
         else if design < 8500: (696331,749109,408833,392166)
         else if design < 9500: (646739,678223,409702,339335)
         else: (676508,685951,393732,344841)
-    my units n = std::int::div(n+500,1000)
-    if display and size == 1000:
+    // Return drawing shifts in thousandths and the two outer
+    // extents in millionths throughout, including the fallback.
+    if f.fine:
+        my rule = fine_scale f size (rule_units f size)
+        my extra = (if display: 3 else: 1)*rule + half rule
+        my axis = fine_scale f size 250000
+        my rise = maximum (fine_scale f size (if display: num else: small_num)) (axis+extra+a.depth)
+        my drop = maximum (fine_scale f size (if display: den else: small_den)) (b.rise+extra-axis)
+        (rounded rise,rounded drop,rise+a.rise,drop+b.depth)
+    else if display and size == 1000:
         // The extrema can belong to different fractions in a row.
         // Round each edge independently of the opposite edge.
         my rise = maximum num (high*1000)
         my drop = maximum den (low*1000)
-        (units rise,units drop,units(rise+fraction_edge f a true),units(drop+fraction_edge f b false))
+        (rounded rise,rounded drop,1000*rounded(rise+fraction_edge f a true),1000*rounded(drop+fraction_edge f b false))
     else:
-        my rise = maximum high: scaled size (units (if display: num else: small_num))
-        my drop = maximum low: scaled size (units (if display: den else: small_den))
-        (rise,drop,rise+a.up,drop+b.down)
+        my rise = maximum high: scaled size (rounded (if display: num else: small_num))
+        my drop = maximum low: scaled size (rounded (if display: den else: small_den))
+        (rise,drop,(rise+a.up)*1000,(drop+b.down)*1000)
 // Each empty delimiter reserves 1.2 pt, independently of the style.
 // The rule itself spans just the wider child.
-my frac(f: metrics, size, display, a: box, b: box) =
+my frac(f: metrics, size, display, a: math_box, b: math_box) =
     my base = if display: 2 else: 20
     my axis = metric f size 0
     // The fraction shifts belong to the symbol font. The extension
@@ -1176,13 +1251,13 @@ my frac(f: metrics, size, display, a: box, b: box) =
     else:
         my u = maximum high: metric f size base
         my d = maximum low: metric f size (base+1)
-        (u,d,u+a.up,d+b.down)
+        (u,d,(u+a.up)*1000,(d+b.down)*1000)
     my parts = pair(a.id, pad+half(w-a.width), 0-above, b.id, pad+half(w-b.width), below)
     my bar = stroke w 0 weight
     my id = pair parts 0 0 bar pad: 0-axis
-    box {id:id,width:w+2*pad,up:rise,down:depth,slot:(-1)}
+    precise_box(id,w+2*pad,rise,depth,(-1))
 
-my stack_box(f: metrics, size, display, a: box, b: box) =
+my stack_box(f: metrics, size, display, a: math_box, b: math_box) =
     my base = stack_info f + (if display: 0 else: 3)
     my rise = metric f size base
     my drop = metric f size: base+1
@@ -1191,11 +1266,11 @@ my stack_box(f: metrics, size, display, a: box, b: box) =
     my below = drop + extra - half extra
     my w = maximum a.width b.width
     my id = pair(a.id, half(w-a.width), 0-above, b.id, half(w-b.width), below)
-    box {id:id,width:w,up:above+a.up,down:below+b.down,slot:(-1)}
+    grid_box(id, w, above+a.up, below+b.down, (-1))
 
 // Style 0 is display, 1 is text, 2 and 3 are the two script sizes.
 // Denominators, radicands and subscripts carry cramped style.
-my struct frame {tag:str,level:int,tight:bool,a:box,b:box,c:box,atom:str,mark:str,cols:int,rows:int}
+my struct frame {tag:str,level:int,tight:bool,a:math_box,b:math_box,c:math_box,atom:str,mark:str,cols:int,rows:int}
 my start tag level tight = frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark:"",cols:0,rows:0}
 my is_arrow(p: frame) = is_annotation p and (p.mark == "→" or p.mark == "←" or p.mark == "↦")
 my stacked(p: frame) = p.tag == "mover" and p.mark.len > 6 and (std::text::str::index_range_raw p.mark 0 1) == "@"
@@ -1396,7 +1471,7 @@ my arrow_piece(f: metrics, level: int, s: str) =
     my b = symbol_piece f level s
     // \relbar is \smash- because the minus inherits the height of +.
     // Keep its ink and advance, but only the arrowhead sets the limits.
-    if s == "−": box {id:b.id,width:b.width,up:0,down:0,slot:b.slot} else: b
+    if s == "−": grid_box(b.id, b.width, 0, 0, b.slot) else: b
 my joined_relation(f: metrics, level: int, a: str, b: str) =
     my left = arrow_piece f level a
     my right = arrow_piece f level b
@@ -1424,7 +1499,7 @@ my cm_arrow(f: metrics, level, s: str) =
                 advance + scaled(size,hook) - join
         my x = half: width-b.width
         my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
-        box {id:id,width:width,up:b.up,down:b.down,slot:(-1)}
+        with_edges(id, width, b, (-1))
 // mathtools centers an ordinary colon on the math axis, then joins
 // it to the equals sign with a -1.2mu kern. Keep one relation atom.
 my definition_sign(f: metrics, level: int, reverse: bool) =
@@ -1448,10 +1523,10 @@ my relation_parts(s: str) =
         _ -> ("","")
 // Count row atoms so a one-atom macro expansion can carry the class
 // of its unwrapped contents. A new fenced row has no preceding glue.
-my first_child(p: frame, child: box, atom) =
+my first_child(p: frame, child: math_box, atom) =
     my count = if p.tag == "mrow": 1 else: 0
     frame {tag:p.tag,level:p.level,tight:p.tight,a:child,b:p.b,c:p.c,atom:atom,mark:p.mark,cols:count,rows:0}
-my push(f: metrics, p: frame, child: box, kind) = {
+my push(f: metrics, p: frame, child: math_box, kind) = {
     my a = p.a
     // amsmath's \colon starts with \mathpunct{} and ends with an
     // ordinary nucleus. The incoming class suppresses the thin space
@@ -1471,7 +1546,7 @@ my push(f: metrics, p: frame, child: box, kind) = {
 }
 // Display sums and products carry their limits above and below the axis.
 // The slant displaces the two centers in opposite directions.
-my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
+my limits(f: metrics, size, italic, a: math_box, sub: math_box, sup: math_box) = {
     // cmex10 big_op_spacing parameters include both an ink gap
     // and a minimum offset relative to the operator, plus outer padding.
     my em = extension_em f size
@@ -1490,9 +1565,22 @@ my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
     my pad = if f.tex: scaled em padding else: 0
     my up = if sup.id < 0: a.up else: rise+sup.up+pad
     my down = if sub.id < 0: a.down else: drop+sub.down+pad
-    box {id:id,width:w,up:up,down:down,slot:(-1)}
+    if f.fine:
+        // cmex7..10 big_op_spacing1..5 from the selected TFM.
+        my i = extension_index f size
+        my upper_gap = [111110,111111,111111,111112][i]
+        my lower_gap = [166667,166666,166667,166667][i]
+        my upper_shift = [199999,200001,200001,200000][i]
+        my lower_shift = [611110,607639,604939,600000][i]
+        my margin = [142858,125000,111111,100000][i]
+        my high = if sup.id < 0: a.rise else:
+            a.rise + maximum(upper_shift, upper_gap+sup.depth) + sup.rise + margin
+        my low = if sub.id < 0: a.depth else:
+            a.depth + maximum(lower_shift, lower_gap+sub.rise) + sub.depth + margin
+        precise_box(id,w,high,low,(-1))
+    else: grid_box(id, w, up, down, (-1))
 }
-my attach(f: metrics, p: frame, sub: box, sup: box) = {
+my attach(f: metrics, p: frame, sub: math_box, sup: math_box) = {
     my size = em_at f p.level
     my slot = p.a.slot
     my italic = if slot < 0: maximum 0 ((-2)-slot)
@@ -1518,15 +1606,15 @@ my matches(l: str, r: str) = case l:
 // As for TeX's paired delimiters, use the farther edge from the math
 // axis. Both the proportional allowance and the physical 5 pt allowance
 // limit the shortfall. A short fence never reduces the nucleus bounds.
-my fence_need(f: metrics, axis, a: box) =
+my fence_need(f: metrics, axis, a: math_box) =
     my radius = maximum(a.up-axis, a.down+axis)
     my proportional = std::int::div(901*radius, 500)
     my shortfall = if f.tex: physical f 5000 else: std::int::div(5000, maximum 1 f.pt)
     maximum(proportional, 2*radius - shortfall)
-my place_fence(b: box, width, total, axis) =
+my place_fence(b: math_box, width, total, axis) =
     my x = std::int::div(width-b.width, 2)
     my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
-    box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
+    grid_box(id, width, half(total)+axis, half(total)-axis, (-1))
 // Retain the MATH variant and its origin for older bundles and SVG.
 // The companion carries the original TeX origin near the top of the
 // glyph. Its encoding uses four blocks of 128 slots, starting at 10pt.
@@ -1541,7 +1629,7 @@ my extension_glyph(f: metrics, size, slot: int, design, code, axis, top, centere
         else: " cmex " + at ((3-design)*128+code) (0-x) (top-y)
     my id = drawing::store: "sized " + f.slot.show + " " + xy slot size + extra
     my placed = if x == 0 and y == 0: id else: drawing::store: "shift " + at id x y
-    box {id:placed,width:w,up:up-y,down:down+y,slot:slot}
+    grid_box(placed, w, up-y, down+y, slot)
 my extension_fence_slot(symbol: str, unit) =
     my slots = case symbol:
         "(" | ")" -> [0,16,18,32]
@@ -1575,7 +1663,7 @@ my tex_fence(f: metrics, size, symbol, need, axis, design: int) =
     my slot = find_slot symbol
     my top = scaled size [49,45,42,40][design] - half(total) - axis
     my b = extension_glyph f size (variant f size slot want) design (extension_fence_slot symbol unit) axis top true width
-    box {id:b.id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
+    grid_box(b.id, width, half(total)+axis, half(total)-axis, (-1))
 // CMEX builds a pair of ends (and a middle for braces) with a fixed
 // 0.6em step. Rounding the body up to that step matters to the distance
 // to the next baseline. Floors/ceilings have one end, bars only a stem.
@@ -1610,7 +1698,7 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
         positioned.id
     my up = half(total)+axis
     my id = vertical_glyph f fallback (find_slot symbol) size design steps width up
-    box {id:id,width:width,up:up,down:half(total)-axis,slot:(-1)}
+    grid_box(id, width, up, half(total)-axis, (-1))
 my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     my em = extension_em f size
     my ordinary = if not fixed and tex_rules f: delimiter_em f size need else: size
@@ -1650,7 +1738,7 @@ my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
             glyph f size chosen
         else: stretch f size slot need
     recenter axis b
-my enclose(f: metrics, size, l, a: box, r, binomial, level, plain) =
+my enclose(f: metrics, size, l, a: math_box, r, binomial, level, plain) =
     my axis = metric f size 0
     my need = if plain: 0
         else if binomial: scaled(size, if level == 0: 2400 else: 1010)
@@ -1661,13 +1749,13 @@ my enclose(f: metrics, size, l, a: box, r, binomial, level, plain) =
     // Scripts after an ordinary right parenthesis belong to that
     // character. A tall or extensible delimiter is a box nucleus.
     if f.tex and not binomial and (plain or r == ")" or r == "]") and not (need > size):
-        box {id:group.id,width:group.width,up:group.up,down:group.down,slot:right.slot}
+        with_edges(group.id, group.width, group, right.slot)
     else: group
 
 // A \middle delimiter does not contribute to the size request. Measure
 // all the intervening math lists first, then size each delimiter against
 // the same axis. The stack also holds any unfinished outer groups.
-my divided_pair(f: metrics, p: frame, right: str, depth: int, parts: list (int,box)) =
+my divided_pair(f: metrics, p: frame, right: str, depth: int, parts: list (int,math_box)) =
     if not (matches p.mark right) or p.a.id < 0: builtin::abort "unmatched middle delimiter"
     my size = em_at f p.level
     my axis = metric f size 0
@@ -1808,16 +1896,16 @@ my array_box(f: metrics, cells: list int, base: int, cols: int, rows: int, mark:
                     &id = array_add $id (stroke 0 ($y-top) weight) $rules[k] top
     my height = $y
     if $id < 0 or height < 1: builtin::abort "empty array"
-    recenter(metric f 1000 0, box {id:$id,width:width,up:0,down:height,slot:(-1)})
+    recenter(metric f 1000 0, grid_box($id, width, 0, height, (-1)))
 
 // Cells are pushed in reading order. An inner matrix consumes its own
 // suffix before becoming one cell of the outer matrix.
 // Each line of a rule contains a text strut. The numerator and
 // denominator both use display style, even inside an inline formula.
-my rule_strut(f: metrics, b: box) =
+my rule_strut(f: metrics, b: math_box) =
     my pitch = array_pitch f
-    box {id:b.id,width:b.width,up:maximum b.up (scaled pitch 700),down:maximum b.down (scaled pitch 300),slot:(-1)}
-my above_premises(f: metrics, top: box, lower: box) =
+    grid_box(b.id, b.width, maximum b.up (scaled pitch 700), maximum b.down (scaled pitch 300), (-1))
+my above_premises(f: metrics, top: math_box, lower: math_box) =
     if top.id < 0: lower
     else if lower.id < 0: top
     else:
@@ -1826,7 +1914,7 @@ my above_premises(f: metrics, top: box, lower: box) =
         // abut, with no interline glue between adjacent premise rows.
         my shift = lower.up + top.down
         my id = pair top.id (half(width-top.width)) (0-shift) lower.id (half(width-lower.width)) 0
-        box {id:id,width:width,up:shift+top.up,down:lower.down,slot:(-1)}
+        grid_box(id, width, shift+top.up, lower.down, (-1))
 my pack_premises(f: metrics, cells: list int, base, cols, top: bool) =
     // Fill the row next to the rule first. Above the bar this starts
     // with the last premise, below it with the first conclusion.
@@ -1835,7 +1923,7 @@ my pack_premises(f: metrics, cells: list int, base, cols, top: bool) =
     my $stacked = empty
     for j in 0..<cols:
         my k = base + 4*(if top: cols-j-1 else: j)
-        my one = box {id:cells[k],width:cells[k+1],up:cells[k+2],down:cells[k+3],slot:(-1)}
+        my one = grid_box(cells[k], cells[k+1], cells[k+2], cells[k+3], (-1))
         my row = $line
         my need = one.width + row.width + 2*em + half em
         my fits = if f.measure > 0.0:
@@ -1870,7 +1958,7 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: st
         if small:
             my pad = std::int::div(math_quad f level + 3,6)
             my id = drawing::store: "shift " + at b.id pad 0
-            box {id:id,width:b.width+2*pad,up:b.up,down:b.down,slot:(-1)}
+            with_edges(id, b.width+2*pad, b, (-1))
         else: b
 }
 // amsgen's \compute@ex@ scales a point by .97 for each half point
@@ -1942,7 +2030,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, sma
             my w = $x + widths[j]
             my up = maximum prior.up cells[k+2]
             my down = maximum prior.down cells[k+3]
-            &line = box {id:id,width:w,up:up,down:down,slot:(-1)}
+            &line = grid_box(id, w, up, down, (-1))
             &x = w + column_gap
         // amsmath's matrix uses an array strut. The cases environment
         // stretches it by 1.2 and leaves its columns flush left.
@@ -1958,7 +2046,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, sma
         my extend = f.tex and flush_left and skip > 0
         my depth = scaled size d + (if extend: skip else: 0)
         my row = if f.tex and not compact and not small:
-            box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down depth,slot:(-1)}
+            grid_box(raw.id, raw.width, maximum raw.up (scaled size h), maximum raw.down depth, (-1))
         else: raw
         my above = $out
         // Only the preceding row contributes to TeX's prevdepth.
@@ -1997,7 +2085,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, sma
         &extra = if extend: 0 else: skip
         &out = if i == 0: row else:
             my id = pair above.id 0 0 row.id 0 y
-            box {id:id,width:row.width,up:above.up,down:y+row.down,slot:(-1)}
+            grid_box(id, row.width, above.up, y+row.down, (-1))
     if not ($index == builtin::length gaps): builtin::abort "invalid row gap"
     recenter(metric f size 0, $out)
 }
@@ -2015,7 +2103,7 @@ my finish_rule(f: metrics, p: frame) =
     my other = if label.id < 0: drawing::store "blank" else: label.id
     my id = pair body.id 0 (0-rise) other (body.width+gap) (0-rise)
     my space = std::int::div((text_quad f)+1,3)
-    box {id:id,width:body.width+space,up:(maximum body.up label.up)+rise,down:depth,slot:(-1)}
+    grid_box(id, body.width+space, (maximum body.up label.up)+rise, depth, (-1))
 my finish_row(f: metrics, p: frame) = {
     if not (p.mark == ""):
         my l = glyph(f, em_at f p.level, find_slot p.mark)
@@ -2042,7 +2130,7 @@ my padded(f: metrics, p: frame) =
                 my back = colored(stroke(w, 0, u+d), x, y, z)
                 pair(back, 0, half(u+d)-u, front, gap, 0)
             else: front
-            box {id:id,width:w,up:u,down:d,slot:(-1)}
+            grid_box(id, w, u, d, (-1))
         _ -> builtin::abort "invalid highlight"
 
 // A closing mrow can also be an inference rule. Its callers need
@@ -2062,7 +2150,7 @@ my finish(f: metrics, p: frame) = {
         if is_annotation p: finish_annotation f p size a b
         else: finish_atom f p size a b
 }
-my overprint(p: frame, size, a: box, b: box) =
+my overprint(p: frame, size, a: math_box, b: math_box) =
     if b.id < 0 or p.c.id > (-1): builtin::abort "expected one overscript"
     my raw = std::text::str::index_range_raw p.mark 1 p.mark.len
     case builtin::str_decimals(raw.split " "):
@@ -2072,11 +2160,11 @@ my overprint(p: frame, size, a: box, b: box) =
             my rise = a.up + scaled size gap + b.down
             my note = if paint == 1: colored b.id r g blue else: b.id
             my id = pair(a.id, half(w-a.width), 0, note, half(w-b.width), 0-rise)
-            box {id:id,width:w,up:rise+b.up,down:a.down,slot:(-1)}
+            grid_box(id, w, rise+b.up, a.down, (-1))
         _ -> builtin::abort "invalid overscript"
 // fontmath.ltx uses four cmex brace tips, a 3pt kern on each side of
 // the mark, and a math operator with limits for the optional note.
-my tex_brace(f: metrics, size, a: box, mark: str) =
+my tex_brace(f: metrics, size, a: math_box, mark: str) =
     // mathtools replaces the two 3pt kerns with .7ex next to the
     // expression and .5ex outside the brace (symbol font dimension 5).
     // Each half consists of two tips. cmex7 has wider tips and
@@ -2100,8 +2188,8 @@ my tex_brace(f: metrics, size, a: box, mark: str) =
         my b = wide f em mark width
         my y = if above: 0-a.up-gap-half(rule+b.up-b.down) else: a.down+gap+half(rule+b.up-b.down)
         pair(a.id, half(width-a.width), 0, b.id, half(width-b.width), y)
-    box {id:id,width:width,up:if above: a.up+height else: a.up,down:if above: a.down else: a.down+height,slot:(-1)}
-my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
+    grid_box(id, width, if above: a.up+height else: a.up, if above: a.down else: a.down+height, (-1))
+my finish_annotation(f: metrics, p: frame, size, a: math_box, b: math_box) = {
     if is_arrow p:
         my (top,bottom) = if p.tag == "munder" and b.id < 0: (empty,a) else: (a,b)
         wide_arrow f size p.mark top bottom
@@ -2121,15 +2209,15 @@ my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
     else if b.id < 0: decorate f size p.level a p.mark
     else: builtin::abort: "extra child in " + p.tag
 }
-my cancel_mark(f: metrics, size, a: box) = {
+my cancel_mark(f: metrics, size, a: math_box) = {
     my slash = glyph f size: find_slot "/"
     my dx = half(a.width-slash.width)
     my id = pair a.id 0 0 slash.id dx 0
-    box {id:id,width:a.width,up:maximum a.up slash.up,down:maximum a.down slash.down,slot:(-1)}
+    grid_box(id, a.width, maximum a.up slash.up, maximum a.down slash.down, (-1))
 }
 // AMS boxed uses the body baseline. The four rules surround a 3pt inset
 // and inherit the current ink. jsclasses scales both lengths with jsc@mpt.
-my frame_rule(f: metrics, a: box) =
+my frame_rule(f: metrics, a: math_box) =
     my js = f.tex and f.alphabet == "" and f.design == 10000
     my rule = if js: 40 else: maximum 1 (physical f 400)
     my gap = rule + (if js: 300 else: physical f 3000)
@@ -2141,8 +2229,8 @@ my frame_rule(f: metrics, a: box) =
     my horizontal = pair(bar, 0, half(rule)-u, bar, 0, d-half(rule))
     my verticals = pair(side, half(rule), rule-u, side, w-half(rule), rule-u)
     my id = pair(pair horizontal 0 0 verticals 0 0, 0, 0, a.id, gap, 0)
-    box {id:id,width:w,up:u,down:d,slot:(-1)}
-my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
+    grid_box(id, w, u, d, (-1))
+my finish_atom(f: metrics, p: frame, size, a: math_box, b: math_box) = {
     if b.id < 0:
         case p.tag:
             "menclose" -> if p.mark == "box": frame_rule f a else: cancel_mark f size a
@@ -2206,7 +2294,12 @@ my tex_op(f: metrics, size, level, text, fallback: int, em) =
         // In particular, the subscript of an accented direct sum
         // clears the full box. Keep the integral slot for its slant.
         my slot = if integrals > 0: op_box.slot else: (-1)
-        box {id:op_box.id,width:width,up:radius+axis,down:radius-axis,slot:slot}
+        if f.fine and display and integrals == 0:
+            // Display sums, products and set operators share the
+            // same CMEX height and depth. TeX centers them on the axis.
+            my radius = [800007,800006,800006,800007][design]
+            precise_box(op_box.id,width,radius+250000,radius-250000,slot)
+        else: grid_box(op_box.id, width, radius+axis, radius-axis, slot)
     else: recenter(metric f size 0, glyph f em fallback)
 // A prose family (italic or sans) can enclose a literal in a formula.
 // Only use an optical face when the host could shape this exact string.
@@ -2306,24 +2399,24 @@ my operator_box(f: metrics, level, text: str) =
     my b = operator_body f level text
     if f.tex and level == 1 and is_ams f.alphabet and b.id > (-1):
         my id = drawing::store: "shift " + at b.id 0 0
-        box {id:id,width:b.width,up:b.up,down:b.down,slot:b.slot}
+        with_edges(id, b.width, b, b.slot)
     else: b
 // amsopn.sty keeps the lim baseline in all four variants. The arrow
 // row uses text style even inside a script. Its final negative kern
 // affects the subscript position, not the location of the ink.
-my limit_variant(f: metrics, level, raw: str, a: box) =
+my limit_variant(f: metrics, level, raw: str, a: math_box) =
     my unit = ams_ex f
     if raw.ends_with "class='varlimsup'": decorate f (em_at f level) level a "‾"
     else if raw.ends_with "class='varliminf'":
         my depth = maximum a.down (ams_skip f unit 200)
-        my b = box {id:a.id,width:a.width,up:a.up,down:depth,slot:(-1)}
+        my b = grid_box(a.id, a.width, a.up, depth, (-1))
         decorate f (em_at f level) level b "_"
     else:
         my mark = if raw.ends_with "class='varprojlim'": "←" else: "→"
         my arrow = arrow_fill f mark a.width
         my drop = a.down + ams_skip(f, unit, 1500) + arrow.up
         my id = pair(a.id, half(arrow.width-a.width), 0, arrow.id, 0, drop)
-        box {id:id,width:arrow.width,up:a.up,down:drop+arrow.down-ams_skip(f,unit,1000),slot:(-1)}
+        grid_box(id, arrow.width, a.up, drop+arrow.down-ams_skip(f,unit,1000), (-1))
 // TeX sets \ldots and \cdots as inner groups of three punctuation atoms.
 // A single drawing command preserves the searchable ellipsis even when
 // the face or the script style changes the positions of the three dots.
@@ -2335,7 +2428,7 @@ my tex_dots(f: metrics, level, text: str) =
     my step = advance + math_gap f level "punct" "ord"
     my op = if text == "…": "ldots " else: "cdots "
     my id = drawing::store: op + xy f.slot slot + " " + xy size step
-    box {id:id,width:advance+2*step,up:signed size data[f.offset+i+1],down:signed size data[f.offset+i+2],slot:(-1)}
+    grid_box(id, advance+2*step, signed size data[f.offset+i+1], signed size data[f.offset+i+2], (-1))
 // Handle the composed TeX relations before the general token. A
 // relation that uses its own glyph bypasses slide substitutions.
 my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, relation) =
@@ -2528,7 +2621,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         my full = if f.tex and p.atom == "evaluation":
             my pad = physical f 1200
             my id = drawing::store: "shift " + at body.id pad 0
-            box {id:id,width:body.width+pad,up:body.up,down:body.down,slot:(-1)}
+            with_edges(id, body.width+pad, body, (-1))
         else: body
         first_child(start parent.tag parent.level parent.tight, full, "inner")
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
@@ -2539,7 +2632,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         // stretched delimiter is a box and has no inter-script glue.
         my a = parent.a
         my content = if plain and p.mark == "}" and kanji_end parent.atom:
-            box {id:a.id,width:a.width+kanji_gap(f,1000),up:a.up,down:a.down,slot:a.slot}
+            with_edges(a.id, a.width+kanji_gap(f,1000), a, a.slot)
         else: a
         my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
@@ -2554,7 +2647,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
             else: "close"
         first_child(start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
-my reduce_rule(f: metrics, parent: frame, p: frame, child: box) =
+my reduce_rule(f: metrics, parent: frame, p: frame, child: math_box) =
     my first = parent.a.id < 0
     my body = if not first: parent.a else if p.tag == "mrow": rule_strut f child else: child
     my label = if first: empty else: child
@@ -2602,7 +2695,7 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
             // The right edge of a cases array is a null delimiter.
             my b = beside left 0 body
             my full = if f.tex:
-                box {id:b.id,width:b.width + physical f 1200,up:b.up,down:b.down,slot:(-1)}
+                with_edges(b.id, b.width + physical f 1200, b, (-1))
             else: b
             first_child(start parent.tag parent.level parent.tight, full, "ord")
         else:
@@ -2643,10 +2736,10 @@ my script_capital(f: metrics, level, text: str) =
         my slot = first + before.len + 26*bank
         my b = glyph f size slot
         my italic = metric f size: data[f.offset+18]+4*slot+3
-        box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
+        with_edges(b.id, b.width, b, (-2)-italic)
     else:
         my b = glyph f size: first+before.len
-        box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+        with_edges(b.id, b.width, b, (-1))
 // Select actual heavy glyphs before measuring, including in scripts.
 my heavy_token(text: str) =
     my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ"
@@ -2667,7 +2760,7 @@ my sans_capital(f: metrics, level, text: str) =
         my size = em_at f level
         my b = measured_text size entry
         my base = style_slot f level: find_slot text
-        box {id:b.id,width:b.width,up:scaled(size,694),down:0,slot:base}
+        grid_box(b.id, b.width, scaled(size,694), 0, base)
 my extra_tag(raw: str) =
     if raw.len > 17 and (std::text::str::index_range_raw raw 0 15) == "mtd columnspan=": "mtd"
     else if raw.len > 18 and (std::text::str::index_range_raw raw 0 16) == "mtr data-rowgap=": "mtr"
@@ -2707,7 +2800,7 @@ my fixed_delimiter(f: metrics, level, text, target: int) =
     else:
         my above = half target + axis
         my below = half target - axis
-        box {id:b.id,width:b.width,up:maximum above b.up,down:maximum below b.down,slot:(-1)}
+        grid_box(b.id, b.width, maximum above b.up, maximum below b.down, (-1))
 // A numeric subscript in a literal equation tag is one script, including
 // its trailing space. It may occur before the first ordinary character.
 my reference_digit(c: str) =
@@ -2746,7 +2839,7 @@ my reference_box(f: metrics, level, shown: str, upright) =
                     if not (reference_digit following == ""): next
                 my smaller = if level < 2: 2 else: 3
                 my base = if i+1 == $digits.len:
-                    box {id:drawing::store "blank",width:0,up:0,down:0,slot:(-1)}
+                    grid_box(drawing::store "blank", 0, 0, 0, (-1))
                 else: $out
                 my sub = token f smaller "mn" $digits
                 &out = scripts(f,size,em_at f smaller,level,false,0,false,base,sub,empty)
@@ -2770,7 +2863,7 @@ my reference_box(f: metrics, level, shown: str, upright) =
             else:
                 my b = measured_text size entry
                 my up = scaled b.width 880
-                box {id:b.id,width:b.width,up:up,down:b.width-up,slot:(-1)}
+                grid_box(b.id, b.width, up, b.width-up, (-1))
         my atom = if f.tex and not upright and latin: reference_atom $previous shown i c else: "ord"
         my gap = if $east == latin: 250
             else if not upright and f.tex: math_gap f level $previous atom
@@ -2791,7 +2884,7 @@ my numeric_reference(f: metrics, level, raw: str, kind: str) =
     my b = reference_box f level shown (parens or kind == "text-ref" or kind == "text-ref*")
     my id = if link: drawing::store: "mlink " + at b.id b.width b.up + " " + b.down.show + " " + name
         else: b.id
-    my number = box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+    my number = with_edges(id, b.width, b, (-1))
     if parens:
         my left = symbol_piece f level "("
         my right = symbol_piece f level ")"
@@ -2812,7 +2905,7 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
             my line = measured_text size entry
             my zw = scaled size number(ratio)
             my up = scaled zw 880
-            box {id:line.id,width:line.width,up:up,down:zw-up,slot:(-1)}
+            grid_box(line.id, line.width, up, zw-up, (-1))
         }
         _ -> literal_box f level caption
     my size = em_at f 2
@@ -2831,10 +2924,10 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
                 last
         my sample = token f 2 "mn" ("p." + $digits)
         my id = drawing::store: "mjump " + mark + " " + at size gap sample.width + " " + key
-        box {id:id,width:b.width+gap+sample.width,up:maximum b.up sample.up,down:maximum b.down sample.down,slot:(-1)}
+        grid_box(id, b.width+gap+sample.width, maximum b.up sample.up, maximum b.down sample.down, (-1))
     else:
         my id = drawing::store: "mlink " + mark + " " + key
-        box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+        with_edges(id, b.width, b, (-1))
 // Unadorned element names retain their spelling except for limit
 // placement. Only a tag with attributes needs the full table.
 my attributed_tag(raw: str) = case raw:
@@ -2966,7 +3059,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
                 my draw = glyph f scale slot
                 my offset = half(draw.up-draw.down-height)
                 my id = drawing::store: "shift " + at draw.id (half(width-draw.width)) offset
-                box {id:id,width:width,up:height,down:metric(f,size,index+2),slot:slot}
+                grid_box(id, width, height, metric(f,size,index+2), slot)
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:text,cols:0,rows:0}
         else if layout == "implication":
             // \iff, \implies and \impliedby are relations with two
@@ -2979,7 +3072,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             else: symbol_piece f level text
             my gap = five_mu f level
             my id = drawing::store: "shift " + at arrow.id gap 0
-            my b = box {id:id,width:arrow.width+2*gap,up:arrow.up,down:arrow.down,slot:(-1)}
+            my b = with_edges(id, arrow.width+2*gap, arrow, (-1))
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"rel",mark:text,cols:0,rows:0}
         else if layout == "colon":
             // Unlike ordinary relation glue the skips in \colon survive
@@ -2990,7 +3083,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my left = std::int::div(em+4,9)
             my right = std::int::div(em+1,3)
             my id = pair glyph.id left 0 (drawing::store "blank") 0 0
-            my b = box {id:id,width:left+glyph.width+right,up:glyph.up,down:glyph.down,slot:(-1)}
+            my b = with_edges(id, left+glyph.width+right, glyph, (-1))
             my kind = if f.tex: "mapping" else: "ord"
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"",cols:0,rows:0}
         else if layout == "bar":
@@ -3111,7 +3204,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool, binary: bool, word: b
         else: 0
     else: std::int::div(units * em + 9, 18)
     my id = drawing::store "blank"
-    my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
+    my b = grid_box(id, width, 0, 0, (-1))
     if p.tag == "mrow":
         my row = if p.a.id < 0: b else: beside p.a 0 b
         frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:after_space f p.atom,mark:p.mark,cols:0,rows:0}
@@ -3169,7 +3262,7 @@ my cell(p: frame) = {
 }
 // A TFM depth may be negative (for example an isolated = at a
 // breakpoint). Only nonnegative extents cross the page-layout boundary.
-my dimensions(b: box) = at b.id b.width (maximum 0 b.up) + " " + (maximum 0 b.down).show
+my dimensions(b: math_box) = at b.id b.width (maximum 0 b.up) + " " + (maximum 0 b.down).show
 my blank_case(p: frame, row: frame, ancestors: list surrounding) =
     my kind = ancestors[0].outer.mark
     p.a.id < 0 and ((row.cols == 1 and kind == "cases") or (row.cols == 0 and kind == "aligned") or kind == "split" or array_table kind)
@@ -3187,17 +3280,17 @@ my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implic
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
     frame {tag:"mrow",level:level,tight:false,a:empty,b:empty,c:empty,atom:prev.atom,mark:"",cols:0,rows:0}
-my prefix_box(prefix: box, gap, prev: frame) = if prefix.id < 0: prev.a else: beside prefix gap prev.a
+my prefix_box(prefix: math_box, gap, prev: frame) = if prefix.id < 0: prev.a else: beside prefix gap prev.a
 // A strut reserves space above and below the baseline without adding ink.
 // Apply it to every break candidate too, since a row takes component maxima.
-my strut(height: int, b: box) =
+my strut(height: int, b: math_box) =
     if height == 0: b
     else:
         my up = scaled height 700
-        box {id:b.id,width:b.width,up:maximum b.up up,down:maximum(b.down, height-up),slot:b.slot}
+        grid_box(b.id, b.width, maximum b.up up, maximum(b.down, height-up), b.slot)
 // Delay the gap width until its right atom is known. In particular a
 // \qquad does not cancel the thin space between a comma and that atom.
-my break_info(height, prev: frame, kind, prefix: box, space: int) =
+my break_info(height, prev: frame, kind, prefix: math_box, space: int) =
     my lead = if prefix.id < 0: "" else: space.show + " "
     lead + dimensions(strut height prev.a) + " " + kind + " "
 // Only a direct child of the outer mrow can start a continuation.
@@ -3236,7 +3329,7 @@ my sans_pair(f: metrics, p: frame, words: list str, i, inherit) =
             my kern = kern_units size design: sans_steps left right (f.alphabet == "ams-lmodern")
             my a = p.a
             my italic = metric f size: glyph_index(f,a.slot)+3
-            my k = box {id:a.id,width:maximum(0,a.width-italic+kern),up:a.up,down:a.down,slot:a.slot}
+            my k = with_edges(a.id, maximum(0,a.width-italic+kern), a, a.slot)
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
 // amsmath adds a thin space before a right delimiter or closing inline
 // dollar for \dots, and also before punctuation for \cdots. In a script
@@ -3275,7 +3368,7 @@ my stock_pair(f: metrics, p: frame, words: list str, i, inherit) =
         if not (face == next and tex_word left and tex_word letter): p else:
             my a = p.a
             my kern = stock_kern f p.level (em_at f p.level) left letter (face == "bsb:")
-            my k = box {id:a.id,width:maximum(0,a.width+2+a.slot+kern),up:a.up,down:a.down,slot:(-2)}
+            my k = with_edges(a.id, maximum(0,a.width+2+a.slot+kern), a, (-2))
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
 my stock_ligature(words: list str, i, count) =
     if i+3 < count and words[i+1] == "/mi>" and words[i+3] == "/mi>":
@@ -3295,13 +3388,13 @@ my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
         my a = p.a
         my thin = std::int::div(math_quad f p.level + 3, 6)
         my id = drawing::store: "shift " + at a.id (0-thin) 0
-        my k = box {id:id,width:a.width-thin,up:a.up,down:a.down,slot:(-1)}
+        my k = with_edges(id, a.width-thin, a, (-1))
         frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else if p.atom == "inner" and (p.mark == "⋯" or words[i] == "mo class='dots'>…")
         and dots_tail words (i+2) p.level (p.mark == "⋯"):
         my a = p.a
         my thin = std::int::div(math_quad f p.level + 3, 6)
-        my k = box {id:a.id,width:a.width+thin,up:a.up,down:a.down,slot:a.slot}
+        my k = with_edges(a.id, a.width+thin, a, a.slot)
         frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else if not (i+2 < builtin::length words): p
     else if f.alphabet == "stock-sans" and row and p.tag == "mi" and p.a.slot < (-1):
@@ -3311,7 +3404,7 @@ my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
     // In particular x y has no extra italic kern between x and y.
     else if f.alphabet == "ja-latin-sansmath" and p.tag == "mi" and p.a.slot < (-2) and words[i+2].starts_with "mi>" and words[i+2].len == 4:
         my a = p.a
-        my k = box {id:a.id,width:maximum(0,a.width+2+a.slot),up:a.up,down:a.down,slot:(-2)}
+        my k = with_edges(a.id, maximum(0,a.width+2+a.slot), a, (-2))
         frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
         my next = words[i+2]
@@ -3344,7 +3437,7 @@ my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
             my design = if f.alphabet == "newtx": 5 else: tex_design pt
             my n = kern_units (em_at f p.level) design steps
             my a = p.a
-            my k = box {id:a.id,width:maximum(0,a.width-n),up:a.up,down:a.down,slot:a.slot}
+            my k = with_edges(a.id, maximum(0,a.width-n), a, a.slot)
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
 // Ordinary parentheses leave their contents on TeX's math list, so
 // (0 <= j <= J) contributes four flexible spaces to an inline line.
@@ -3679,7 +3772,7 @@ my row_delimiter(f: metrics, level, word: str, before, opening_bar) =
     my b = if text == "}" and kanji_end before:
         my gap = kanji_gap f 1000
         my id = drawing::store: "shift " + at glyph.id gap 0
-        box {id:id,width:glyph.width+gap,up:glyph.up,down:glyph.down,slot:glyph.slot}
+        with_edges(id, glyph.width+gap, glyph, glyph.slot)
     else: glyph
     my atom = if f.tex and opening_bar: "open" else: atom_class text
     frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom,mark:"fixed",cols:0,rows:0}
@@ -3721,7 +3814,7 @@ my release_skip(p: frame, size, left) =
     my a = p.a
     my id = if left: drawing::store: "shift " + at a.id (0-size) 0
         else: a.id
-    my b = box {id:id,width:a.width-size,up:a.up,down:a.down,slot:(-1)}
+    my b = with_edges(id, a.width-size, a, (-1))
     frame {tag:p.tag,level:p.level,tight:p.tight,a:b,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:p.cols,rows:p.rows}
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
@@ -3734,7 +3827,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $sans_depth = 0
     my $top = start "mrow" level false
     my $parents: list surrounding = []
-    my $divided: list (int,box) = []
+    my $divided: list (int,math_box) = []
     my $rise = 0
     my $cells = []
     // Plain slide math has the same elastic binary spaces as TeX
@@ -3855,7 +3948,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             _ -> 0
         if word == "mspace width='0em'/>":
             my id = drawing::store "blank"
-            my zero = box {id:id,width:0,up:0,down:0,slot:(-1)}
+            my zero = grid_box(id, 0, 0, 0, (-1))
             &top = push f parent zero "ord"
             next
         if not (units == 0) and not (expects_accent parent):
@@ -3893,7 +3986,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // usual TeX demotion and the same break rules as a plus.
                 else if binary_row words row_start i parent.cols:
                     my body = finish_group f parent
-                    my b = if body.width < 0: box {id:body.id,width:0,up:body.up,down:body.down,slot:body.slot} else: body
+                    my b = if body.width < 0: with_edges(body.id, 0, body, body.slot) else: body
                     frame {tag:"mo",level:parent.level,tight:parent.tight,a:b,b:empty,c:empty,atom:"bin",mark:"",cols:0,rows:0}
                 else: parent
             else if closing: parent
@@ -3949,7 +4042,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             // Inner aligned uses the same empty ordinary atom as a
             // top-level alignment at the start of each right cell.
             &top = if f.tex and p.tag == "mrow" and parent.tag == "mtd" and builtin::length $parents > 2 and $parents[1].outer.cols == 1 and $parents[2].outer.mark == any ["aligned","split"]:
-                my zero = box {id:drawing::store "blank",width:0,up:0,down:0,slot:(-1)}
+                my zero = grid_box(drawing::store "blank", 0, 0, 0, (-1))
                 push f p zero "ord"
             else if p.tag == "mtable" and p.mark == "premises" and builtin::length $parents > 1 and $parents[1].outer.mark == "infer" and ($parents[1].outer.tag == "mrow" or $parents[1].outer.a.id > (-1)):
                 frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:p.c,atom:p.atom,mark:"conclusions",cols:0,rows:0}
@@ -3994,7 +4087,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my atom = note_atom words i
             if p.atom == "op" or not (atom == "" or atom == "ord"):
                 my a = p.a
-                my nucleus = box {id:a.id,width:a.width,up:a.up,down:a.down,slot:(-1)}
+                my nucleus = with_edges(a.id, a.width, a, (-1))
                 &top = first_child prev nucleus "ord"
                 next
         // amsmath's \binrel@ measures the nucleus alone. An isolated + or
@@ -4136,7 +4229,11 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
         // jsclasses switches to narrow baselines in everydisplay.
         // Preserve the outer context when an array changes its cell style.
         my inline_js = tex and alphabet == "" and not (level == 0)
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw}
+        // Keep ordinary drawings, inline math and multiline struts on
+        // their existing grid. A standalone CM display needs both edges.
+        my fine = flow and tex and wrap and level == 0 and design > 0 and
+            (alphabet == "ams" or (alphabet == "" and pitch == 0))
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw,fine:fine}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
         my profile = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
@@ -4149,8 +4246,8 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
         my result = if saved == "":
             my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
             my after = drawing::cursor()
-            my recorded = print_job::remember: ([after.show,b.id.show,b.width.show,b.up.show,b.down.show,b.slot.show,parts]).join "\t"
-            (b.id,b.width,b.up,b.down,b.slot,parts)
+            my recorded = print_job::remember: ([after.show,b.id.show,b.width.show,b.rise.show,b.depth.show,b.slot.show,parts]).join "\t"
+            (b.id,b.width,b.rise,b.depth,b.slot,parts)
         else:
             case saved.split "\t":
                 [after,id,w,u,d,g,parts] ->
@@ -4161,7 +4258,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
-    (box {id:id,width:w,up:u,down:d,slot:slot},parts)
+    (precise_box(id, w, u, d, slot),parts)
 }
 // Alignment cells already hold MathML. Forward it to the shape request
 // without constructing a math value just to unpack the same string.
@@ -4170,14 +4267,17 @@ my layout_at(f: metrics, source: str) = {
     b
 }
 
-pub layout_math(m: math) = { my (b,_) = math_parts face(0) 0 m false 0; b }
+pub layout_math(m: math) = {
+    my (b,_) = math_parts face(0) 0 m false 0
+    box {id:b.id,width:b.width,up:b.up,down:b.down,slot:b.slot}
+}
 
 pub struct paper {site:str}
-my stack_boxes(gap, a: box, b: box) = {
+my stack_boxes(gap, a: math_box, b: math_box) = {
     my w = maximum a.width b.width
     my y = a.down + gap + b.up
     my id = pair(a.id, half(w-a.width), 0, b.id, half(w-b.width), y)
-    box {id:id,width:w,up:a.up,down:y+b.down,slot:(-1)}
+    grid_box(id, w, a.up, y+b.down, (-1))
 }
 my struct citation {family:str, name:str, level:int}
 pub cite_at family name level = citation {family:family,name:name,level:level}
@@ -5242,17 +5342,17 @@ my display_spacing(english: bool, left: bool, leading: int, font: style, base:in
     math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align,ams:ams,left:left,point:units 1000,lead:lead,jot:units(maximum 0 jot),slide_jot:jot}
 // amsmath's alignment strut removes 1pt from the normal strut and
 // shifts it down by .5pt. A printed equation tag can be taller.
-my ams_strut(spacing: math_spacing, raw: box, tagged: bool) =
+my ams_strut(spacing: math_spacing, raw: math_box, tagged: bool) =
     my top = scaled spacing.height 700
     my up = maximum (top - scaled spacing.point 1500) (if tagged: 750 else: 0)
     my down = spacing.height - top + half spacing.point
-    box {id:raw.id,width:raw.width,up:maximum up raw.up,down:maximum down raw.down,slot:(-1)}
-my put_display(b: box) = {
+    grid_box(raw.id, raw.width, maximum up raw.up, maximum down raw.down, (-1))
+my put_display(b: math_box) = {
     print_job::line: "display " + dimensions b
 }
 // MathML for the display alignment generated by Yumark. Each cell is
 // measured once. Separate rows retain separate labels and page breaks.
-my struct aligned {left:box,right:box,gap:int}
+my struct aligned {left:math_box,right:math_box,gap:int}
 // Keep all right cells on the same axis. An initial relation is
 // preceded by the same space as the relation in an unsplit row.
 my cell_gap(s: str) = {
@@ -5321,7 +5421,7 @@ my read_rows(table: str, fixed: bool) = {
     if $after_text: builtin::abort "intertext must be between equation rows"
     $lines
 }
-my group_center(f: metrics, b: box) = {
+my group_center(f: metrics, b: math_box) = {
     my delta = b.up - b.down
     my mid = if delta < 0: 0 - half(1-delta) else: half delta
     vertical(mid - metric f 1000 0, b)
@@ -5336,14 +5436,17 @@ my single_display(f: metrics, plain, grouped, tagged, spacing: math_spacing) = {
     // A single article display and its number can occupy different
     // baselines. The page builder includes the number on its final row.
     my b = if spacing.ams and tagged and not flow:
-        box {id:raw.id,width:raw.width,up:maximum raw.up 750,down:maximum raw.down 250,slot:(-1)}
+        grid_box(raw.id, raw.width, maximum raw.up 750, maximum raw.down 250, (-1))
     else: strut height raw
     // A TeX single-line equation has the same baseline with or without
     // a number. Recentering a short row such as x=z can even give it a
     // negative depth. Only multiline groups need a centred number.
     my whole = if grouped and not (f.tex or spacing.ams): group_center f b else: b
-    if parts == "": "display " + dimensions whole
-    else: "display wrap " + spacing.gap.show + " " + dimensions whole + " " + parts
+    my command = if parts == "": "display " + dimensions whole
+        else: "display wrap " + spacing.gap.show + " " + dimensions whole + " " + parts
+    if flow and tex_rules f and not (whole.up*1000 == whole.rise and whole.down*1000 == whole.depth):
+        command + " bounds " + xy (maximum 0 whole.rise) (maximum 0 whole.depth)
+    else: command
 }
 // Keep only the rows that reach the next pair. A wide first row must
 // not force the measurement of a rectangle of absent trailing cells.
@@ -5378,13 +5481,13 @@ my equation_columns(rows, separation:int) =
         &columns = $columns + [edge,axis]
         &width = axis + $right
     ($columns,$width)
-my move_cell(cell: box, x) = if x == 0: cell.id else: drawing::store: "shift " + at cell.id x 0
-my place_cell(prev: box, cell: box, x, width) =
+my move_cell(cell: math_box, x) = if x == 0: cell.id else: drawing::store: "shift " + at cell.id x 0
+my place_cell(prev: math_box, cell: math_box, x, width) =
     if cell.id < 0: prev
     else:
         my id = if prev.id < 0: move_cell cell x else: pair prev.id 0 0 cell.id x 0
-        box {id:id,width:width,up:maximum prev.up cell.up,down:maximum prev.down cell.down,slot:(-1)}
-my equation_line(center: box, row: list aligned, columns: list int, width, spread:bool) =
+        grid_box(id, width, maximum prev.up cell.up, maximum prev.down cell.down, (-1))
+my equation_line(center: math_box, row: list aligned, columns: list int, width, spread:bool) =
     my $line = center
     my $present = ""
     for j in 0..<(builtin::length row):
@@ -5404,7 +5507,7 @@ my equation_line(center: box, row: list aligned, columns: list int, width, sprea
 // The drawn box spans all columns, even on a continuation with an empty
 // left side. Retain the free space beside the actual fields for amsmath
 // tag placement and the ink extents before adding the alignment strut.
-my write_fields(raw: box, row: list aligned, columns: list int, separation:int, present:str) =
+my write_fields(raw: math_box, row: list aligned, columns: list int, separation:int, present:str) =
     my $left = raw.width
     my $end = 0
     for j in 0..<(builtin::length row):
@@ -5433,7 +5536,7 @@ my trailing_alignsep(lines: list equation_row, columns:int) =
             if complete row: &last = true
         $last
 my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, automatic: bool, parent: str, spacing: math_spacing, sites: list str) =
-    my $measured: list (box, list aligned) = []
+    my $measured: list (math_box, list aligned) = []
     for row in lines:
         my item = if row.aside == "": measure_row f row.plain else: (empty,[])
         &measured = $measured + [item]
@@ -5473,7 +5576,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
             // spreading an alignment by jot. amsart has its own strut.
             else if f.article_pitch > 0: rule_strut f raw
             else if f.tex:
-                box {id:raw.id,width:raw.width,up:maximum raw.up ascent,down:maximum raw.down 410,slot:(-1)}
+                grid_box(raw.id, raw.width, maximum raw.up ascent, maximum raw.down 410, (-1))
             else: strut spacing.height raw
             if line.id < 0: builtin::abort "empty equation row"
             if grouped:

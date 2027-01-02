@@ -313,6 +313,9 @@ pub struct Paragraph {
     references: Vec<(Range<usize>, Hyperlink)>,
     /// A display formula, distinct from a drawing of the same dimensions.
     pub display_math: bool,
+    // Unrounded edges of an intact TeX display in millionths of an em.
+    // A broken display has its own envelope derived from its rows.
+    display_bounds: Option<[u32; 2]>,
     pub composition: japanese::BlockStyle,
     inline_cuts: Vec<japanese::InlineSpace>,
     inline_advances: Option<std::collections::BTreeMap<usize, japanese::MathAdvance>>,
@@ -386,6 +389,22 @@ impl FontPoints {
 }
 
 impl Paragraph {
+    /// Supply the height and depth of a display in millionths of an em.
+    /// Both must round to the dimensions of its single drawing object.
+    pub fn set_display_bounds(&mut self, edges: [u32; 2]) -> Result<(), &'static str> {
+        let [run] = self.runs.as_slice() else {
+            return Err("expected a single display");
+        };
+        let Content::Object(obj) = run.content else {
+            return Err("expected a display object");
+        };
+        if edges.map(|v| (u64::from(v) + 500) / 1000) != [u64::from(obj.up), u64::from(obj.down)] {
+            return Err("inconsistent display bounds");
+        }
+        self.display_bounds = Some(edges);
+        Ok(())
+    }
+
     /// Keep the proportional text and formula designs of amsart.
     /// Only the Japanese runs use the class's full-width cell.
     pub fn article_japanese(&mut self, mode: book::ArticleJapanese, normal: f32) {
