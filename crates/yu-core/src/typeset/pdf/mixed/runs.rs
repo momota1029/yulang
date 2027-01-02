@@ -549,9 +549,9 @@ pub(super) fn reflow<'a>(
                         || f.bytes.end == run.start + '\u{fffc}'.len_utf8())
             })
         {
-            // The two 0.3em glue nodes of a color box are 3 TeX points
-            // even inside a caption, a large title or a nested font change.
-            10. * 72. / 72.27
+            // The two 0.3em glue nodes use the same padding as the
+            // background above and below the baseline.
+            p.composition.colorbox_em()
         } else {
             run.size.unwrap_or(geo.settings.size)
         };
@@ -1215,6 +1215,7 @@ pub(super) fn reflow<'a>(
     };
     let body_ink = area.as_ref().is_some_and(|a| a.body_ink()) && geo.frame.is_some();
     let title_ascent = area.as_ref().map_or(0, |a| a.title_ascent());
+    let fill_pad = (300. * p.composition.colorbox_em()).round() as u64;
     let pad = (340. * p.composition.frame_unit(geo.settings.size)).round() as u64;
     let mut height = |g: &Glyphs, a: usize, b: usize, first: bool| {
         let (mut up, mut down) = match geo.frame.map(|f| f.ascent) {
@@ -1290,7 +1291,7 @@ pub(super) fn reflow<'a>(
                         rise = rise.max((840. * size).round() as u64);
                         fall = fall.max((360. * size).round() as u64);
                     }
-                    let padding = if frame.fill.is_some() { 2989 } else { pad };
+                    let padding = if frame.fill.is_some() { fill_pad } else { pad };
                     rise += padding;
                     fall += padding;
                     frame.up = frame.up.max(rise);

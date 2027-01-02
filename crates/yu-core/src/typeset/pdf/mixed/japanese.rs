@@ -408,6 +408,7 @@ pub struct BlockStyle {
     pub(super) xe: bool,
     lua: bool,
     js_text: bool,
+    js_colorbox_em: Option<f32>,
     ptex_article: bool,
     emergency_stretch: f32,
     pub(super) local_emergency_em: Option<f32>,
@@ -697,6 +698,12 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    // \colorbox uses \fboxsep = 3\jsc@mpt in jsclasses, and 3pt in
+    // article. It is independent of the local font or heading size.
+    pub(super) fn colorbox_em(&self) -> f32 {
+        self.js_colorbox_em.unwrap_or(10. * PT)
+    }
+
     fn same_page_as(&self, next: &Self) -> bool {
         self.same_page.is_some() && self.same_page == next.same_page
     }
@@ -2625,6 +2632,7 @@ impl PageStyle {
         }
         let table_scale = p.composition.cell.map_or(1., table::Cell::scale);
         p.composition.quad *= table_scale;
+        p.composition.js_colorbox_em = (self.xe == 0).then_some(self.em * table_scale);
         if self.modern && self.xe == 0 && !self.bx_xe {
             p.composition.lua_skip = Some(self.zw * factor * table_scale);
         }
@@ -3091,4 +3099,27 @@ fn ptex_article_keeps_latin_quotes_around_japanese_emphasis() {
     assert_eq!(faces(&style), [0]);
     style.xe = 0;
     assert_eq!(faces(&style), [1]);
+}
+
+#[test]
+fn inline_colorbox_padding_follows_js_class_size_only() {
+    let mut style = PageStyle::read(concat!(
+        "class=article em=10.909 zw=10.1 cv=17 leading=17 indent=10 ",
+        "left=50 even=50 top=60 width=400 height=630 top_skip=10 parskip=0 ",
+        "title=16 rule_only=0 rule_before=0 rule_after=0 sub_before=0 sub_after=0 ",
+        "above=11 below=9 above_short=0 below_short=9 headsep=0 footskip=20 ",
+        "cover=false custom=false open=0"
+    ))
+    .unwrap();
+    let padding = |style: &PageStyle, size| {
+        let mut p = Paragraph::default();
+        p.composition.size = size;
+        p.styled_text("a", 2, None);
+        style.style(&mut p, true, Default::default());
+        (300. * p.composition.colorbox_em()).round() as u64
+    };
+    assert_eq!(padding(&style, 10), 3273);
+    assert_eq!(padding(&style, 8), 3273);
+    style.xe = 11;
+    assert_eq!(padding(&style, 10), 2989);
 }
