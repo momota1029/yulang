@@ -183,6 +183,20 @@ impl Choices {
         Some(())
     }
 
+    /// Validate the destination window, but let the watch see *all*
+    /// registers. A conflicting parked capture can extend past its end.
+    #[inline]
+    pub(super) fn write_prefix<'a>(
+        &mut self,
+        cells: &'a mut [Slot],
+        range: std::ops::Range<usize>,
+    ) -> Option<&'a mut [Slot]> {
+        cells.get(range.clone())?;
+        let end = range.end;
+        self.before_writes(cells, range);
+        Some(&mut cells[..end])
+    }
+
     /// A full range is overwritten without intervening requests. Inspect
     /// the old register file before changing even the first output.
     pub(super) fn before_writes(&mut self, cells: &[Slot], range: std::ops::Range<usize>) {

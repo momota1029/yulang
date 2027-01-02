@@ -87,8 +87,7 @@ impl Rows {
             row += 1;
         }
         let end = self.first + self.width;
-        let cells = cells.get_mut(..end)?;
-        choices.before_writes(cells, self.first..end);
+        let cells = choices.write_prefix(cells, self.first..end)?;
         let start = row * self.width;
         for (to, src) in (self.first..end).zip(&self.values[start..start + self.width]) {
             let (inputs, out) = cells.split_at_mut(to);

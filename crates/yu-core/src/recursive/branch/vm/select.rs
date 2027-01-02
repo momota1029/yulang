@@ -342,10 +342,9 @@ impl Pairs {
     fn execute(&self, image: &Image, cells: &mut [Slot], choices: &mut Choices) -> Option<usize> {
         let b = arm(self.test, cells)?;
         let end = self.first + self.fields.len();
-        let cells = cells.get_mut(..end)?;
         // No observations inside a group. Save each old destination once,
         // then read from the updated prefix in original instruction order.
-        choices.before_writes(cells, self.first..end);
+        let cells = choices.write_prefix(cells, self.first..end)?;
         for (to, pair) in (self.first..end).zip(&self.fields) {
             let (inputs, outputs) = cells.split_at_mut(to);
             let dst = &mut outputs[0];

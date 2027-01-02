@@ -357,8 +357,7 @@ impl Call {
         text_state: &mut TextState,
     ) -> Computation {
         let end = self.result.checked_add(self.op.signature().1.len())?;
-        let cells = cells.get_mut(..end)?;
-        choices.before_writes(cells, self.result..end);
+        let cells = choices.write_prefix(cells, self.result..end)?;
         let (inputs, outputs) = cells.split_at_mut_checked(self.result)?;
         // Most decimal fields are short. Resolve both integers and
         // definite mismatches (such as a decimal point) without hashing.

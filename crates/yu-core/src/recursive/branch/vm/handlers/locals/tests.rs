@@ -556,3 +556,38 @@ fn sparse_or_single_writes_keep_only_the_first_write_log() {
     k.restore(&mut cells, &mut choices);
     check(&cells, &[0; 512]);
 }
+
+#[test]
+fn a_short_selection_preserves_the_rest_of_a_parked_capture() {
+    use crate::recursive::branch::{Binding, Expr, Function, Program, Step};
+
+    let n = |i: i32| Expr::Literal(Value::Num(i.into()));
+    let program = Program::module(
+        vec![Function {
+            bindings: (1..=4).map(n).collect(),
+            body: n(0),
+        }],
+        &(0..4).map(Binding::Value).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let mut steps = (0..4).map(Step::Eval).collect::<Vec<_>>();
+    program.group_selections(&mut steps, |_| true);
+    let Step::Select(batch) = &steps[0] else {
+        panic!()
+    };
+    let mut cells = [7; 32].map(slot);
+    let mut choices = Choices::default();
+    let first = Locals::capture(&window(0), &cells, &mut choices).unwrap();
+    let second = Locals::capture(&window(20), &cells, &mut choices).unwrap();
+    assert!(deferred(&first) && deferred(&second));
+    assert_eq!(
+        batch.execute(program.image(), &mut cells, &mut choices),
+        Some(4)
+    );
+    check(&cells[..4], &[1, 2, 3, 4]);
+    *choices.destination(&mut cells, 10).unwrap() = slot(8);
+    first.restore(&mut cells, &mut choices);
+    check(&cells, &[7; 32]);
+    second.restore(&mut cells, &mut choices);
+    check(&cells, &[7; 32]);
+}
