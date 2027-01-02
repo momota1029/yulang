@@ -1992,6 +1992,7 @@ impl Layout {
                         && !b.ams_row
                         && b.qed.is_none()
                         && !p.left_label
+                        && (!js.columns || b.sequence.is_none())
                         && b.full_display())
                     .then(|| js.line_skip());
                     b.tag_zw = js.zw / js.em;

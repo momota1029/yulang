@@ -163,7 +163,10 @@ impl Paragraph {
             && self.end_label.is_some()
             && self.multline.is_empty()
             && self.side_inset == 0
-            && self.composition.side.is_none()
+            && (self.composition.side.is_none()
+                || self.composition.list_display()
+                    && self.multicol.is_none()
+                    && self.callouts.is_empty())
             && self.composition.column_width().is_none()
     }
 }
@@ -185,7 +188,10 @@ fn single(p: &Paragraph, g: &mut Shaped, row: &mut Row, geo: &Geometry<'_>) {
     let Some((_, advance)) = &g.label else { return };
     let size = p.runs[0].size.unwrap_or(geo.settings.size);
     let tag = *advance as f32;
-    let center = row.inset;
+    // In a list, the row starts at the paragraph inset plus half the
+    // space left in the item. Only the latter is available to the tag.
+    let side = (p.composition.side.unwrap_or_default() / geo.scale).round();
+    let center = row.inset - side;
     // A jsclasses display switches to narrow baselines. Its tag uses
     // the local Roman face, not the fullwidth Japanese body advance.
     let (em, pitch, line) = if let Some(skip) = p.composition.single_tag_skip {

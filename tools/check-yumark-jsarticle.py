@@ -3713,6 +3713,40 @@ $$
     check_export_rows(root, a)
 
 
+def check_list_tag(root, tool):
+    # With a 3zw description inset, the two longer rows require
+    # a separate number. Check the shifted and centered cases as well.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""\begin{description}
+\item[項] 導入。
+\begin{equation}
+DIGITS
+\end{equation}
+次の行。
+\end{description}""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, equations="document", folio="none",')
+    yu = yu.replace("BODY", r"""\description:
+    - \term[項] 導入。
+
+    $$:test
+        DIGITS
+    $$
+
+    次の行。""")
+
+    def positions(pdf):
+        text = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted(float(c.get("x")) for c in ET.fromstring(text).iter("char") if c.get("c") == "1")
+
+    for n in (41, 38, 32, 24):
+        digits = "1" * n
+        a, _, _ = typeset(root, tool, yu.replace("DIGITS", digits), tex.replace("DIGITS", digits))
+        check_export_rows(root, a)
+        x, y = positions("original.pdf"), positions("native.pdf")
+        if len(x) != n + 1 or len(y) != len(x) or any(abs(i - j) > .12 for i, j in zip(x, y)):
+            raise ValueError((n, x, y))
+
+
 def check_js_formula_text(root, tool):
     tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
     tex = tex.replace("BODY", r"""本文。
@@ -6250,6 +6284,7 @@ def main():
         check_fixed_jot(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_single_tag(Path(folder), str(Path(tool).resolve()))
+        check_list_tag(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_plain_tag_depth(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
