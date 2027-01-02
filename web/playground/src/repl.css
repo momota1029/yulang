@@ -61,6 +61,22 @@
   font-size: 12px;
 }
 
+#repl-editor-error {
+  color: var(--error-text);
+  font-size: 12px;
+}
+
+#repl-editor-error summary {
+  cursor: pointer;
+}
+
+#repl-editor-error pre {
+  margin: 6px 0 0;
+  max-height: 6em;
+  overflow: auto;
+  font-family: var(--editor-font);
+}
+
 #repl-log {
   overflow: auto;
   overscroll-behavior: contain;

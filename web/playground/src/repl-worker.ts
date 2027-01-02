@@ -3,7 +3,12 @@ import type { Analysis } from "./assist";
 import init, { Repl } from "./wasm/yu_playground.js";
 import wasmUrl from "./wasm/yu_playground_bg.wasm?url";
 
-export type Reply = { kind: "done" | "more" | "error" | "failed"; text: string; tokens?: Analysis["files"][number]["tokens"] };
+export type Reply = {
+    kind: "done" | "more" | "error" | "failed";
+    text: string;
+    editorError?: string;
+    tokens?: Analysis["files"][number]["tokens"];
+};
 
 const worker = self as DedicatedWorkerGlobalScope;
 const ready = init({ module_or_path: wasmUrl }).then(() => new Repl());

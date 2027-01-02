@@ -4,6 +4,7 @@ import type { Reply } from "./repl-worker";
 const labels = {
     ja: {
         hint: "エディタの定義を使えます。エディタを編集するとセッションがリセットされます。",
+        editorError: "エディタにエラーがあるため、定義を読み込まずに開始しました。",
         input: "式や定義を入力",
         example: "例　21 * 2",
         send: "送信",
@@ -31,6 +32,7 @@ const labels = {
     },
     en: {
         hint: "Use definitions from the editor here. Editing the source resets the REPL.",
+        editorError: "The editor code failed. The REPL started without its definitions.",
         input: "Enter an expression or definition",
         example: "e.g. 21 * 2",
         send: "Send",
@@ -62,6 +64,8 @@ export function setupOutput(source: HTMLTextAreaElement) {
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("#output-tabs [role=tab]"));
     const pane = document.querySelector<HTMLElement>("#repl-pane")!;
     const log = document.querySelector<HTMLElement>("#repl-log")!;
+    const hint = document.querySelector<HTMLElement>("#repl-hint")!;
+    const editorError = document.querySelector<HTMLDetailsElement>("#repl-editor-error")!;
     const form = document.querySelector<HTMLFormElement>("#repl-form")!;
     const input = document.querySelector<HTMLTextAreaElement>("#repl-input")!;
     const submit = document.querySelector<HTMLButtonElement>("#repl-submit")!;
@@ -142,6 +146,10 @@ export function setupOutput(source: HTMLTextAreaElement) {
         worker?.terminate();
         worker = undefined;
         input.readOnly = false;
+        hint.hidden = false;
+        editorError.hidden = true;
+        editorError.open = false;
+        editorError.querySelector("pre")!.textContent = "";
         history.length = 0;
         log.replaceChildren();
         clearInput();
@@ -172,6 +180,11 @@ export function setupOutput(source: HTMLTextAreaElement) {
             restart();
             append("", reply.text + "\n" + strings.failed, true);
             return;
+        }
+        if (reply.editorError !== undefined) {
+            hint.hidden = true;
+            editorError.querySelector("pre")!.textContent = reply.editorError;
+            editorError.hidden = false;
         }
         if (reply.kind === "more") {
             continuing = true;
@@ -275,7 +288,8 @@ export function setupOutput(source: HTMLTextAreaElement) {
         },
         language(lang: keyof typeof labels) {
             strings = labels[lang];
-            document.getElementById("repl-hint")!.textContent = strings.hint;
+            hint.textContent = strings.hint;
+            editorError.querySelector("summary")!.textContent = strings.editorError;
             input.placeholder = strings.example;
             input.setAttribute("aria-label", strings.input);
             reset.textContent = strings.reset;

@@ -29,26 +29,53 @@ impl Repl {
     }
 
     pub fn submit(&mut self, source: &str, input: &str) -> String {
-        let response = match self.evaluate(source, input) {
+        let editor_error = self.load_editor(source);
+        let reply = match self.session.submit(input, PREVIEW_DEPTH) {
             Ok(Reply::More) => Response::More(String::new()),
             Ok(Reply::Done { text, warnings }) => Response::Done(warnings + &text),
-            Err(Error::Runtime(error)) => Response::Error(runtime_error(error)),
-            Err(Error::Message(message)) => Response::Error(message),
+            Err(error) => Response::Error(describe(error)),
         };
-        serde_json::to_string(&response).expect("serializable REPL result")
+        serde_json::to_string(&Submission {
+            editor_error,
+            reply,
+        })
+        .expect("serializable REPL result")
     }
 }
 
 impl Repl {
-    fn evaluate(&mut self, source: &str, input: &str) -> Result<Reply, Error> {
-        if self.base != source {
-            // An invalid edit must also discard the previous conversation.
-            *self = Self::default();
-            self.session = Session::from_source(source, PREVIEW_DEPTH)?;
-            self.base = source.to_owned();
+    // Bind the session to this revision even if the editor failed. Its
+    // diagnostic belongs to the editor, and subsequent commands must keep
+    // the definitions they added to the initially empty session.
+    fn load_editor(&mut self, source: &str) -> Option<String> {
+        if self.base == source {
+            return None;
         }
-        self.session.submit(input, PREVIEW_DEPTH)
+        self.base = source.to_owned();
+        self.session = Session::default();
+        match Session::from_source(source, PREVIEW_DEPTH) {
+            Ok(session) => {
+                self.session = session;
+                None
+            }
+            Err(error) => Some(describe(error)),
+        }
     }
+}
+
+fn describe(error: Error) -> String {
+    match error {
+        Error::Runtime(error) => runtime_error(error),
+        Error::Message(message) => message,
+    }
+}
+
+#[derive(Serialize)]
+struct Submission {
+    #[serde(rename = "editorError", skip_serializing_if = "Option::is_none")]
+    editor_error: Option<String>,
+    #[serde(flatten)]
+    reply: Response,
 }
 
 #[derive(Serialize)]
@@ -94,10 +121,33 @@ mod tests {
             assert_eq!(result["kind"], "error", "{result}");
             assert_eq!(submit(&mut repl, source, "x"), done("42\n"));
         }
-        assert_eq!(submit(&mut repl, "my n =", "42")["kind"], "error");
+        let broken = submit(&mut repl, "my n =", "42");
+        assert!(broken["editorError"].is_string());
+        assert_eq!(broken["kind"], "done");
+        assert_eq!(broken["text"], "42\n");
+        assert_eq!(submit(&mut repl, "my n =", "x")["kind"], "error");
         assert_eq!(submit(&mut repl, source, "x")["kind"], "error");
         assert_eq!(submit(&mut repl, "my n = 7", "n"), done("7\n"));
         assert_eq!(submit(&mut repl, "", "n")["kind"], "error");
+    }
+
+    #[test]
+    fn editor_errors_do_not_consume_commands_or_reset_the_new_session() {
+        for source in ["my bad: int = true", "std::time::clock::now()"] {
+            let mut repl = Repl::new();
+            let mut first = submit(&mut repl, source, "1");
+            let error = first
+                .as_object_mut()
+                .unwrap()
+                .remove("editorError")
+                .unwrap();
+            assert!(!error.as_str().unwrap().is_empty());
+            assert_eq!(first, done("1\n"));
+            assert_eq!(submit(&mut repl, source, "my x = 21"), done(""));
+            assert_eq!(submit(&mut repl, source, "x * 2"), done("42\n"));
+            assert_eq!(submit(&mut repl, "my n = 3", "n"), done("3\n"));
+            assert_eq!(submit(&mut repl, "my n = 3", "x")["kind"], "error");
+        }
     }
 
     #[test]

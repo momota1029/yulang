@@ -15,7 +15,34 @@ export async function checkRepl(page, ready) {
         assert.equal(await last.locator(".repl-value").textContent(), value);
     }
 
+    // Starting the editor and evaluating the command have separate outcomes.
+    const editorError = page.locator("#repl-editor-error");
+    await page.getByRole("button", {name: "型の不一致", exact: true}).click();
+    await ready();
+    const originalError = await page.locator("#result").textContent();
+    assert.match(originalError, /InconsistentTypes/);
+    await page.locator("#repl-tab").click();
+    await input.fill("1");
+    await page.locator("#repl-submit").click();
+    await page.locator('#repl-form[aria-busy="false"]').waitFor();
+    assert.deepEqual(await last.locator(".repl-value").allTextContents(), ["1"]);
+    assert.ok(await editorError.isVisible());
+    await editorError.locator("summary").click();
+    assert.match(await editorError.locator("pre").innerText(), /InconsistentTypes/);
+    await editorError.locator("summary").click();
+    await enter("my y = 10");
+    await expectValue("y + 1", "11");
+    await enter("unknown_name");
+    assert.match(await last.locator(".repl-error").textContent(), /unknown_name/);
+    await expectValue("y", "10");
+    await page.locator("#repl-reset").click();
+    assert.ok(await editorError.isHidden());
+    await expectValue("1", "1");
+    assert.ok(await editorError.isVisible());
+    assert.equal(await page.locator("#result").textContent(), originalError);
     await source.fill("my x = 41\nsay x\nour twice f x = f (f x)");
+    assert.ok(await editorError.isHidden());
+    assert.equal(await log.textContent(), "");
     await page.locator("#run-button").click();
     await ready();
     const result = await page.locator("#result").textContent();
