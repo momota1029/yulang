@@ -5450,6 +5450,10 @@ def check_norm_spacing(root, tool):
         # Compare widths between the same two Japanese glyphs. The two
         # PDF backends encode the norm bars with different Unicode values.
         (r"\|r-c\|", "||r-c||"),
+        (r"\|\sqrt A\|\le B", "|| sqrt(A) ||<= B"),
+        (r"\left|\sqrt A\right|\le B", "lr(| sqrt(A) |)<= B"),
+        (r"\left|\sqrt A\right|\le B", "abs(sqrt(A))<= B"),
+        (r"\left|\sqrt A\right|\le |B|", "|sqrt(A)|<= |B|"),
         (r"\operatorname{Ent}(x)", 'op("Ent")(x)'),
         (r"\mathrm{Sep}(Y)", "upright(Sep)(Y)"),
         (r"t\mathrm{sin}(x)", "t upright(sin)(x)"),
@@ -5488,6 +5492,8 @@ jsarticle(""")
     original = lines(x for x, _ in cases) + r"""
 
 前。
+
+甲$|\sqrt A-\sqrt B|\le\sqrt{|A-B|}$乙
 \[
 \|F-T_\rho F\|_2^2=\sum_{d\ge1}(1-\rho^d)^2\|F_d\|_2^2 \le (1-\rho)\Lambda.
 \]
@@ -5496,6 +5502,8 @@ jsarticle(""")
     source = lines(y for _, y in cases) + r"""
 
 前。
+
+甲$ |sqrt(A)-sqrt(B)|<= sqrt(|A-B|) $乙
 
 $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
 
@@ -5525,7 +5533,9 @@ $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
         height = at("後", "y")[0] - at("前", "y")[0]
         if len(widths) != len(cases) or widths[2] - widths[3] < 1.5:
             raise ValueError((name, widths))
-        return widths + [height]
+        # A tall opening pair pushes down the formula and the next line.
+        return widths + [height, at("乙", "x")[0] - at("甲", "x")[0],
+                         at("甲", "y")[0] - at("前", "y")[0]]
     expected = measurements("original")
     for name in ("native", "export"):
         actual = measurements(name)
