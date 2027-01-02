@@ -2516,6 +2516,39 @@ def check_list_display_edge(root, tool):
             raise ValueError((setting, count, min(xs), margin))
 
 
+def check_display_script_glue(root, tool):
+    # The three baseline plus signs inside ordinary pairs give up 6 x 4mu.
+    # Their neighbors in the subscripts keep their original spacing.
+    prefix = "+".join([c * 18 for c in "123"] + ["444444"])
+    tex = TEX.replace("@", "0").replace("right=102", "right=25")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+\begin{description}
+\item[項] 導入。
+\[""" + prefix + r"""+(a_{i+j}+b_{j+k}+c_{k+l})+(1+t^{1/M})\]
+末尾。
+\end{description}""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=160, display_breaks="tex", folio="none",')
+    yu = yu.replace("BODY", r"""\description:
+    - \term[項] 導入。
+
+    $$ """ + prefix + """+(a_(i+j)+b_(j+k)+c_(k+l))+(1+t^(1 slash M)) $$
+
+    末尾。""")
+    (root / "article.tex").write_text(tex, encoding="utf8")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, "uplatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", "article.tex")
+    run(root, "dvipdfmx", "-q", "article.dvi")
+    run(root, tool, "article.yu", "-o", "direct.pdf")
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [float(ch.get("x")) for ch in ET.fromstring(data).iter("char") if ch.get("c") in ("+", ")")]
+
+    ref, actual = positions("article.pdf"), positions("direct.pdf")
+    if len(ref) != 13 or len(actual) != len(ref) or max(abs(x-y) for x, y in zip(ref, actual)) > .1:
+        raise ValueError((ref, actual))
+
+
 def check_wide_tabular(root, tool):
     # 45 digits plus two 12pt gaps are about 13pt wider than the
     # measure. TeX keeps the three cells on a common baseline.
@@ -6207,6 +6240,8 @@ def main():
         check_display_edge(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_list_display_edge(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_display_script_glue(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_wide_tabular(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

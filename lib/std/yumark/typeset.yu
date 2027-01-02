@@ -3584,6 +3584,10 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                     &scripts = $scripts-1
                     next
                 if fixed and $scripts > 0: next
+                // Grouped subscripts and exponents have their own rows.
+                // Keep checking the script for tall content, but do not
+                // let its closing row hide binary glue in the display.
+                if not inline and $scripts > 0 and (w == "mrow>" or w == "/mrow>"): next
                 // Let flexible_group flatten literal bars along with
                 // the outer parentheses. Pairing just the parentheses
                 // in (1-|s-t|) would box s-t and freeze both skips.
