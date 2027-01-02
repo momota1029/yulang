@@ -979,6 +979,11 @@ pub(in super::super) fn layout(
     // The label box on a theorem's first list item also encloses
     // the heading when the author supplies a custom label.
     let mut label_end = p.composition.inline_label_end.max(p.article_label_end);
+    // A description term is a single label box, including its
+    // interword and Japanese/Latin glue.
+    if let Some((end, _)) = p.composition.term_end {
+        label_end = label_end.max(end);
+    }
     if p.composition.role == super::Role::Statement
         && let Some((end, _)) = p.composition.item_label
     {

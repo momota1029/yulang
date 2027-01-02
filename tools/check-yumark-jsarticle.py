@@ -1995,6 +1995,30 @@ $$ split(y+z; & =d) \tag("QM") $$
     check_export_rows(root, a)
 
 
+def check_description_box(root, tool):
+    # The label is wider than the hanging margin. Stretching the
+    # first body line must not change the width of that label.
+    tex = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\begin{document}
+甲。
+\begin{description}
+\item[Test §8; reference, §3; Note, §5.] 丙。BODY
+\end{description}
+丁。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""甲。
+
+\description:
+    - \term[Test §8; reference, §3; Note, §5.] 丙。BODY
+
+丁。
+"""
+    for text in ("", "長" * 41):
+        compare_math_anchors(root, tool, yu.replace("BODY", text), tex.replace("BODY", text),
+                             list("甲丙丁"), .06)
+
+
 def check_item_terms(root, tool):
     tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
 先頭。
@@ -5960,6 +5984,8 @@ def main():
         check_mathoff(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_mathoff(Path(folder), str(Path(tool).resolve()), " ")
+    with TemporaryDirectory() as folder:
+        check_description_box(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_item_terms(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
