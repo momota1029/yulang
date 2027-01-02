@@ -50,10 +50,32 @@ fn scripted_extrema_preserve_the_authors_choice_of_delimiters() {
         ),
         (
             r"\{\min(a,b)\}",
-            r#"lr(brace.l limits("min")(a,b) brace.r)"#,
+            r#"fixed(brace.l limits("min")(a,b) brace.r)"#,
         ),
     ] {
         assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+}
+
+#[test]
+fn short_braces_keep_their_math_class_and_nested_macro_ranges() {
+    for (tex, yu) in [
+        (r"\{x\}", "fixed(brace.l x brace.r)"),
+        (r"\left\{x\right\}", "lr(brace.l x brace.r)"),
+        (r"\lbrace x\rbrace_i", "fixed(brace.l x brace.r)_i"),
+        (
+            r"\max\left\lbrace\{x\rbrace\middle|y\right\}",
+            r#"limits("max")lr(brace.l fixed(brace.l x brace.r) middle(bar) y brace.r)"#,
+        ),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+    let tex = r"f\{\A,\left\{\A\right\}\}";
+    let out = translate(tex, false, &mut |s| Ok((s == "A").then_some(Target::Value))).unwrap();
+    assert_eq!(out.uses.len(), 2);
+    for site in out.uses {
+        assert_eq!(&tex[site.start..site.end], r"\A");
+        assert_eq!(&out.text[site.yu_start..site.yu_end], "A");
     }
 }
 
@@ -321,7 +343,7 @@ fn translates_math_tokens_without_accidental_names() {
         ),
         (r"in\mu\varphi x\circ y\coloneqq\infty", "i n μ φ x∘y:=∞"),
         (r"a\eqqcolon b: =c= :d", "a=:b: =c= :d"),
-        (r"\{x\mid x\in A\}", "lr(brace.l x mid x∈A brace.r)"),
+        (r"\{x\mid x\in A\}", "fixed(brace.l x mid x∈A brace.r)"),
         ("a/b", "a slash b"),
         (
             r"a/(b+c)\quad(x\mapsto x)\qquad y",

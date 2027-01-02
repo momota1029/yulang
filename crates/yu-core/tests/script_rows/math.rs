@@ -66,6 +66,24 @@ fn explicit_square_brackets_keep_their_script_nucleus_without_a_middle_bar() {
 }
 
 #[test]
+fn short_braces_keep_explicit_fence_classes_even_without_a_middle_bar() {
+    let ml = output(
+        r#"say ('$lr(brace.l x brace.r)^2 + fixed(brace.l x brace.r)^2 + brace.l x brace.r$).mathml"#,
+    );
+    assert!(
+        ml.contains("<msup><mrow><mo fence='true' stretchy='true'>{</mo>"),
+        "{ml}"
+    );
+    assert!(
+        ml.contains("<msup><mrow><mo stretchy='false'>{</mo>"),
+        "{ml}"
+    );
+    assert!(ml.contains("<mo>{</mo><mi>x</mi><mo>}</mo>"), "{ml}");
+    assert_eq!(ml.matches("stretchy='true'").count(), 2, "{ml}");
+    assert_eq!(ml.matches("stretchy='false'").count(), 2, "{ml}");
+}
+
+#[test]
 fn explicit_bars_keep_their_script_nucleus_and_leave_abs_and_evaluation_alone() {
     let ml = output(r#"say ('$lr(| x |)^2 + abs(y) + lr(z |)_0$).mathml"#);
     let bar = "<mo fence='true' stretchy='true'>|</mo>";
@@ -96,6 +114,7 @@ fn middle_bars_are_stretchy_separators_scoped_to_their_lr_pair() {
         "middle(bar)",
         "x middle(bar) y",
         "fixed((x middle(bar) y))",
+        "fixed(brace.l x middle(bar) y brace.r)",
         "lr(x middle(bar) y)",
         "lr((middle(bar) y))",
         "lr((x middle(bar)))",
@@ -731,11 +750,14 @@ fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
     let out = output(
         r#"say ('$lr(brace.l x mid stack(x mapsto x slash 2,; x in RR) brace.r) quad a/b wide y$).mathml"#,
     );
-    assert!(out.contains("<mo>{</mo><mi>x</mi><mo>∣</mo>"), "{out}");
+    assert!(
+        out.contains("<mo fence='true' stretchy='true'>{</mo><mrow><mi>x</mi><mo>∣</mo>"),
+        "{out}"
+    );
     assert!(out.contains("<mtable columnalign='left'>"));
     assert_eq!(out.matches("<mtr><mtd>").count(), 2);
     assert!(out.contains("<mo>↦</mo><mi>x</mi><mo>/</mo><mn>2</mn><mo>,</mo>"));
-    assert!(out.contains("<mo>}</mo>"));
+    assert!(out.contains("<mo fence='true' stretchy='true'>}</mo>"));
     assert!(out.contains("<mspace width='1em'/><mfrac>"));
     assert!(out.contains("</mfrac><mspace width='2em'/>"));
     let out = output(r#"say ('$gathered(a,b; c,d)$).mathml"#);

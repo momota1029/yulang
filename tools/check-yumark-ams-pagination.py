@@ -304,10 +304,10 @@ def inline_formulas(tex):
         "Take $ PAIRS $ and $ DUAL $ in the product.\n")
     for key, original, native in [
             ("DISTANCE", r"\inf\{\varepsilon\geq0\mid\pi(\{|f-g|>\varepsilon\})\leq\varepsilon\}",
-             'limits("inf")lr(brace.l epsilon >= 0 mid pi (lr(brace.l |f-g|>epsilon brace.r)) <= epsilon brace.r)'),
-            ("POWER", r"\{x\mid |x-a|\leq b^{q+1}\}", "lr(brace.l x mid abs(x-a) <= b^(q+1) brace.r)"),
-            ("PAIRS", r"A_i=\{(s,i)\mid s\geq r_i\}", "A_i=lr(brace.l (s,i) mid s >= r_i brace.r)"),
-            ("DUAL", r"B=\{(x,y)\mid x<y^2\}", "B=lr(brace.l (x,y) mid x<y^2 brace.r)"),
+             'limits("inf")fixed(brace.l epsilon >= 0 mid pi (fixed(brace.l |f-g|>epsilon brace.r)) <= epsilon brace.r)'),
+            ("POWER", r"\{x\mid |x-a|\leq b^{q+1}\}", "fixed(brace.l x mid abs(x-a) <= b^(q+1) brace.r)"),
+            ("PAIRS", r"A_i=\{(s,i)\mid s\geq r_i\}", "A_i=fixed(brace.l (s,i) mid s >= r_i brace.r)"),
+            ("DUAL", r"B=\{(x,y)\mid x<y^2\}", "B=fixed(brace.l (x,y) mid x<y^2 brace.r)"),
             ("TALL", r"\left\{x\mid x>\frac{1}{2}\right\}", "lr(brace.l x mid x > frac(1,2) brace.r)")]:
         text = text.replace(key, original if tex else native)
     if tex:
@@ -1589,8 +1589,8 @@ amsart(size=11, lmodern=true, TAGSmanuscript::get())
 Let two fractions determine the constants.
 
 $$:bounds
-    u=limits("max")lr(brace.l 1,k slash (n-k) brace.r)^2,
-    quad v=limits("min")lr(brace.l 1,m slash (n-m) brace.r)^2, quad 0<k<m<n.
+    u=limits("max")fixed(brace.l 1,k slash (n-k) brace.r)^2,
+    quad v=limits("min")fixed(brace.l 1,m slash (n-m) brace.r)^2, quad 0<k<m<n.
 $$
 
 The equation number shares the line with the bounds.
@@ -1625,7 +1625,7 @@ Define $ f:X arrow.r Y $ and $ g colon X arrow.r Y $ on the same space.
 
 Let $ U_(1:k) $ and $ U_(a colon b) $ denote two intervals.
 
-Use the sets $ lr(brace.l x:x in A brace.r) $ and $ lr(brace.l y colon y in B brace.r) $ here.
+Use the sets $ fixed(brace.l x:x in A brace.r) $ and $ fixed(brace.l y colon y in B brace.r) $ here.
 
 $$ f:X arrow.r Y, wide g colon (X,d) arrow.r Y $$
 
@@ -3150,7 +3150,7 @@ amsart(size=11, manuscript::get())
 
 ...
 
-We now fix the notation for this family. For $ K>0 $ and $ h>=0 $, set $ cal(C)(K,h)=lr(brace.l cal(P)mid cal(P):\Range;(K,+infinity;h) brace.r) $. For $ n>=1 $ we continue with this notation. Let $ L=fixed((integral|G|^2 thin d pi))^(1 slash 2) $ in the next line. The operator and its argument are separate. An example uses $ N=|| dot ||_p $ inside text. Then $ || dot ||_p $ stands alone and $ M=| dot | $ also fits.
+We now fix the notation for this family. For $ K>0 $ and $ h>=0 $, set $ cal(C)(K,h)=fixed(brace.l cal(P)mid cal(P):\Range;(K,+infinity;h) brace.r) $. For $ n>=1 $ we continue with this notation. Let $ L=fixed((integral|G|^2 thin d pi))^(1 slash 2) $ in the next line. The operator and its argument are separate. An example uses $ N=|| dot ||_p $ inside text. Then $ || dot ||_p $ stands alone and $ M=| dot | $ also fits.
 
 $$ || dot ||_2,quad N=|| dot ||_p,quad M=| dot |. $$
 
@@ -3908,11 +3908,11 @@ amsart(size=SIZE, manuscript::get())
 
 Define the truncated function by
 
-$$ T(t)=limits("max")lr(brace.l -R,limits("min")lr(brace.l R,t brace.r) brace.r),wide S(t)=T(t)+1. $$
+$$ T(t)=limits("max")fixed(brace.l -R,limits("min")fixed(brace.l R,t brace.r) brace.r),wide S(t)=T(t)+1. $$
 
 Next compare the minimum and the truncated minimum.
 
-$$ x(limits("min")lr(brace.l a,b brace.r))y + (sum_(i=1)^n b_i)c. $$
+$$ x(limits("min")fixed(brace.l a,b brace.r))y + (sum_(i=1)^n b_i)c. $$
 
 These formulas also hold at the two endpoints.
 
@@ -4258,7 +4258,7 @@ amsart(size=11, manuscript::get())
 
 For fixed constants define
 
-$$ G_(a,b)(x):=a_+(x-b)_+^2-a_-(x+b)^2,wide a_+:=limits("max")lr(brace.l a,0 brace.r),quad a_-:=limits("max")lr(brace.l -a,0 brace.r). $$
+$$ G_(a,b)(x):=a_+(x-b)_+^2-a_-(x+b)^2,wide a_+:=limits("max")fixed(brace.l a,0 brace.r),quad a_-:=limits("max")fixed(brace.l -a,0 brace.r). $$
 
 The endpoints are fixed throughout.
 

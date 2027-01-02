@@ -489,6 +489,19 @@ fn explicit_absolute_values_keep_both_bars_in_a_short_script_base() {
 }
 
 #[test]
+fn braces_retain_their_spacing_and_height_policy_even_for_a_single_letter() {
+    for (attr, tex) in [
+        ("fence='true' stretchy='true'", r"\left\{x\right\}^{2}"),
+        ("stretchy='false'", r"\{x\}^{2}"),
+    ] {
+        let pair =
+            format!("<mrow><mo {attr}>{{</mo><mrow><mi>x</mi></mrow><mo {attr}>}}</mo></mrow>");
+        let power = format!("<msup>{pair}<mn>2</mn></msup>");
+        assert_eq!(formula(&power).unwrap(), tex);
+    }
+}
+
+#[test]
 fn middle_bars_and_their_scripts_belong_to_one_scalable_pair() {
     let a = "<mo fence='true' stretchy='true'>{</mo>";
     let b = "<mo fence='true' stretchy='true'>}</mo>";

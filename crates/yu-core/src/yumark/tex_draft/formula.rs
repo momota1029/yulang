@@ -856,6 +856,7 @@ impl<'s> Formula<'s, '_> {
             "sqrt" | "overline" | "underline" | "hat" | "tilde" | "widehat" | "widetilde"
             | "bar" | "boxed" | "cancel" => self.call(name, 1, depth, command)?,
             "text" => self.text(depth)?,
+            "lbrace" => self.fence(r"\{", None, depth)?,
             "lvert" | "lVert" | "langle" | "lfloor" | "lceil" => {
                 self.fence(command, None, depth)?
             }

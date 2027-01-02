@@ -496,7 +496,7 @@ fn fenced(items: &[Element<'_>]) -> Tex {
             && body.has_tag_name("mrow")
         {
             match (l, r) {
-                ("(", ")") | ("|", "|") => {
+                ("(", ")") | ("|", "|") | (r"\{", r"\}") => {
                     return Ok(format!(r"\left{l}{}\right{r}", render(*body)?));
                 }
                 ("[", "]") => return Ok(format!(r"\left[ {} \right]", render(*body)?)),

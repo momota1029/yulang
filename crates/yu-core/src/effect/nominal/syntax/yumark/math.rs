@@ -540,7 +540,7 @@ impl Output {
         Ok(())
     }
 
-    // Explicit lr((...)), lr([...]) and lr(| ... |) bind scripts to the
+    // Explicit pairs retain TeX's Inner spacing and bind scripts to the
     // whole pair even at natural height. Bare lr(x+y) just groups.
     fn explicit_pair(&mut self, n: &Node, xs: &[Item], fixed: bool) -> Check<bool> {
         let group;
@@ -555,7 +555,8 @@ impl Output {
             && !grouped.is_some_and(|(g, body)| {
                 !body.is_empty() && matches!(delimiters(g), Some(("(", ")") | ("[", "]")))
             })
-            && !matches!(xs, [a, _, .., b] if symbol(a) == "|" && symbol(b) == "|")
+            && !matches!(xs, [a, _, .., b]
+                if matches!((symbol(a), symbol(b)), ("|", "|") | ("brace.l", "brace.r")))
             && !grouped
                 .map_or(xs, |(_, part)| part)
                 .iter()

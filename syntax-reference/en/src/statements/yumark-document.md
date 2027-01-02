@@ -388,6 +388,10 @@ when this option is enabled. For fixed-size parentheses, write
 `Big(bar)` corresponds to `\Big|`. Both bars come in four sizes,
 `big`, `Big`, `bigg` and `Bigg`.
 
+In `lr(brace.l x brace.r)`, the braces scale with the enclosed expression.
+Even when the braces enclose only `x`, the TeX output is `\left\{x\right\}`.
+For fixed-height braces, use `fixed(brace.l x brace.r)`, which corresponds to `\{x\}` in TeX.
+
 `lr(brace.l x middle(bar) P(x) brace.r)` corresponds to `\left\{x\middle|P(x)\right\}`.
 Inside a paired `lr` expression, `middle(bar)` scales with the outer delimiters.
 Use `thin` or another explicit space for padding. A pair can contain several

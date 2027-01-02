@@ -392,6 +392,10 @@ TeXには`\dots`と書き出すため、TeX側で次の記号を編集したと�
 `Big(mid)` は `\Bigm|` に対応し、関係記号として前後を空ける。
 `Big(bar)` は `\Big|` に対応する。どちらも `big`、`Big`、`bigg`、`Bigg` の4段階を選べる。
 
+`lr(brace.l x brace.r)`では、波括弧が中の式の高さに合わせて伸縮する。
+中の式が`x`だけでも、TeXには`\left\{x\right\}`と書き出す。
+波括弧の高さを固定するには、TeXの`\{x\}`に対応する`fixed(brace.l x brace.r)`を使う。
+
 `lr(brace.l x middle(bar) P(x) brace.r)` は `\left\{x\middle|P(x)\right\}` に対応する。
 `middle(bar)` は `lr` の左右の区切りと同じ基準で伸縮する。両側の空きは `thin` などで明示する。
 `lr((a middle(bar) b middle(bar) c))` のように複数の区切りを置ける。

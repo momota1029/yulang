@@ -2305,6 +2305,23 @@ amsart(manuscript::get())
 }
 
 #[test]
+fn short_braces_in_named_sets_preserve_operator_spacing_on_export() {
+    let d = draft(
+        r"\newcommand{\set}[1]{\left\{#1\right\}}
+\section{Test}
+$\max\set{a,b}x+\max\{a,b\}x+\left\{x\middle|x>0\right\}$",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"lr(brace.l \arg; brace.r)"), "{yu}");
+    assert!(yu.contains("fixed(brace.l a,b brace.r)"), "{yu}");
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\left\{").count(), 2, "{tex}");
+    assert_eq!(tex.matches(r"\right\}").count(), 2, "{tex}");
+    assert_eq!(tex.matches(r"\middle|").count(), 1, "{tex}");
+    assert!(tex.contains(r"\max \{a, b\}"), "{tex}");
+}
+
+#[test]
 fn ordinary_sets_with_scripted_limits_can_still_wrap_in_inline_math() {
     let d = draft(
         r"\newcommand{\A}{\mathcal{A}}

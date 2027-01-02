@@ -683,7 +683,7 @@ def check_inline_atom_spacing(root, tool):
         (7, 'f(A_1 union dots union A_q)', r'f(A_1\cup\dots\cup A_q)'),
         (9, 'U_n prec.eq_(upright(ab)) V_n', r'U_n\preceq_{\mathrm{ab}} V_n'),
         (11, 'x =^p y', r'x=^p y'),
-        (8, '(limits("min")lr(brace.l d_(Y_j)(a_(j i),y),D brace.r))_k',
+        (8, '(limits("min")fixed(brace.l d_(Y_j)(a_(j i),y),D brace.r))_k',
          r'(\min\{d_{Y_j}(a_{ji},y),D\})_k'),
     ]
 
@@ -726,7 +726,7 @@ def check_inline_set_space(root, tool):
 
     tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
     lines, _, _ = typeset(root, tool,
-                          YU.replace("@", "0").replace("BODY", body('lr(brace.l x:x>0," "x-a<b brace.r)')),
+                          YU.replace("@", "0").replace("BODY", body('fixed(brace.l x:x>0," "x-a<b brace.r)')),
                           tex.replace("@", "0").replace("BODY", body(r"\{x:x>0,\text{ }x-a<b\}")))
     if [s[-1] for _, _, s in lines if s.startswith("ここで")] != ["<", "−"]:
         raise ValueError(lines)
@@ -5024,7 +5024,7 @@ def check_js_script_text(root, tool):
     # A nested script ends with a box. The inter-script space goes
     # before the closing CMSY brace, not immediately after the box.
     tex = tex.replace(r"\bigcup_{X,\ Y\text{は有限}Z} A", r"X_{\{i_B\text{が異なる}\}} A")
-    yu = yu.replace('union.big_(X,space Y"は有限"Z) A', 'X_(lr(brace.l i_B"が異なる" brace.r)) A')
+    yu = yu.replace('union.big_(X,space Y"は有限"Z) A', 'X_(fixed(brace.l i_B"が異なる" brace.r)) A')
     compare_math_anchors(root, tool, yu, tex, list("XiBが異なるA"), .5)
 
 
@@ -5201,8 +5201,8 @@ def check_norm_spacing(root, tool):
         (r"A\text{ はBorelで }B", 'A" はBorelで "B'),
         (r"A=\text{条件}", 'A="条件"'),
         (r"\pi\text{で}\pi", 'pi "で" pi'),
-        (r"\{r\text{となる}\}", 'lr(brace.l r"となる" brace.r)'),
-        (r"\{X\text{ はmm空間}\}", 'lr(brace.l X" はmm空間" brace.r)'),
+        (r"\{r\text{となる}\}", 'fixed(brace.l r"となる" brace.r)'),
+        (r"\{X\text{ はmm空間}\}", 'fixed(brace.l X" はmm空間" brace.r)'),
         (r"A\quad\text{条件}\quad B", 'A quad "条件" quad B'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
@@ -5972,7 +5972,7 @@ def check_overlined_set(root, tool):
     # size. The condition uses a relation, unlike an explicit \colon.
     before, after = "次で定義する。", "これでよい。"
     inner = r"A,\overline{\{\widehat x|_D:x\in E\}}^{\mathrm{op}}"
-    source = 'A,overline(lr(brace.l widehat(x)|_D:x in E brace.r))^("op")'
+    source = 'A,overline(fixed(brace.l widehat(x)|_D:x in E brace.r))^("op")'
     tex = HEAD_LIST_TEX.split("上の結果")[0]
     yu = HEAD_LIST_YU.split("上の結果")[0]
     for raw, formula in [(r"\left(" + inner + r"\right)", f"({source})"),

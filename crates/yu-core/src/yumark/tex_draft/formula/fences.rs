@@ -300,7 +300,10 @@ impl Formula<'_, '_> {
             operators_before
         };
         let bars = left == "abs(" || left == "lr(|| ";
-        let fixed = prefix.is_none() && self.needs_fixed(value, operators, bars, first_use);
+        // Even a short \max\{x\} differs from \max\left\{x\right\}:
+        // the ordinary opening brace suppresses the operator's thin space.
+        let fixed = prefix.is_none()
+            && (open == r"\{" || self.needs_fixed(value, operators, bars, first_use));
         if ordinary_norm
             && (!fixed || scripted && value == r"\arg;")
             && !parts.comma
@@ -460,10 +463,11 @@ impl Formula<'_, '_> {
     }
 
     fn take_delimiter(&mut self, s: &str) -> Result<bool, String> {
-        if let Some(name) = s.strip_prefix('\\') {
-            self.take_command(name)
-        } else {
-            Ok(self.consume(s))
+        match s.strip_prefix('\\') {
+            Some("{") => Ok(self.take_command("{")? || self.take_command("lbrace")?),
+            Some("}") => Ok(self.take_command("}")? || self.take_command("rbrace")?),
+            Some(name) => self.take_command(name),
+            None => Ok(self.consume(s)),
         }
     }
 
