@@ -1658,6 +1658,10 @@ impl Scene {
                         "rel" => MathBreak::Relation(space),
                         "bin" => MathBreak::Binary(space),
                         "bmod" => MathBreak::Modulo(space),
+                        "pre-mapping" if line.starts_with("inline ") => {
+                            joined.push(rest.len());
+                            MathBreak::Mapping(space)
+                        }
                         "word" | "word-it" => MathBreak::Word {
                             space,
                             italic: kind == "word-it",

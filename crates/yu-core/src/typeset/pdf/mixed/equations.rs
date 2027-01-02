@@ -15,6 +15,8 @@ pub enum MathBreak {
     Binary(u32),
     /// AMS \bmod has rigid kerns and its own inline penalty.
     Modulo(u32),
+    /// The nonbreaking elastic skip after an AMS mapping colon.
+    Mapping(u32),
     /// Inline text-font control space, including any adjacent math skip.
     Word {
         space: u32,
@@ -33,7 +35,11 @@ impl MathBreak {
 
     pub(super) fn space(self) -> u32 {
         match self {
-            Self::Wide(g) | Self::Relation(g) | Self::Binary(g) | Self::Modulo(g) => g,
+            Self::Wide(g)
+            | Self::Relation(g)
+            | Self::Binary(g)
+            | Self::Modulo(g)
+            | Self::Mapping(g) => g,
             Self::Word { space, .. } => space,
         }
     }

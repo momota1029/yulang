@@ -1311,6 +1311,7 @@ pub(in super::super) fn layout(
                 match cut {
                     Relation(278) | Modulo(278) => skip(5.),
                     Relation(556) => skip(10.),
+                    Mapping(333) => skip(6.),
                     Binary(222) => skip(4.),
                     _ => f64::from(cut.space()) * unit / 1000.,
                 }
@@ -1321,6 +1322,7 @@ pub(in super::super) fn layout(
                 Relation(_) => (w, 0., settings.relation),
                 Binary(_) => (w * 0.5, w, settings.binary),
                 Modulo(_) => (0., 0., 900),
+                Mapping(_) => (unit / 18., 0., 10000),
                 // Only the word space stretches, not a thin skip
                 // contributed by preceding math punctuation.
                 Word { italic, .. } => {

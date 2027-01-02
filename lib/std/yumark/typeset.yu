@@ -3419,8 +3419,8 @@ my flexible_group(words: list str, i: int, count: int, inline: bool, scripted: b
                 if not relation_colon and not (set and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>"))): last
                 if inline: &flatten = true
                 next
-            // An explicit mapping colon has fixed skips, but a later
-            // relation in the same group can still end the line.
+            // A mapping colon cannot end the line, but a later
+            // relation in the same group can.
             if inline and w == "mo lspace='0.111111em' rspace='0.333333em'>:": next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
@@ -3587,6 +3587,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $space = 0
     my $word_gap = false
     my $arrow_tail = 0
+    my $mapping_tail = 0
     my $heavy = 0
     my $sans_depth = 0
     my $top = start "mrow" level false
@@ -3897,11 +3898,14 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // TeX displays can use both medium spaces to fit the line.
         // The outgoing space stays attached to its operator on wrapping.
         my trailing = prev.atom == "bin" and level == 0 and adjust and not after and can_break(prev,wrap,$parents,$implicit)
-        my pending = if after or joined or trailing:
+        // amsmath's \colon ends with 6mu plus 1mu, without a break.
+        // Only expose it between atoms of the outer inline row.
+        my mapping = $mapping_tail > 0 and kind == "ord" and not joined
+        my pending = if after or joined or trailing or mapping:
             my following = if joined: before else if (inline or trailing) and p.tag == "mrow": "ord" else if inline or trailing: normalize_atom prev.atom p.atom else: kind
-            my gap = math_gap f level prev.atom following
-            my edge = if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
-            my tail = if after: $arrow_tail else: 0
+            my gap = if mapping: 0 else: math_gap f level prev.atom following
+            my edge = if mapping: "pre-mapping" else if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
+            my tail = if mapping: $mapping_tail else if after: $arrow_tail else: 0
             my part = if tail > 0: release_skip prev tail false else: prev
             &parts = $parts + break_info height part edge $whole $space
             &whole = prefix_box $whole $space part
@@ -3918,6 +3922,13 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 &rise = combine_rise $rise (power_rise words i)
         my item = if lead > 0: release_skip p lead true else: p
         my reduced = reduce_frame f pending item $cells ($rise == 3)
+        // A scripted large operator acquires its final class only
+        // during reduction. Its own thin space follows the 6mu skip.
+        if mapping: &space = $space + math_gap f level prev.atom reduced.atom
+        if ($mapping_tail > 0 or (inline and adjust and p.atom == "mapping")) and can_break(reduced, wrap, $parents, $implicit):
+            &mapping_tail = if p.atom == "mapping" and i+1 < count and not (words[i+1].starts_with "mspace "):
+                std::int::div(math_quad(f,level)+1,3)
+            else: 0
         if (pad > 0 or $arrow_tail > 0) and can_break(reduced, wrap, $parents, $implicit):
             &arrow_tail = pad
         if adjust and ($word_gap or $space == two_quads) and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):

@@ -4926,6 +4926,20 @@ $$ f:X arrow.r Y, quad g colon X arrow.r Y $$
         raise ValueError((ref, actual))
 
 
+def check_js_mapping_stretch(root, tool):
+    # Justification stretches only the outgoing skip of \colon. Six
+    # occurrences accumulate a visible error if that skip is rigid.
+    def sample(math):
+        return ("写像" + "と".join([math] * 6)
+                + "を与えたとき、各点における像を順に計算することができる。\n")
+    # A large operator adds another thin space after the flexible skip.
+    tex = (HEAD_LIST_TEX.split("上の結果")[0] + sample(r"$f\colon X$")
+           + "\n" + r"写像 $f\colon \bigwedge^m X$ を考える。\end{document}")
+    yu = (HEAD_LIST_YU.split("上の結果")[0] + sample("$ f colon X $")
+          + "\n写像 $ f colon and.big^m X $ を考える。")
+    compare_math_anchors(root, tool, yu, tex, list(":X" * 6 + "をを:Xを"), .05)
+
+
 def check_operator_mapping_colon(root, tool):
     # Before \colon, amsmath's empty punctuation atom suppresses the
     # ordinary thin space after an operator, even with a subscript.
@@ -5377,6 +5391,7 @@ def main():
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
     with TemporaryDirectory() as folder:
         check_js_colons(Path(folder), str(Path(tool).resolve()))
+        check_js_mapping_stretch(Path(folder), str(Path(tool).resolve()))
         check_operator_mapping_colon(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_script_runs(Path(folder), str(Path(tool).resolve()))
