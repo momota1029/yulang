@@ -1670,6 +1670,9 @@ Compare these coefficients and round the sum.
 \[f_i\mathopen{}\left(\frac{x}{y}\right)A,\qquad 2\left(\frac{a}{b}\right)B.\]
 \[m_s\left(\frac{a}{b}\right)X,\qquad m_s\left(x\right)Y,\qquad m_s(x)Z.\]
 \[\sup_{x\in X}\lvert h\left(\frac{a}{b}\right)-x\rvert < D.\]
+\[\int_0^1\lvert f(t)\rvert^2\,dt = A,\qquad \int_0^1 t\,dt = B.\]
+\[\sup_{x\in X}\left|h(x)-x\right|=A,\qquad \sup_{x\in X}\lvert h(x)-x\rvert=B.\]
+Compare $\sin\lvert x-y\rvert=A$ to $\sin\left|x-y\right|=B$.
 \[X{\left(\frac{x}{z}\right)}^2Y,\qquad C{\left\lfloor\frac{a}{p}\right\rfloor}_k D.\]
 The last sum $\sum_i(\binom{a_in}{2}-\binom{b_in}{2})=T$ uses ordinary parentheses.
 
@@ -1705,6 +1708,12 @@ $$ f_i(frac(x,y))A,wide 2(frac(a,b))B. $$
 $$ m_s lr((frac(a,b)))X,wide m_s lr((x))Y,wide m_s(x)Z. $$
 
 $$ limits("sup")_(x in X) fixed(| h lr((frac(a,b)))-x |) < D. $$
+
+$$ integral_0^1 abs(f(t))^2 thin d t=A,wide integral_0^1 t thin d t=B. $$
+
+$$ limits("sup")_(x in X) lr(| h(x)-x |)=A,wide limits("sup")_(x in X) abs(h(x)-x)=B. $$
+
+Compare $ op("sin") abs(x-y)=A $ to $ op("sin") lr(| x-y |)=B $.
 
 $$ X(frac(x,z))^2 Y,wide C lr(floor.l frac(a,p) floor.r)_k D. $$
 

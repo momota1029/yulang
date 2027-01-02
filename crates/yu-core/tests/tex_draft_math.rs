@@ -3406,7 +3406,7 @@ fn macro_calls_do_not_shadow_native_delimiters_or_matrices() {
 $\left|\abs{p}\right|+\absFn{z}+\vmat{x}$";
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains("abs(absFn(p))+absFnFn(z)+vmatFn(x)"), "{yu}");
+    assert!(yu.contains("lr(| absFn(p) |)+absFnFn(z)+vmatFn(x)"), "{yu}");
     let u = d["map"]["math"]["formulas"][0]["uses"].as_array().unwrap();
     assert_eq!(u.len(), 3);
     assert_eq!(part(yu, &u[0], "yu_"), "absFn");
@@ -3446,8 +3446,23 @@ fn fixed_absolute_aliases_and_norms_preserve_their_delimiters_and_nested_sites()
 \[\abs{\frac12}\]",
     );
     let source = auto["source"].as_str().unwrap();
-    assert!(source.contains("abs(frac(1,2))"), "{source}");
+    assert!(source.contains("lr(| frac(1,2) |)"), "{source}");
     assert!(render_latex(source).contains(r"\left|"));
+    let nested = draft(
+        r"\newcommand{\abs}[1]{\left|#1\right|}
+\newcommand{\R}{\mathbb{R}}
+\section{Test}
+$\sup\abs{\R}+\abs{x}^2$",
+    );
+    let yu = nested["source"].as_str().unwrap();
+    let uses = nested["map"]["math"]["formulas"][0]["uses"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        uses.iter().map(|u| part(yu, u, "yu_")).collect::<Vec<_>>(),
+        ["lr", "bb(R)", "lr"]
+    );
+    assert!(render_latex(yu).contains(r"\left|x\right|^{2}"), "{yu}");
 }
 
 #[test]
@@ -3459,7 +3474,7 @@ $\left|\abs{p}\right|+\mag{q}$";
     let d = draft(tex);
     let yu = d["source"].as_str().unwrap();
     assert!(
-        yu.contains("abs(abs(p))+mag(q)") && !yu.contains("my abs") && yu.contains("my mag"),
+        yu.contains("lr(| abs(p) |)+mag(q)") && !yu.contains("my abs") && yu.contains("my mag"),
         "{yu}"
     );
     let u = d["map"]["math"]["formulas"][0]["uses"].as_array().unwrap();

@@ -770,7 +770,13 @@ done
 
 `ams_symbols.py` は任意の補助書体を生成する。Python の fontTools、TeX Live の `msam10.pfb`、配布元のライセンス文が必要となる。生成した書体を配布するときは同時に出力される `FuzukueSymbols-OFL.txt` を添付する。
 
+TeX の段落が行内数式だけのとき、移行先では `\in_text[$ x_i $]` として本文の位置と文字サイズを保つ。対応表では数式の範囲に外側の `\in_text` を含めない。独立した数式は引き続き `$$ … $$` で表す。
+
+`\left|x\right|` は `lr(| x |)` に移し、短い式でも伸縮の指定と添字の範囲を保つ。例えば `limits("sup") lr(| x |)` は記号の前に細い空きが入る。`\lvert x\rvert` に対応する `abs(x)` は演算子の直後に空きを入れない。高さのある中身を固定の縦線で囲むには `fixed(| frac(a,b) |)` を使う。
+
 配布版の `ams_symbols.py --subscripts --math` は、配布用フォルダの `LiberationSans-Regular.ttf` から下付き文字を、TeX Live の `amsfonts/cm` からサイズ別の Computer Modern 数式字形を取り込む。下付き文字には同じフォルダの `Liberation-LICENSE.txt` も必要となる。補助書体 `FuzukueSymbols-Regular.otf` と、両書体のライセンスを収録した `FuzukueSymbols-OFL.txt` は一緒に配布する。
+拡大用の括弧・積分・総和などには同じ配布元の `cmex10` と、利用できる場合は `cmextra` の `cmex7`〜`cmex9` を使う。通常の字形を単に拡大するときと異なり、文字ごとに基準線と原点を合わせる。古い補助書体で拡大字形がないときや、複数の部品をつないで作る括弧では従来の MATH 書体を使う。
+`TEX_SYMBOLS=/path/to/FuzukueSymbols-Regular.otf python3 -B tools/tex-layout/test_ams_symbols.py` で、拡大字形の輪郭と横幅を TeX Live の元フォントと照合できる。
 
 AMS 論文、標準の `article`（`japanese="ptex"` を含む）、jsclasses で Computer Modern を使うとき、プレビューと直接出力の PDF は数式の大きさに応じて 5・6・7・8・9・10・12 pt の字形を選ぶ。12 pt の記号用書体は TeX と同じく cmsy10 を拡大する。jsclasses で紙面を一括拡大するときは、拡大前の大きさで字形を選ぶ。`nomag` では実際の大きさを使う。補助書体の内部番号は原稿や PDF の選択テキストに書き込まない。旧版の補助書体や未収録の字形では、従来の数式書体を使う。
 

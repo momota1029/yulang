@@ -31,6 +31,7 @@ pub(super) enum Target {
     Alphabet([usize; 2], String),
     Native([usize; 2], String),
     FixedAbs([usize; 2]),
+    ScalableAbs([usize; 2]),
 }
 
 #[derive(Debug)]
@@ -587,7 +588,7 @@ impl<'s> Formula<'s, '_> {
             }
             let mut native = None;
             let (callee, arity, inner) = match target {
-                Target::FixedAbs(span) => {
+                Target::FixedAbs(span) | Target::ScalableAbs(span) => {
                     native = Some(span);
                     ("abs".into(), 1, None)
                 }
@@ -647,6 +648,10 @@ impl<'s> Formula<'s, '_> {
                         let start = self.out.uses[site].yu_start;
                         self.fix_pair(start, site + 1, "abs(");
                         self.out.uses[site].yu_end = start + "fixed".len();
+                    } else if matches!(target, Target::ScalableAbs(_)) {
+                        let start = self.out.uses[site].yu_start;
+                        self.wrap_pair(start, site + 1, "abs(", "lr");
+                        self.out.uses[site].yu_end = start + "lr".len();
                     }
                 }
             }

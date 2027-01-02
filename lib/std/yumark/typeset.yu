@@ -2351,7 +2351,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
             // Both LaTeX braces are math operators, with or without a limit.
             else if f.tex and is_annotation p and (p.mark == "brace-note" or p.mark == "⏟" or p.mark == "⏞"): "op"
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
-            else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
+            else if f.tex and p.tag == "mrow" and p.atom == "paired" and p.cols == 1: "paired"
             else if f.tex and p.tag == "mrow" and p.atom == "inner" and p.cols == 1: "inner"
             // The LaTeX writer braces automatically enlarged pairs
             // when they form a script base. The braces make them Ord.
@@ -2473,9 +2473,10 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
             // A \left ... \right group has thin glue before a comma
             // and between adjacent operands, unlike a pair of glyphs.
             else if f.tex and not plain: "auto-pair"
-            // fixed(| ... |) is \lvert ... \rvert. It opens
-            // immediately after an operator, just like \lVert.
-            else if f.tex and (atom_class(left) == "open" or left == "‖" or (left == "|" and p.atom == "plain-fence")): "paired"
+            // A short abs(...) and fixed(| ... |) both export as
+            // \lvert ... \rvert. They open immediately after an operator.
+            // Literal ordinary bars were already separated by ordinary_bar.
+            else if f.tex and (atom_class(left) == "open" or left == "‖" or left == "|"): "paired"
             else: "close"
         first_child(start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
@@ -3589,7 +3590,7 @@ my flexible_norm(words: list str, i: int, count: int, bare: bool) =
     // Only a matched bar owns those rows. Otherwise skipping the two
     // presumed row edges can consume the final script's closing tag.
     if $right > 0: ($right,outer,inner) else: (0,false,0)
-my row_delimiter(f: metrics, level, word: str, before) =
+my row_delimiter(f: metrics, level, word: str, before, opening_bar) =
     my (_,_,text) = builtin::str_partition word ">"
     my size = em_at f level
     my glyph = fence_box f size text 0 (metric f size 0) false
@@ -3600,7 +3601,8 @@ my row_delimiter(f: metrics, level, word: str, before) =
         my id = drawing::store: "shift " + at glyph.id gap 0
         box {id:id,width:glyph.width+gap,up:glyph.up,down:glyph.down,slot:glyph.slot}
     else: glyph
-    frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom_class text,mark:"fixed",cols:0,rows:0}
+    my atom = if f.tex and opening_bar: "open" else: atom_class text
+    frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom,mark:"fixed",cols:0,rows:0}
 // Function arguments and the AMS adapter each group their operands.
 // Strip only rows which wrap the entire single operator.
 my note_atom(words: list str, end: int) =
@@ -3816,7 +3818,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 else: parent
             else if closing: parent
             else if not ordinary_bar and (($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word)):
-                row_delimiter f level word parent.atom
+                // Flattening a short abs(x-y) must not insert operator
+                // space before its opening bar. Bare | is still ordinary.
+                row_delimiter f level word parent.atom (i == $left and not $bare_bars and norm_bar word)
             else:
                 // Open one child for a ligature. The following kern
                 // belongs to its last letter, not to the initial f.

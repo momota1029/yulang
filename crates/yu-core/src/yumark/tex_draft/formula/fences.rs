@@ -359,7 +359,9 @@ impl Formula<'_, '_> {
             self.fix_pair(start, first_use, left);
         } else if explicit_pair
             || parts.middle && !left.starts_with("lr(")
-            || prefix == Some("right") && left == "abs(" && self.tall_operators != operators_before
+            // Even a short \left| ... \right| has Inner spacing, unlike
+            // \lvert ... \rvert after \sup or an integral.
+            || prefix == Some("right") && left == "abs("
         {
             self.wrap_pair(start, first_use, left, "lr");
         }
@@ -402,7 +404,7 @@ impl Formula<'_, '_> {
         self.wrap_pair(start, first_use, left, "fixed");
     }
 
-    fn wrap_pair(&mut self, start: usize, first_use: usize, left: &str, name: &str) {
+    pub(super) fn wrap_pair(&mut self, start: usize, first_use: usize, left: &str, name: &str) {
         let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
         let (skip, prefix, suffix) = if left == "abs(" {
             (4, format!("{name}(| "), " |)")

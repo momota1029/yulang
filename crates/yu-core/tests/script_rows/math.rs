@@ -56,6 +56,16 @@ fn explicit_parentheses_keep_their_script_nucleus_without_a_middle_bar() {
 }
 
 #[test]
+fn explicit_bars_keep_their_script_nucleus_and_leave_abs_and_evaluation_alone() {
+    let ml = output(r#"say ('$lr(| x |)^2 + abs(y) + lr(z |)_0$).mathml"#);
+    let bar = "<mo fence='true' stretchy='true'>|</mo>";
+    assert!(ml.contains(&format!("<msup><mrow>{bar}")), "{ml}");
+    assert_eq!(ml.matches(bar).count(), 2, "{ml}");
+    assert_eq!(ml.matches("<mo>|</mo>").count(), 2, "{ml}");
+    assert_eq!(ml.matches("<mo stretchy='true'>|</mo>").count(), 1, "{ml}");
+}
+
+#[test]
 fn middle_bars_are_stretchy_separators_scoped_to_their_lr_pair() {
     let ml = output(
         r#"say ('$lr(brace.l x middle(bar) P(x) middle(bar) lr([y middle(bar) z]) brace.r)_i + a mid b + Big(mid)$).mathml"#,

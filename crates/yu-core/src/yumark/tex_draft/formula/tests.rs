@@ -21,7 +21,7 @@ fn evaluation_bar_preserves_the_left_boundary_and_scripts() {
     }
     assert_eq!(
         simple(r"\left.\left|x\right|+\left.y\right|_a\right|_b^c").unwrap(),
-        "lr(abs(x)+lr(y |)_a |)_b^c"
+        "lr(lr(| x |)+lr(y |)_a |)_b^c"
     );
     assert_eq!(simple("x|_0").unwrap(), "x|_0");
     assert!(simple(r"\left.x\right)").is_err());
@@ -422,7 +422,10 @@ fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
         (r"1+\dots+n", "1+dots+n"),
         (r"\lVert x-\lvert y\rvert\rVert", "fixed(|| x-abs(y) ||)"),
         (r"\left\langle x,y\right\rangle", "lr(⟨x,y⟩)"),
-        (r"\left|x\right|", "abs(x)"),
+        (r"\left|x\right|", "lr(| x |)"),
+        (r"\left\lvert x\right\rvert^2", "lr(| x |)^2"),
+        (r"\left\vert x\right\vert", "lr(| x |)"),
+        (r"\lvert x\rvert", "abs(x)"),
         (r"\lfloor x\rfloor", "lr(⌊x⌋)"),
     ] {
         assert_eq!(simple(tex).unwrap(), expected, "{tex}");

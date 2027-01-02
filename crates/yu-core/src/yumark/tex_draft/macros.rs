@@ -195,6 +195,8 @@ impl<'a> Catalog<'a> {
                     let range = [decl.start, decl.end];
                     if t.text == FIXED_ABS {
                         Target::FixedAbs(range)
+                    } else if t.text == SCALABLE_ABS {
+                        Target::ScalableAbs(range)
                     } else {
                         Target::Native(range, head.to_owned())
                     }
@@ -607,6 +609,7 @@ fn alphabet(body: &str) -> Option<String> {
 }
 
 const FIXED_ABS: &str = r"fixed(| \arg; |)";
+const SCALABLE_ABS: &str = r"lr(| \arg; |)";
 
 // A one-argument declaration whose entire body is a native call needs
 // no generated function when the author's name already matches that call.
@@ -620,7 +623,7 @@ fn native_wrapper<'a>(name: &str, decl: &Decl<'_>, body: &'a Translation) -> Opt
     {
         return None;
     }
-    if name == "abs" && body.text == FIXED_ABS {
+    if name == "abs" && matches!(body.text.as_str(), FIXED_ABS | SCALABLE_ABS) {
         return Some("abs");
     }
     let head = body.text.strip_suffix(r"(\arg;)")?;
@@ -632,6 +635,7 @@ pub(in super::super) struct Alias {
     pub spelling: String,
     pub call: bool,
     pub fixed_abs: bool,
+    pub scalable_abs: bool,
 }
 
 /// Recover aliases independently so deleting a use is detectable even
@@ -667,6 +671,7 @@ pub(in super::super) fn direct_declarations(tex: &str) -> BTreeMap<&str, Alias> 
                     spelling,
                     call: d.arity == 1,
                     fixed_abs: d.arity == 1 && body.text == FIXED_ABS,
+                    scalable_abs: d.arity == 1 && body.text == SCALABLE_ABS,
                 },
             ))
         })

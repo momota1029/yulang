@@ -540,7 +540,7 @@ impl Output {
         Ok(())
     }
 
-    // Explicit lr((...)) binds scripts to the pair even when the
+    // Explicit lr((...)) and lr(| ... |) bind scripts to the pair even when the
     // delimiters have their natural height. Bare lr(x+y) just groups.
     fn explicit_pair(&mut self, n: &Node, xs: &[Item], fixed: bool) -> Check<bool> {
         let group;
@@ -553,6 +553,7 @@ impl Output {
         };
         if !fixed
             && !grouped.is_some_and(|(g, body)| arguments(g) && !body.is_empty())
+            && !matches!(xs, [a, _, .., b] if symbol(a) == "|" && symbol(b) == "|")
             && !grouped
                 .map_or(xs, |(_, part)| part)
                 .iter()

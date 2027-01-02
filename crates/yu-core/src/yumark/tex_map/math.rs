@@ -305,8 +305,10 @@ fn verify_uses(
                     range != alias.declaration
                         || call != alias.call
                         || (alias.spelling != callee.trim()
-                            && !(alias.fixed_abs
-                                && callee == "fixed"
+                            // Keep accepting abs(...) from maps made before
+                            // scalable absolute values preserved their bars.
+                            && !((alias.fixed_abs && callee == "fixed"
+                                || alias.scalable_abs && callee == "lr")
                                 && yu[s.yu_end..owner.yu_end].starts_with("(| ")))
                 })
             {
