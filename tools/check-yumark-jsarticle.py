@@ -889,6 +889,60 @@ def check_inline_implications(root, tool):
             raise ValueError((expected, actual))
 
 
+def check_statement_glue(root, tool):
+    # The skips of two consecutive statements coalesce. An ordinary
+    # paragraph following the second one adds its own \parskip.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\setlength{\parskip}{2.5pt}
+甲。
+\begin{lemma}乙。\end{lemma}
+\begin{lemma}丙。\end{lemma}
+丁。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", "jsarticle(parskip=2.5, ") + r"""甲。
+
+\lemma:
+    乙。
+
+\lemma:
+    丙。
+
+丁。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁"), .06)
+
+    # Both lists close before the section's null box. Test either
+    # side of the point at which the inner topsep becomes larger.
+    for gap in ("0.4", "1.2"):
+        tex = HEAD_LIST_TEX.split("上の結果")[0].replace("topsep=0.4em", "topsep=" + gap + "em") + r"""甲。
+\begin{lemma}
+乙。
+\begin{enumerate}
+\item 丙。
+\item 丁。
+\end{enumerate}
+\end{lemma}
+\section*{戊}
+己。
+\end{document}
+"""
+        yu = HEAD_LIST_YU.split("上の結果")[0] + r"""甲。
+
+\lemma:
+    乙。
+
+    \enumerate(spacing=0.25, margin=2, around=""" + gap + r"""):
+        1. 丙。
+
+        2. 丁。
+
+\section_title[戊]
+
+己。
+"""
+        compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁戊己"), .06)
+
+
 def check_theorem_math_text(root, tool):
     # \text inherits the theorem's face. The same literal in prose
     # stays upright, even when its only neighbour is a math space.
@@ -5679,6 +5733,8 @@ def main():
         check_inline_group_colons(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_statement_glue(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_theorem_math_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

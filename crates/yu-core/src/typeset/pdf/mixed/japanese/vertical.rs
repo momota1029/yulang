@@ -1049,6 +1049,13 @@ impl PageStyle {
                 if role == Box || before == Box {
                     v += 0.3 * em;
                 }
+                let closing_skip = if self.xe != 0 || self.columns {
+                    0.
+                } else if p.composition.after_statement {
+                    p.composition.theorem_skip(self.em, self.cv * 0.5)
+                } else {
+                    p.composition.after_proof.unwrap_or(0) as f32 / 1000.
+                };
                 if matches!(role, Section | Subsection | SmallSection) {
                     if !matches!(before, Part | Section | Subsection | SmallSection) {
                         v += if let Some(style) = p.composition.heading_style {
@@ -1063,13 +1070,7 @@ impl PageStyle {
                     }
                     // The list's ending glue precedes the null box in
                     // jsclasses' startsection. It survives addvspace.
-                    if self.xe == 0 && !self.columns {
-                        if p.composition.after_statement {
-                            v += p.composition.theorem_skip(self.em, self.cv * 0.5);
-                        } else if let Some(skip) = p.composition.after_proof {
-                            v += skip as f32 / 1000.;
-                        }
-                    }
+                    v += closing_skip;
                     if matches!(before, Title | Subtitle | Author | Date) && !self.columns {
                         v = 2.3 * em + self.cv;
                     }
@@ -1356,7 +1357,10 @@ impl PageStyle {
                             .heading_style
                             .map_or(!self.columns || role == Section, |s| s.above > 0)
                     {
-                        before + gap
+                        // The inner list and the enclosing trivlist
+                        // both end *before* the null box. \addvspace
+                        // keeps the larger of their two final skips.
+                        before + (gap - closing_skip).max(0.)
                     } else {
                         before.max(gap + parskip)
                     }
@@ -1419,7 +1423,7 @@ impl PageStyle {
                 // amsthm ends a trivlist. The following ordinary
                 // paragraph contributes a new parskip. Consecutive
                 // theorem environments combine their list glue.
-                if self.xe > 0 && p.composition.after_statement && role == Body {
+                if p.composition.after_statement && role == Body {
                     v = p.composition.theorem_skip(self.em, topsep).max(v) + parskip;
                 }
                 if r.table.as_ref().is_some_and(|t| t.parallel.is_some())
