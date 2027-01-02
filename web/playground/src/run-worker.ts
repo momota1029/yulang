@@ -1,14 +1,17 @@
 /// <reference lib="webworker" />
-import init, { Playground } from "./wasm/yu_playground.js";
-import wasmUrl from "./wasm/yu_playground_bg.wasm?url";
+import { initSync, Playground } from "./wasm/yu_playground.js";
 import type { Response } from "./response";
 
 const worker = self as DedicatedWorkerGlobalScope;
-const ready = init({ module_or_path: wasmUrl }).then(() => new Playground());
+let session: Playground;
 
-worker.onmessage = async ({ data }: MessageEvent<{source:string; revision?:number; memberStart?:number}>) => {
+worker.onmessage = ({ data }: MessageEvent<WebAssembly.Module | {source:string; revision?:number; memberStart?:number}>) => {
     try {
-        const session = await ready;
+        if (data instanceof WebAssembly.Module) {
+            initSync({module: data});
+            session = new Playground();
+            return;
+        }
         if (data.revision !== undefined) {
             if (data.memberStart !== undefined) {
                 const names = JSON.parse(session.members(data.source, data.memberStart));

@@ -31,6 +31,19 @@ try {
     ].join("\n");
     assert.ok((await result.textContent()).startsWith(tour));
     const firstTour = await result.textContent();
+    // A new deployment may have removed the assets referenced by this tab.
+    // The first REPL command and a restarted session both use the loaded build.
+    await page.context().setOffline(true);
+    await page.locator("#repl-tab").click();
+    for (const [expression, value] of [["1", "1"], ["1 + 1", "2"]]) {
+        await page.locator("#repl-input").fill(expression);
+        await page.locator("#repl-input").press("Enter");
+        await page.locator('#repl-form[aria-busy="false"]').waitFor();
+        assert.deepEqual(await page.locator("#repl-log .repl-value").allTextContents(), [value]);
+        await page.locator("#repl-reset").click();
+    }
+    await page.locator("#result-tab").click();
+    await page.context().setOffline(false);
     const again = page.waitForEvent("console", message =>
         message.type() === "debug" && message.text().startsWith("Yuami "));
     await button.click();
@@ -463,6 +476,21 @@ go(3, \() -> 7)`);
     // The REPL test switches to the first example to reset the session.
     await page.locator("#example-search").fill("");
     await checkRepl(page, ready);
+    // If even the initial download fails, keep the command available for
+    // resubmission, and let the next worker request a fresh module.
+    await page.route("**/*.wasm", route => route.fulfill({status: 503}));
+    await page.reload();
+    await ready();
+    await page.locator("#repl-tab").click();
+    const command = page.locator("#repl-input");
+    await command.fill("1");
+    await command.press("Enter");
+    await page.locator("#repl-log .repl-error").filter({hasText: "503"}).waitFor();
+    assert.equal(await command.inputValue(), "1");
+    await page.unroute("**/*.wasm");
+    await command.press("Enter");
+    await page.locator("#repl-log .repl-value").waitFor();
+    assert.equal(await page.locator("#repl-log .repl-value").textContent(), "1");
     assert.deepEqual(errors, []);
     console.log(count, "examples, language, search, diagnostics, cancellation, rerun, semantic tokens, jump, completion and REPL passed");
 } finally {

@@ -1,5 +1,7 @@
 import { commandHighlight } from "./assist";
 import type { Reply } from "./repl-worker";
+import ReplWorker from "./repl-worker?worker&inline";
+import { startWorker, type RuntimeWorker } from "./runtime";
 
 const labels = {
     ja: {
@@ -74,7 +76,7 @@ export function setupOutput(source: HTMLTextAreaElement) {
     const status = document.querySelector<HTMLElement>("#repl-status")!;
     const prompt = document.querySelector<HTMLElement>("#repl-prompt")!;
     let strings = labels.en;
-    let worker: Worker | undefined;
+    let worker: RuntimeWorker | undefined;
     let continuing = false;
     const history: string[] = [];
     let cursor = 0;
@@ -177,7 +179,9 @@ export function setupOutput(source: HTMLTextAreaElement) {
     function receive(reply: Reply) {
         input.readOnly = false;
         if (reply.kind === "failed") {
+            const pending = input.value;
             restart();
+            replaceInput(pending);
             append("", reply.text + "\n" + strings.failed, true);
             return;
         }
@@ -200,16 +204,8 @@ export function setupOutput(source: HTMLTextAreaElement) {
     // This worker owns the accepted session. Stopping it cannot interrupt
     // editor analysis or invalidate the result of a normal Run.
     function session() {
-        if (worker) return worker;
-        const active = new Worker(new URL("./repl-worker.ts", import.meta.url), { type: "module" });
-        worker = active;
-        active.onmessage = ({ data }: MessageEvent<Reply>) => {
-            if (active === worker) receive(data);
-        };
-        active.onerror = event => {
-            if (active === worker) receive({ kind: "failed", text: event.message || "Worker error" });
-        };
-        return active;
+        worker ??= startWorker(ReplWorker, receive, text => receive({ kind: "failed", text }));
+        return worker;
     }
 
     function send() {

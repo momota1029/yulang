@@ -1,7 +1,6 @@
 /// <reference lib="webworker" />
 import type { Analysis } from "./assist";
-import init, { Repl } from "./wasm/yu_playground.js";
-import wasmUrl from "./wasm/yu_playground_bg.wasm?url";
+import { initSync, Repl } from "./wasm/yu_playground.js";
 
 export type Reply = {
     kind: "done" | "more" | "error" | "failed";
@@ -11,11 +10,15 @@ export type Reply = {
 };
 
 const worker = self as DedicatedWorkerGlobalScope;
-const ready = init({ module_or_path: wasmUrl }).then(() => new Repl());
+let session: Repl;
 
-worker.onmessage = async ({ data }: MessageEvent<{ source: string; input: string }>) => {
+worker.onmessage = ({ data }: MessageEvent<WebAssembly.Module | { source: string; input: string }>) => {
     try {
-        const session = await ready;
+        if (data instanceof WebAssembly.Module) {
+            initSync({module: data});
+            session = new Repl();
+            return;
+        }
         const reply: Reply = JSON.parse(session.submit(data.source, data.input));
         if (reply.kind !== "more" && !data.input.trimStart().startsWith(":")) {
             reply.tokens = JSON.parse(session.highlight(data.input.trimEnd()));

@@ -1,6 +1,8 @@
 import { examples, type Category, type CategoryFilter } from "./examples";
 import { assistance, type Analysis, type Member } from "./assist";
 import { setupOutput } from "./repl";
+import { startWorker, type RuntimeWorker } from "./runtime";
+import RunWorker from "./run-worker?worker&inline";
 import { renderDiagnosticSourceFrame, renderRelatedDiagnostics } from "./diagnostic";
 import type { Response } from "./response";
 import "./style.css";
@@ -150,7 +152,7 @@ let activeExampleCategory: CategoryFilter = "all";
 let exampleSearchQuery = "";
 let activeLang = resolveInitialLang();
 let activeTheme: ThemeChoice = resolveInitialTheme();
-let worker: Worker | undefined;
+let worker: RuntimeWorker | undefined;
 let isRunning = false;
 let latestRun: { output: Response; source: string } | undefined;
 const outputTabs = setupOutput(sourceInput);
@@ -214,25 +216,22 @@ function runSource(): void {
     }
 }
 
-function getWorker(): Worker {
+function getWorker(): RuntimeWorker {
     if (worker) return worker;
-    const active = worker = new Worker(new URL("./run-worker.ts", import.meta.url), {type:"module"});
     function failed(message:string) {
-        if (active !== worker) return;
-        active.terminate();
+        worker?.terminate();
         worker = undefined;
         if (isRunning) finish(sourceInput.value,{failed:message});
     }
-    active.onmessage = ({data}: MessageEvent<Response | {revision:number; analysis:Analysis}
-        | {revision:number; memberStart:number; names:(string|Member)[]}>) => {
-        if (active !== worker) return;
+    function receive(data: Response | {revision:number; analysis:Analysis}
+        | {revision:number; memberStart:number; names:(string|Member)[]}) {
         if ("memberStart" in data) assist.members(data.revision,data.memberStart,data.names);
         else if ("revision" in data) assist.receive(data.revision,data.analysis);
         else if (data.failed) failed(data.failed);
         else finish(sourceInput.value,data);
-    };
-    active.onerror = event => failed(event.message || "Worker error");
-    return active;
+    }
+    worker = startWorker(RunWorker, receive, failed);
+    return worker;
 }
 
 function finish(source: string, output: Response): void {
