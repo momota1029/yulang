@@ -9,6 +9,7 @@ say: (page.render manuscript::get()).body
 
 Look up Yuami 0.2.0-preview by task, symbol, or function name.
 Combine search terms with spaces, as in `map list`.
+Try `str.split_once` to find a method or `list 't -> opt 't` to search by type.
 
 \lookup()
 

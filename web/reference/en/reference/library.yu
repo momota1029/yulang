@@ -107,8 +107,12 @@ Lines beginning with `pub` in the search results show the opening of each declar
 In `pub xs.map f`, the receiver is `xs`, the method is `map`, and the argument is `f`.
 If a declaration has a [documentation comment](./syntax.yu), the index shows its English translation below the declaration when available.
 Otherwise it shows the original comment.
-When the compiler can display the type of a reference to a public function, it appears below the declaration.
-Search for `list 'a -> opt 'a` to find `first` and `last`. Type searches match the displayed text.
+The index also shows the types the compiler can display for functions and methods.
+To distinguish methods with the same name, include the receiver type, as in `list.map` or `result.map`.
+
+Search for `list 't -> opt 't` to find `first` and `last`, both of type `list 'a -> opt 'a`.
+Queries containing `->` ignore differences in spacing and variable names.
+Use the same name for each occurrence of a variable. The query `list 't -> opt 'u` misses `first` because the list element and the value inside the option share one type variable.
 To see the inferred type for a particular call, run [`check --types`](./cli.yu).
 
 The index covers top-level `pub` declarations in each file and the `pub` methods and operations directly inside them.

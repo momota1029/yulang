@@ -1,15 +1,20 @@
-</main>
-<footer>Generated with Yuami and Yumark</footer>
-<script>
 const input = document.querySelector("input");
 const normalize = text => text.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");
-const rows = Array.from(document.querySelectorAll("article"), node => [node, normalize(node.textContent)]);
+const rows = Array.from(document.querySelectorAll("article"), node => ({
+  node,
+  text: normalize(node.textContent),
+  signature: typeTokens(node.querySelector(".ty")?.textContent ?? ""),
+  description: normalize(Array.from(node.children).filter(n => !n.matches(".ty")).map(n => n.textContent).join(" ")),
+}));
 function filter() {
   const query = normalize(input.value);
-  const words = query.includes("->") ? [query] : query.split(" ");
+  const type = query.includes("->") ? typeTokens(query) : null;
+  const words = query.split(" ");
   let matches = 0;
-  for (const [node, text] of rows) {
-    node.hidden = !words.every(word => text.includes(word));
+  for (const { node, text, signature, description } of rows) {
+    node.hidden = type
+      ? !containsType(signature, type) && !description.includes(query)
+      : !words.every(word => text.includes(word));
     if (!node.hidden) matches++;
   }
   document.querySelector("output").textContent = matches + " / " + rows.length;

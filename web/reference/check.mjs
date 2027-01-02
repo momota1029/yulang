@@ -5,6 +5,21 @@ import { fence, listings } from "../scripts/yumark.mjs";
 import { projects } from "./projects.mjs";
 import { lookup, prepareIndex } from "./lookup.mjs";
 
+// A renamed variable must have one consistent spelling throughout the
+// matched span. Concrete types, effect labels and weak variables stay distinct.
+const signatures = ["'a -> 'a", "'a -> 'a1", "'_a -> '_a", "int -> int",
+  "('a -> ['e] 'b) -> ['e] list 'b", "('a -> ['e] 'b) -> ['e1] list 'b"];
+const fixture = prepareIndex({ topics: [], declarations: signatures.map((type, i) =>
+  ({ file: "fixture.yu", name: "item" + i, type })) });
+const names = query => lookup(fixture, query).declarations.map(row => row.name);
+assert.deepEqual(names("'t->'t"), ["item0"]);
+assert.deepEqual(names("'a -> 'b"), ["item1"]);
+assert.deepEqual(names("'_t -> '_t"), ["item2"]);
+assert.deepEqual(names("int->int"), ["item3"]);
+assert.deepEqual(names("['effect] 'v)->['effect] list 'v"), ["item4"]);
+assert.deepEqual(names("['x] 'v) -> ['y] list 'v"), ["item5"]);
+assert.deepEqual(names("['x] 'v) -> [out] list 'v"), []);
+
 const read = url => readFileSync(url, "utf8");
 const sources = new Map();
 const chapterText = (lang, name) => read(new URL("./.generated/" + lang + "/" + name + ".md", import.meta.url));
@@ -127,11 +142,30 @@ function checkEdition(lang, base) {
   const split = lookup(index, "STD::text::str::split_once").declarations[0];
   assert.equal(split.name, "split_once");
   assert.equal(split.type, "str -> str -> opt (str, str)");
-  const byType = lookup(index, "list 'a -> opt 'a").declarations;
+  const byType = lookup(index, "list 'item->opt 'item").declarations;
   for (const name of ["first", "last"]) {
-    assert.ok(byType.some(row => row.file === "data/list.yu" && !row.owner && row.name === name && row.exact));
+    for (const owner of [undefined, "list"]) {
+      const entry = byType.find(row => row.file === "data/list.yu" && row.owner === owner && row.name === name);
+      assert.ok(entry?.exact && entry.doc);
+      assert.equal(entry.type, "list 'a -> opt 'a");
+    }
   }
-  assert.ok(!byType.some(row => row.file === "data/list.yu" && row.owner === "list" && row.name === "first" && !row.type));
+  assert.ok(!lookup(index, "list 'x -> opt 'y").declarations.some(row => row.file === "data/list.yu"));
+  const member = (file, owner, name) => index.declarations.find(row =>
+    row.file === file && row.owner === owner && row.name === name);
+  const map = member("data/list.yu", "list", "map");
+  assert.ok(map.type.includes("Fold(item = ") && map.doc.includes(ja ? "各要素" : "each"));
+  assert.ok(member("data/result.yu", "result", "map").type.startsWith("result "));
+  assert.equal(member("text/str.yu", "str", "len").type, "str -> int");
+  assert.equal(member("text/bytes.yu", "bytes", "len").type, "std::text::bytes::bytes -> int");
+  assert.equal(member("time.yu", "clock", "now").type, undefined);
+  for (const owner of ["instant", "duration"]) {
+    assert.equal(member("time.yu", owner, "eq").type, `std::time::${owner} -> std::time::${owner} -> bool`);
+  }
+  assert.equal(member("bioc/delayed.yu", "delayed_matrix", "as_delayed").type, "delayed_matrix -> delayed_matrix");
+  assert.ok(member("bioc/delayed.yu", "MatrixView", "as_delayed").type.includes("MatrixSource"));
+  const method = lookup(index, "std::text::str::str.split_once").declarations[0];
+  assert.ok(method.exact && method.owner === "str" && method.type === split.type && method.doc === split.doc);
   assert.ok(split.doc.includes(ja ? "区切り" : "separator"));
   const results = lookup(index, ja ? "map リスト" : "map list").declarations;
   assert.ok(results.some(row => row.name === "map" && row.file === "data/list.yu"));

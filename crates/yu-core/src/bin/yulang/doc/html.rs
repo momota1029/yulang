@@ -47,8 +47,15 @@ pub(super) fn render(
             .run_with_args(out, 1024, Host::Preview, &args)
             .map_err(|e| format!("documentation template: {}", crate::runtime_error(e)))?;
     }
-    out.write_all(include_bytes!("end.html"))
-        .map_err(|e| e.to_string())
+    out.write_all(
+        concat!(
+            "</main>\n<footer>Generated with Yuami and Yumark</footer>\n<script type=\"module\">\n",
+            include_str!("type-search.mjs"),
+            include_str!("end.html"),
+        )
+        .as_bytes(),
+    )
+    .map_err(|e| e.to_string())
 }
 
 // The CST already knows where code, comments and markup begin. Translate

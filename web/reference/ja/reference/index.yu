@@ -9,6 +9,7 @@ say: (page.render manuscript::get()).body
 
 Yuami 0.2.0-previewの書き方と標準ライブラリを、目的、記号、関数名から調べられる。
 検索語を空白で区切ると、`map リスト`のように複数の語を組み合わせられる。
+メソッドは`str.split_once`のように、型は`list 't -> opt 't`のように検索できる。
 
 \lookup()
 

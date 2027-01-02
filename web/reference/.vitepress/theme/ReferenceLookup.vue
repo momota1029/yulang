@@ -5,7 +5,7 @@ import { lookup, prepareIndex } from "../../lookup.mjs";
 
 const ja = useData().lang.value === "ja";
 const label = ja ? "目的、記号、宣言名、型で検索" : "Search by task, symbol, name or type";
-const samples = [ja ? "部分適用" : "partial application", "..<", "guard", "split_once", "list 'a -> opt 'a", "std::stats"];
+const samples = [ja ? "部分適用" : "partial application", "..<", "guard", "str.split_once", "list 't -> opt 't", "std::stats"];
 const index = shallowRef();
 const failed = ref(false);
 const query = ref("");

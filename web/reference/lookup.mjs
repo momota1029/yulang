@@ -1,3 +1,5 @@
+import { containsType, typeTokens } from "../../crates/yu-core/src/bin/yulang/doc/type-search.mjs";
+
 const normalize = value => value.normalize("NFKC").toLowerCase().trim();
 
 // Search the source path as an alias. Only the declaration itself is
@@ -10,9 +12,11 @@ export function prepareIndex(index) {
   for (const row of index.declarations) {
     const path = "std::" + row.file.slice(0, -3).replaceAll("/", "::");
     const name = row.owner ? row.owner + "." + row.name : row.name;
-    row.keys = [row.name, name, path, path + "::" + row.name].map(normalize);
-    row.signature = normalize(row.type || "").replace(/\s+/g, " ");
-    row.search = normalize([name, path + "::" + row.name, row.file, row.header, row.doc, row.type].join(" "));
+    const full = path + "::" + (row.module || "") + name;
+    row.keys = [row.name, name, path, full].map(normalize);
+    row.signature = typeTokens(row.type || "");
+    row.description = normalize([full, path + "::" + row.name, row.file, row.header, row.doc].join(" "));
+    row.search = row.description + " " + normalize(row.type || "");
   }
   return index;
 }
@@ -33,15 +37,18 @@ export function lookup(index, query) {
   };
   const topics = index.topics.filter(row => matches(row.search)).sort((a, b) => rank(b) - rank(a));
   const signature = normalize(query).replace(/\s+/g, " ");
+  const type = signature.includes("->") ? typeTokens(signature) : null;
   const declarations = [];
   for (const row of index.declarations) {
-    // A signature is an ordered phrase. Its arrow and repeated variables
-    // must not match unrelated words scattered across a declaration.
-    const type = row.signature;
-    if (signature.includes("->")) {
-      if (!type.includes(signature) && !row.search.includes(signature)) continue;
-    } else if (!matches(row.search)) continue;
-    const exact = signature.includes("->") ? type === signature : words.some(word => row.keys.includes(word));
+    let exact;
+    if (type) {
+      const found = containsType(row.signature, type);
+      if (!found && !row.description.includes(signature)) continue;
+      exact = found && row.signature.length === type.length;
+    } else {
+      if (!matches(row.search)) continue;
+      exact = words.some(word => row.keys.includes(word));
+    }
     declarations.push({ ...row, exact });
   }
   declarations.sort((a, b) => Number(b.exact) - Number(a.exact) || Number(!!b.doc) - Number(!!a.doc));
