@@ -265,7 +265,12 @@ fn visit_slots(
     }
 }
 
-fn project(driver: &mut Driver<'_>, path: &LengthPath, window: RowWindow, source: usize) -> usize {
+pub(super) fn project(
+    driver: &mut Driver<'_>,
+    path: &LengthPath,
+    window: RowWindow,
+    source: usize,
+) -> usize {
     let op = match window {
         RowWindow::Trim(front, back) if path.is_empty() => ListOp::Trim {
             source,

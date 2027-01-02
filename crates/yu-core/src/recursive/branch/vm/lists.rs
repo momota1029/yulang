@@ -318,6 +318,8 @@ pub(crate) enum RowWindow {
     Replace { index: usize, with: usize },
     Trim(usize, usize),
     Half(bool),
+    // Registers holding clipped, half-open bounds in parent rows.
+    Slice(usize, usize),
 }
 
 #[derive(Clone)]
@@ -496,12 +498,14 @@ impl Instruction {
                 window,
                 values,
             } => {
-                (!lengths.is_empty() || matches!(window, RowWindow::Replace { .. }))
+                (!lengths.is_empty()
+                    || matches!(window, RowWindow::Replace { .. } | RowWindow::Slice(..)))
                     && lengths
                         .iter()
                         .all(|&i| list(i) && mask(i).is_some_and(|m| m.subset(int)))
                     && match *window {
                         RowWindow::Item(key) => input(key, int),
+                        RowWindow::Slice(lo, hi) => input(lo, int) && input(hi, int),
                         RowWindow::Replace { index, with } => {
                             input(index, int) && feeds(with, true)
                         }
@@ -744,6 +748,9 @@ impl Instruction {
                         pos..pos + 1
                     }
                     RowWindow::Trim(front, back) => front..rows.len().checked_sub(back)?,
+                    RowWindow::Slice(lo, hi) => {
+                        usize::try_from(number(lo)?).ok()?..usize::try_from(number(hi)?).ok()?
+                    }
                     RowWindow::Half(true) => rows.len() / 2..rows.len(),
                     RowWindow::Half(false) => 0..rows.len() / 2,
                 };
@@ -758,10 +765,12 @@ impl Instruction {
                     let updated = before.append(list(with)?)?.append(&after)?;
                     return Some(Exit::Return(Slot::List(updated)));
                 }
-                if matches!(
-                    source.0.as_deref(),
-                    Some(Node::Floats(_) | Node::Ints(_) | Node::Fields(_))
-                ) {
+                if matches!(window, RowWindow::Slice(..))
+                    || matches!(
+                        source.0.as_deref(),
+                        Some(Node::Floats(_) | Node::Ints(_) | Node::Fields(_))
+                    )
+                {
                     return Some(Exit::Return(Slot::List(
                         source.trim(start, source.len().checked_sub(end)?)?,
                     )));

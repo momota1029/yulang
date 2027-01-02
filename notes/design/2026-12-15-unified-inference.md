@@ -2216,7 +2216,12 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 ソースからの変換、利用者定義のメソッドの選択、実行機の命令との対応は仮定する。
 
 [`unequal_iff`](../../lean/Yulang/InclusiveComparisons.lean) は、等値比較が返した真偽値を
+`!=` が反転することを示す。等値比較そのものの性質は仮定しない。
 
+[`ListSlice.covers`](../../lean/Yulang/ListSlice.lean) は、リストと範囲の共通部分に属する位置を
+半開区間で特徴付ける。`length` と `position` は結果の長さと元のリスト上の位置を与える。
+対象は受け手と添字が決まった後の読み出しである。添字の型からの実装の選択と
+二つの実行機での表現との対応は証明の範囲外である。
 
 [`WeakProducts.check_iff`](../../lean/Yulang/WeakProducts.lean) は、
 文をまたぐ可変の束縛で、タプルの値を下限として開き直す位置を扱う。

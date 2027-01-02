@@ -35,6 +35,46 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn list_range_reads_through_a_shared_index_function() {
+    check(
+        "use std::list::*
+my at xs i = xs[i]
+my xs = [1,2,3]
+say: at xs (1..)
+say: at xs 1
+say: xs.index(0..<2)
+say: at [true,false] (0..0)",
+        "[2, 3]\n2\n[1, 2]\n[true]\n",
+    );
+}
+
+#[test]
+fn list_range_reads_clip_before_narrowing_and_retain_nested_rows() {
+    check(
+        "my xs = [10,20,30,40]
+my from i = {say i; i}
+say: xs[(from 1)..(from 2)]
+say xs[1..]
+say xs[1..<3]
+say xs[2..1]
+say xs[2..<2]
+say xs[-2..1]
+say xs[0..<(-1)]
+say xs[9..]
+say xs[1..99999999999999999999999999999]
+say xs[99999999999999999999999999999..]
+my empty: list int = []
+say empty[0..]
+my r = 1..2
+say [[1,2],[],[3],[4,5]][r]
+say [(1,2),(3,4),(5,6)][1..][1].0
+say xs[1..][1..]
+say xs[1]",
+        "1\n2\n[20, 30]\n[20, 30, 40]\n[20, 30]\n[]\n[]\n[10, 20]\n[]\n[]\n[20, 30, 40]\n[]\n[]\n[[], [3]]\n5\n[30, 40]\n20\n",
+    );
+}
+
+#[test]
 fn list_rest_annotations_keep_the_same_trim_on_both_machines() {
     check(
         include_str!("fixtures/list-rest-annotations.yu"),

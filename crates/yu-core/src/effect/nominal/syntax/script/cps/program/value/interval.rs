@@ -77,6 +77,25 @@ impl V {
 }
 
 impl Interval {
+    /// §3.2. Convert to a half-open interval before narrowing to machine
+    /// offsets. A negative endpoint and a huge positive one clip differently.
+    pub(super) fn list_bounds(&self, len: usize) -> (usize, usize) {
+        let bounds = self.exact();
+        let clip = |n: &BigInt| {
+            if n < &BigInt::from(0) {
+                0
+            } else {
+                usize::try_from(n).unwrap_or(len).min(len)
+            }
+        };
+        let start = clip(&bounds.first);
+        let end = bounds
+            .end
+            .as_ref()
+            .map_or(len, |n| clip(&(n + usize::from(bounds.inclusive))));
+        (start, end.max(start))
+    }
+
     pub(super) fn sequence(&self) -> Run<Sequence> {
         let (first, len) = match self {
             Self::Small(b) => {

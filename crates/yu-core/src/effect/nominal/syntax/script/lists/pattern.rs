@@ -269,15 +269,7 @@ impl Plan {
     }
 
     pub fn length(&self, d: &mut Driver<'_>, value: &Data, site: &Node) -> Check<Expr> {
-        let src = match value {
-            Data::List(xs) => return Ok(Expr::Literal(Value::Num(xs.len().into()))),
-            Data::Packed(xs) => return Ok(xs.len()),
-            Data::Segments(xs) => return Ok(segments_length(xs)),
-            Data::Sequence(i) => *i,
-            Data::Columns(cols) => cols[0],
-            _ => return Err(mismatch(site)),
-        };
-        Ok(d.list_length(src))
+        d.sequence_length(value, site)
     }
 
     pub fn test(&self, size: Expr) -> Data {

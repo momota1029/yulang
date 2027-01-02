@@ -14,6 +14,24 @@ fn a_prelude_export_and_a_file_import_supply_the_same_role() {
 }
 
 #[test]
+fn range_keys_preserve_the_element_type_of_the_list() {
+    check(
+        "our slice(xs: list int, span: range) = xs[span]
+our tail(xs: list str) = xs[1..]
+our first(xs: list str) = xs[0]",
+        &[
+            ("slice", "list int -> range -> list int"),
+            ("tail", "list str -> list str"),
+            ("first", "list str -> str"),
+        ],
+    );
+    assert_eq!(
+        cause("my bad (xs: list int): int = xs[1..]"),
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn each_use_opens_both_inputs_and_the_associated_result() {
     for method in ["xs i=xs[i]", "xs i=xs.index i", "xs=xs.index"] {
         let src = format!(

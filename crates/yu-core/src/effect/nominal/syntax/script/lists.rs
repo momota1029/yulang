@@ -120,6 +120,7 @@ mod equality;
 mod items;
 mod packed;
 mod segments;
+mod slice;
 mod stored;
 #[cfg(test)]
 mod vacant;
@@ -405,6 +406,11 @@ impl Driver<'_> {
             match &op {
                 ListOp::Alias(i)
                 | ListOp::Half { source: i, .. }
+                | ListOp::Segment {
+                    values: i,
+                    window: crate::recursive::branch::lists::RowWindow::Slice(..),
+                    ..
+                }
                 | ListOp::Trim { source: i, .. }
                 | ListOp::Replace { source: i, .. } => tag(*i),
                 ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
@@ -834,6 +840,10 @@ impl Driver<'_> {
                 || self.attached.explicit_index(site).is_some())
         {
             return self.call_dictionary(env, value, "index", key, site, site);
+        }
+        if let Data::Range(span) = key {
+            let xs = self.list_input(value);
+            return self.slice_list(xs, &span, site);
         }
         let index = self.scalar_input(key, arg).int(arg)?;
         self.read_item(value, index, site)

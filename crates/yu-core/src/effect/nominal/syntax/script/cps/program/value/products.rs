@@ -56,6 +56,11 @@ impl V {
         positions: &mut crate::recursive::branch::primitive::Positions,
     ) -> Run<V> {
         if let Self::Range(span) = value {
+            if self.is_list() {
+                let len = self.len()?;
+                let (start, end) = span.list_bounds(len);
+                return self.project(&Projection::Rest(start, len - end));
+            }
             let (start, end) = span.endpoints(self.text()?)?;
             return self.cut(positions, start, end);
         }

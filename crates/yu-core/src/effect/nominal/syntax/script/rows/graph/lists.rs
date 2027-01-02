@@ -1323,11 +1323,70 @@ impl Graph {
         }
     }
 
+    // §3.2. A range selects a sublist. Calls may still have their argument
+    // edges in pending when shape closure asks which result to connect.
+    // Follow value flow only: common shapes cannot supply a range key.
+    pub(super) fn range_keys(&self) -> PortSet {
+        let mut keys = PortSet::default();
+        let mut unresolved = false;
+        for (_, key, _) in &self.elements {
+            let Some(k) = key.as_ref().filter(|k| k.declaration.is_none()) else {
+                continue;
+            };
+            let p = &self.ports[k.port];
+            if p.lower.range || p.upper == Some(Bound::RANGE) {
+                keys.insert(k.port);
+            } else if p.lower == Bound::NEVER {
+                unresolved = true;
+            }
+        }
+        if !unresolved {
+            return keys;
+        }
+        let mut work: Vec<_> = self
+            .positive_ports()
+            .filter_map(|(i, p)| p.lower.range.then_some(i))
+            .collect();
+        if !work.is_empty() {
+            let mut next = PortMap::<ProductLinks>::default();
+            for (from, to) in self.before.edges().chain(self.pending.iter().copied()) {
+                next.entry(from).or_default().push(to);
+            }
+            let mut reached = PortSet::default();
+            while let Some(i) = work.pop() {
+                if reached.insert(i)
+                    && let Some(row) = next.get(&i)
+                {
+                    work.extend_from_slice(row);
+                }
+            }
+            for (_, key, _) in &self.elements {
+                if let Some(key) = key
+                    && reached.contains(&key.port)
+                {
+                    keys.insert(key.port);
+                }
+            }
+        }
+        keys
+    }
+
     // Neither for nor Index fixes a receiver's constructor. A resolved
     // element may supply a list witness for a subsequent demand.
-    pub(super) fn connect_element(&mut self, source: Id, key: Option<&Selector>, item: Id) {
+    pub(super) fn connect_element(
+        &mut self,
+        source: Id,
+        key: Option<&Selector>,
+        item: Id,
+        slice: bool,
+    ) {
         if let Some(key) = key {
             debug_assert!(key.declaration.is_none());
+            if slice {
+                self.require(key.port, Bound::RANGE);
+                self.flow(source, item);
+                return;
+            }
             self.require(key.port, Bound::scalar(Base::Int));
             #[cfg(test)]
             self.reads.push((source, key.port, item));
@@ -1340,6 +1399,7 @@ impl Graph {
     }
 
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
+        let ranges = self.range_keys();
         while !self.elements.is_empty()
             && (!self.list_heads.is_empty() || !self.variants.is_empty())
         {
@@ -1351,8 +1411,10 @@ impl Graph {
                         self.elements.push((source, key, item));
                         continue;
                     }
-                    self.connect_element(source, key.as_ref(), item);
-                    equations.push_back((element, item));
+                    let slice = key.as_ref().is_some_and(|k| ranges.contains(&k.port));
+                    let result = if slice { source } else { element };
+                    self.connect_element(source, key.as_ref(), item, slice);
+                    equations.push_back((result, item));
                 } else if let Some(key) = key {
                     self.elements.push((source, Some(key), item));
                 } else if let Some((head, _)) = shapes.variant(source)

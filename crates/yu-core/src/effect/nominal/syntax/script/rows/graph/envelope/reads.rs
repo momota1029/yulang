@@ -8,6 +8,7 @@ type Indices = SmallVec<[usize; 8]>;
 #[derive(Clone, Default)]
 pub(super) struct Reads {
     order: Indices,
+    ranges: PortSet,
 }
 
 impl Reads {
@@ -20,6 +21,7 @@ impl Reads {
         if g.elements.is_empty() || g.list_heads.is_empty() && g.variants.is_empty() {
             return Some(plan);
         }
+        plan.ranges = g.range_keys();
         let mut equations = VecDeque::new();
         let mut unknown = false;
         for (i, (source, key, _)) in g.elements.iter().enumerate() {
@@ -66,9 +68,14 @@ impl Reads {
         i: usize,
         equations: &mut VecDeque<(Id, Id)>,
     ) -> Option<()> {
-        let (_, key, item) = &g.elements[i];
+        let (source, key, item) = &g.elements[i];
         if let Some(child) = shapes.list(root) {
             self.order.push(i);
+            let child = if key.as_ref().is_some_and(|k| self.ranges.contains(&k.port)) {
+                *source
+            } else {
+                child
+            };
             if child != *item {
                 equations.push_back((child, *item));
             }
@@ -86,7 +93,8 @@ impl Reads {
         let mut elements = std::mem::take(&mut g.elements);
         for &i in &self.order {
             let (source, key, item) = &mut elements[i];
-            g.connect_element(*source, key.as_ref(), *item);
+            let slice = key.as_ref().is_some_and(|k| self.ranges.contains(&k.port));
+            g.connect_element(*source, key.as_ref(), *item, slice);
             // A vector index never occupies the sentinel. Keep every
             // remaining constraint and its original insertion order.
             *source = Id::MAX;

@@ -1456,6 +1456,7 @@ impl Driver<'_> {
         } else {
             let index = self.expr(env, &key)?;
             if let Data::Columns(cols) = &value
+                && !matches!(index, Data::Range(_))
                 && let Some((field, more)) = rest.split_first()
                 && field.kind() == K::FieldTail
                 && !receiver.is_some_and(|r| r.tail == rest.len())
