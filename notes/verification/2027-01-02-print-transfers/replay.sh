@@ -81,6 +81,7 @@ python3 -B "$dispatch/counts.py" "$d" before after > "$out/counts.csv"
 python3 -B "$dispatch/edges.py" "$d" before after > "$out/edges.csv"
 bash "$here/times.sh" "$d" "$out" pilot
 bash "$here/times.sh" "$d" "$out" extend
+bash "$here/recheck.sh" "$d" "$out"
 python3 -B "$here/memory.py" "$d" > "$out/memory.csv"
 python3 -B "$here/mappings.py" "$d" > "$out/mappings.csv"
 python3 -B "$here/resident.py" "$d" > "$out/resident.csv"

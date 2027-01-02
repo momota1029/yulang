@@ -53,7 +53,7 @@ print("record savings in bytes", [int(r["before_bytes"]) - int(r["after_bytes"])
 digest = {}
 pdfs = Counter()
 pooled = defaultdict(lambda: defaultdict(list))
-for name in ("wall", "extended", "pilot", "long", "from-before", "from-after"):
+for name in ("wall", "extended", "pilot", "long", "from-before", "from-after", "prose-before", "prose-after"):
     cli = name in ("wall", "extended")
     for r in table(name):
         case, version, i = r["case"], r["version"], int(r["trial"])
@@ -69,6 +69,8 @@ for name in ("wall", "extended", "pilot", "long", "from-before", "from-after"):
             if i and metric in r:
                 value = int(r[metric]) / (1024 if metric == "rss_kib" else calls * 1e6)
                 group = "cli" if cli else "worker" if name.startswith("from-") else name
+                if name.startswith("prose-"):
+                    group = "prose-other-core"
                 pooled[group,case,metric][version].append((name,i,value))
 
 for k, versions in sorted(pooled.items()):
