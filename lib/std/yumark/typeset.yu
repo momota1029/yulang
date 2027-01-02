@@ -2573,7 +2573,7 @@ my bold_symbol(s: str) =
     else: false
 // Handle the composed TeX relations before the general token. A
 // relation that uses its own glyph bypasses slide substitutions.
-my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, relation) =
+my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, heavy, relation) =
     my (left,right) = if relation: relation_parts text else: ("","")
     my slide = in_slide and not relation
     my dots = slide and text == "…"
@@ -2592,13 +2592,15 @@ my ordinary_token(f: metrics, level, tag: str, text: str, in_slide, relation) =
         variable_box (em_at f level) entry lua
     else:
         my b = token f level (if dots: "mo" else: tag) (if dots: "." else: text)
-        if f.tex and not slide and tag == "mi" and bold_symbol text:
+        // A heavy highlight uses \bm for the complete expression.
+        // Its letters remain character nuclei for their own scripts.
+        if f.tex and not slide and not heavy and tag == "mi" and bold_symbol text:
             with_edges(b.id, b.width, b, (-1))
         else if not dots: b
         else:
             my gap = math_gap f level "punct" "ord"
             beside (beside b gap b) gap b
-my open_tag(f: metrics, level, tight, tag: str, text: str) = {
+my open_tag(f: metrics, level, tight, tag: str, text: str, heavy) = {
     my size = em_at f level
     my p = start tag level tight
     if tag == "mtext":
@@ -2629,7 +2631,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             tex_op f size level text slot em
         else if dots: tex_dots f level text
         else if not (negated == ""): negated_arrow f level negated
-        else: ordinary_token f level tag text slide: f.tex and atom == "rel"
+        else: ordinary_token f level tag text slide heavy: f.tex and atom == "rel"
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}
     else:
         if text.len > 0: builtin::abort: "unexpected text in " + tag
@@ -3189,7 +3191,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             else if tag == "mtext" and p.mark == "infer": "label"
             else if tag == "mpadded" or tag == "overprint": "highlight"
             else: ""
-        my q = if layout == "": open_tag f level cramped(p) tag value
+        my q = if layout == "": open_tag f level cramped(p) tag value heavy
         else if layout == "number":
             my b = numeric_reference f level text tag
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
