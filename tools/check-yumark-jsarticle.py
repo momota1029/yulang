@@ -1702,6 +1702,23 @@ def check_named_proof_list(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_missing_reference_width(root, tool):
+    # LaTeX typesets ?? in bold when a reference has no destination.
+    text = "第4章" + "第@節と" * 3 + "第@節の論文の証明について述べる。"
+    tex = TEX.replace("@", "0").replace("BODY", text.replace("@", r"\ref{absent}"))
+    yu = YU.replace("@", "0").replace("BODY", text.replace("@", r'\missing("ref","absent")'))
+    _, _, exported = typeset(root, tool, yu, tex)
+    if exported.count(r"\ref{absent}") != 4:
+        raise ValueError(exported)
+    # Parentheses around a missing equation number keep the ordinary face.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""甲\eqref{x}乙\pageref{y}丙。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""甲\missing("eqref","x")乙\missing("pageref","y")丙。
+"""
+    compare_math_anchors(root, tool, yu, tex, list("甲乙丙"), .08)
+
+
 def check_float_table(root, tool):
     tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
     tex = tex.replace("BODY", r"""参考資料を示す。
@@ -5819,6 +5836,8 @@ def main():
         check_mixed_list_hyphenation(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_proof_list(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_missing_reference_width(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

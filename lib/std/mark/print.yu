@@ -318,8 +318,20 @@ pub center(d: _ -> [typography] rows) =
         else: p
     rows {items:parts,}
 pub missing(kind: str, key: str) =
-    my shown = if kind == "eqref": "(??)" else: "??"
-    phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
+    my target = cite ("tex-missing-" + kind) key
+    if print_flow and not editor_latex:
+        // LaTeX resets the face for the bold unresolved number. The
+        // parentheses supplied by amsmath belong to the ordinary tag.
+        my bold = change current() {fonts:faces(heavy=1,1),slanted:false}
+        my mark = span {font:bold,kind:"text",content:"??",target:target}
+        if kind == "eqref":
+            my face = change current() {fonts:single 0,slanted:false}
+            my paren c = span {font:face,kind:"text",content:c,target:cite "" ""}
+            phrase {items:[paren "(",mark,paren ")"],}
+        else: phrase {items:[mark],}
+    else:
+        my shown = if kind == "eqref": "(??)" else: "??"
+        phrase {items:[span {font:current(),kind:"text",content:shown,target:target}],}
 pub page_ref name = page_slot "8888" name
 // Keep the number live when the adjacent caption already owns the link.
 pub page_number name = phrase {items:[
