@@ -2232,6 +2232,10 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 リストの長さと逆順は Lean の `List.length` と `List.reverse`、組は `List.zip`、
 番号付けは位置を先に置く `(List.range xs.length).zip xs` に対応する。
 `filterResults` は走査順の各要素と述語の応答から結果を作る。述語の効果の実行はこのモデルの外にある。
+リストの検索では `first_match` が最初に真になる位置を特徴付け、`value_at_match` が
+その位置を使った読み出しと値の検索の一致を述べる。`list_sum` はリストの和が1段の連結になること、
+`map_sum` は写像して和を取ると Lean の `List.flatMap` と一致することを述べる。ここでも既に決まった応答を扱い、
+効果の実行回数や短絡を含むソースの制御との対応は対象外とする。
 
 [`WeakProducts.check_iff`](../../lean/Yulang/WeakProducts.lean) は、
 文をまたぐ可変の束縛で、タプルの値を下限として開き直す位置を扱う。

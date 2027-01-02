@@ -386,7 +386,14 @@ fn forwarding_member(owner: &str, default: &Node, body: &Node) -> Check<(String,
         return Err(unsupported(default));
     }
     let name = identifier(&label)?;
-    if matches!(name.as_str(), "map" | "filter") {
+    if name == "sum" {
+        if path != "std::data::list::sum"
+            || identifier(&result)? != "item"
+            || result.first_child().is_some()
+        {
+            return Err(unsupported(default));
+        }
+    } else if matches!(name.as_str(), "map" | "filter" | "find" | "find_index") {
         let [group, arrow] = children(&result, [K::ParenthesizedTypeGroup, K::TypeArrowTail])?;
         let callback = one(&group, K::TypeExpression)?;
         let reply = one(&one(&callback, K::TypeArrowTail)?, K::TypeExpression)?;
@@ -396,19 +403,26 @@ fn forwarding_member(owner: &str, default: &Node, body: &Node) -> Check<(String,
         let valid = if name == "map" {
             let item = acts::variable(&reply)?;
             path == "std::data::list::map_fold"
+                && identifier(&output)? == "list"
                 && parameter(&arg)? == item
                 && item != owner
                 && effect != item
         } else {
             let item = one(&arg, K::TypeExpression)?;
-            path == "std::data::list::filter_fold"
+            let (target, outer, inner) = match name.as_str() {
+                "filter" => ("std::data::list::filter_fold", "list", "item"),
+                "find" => ("std::data::list::find", "opt", "item"),
+                "find_index" => ("std::data::list::find_index", "opt", "int"),
+                _ => unreachable!(),
+            };
+            path == target
                 && identifier(&reply)? == "bool"
-                && identifier(&item)? == "item"
+                && identifier(&output)? == outer
+                && identifier(&item)? == inner
                 && item.first_child().is_none()
         };
         if !valid
             || identifier(&callback)? != "item"
-            || identifier(&output)? != "list"
             || effect == owner
             || acts::variable(&one(&one(&reply, K::BracketRow)?, K::TypeExpression)?)? != effect
         {

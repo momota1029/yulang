@@ -1784,14 +1784,20 @@ impl Driver<'_> {
         {
             Some(Member::Function(f.clone()))
         } else if let Some(path) = self.fold_default(key, t) {
-            let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;
-            self.load_library(module)?;
-            Some(Member::Default(
-                self.bundled
-                    .imported(path)
-                    .ok_or_else(|| unsupported(t))?
-                    .clone(),
-            ))
+            // Scalar companions, like list companions above, take priority
+            // over Fold defaults (notably str.find versus predicate search).
+            if let Some(f) = self.scalar_method(&v, key)? {
+                Some(Member::Function(f))
+            } else {
+                let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;
+                self.load_library(module)?;
+                Some(Member::Default(
+                    self.bundled
+                        .imported(path)
+                        .ok_or_else(|| unsupported(t))?
+                        .clone(),
+                ))
+            }
         } else if self.attached.fold_method(key, t) {
             Some(Member::Fold)
         } else if self.attached.index_method(key, t) {

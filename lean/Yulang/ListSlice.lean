@@ -93,4 +93,25 @@ theorem zip_length (xs : List α) (ys : List β) :
 theorem enumerate_length (xs : List α) : ((List.range xs.length).zip xs).length = xs.length := by
   simp
 
+/-- On resolved predicate replies the index is the first success. -/
+theorem first_match (xs : List α) (p : α → Bool) (i : Nat) :
+    xs.findIdx? p = some i ↔
+      ∃ h : i < xs.length, p xs[i] ∧ ∀ j (before : j < i), ¬p (xs[j]'(Nat.lt_trans before h)) :=
+  List.findIdx?_eq_some_iff_getElem
+
+theorem value_at_match (xs : List α) (p : α → Bool) :
+    (xs.findIdx? p).bind (xs[·]?) = xs.find? p :=
+  List.find?_eq_bind_findIdx?_getElem?.symm
+
+/-- Summing lists with append concatenates exactly one layer. -/
+theorem list_sum (xss : List (List α)) (acc : List α) :
+    xss.foldl (· ++ ·) acc = acc ++ xss.flatten := by
+  induction xss generalizing acc with
+  | nil => simp
+  | cons xs xss ih => simp [ih]
+
+theorem map_sum (xs : List α) (f : α → List β) :
+    (xs.map f).foldl (· ++ ·) [] = xs.flatMap f := by
+  simp [list_sum, List.flatMap_def]
+
 end Yulang.ListSlice

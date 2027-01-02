@@ -2093,15 +2093,40 @@ fn solve_in(
                 projected = true;
                 continue;
             }
+            // Statistics and Fold both supply sum. A preceding map can
+            // reveal the element in a later wave. A list of lists takes
+            // the Fold path, while the existing numeric default (including
+            // an unconstrained empty sample) keeps its compensated sum.
+            let mut numeric_list = false;
+            if name == "sum"
+                && let Some(path) = d.fold_default(name, &dot.node)
+                && d.open_method(name, &dot.node).is_some()
+                && solved.declared_owner(dot.value).is_none()
+            {
+                let item = solved.list_center(dot.value);
+                if item.and_then(|i| solved.list_center(i)).is_some() {
+                    folds.push((dot, Some(path)));
+                    continue;
+                }
+                if !settled && item.is_none_or(|i| facts.empty_receiver(i)) {
+                    pending.push(dot);
+                    waiting = true;
+                    continue;
+                }
+                // A moving_window.sum method cannot apply to a known list.
+                numeric_list = item.is_some();
+            }
             // A field wins above. A nominal override still needs its
             // own receiver before we can use the default method.
-            if !d.methods.named(name).any(|(owner, f)| {
-                !owner.is_empty()
-                    && !matches!(owner.as_str(), "str" | "float" | "list" | "result" | "opt")
-                    && (!d.bundled.has_structure(owner)
-                        || solved.declared_owner(dot.value) == Some(owner))
-                    && f.visible_at(&dot.node, &d.attached.bands)
-            }) && !d.attached.has(name, &dot.node)
+            if (numeric_list
+                || !d.methods.named(name).any(|(owner, f)| {
+                    !owner.is_empty()
+                        && !matches!(owner.as_str(), "str" | "float" | "list" | "result" | "opt")
+                        && (!d.bundled.has_structure(owner)
+                            || solved.declared_owner(dot.value) == Some(owner))
+                        && f.visible_at(&dot.node, &d.attached.bands)
+                }))
+                && !d.attached.has(name, &dot.node)
             {
                 if matches!(name.as_str(), "show" | "say")
                     && !d.effects.catalog.has_method_at(name, &dot.node)

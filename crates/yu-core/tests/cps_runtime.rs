@@ -1507,6 +1507,76 @@ say: [].len"#,
 }
 
 #[test]
+fn list_search_stops_at_the_first_match() {
+    check(
+        r#"my xs = [3, 6, 4, 6]
+my $seen = []
+my keep x =
+    &seen = $seen + [x]
+    x > 3
+say: xs.find keep
+say $seen
+&seen = []
+say: xs.find_index keep
+say $seen
+say: xs.find_index: \x -> x == 3
+say: xs.find: \x -> x > 6
+my empty: list int = []
+say: empty.find keep
+say: empty.find_index keep
+say $seen
+say: case "aab".find "b":
+    just _ -> true
+    nil -> false"#,
+        "just 6\n[3, 6]\njust 1\n[3, 6]\njust 0\nnil\nnil\nnil\n[3, 6]\ntrue\n",
+    );
+}
+
+#[test]
+fn fold_search_stops_on_unbounded_ranges_and_returns_records() {
+    check(
+        r#"say: (4..).find: \n -> n > 10
+say: (4..).find_index: \n -> n > 10
+my items = [{id:2, name:"a"}, {id:3, name:"b"}]
+say: case items.find(\item -> item.id == 3):
+    just item -> item.name
+    nil -> "none""#,
+        "just 11\njust 7\nb\n",
+    );
+}
+
+#[test]
+fn fold_search_and_sum_follow_repeated_custom_projections() {
+    check(
+        r#"struct duo 'a {left:'a, right:'a} with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f(f(f z p.right) p.left) p.right
+my values = duo {left:5, right:8}
+say: values.find: \x -> x > 0
+say: values.find_index: \x -> x == 5
+my rows = duo {left:[5,6], right:[8]}
+say rows.sum"#,
+        "just 8\njust 1\n[8, 5, 6, 8]\n",
+    );
+}
+
+#[test]
+fn fold_list_sum_concatenates_one_level_in_order() {
+    check(
+        r#"use std::control::nondet::*
+my xs = [2, 0, 1, 2]
+my f n = if n == 0: [] else: [n, n * 10]
+say: xs.map(f).sum
+say: f(each xs).each.list
+say: [[[1]], [], [[2], [3]]].sum
+say: [[], []].sum
+say: [].sum"#,
+        "[2, 20, 1, 10, 2, 20]\n[2, 20, 1, 10, 2, 20]\n[[1], [2], [3]]\n[]\n[]\n",
+    );
+}
+
+#[test]
 fn recipe_prefix_and_char() {
     check(
         r#"my xs = [1,2,3,4]

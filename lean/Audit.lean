@@ -213,6 +213,10 @@ import Lean
 #print axioms Yulang.ListSlice.gather_cons
 #print axioms Yulang.ListSlice.zip_length
 #print axioms Yulang.ListSlice.enumerate_length
+#print axioms Yulang.ListSlice.first_match
+#print axioms Yulang.ListSlice.value_at_match
+#print axioms Yulang.ListSlice.list_sum
+#print axioms Yulang.ListSlice.map_sum
 #print axioms Yulang.ListSlice.text_tail
 #print axioms Yulang.InclusiveComparisons.inclusive_iff
 #print axioms Yulang.InclusiveComparisons.once

@@ -6,3 +6,9 @@ pub role Fold 'container:
     pub container.map: (item -> ['e] 'b) -> ['e] list 'b = std::data::list::map_fold container
     -- 条件を満たす要素を元の順に集める。各要素の判定は1回ずつ行う。
     pub container.filter: (item -> ['e] bool) -> ['e] list item = std::data::list::filter_fold container
+    -- 条件を満たす最初の要素を just で包む。なければ nil を返す。
+    pub container.find: (item -> ['e] bool) -> ['e] opt item = std::data::list::find container
+    -- 最初に条件を満たす要素の0始まりの位置を just で包む。なければ nil を返す。
+    pub container.find_index: (item -> ['e] bool) -> ['e] opt int = std::data::list::find_index container
+    -- 要素がリストのとき、走査順に1段だけ連結する。
+    pub container.sum: item = std::data::list::sum container

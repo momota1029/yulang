@@ -32,6 +32,22 @@ pub map (xs: list 'a) f = std::data::list::map_fold xs f
 pub filter_fold xs keep =
     xs.fold []: \out x -> if keep x: out + [x] else: out
 
+-- 走査を打ち切る前に、最初の一致から必要な値だけを取り出す。
+my first_match xs keep pick = sub::sub:
+    my _ = xs.fold 0: \i x ->
+        if keep x: return opt::just(pick i x)
+        i + 1
+    opt::nil
+
+-- 条件を満たす最初の位置を走査順に0から数えて返す。見つからなければ nil を返す。
+pub find_index xs keep = first_match xs keep: \i _ -> i
+
+-- 条件を満たす最初の要素を返す。見つからなければ nil を返す。
+pub find xs keep = first_match xs keep: \_ x -> x
+
+-- 空リストを初期値として、内側のリストを順に足す。
+pub sum xss = xss.fold []: \out (xs: list 'a) -> out + xs
+
 -- リストの要素を末尾から順に並べる。
 pub reverse (xs: list 'a) =
     my n = builtin::length xs

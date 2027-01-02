@@ -1,6 +1,22 @@
 use super::{RunError, close, execute, roots};
 
 #[test]
+fn sum_uses_the_element_type_after_map_or_a_literal() {
+    let source = r#"use std::stats::methods::*
+[1.0e16,1.0,-1.0e16].sum
+[[1],[],[2]].sum
+[1,2].map(\n -> [n, n * 10]).sum
+[1,2].map(\n -> n * 1.0).sum
+my empty: list (list int) = []
+empty.sum
+[].sum"#;
+    assert_eq!(
+        roots(source),
+        ["1.0", "[1, 2]", "[1, 10, 2, 20]", "3.0", "[]", "0.0"]
+    );
+}
+
+#[test]
 fn a_callers_default_cannot_replace_a_field_in_a_bundled_function() {
     let source = r#"use std::stats::missing::*
 pub role Collision 'x:
