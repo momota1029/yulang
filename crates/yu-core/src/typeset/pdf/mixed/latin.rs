@@ -511,13 +511,16 @@ pub(super) fn space_factor(before: &str) -> f64 {
 }
 
 pub(super) fn paragraph_factor(p: &Paragraph, before: &str) -> f64 {
+    // LaTeX boxes an unresolved number. Its question marks cannot
+    // change the enclosing space factor, even inside \eqref parentheses.
+    let last = before.trim_end_matches([')', ']', '\'', '’', '”']);
     // thebibliography resets the period's sfcode to 1000. Author
     // initials and an explicit control space suppress sentence spacing.
     if p.article_control_space == Some(before.len())
-        || (p.composition.hanging
-            && before
-                .trim_end_matches([')', ']', '\'', '’', '”'])
-                .ends_with('.'))
+        || p.composition.hanging && last.ends_with('.')
+        || last
+            .strip_suffix("??")
+            .is_some_and(|s| p.script_mark_at(s.len()))
     {
         1.
     } else {
@@ -795,6 +798,17 @@ fn a_shared_tfms_kerning_program_takes_its_first_match() {
     for c in [b'k', b'v'] {
         assert_eq!(widths::kern(2, c, b'a'), -58254);
     }
+}
+
+#[test]
+fn unresolved_numbers_do_not_end_a_sentence() {
+    let mut p = Paragraph::default();
+    assert_eq!(paragraph_factor(&p, "Why??"), 3.);
+    p.script_signs.push(1);
+    assert_eq!(paragraph_factor(&p, "(??)"), 1.);
+    assert_eq!(paragraph_factor(&p, "(??)."), 3.);
+    assert_eq!(paragraph_factor(&p, "X??"), 1.);
+    assert_eq!(paragraph_factor(&p, "X?? why??"), 3.);
 }
 
 #[test]

@@ -1717,6 +1717,13 @@ def check_missing_reference_width(root, tool):
     yu = HEAD_LIST_YU.split("上の結果")[0] + r"""甲\missing("eqref","x")乙\missing("pageref","y")丙。
 """
     compare_math_anchors(root, tool, yu, tex, list("甲乙丙"), .08)
+    # Question marks in a boxed reference do not end an English sentence.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""A \ref{x} Word \eqref{z} End.
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""A \missing("ref","x") Word \missing("eqref","z") End.
+"""
+    compare_math_anchors(root, tool, yu, tex, list("AWE"), .08)
 
 
 def check_summary_math_size(root, tool):
