@@ -873,12 +873,18 @@ my scripts(f: metrics, size, small, level, tight, italic, tall, a: math_box, sub
         my initial = if tall: a.down + scaled(small, if cm: drops[6] else if small < 600: 100 else: 71) else: 0
         maximum initial: maximum minimum: if both: 0 else: sub.up - scaled size 344
     else: maximum(metric f size 15, maximum(sub.up - metric f size 16, a.down + metric f size 17))
+    // TeX uses four rules from the extension font at the nucleus
+    // size. In jsclasses a script can use cmex7 even on a 12pt page.
+    // Scale the whole gap once, before rounding to the drawing grid.
+    my js = tex_rules f and not ams and f.design > 0
     my extra = if both:
-        my clearance = if ams: 4 * extension_rule(f,size) else: metric f size 26
+        my clearance = if js: rounded: fine_scale f size: 4 * rule_units f size
+            else if ams: 4 * extension_rule(f,size) else: metric f size 26
         maximum 0: clearance + sup.down + sub.up - rise - drop
     else: 0
     my lift = if extra > 0:
-        my bottom = if ams: scaled size 344 else: metric f size 27
+        my bottom = if js: rounded: fine_scale f size 344444
+            else if ams: scaled size 344 else: metric f size 27
         maximum 0: bottom + sup.down - rise
     else: 0
     // TeX's make_scripts raises both scripts together. Limiting that
@@ -916,6 +922,13 @@ my scripts(f: metrics, size, small, level, tight, italic, tall, a: math_box, sub
             else: [403555,419635,431115,352917,424811,362892,362892]
         my raise = maximum (fine_scale f size shift[design]) (sup.depth + fine_scale f size 107639)
         precise_box(id,width,maximum a.rise (sup.rise+raise),a.depth,(-1))
+    else if f.fine and js and lift > 0:
+        // Once TeX raises the pair, the superscript bottom sits at
+        // 4/5 x-height and the subscript top is four rules below it.
+        my bottom = fine_scale f size 344444
+        my gap = fine_scale f size: 4 * rule_units f size
+        precise_box(id,width,maximum a.rise (sup.rise+sup.depth+bottom),
+            maximum a.depth (sub.depth+sub.rise+gap-bottom),(-1))
     else: grid_box(id, width, up, down, (-1))
 }
 my vertical(dy, a: math_box) = {

@@ -473,6 +473,16 @@ def check_js_limit_heights(root, tool):
         yu += f"$$ sum_(i=1)^{limit} i $$\n\n{mark}\n\n"
     compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲乙丙丁戊"), .015)
 
+    # At the 7pt nucleus under inf, cmex7 requires 1.36pt between
+    # the 5pt scripts. A 0.16em OpenType gap leaves the following
+    # text about 0.26bp too high. Include unpaired controls.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + "甲\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "甲\n\n"
+    for limit, mark in zip(("B^2", "B_-", "B^2_-", "B^2_-"), "乙丙丁戊"):
+        tex += rf"\[\inf_{{x\in {limit}}} f(x)\]" + f"\n{mark}\n"
+        yu += f'$$ limits("inf")_(x in {limit}) f(x) $$\n\n{mark}\n\n'
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲乙丙丁戊"), .035)
+
 
 def check_js_scripted_accents(root, tool):
     # TeX attaches scripts to a single letter before stacking its
