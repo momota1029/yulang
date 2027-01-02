@@ -623,6 +623,23 @@ def check_math_italic_pairs(root, tool):
     compare_math_anchors(root, tool, yu, tex, list("ff終YZj終fY終fff終"), .05)
 
 
+def check_wide_before_bars(root, tool):
+    # A break opportunity after \qquad must preserve the comma's 3mu
+    # space before an opening bar, and add it only once before a letter.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\[a,\qquad |x|\]
+\[a,\qquad \|x\|\]
+\[a,\qquad b\]
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + """$$ a,wide |x| $$
+
+$$ a,wide || x || $$
+
+$$ a,wide b $$
+"""
+    compare_math_anchors(root, tool, yu, tex, list("axaxab"), .08)
+
+
 def check_inline_atom_spacing(root, tool):
     # Check the line and position of the script in each example.
     # The ellipsis is three glyphs in dvipdfmx and one in Yumark.
@@ -5362,6 +5379,8 @@ def main():
         check_inline_math_edge(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_wide_before_bars(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_atom_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

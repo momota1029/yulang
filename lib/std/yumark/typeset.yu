@@ -4253,9 +4253,16 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             else: 0
         if (pad > 0 or $arrow_tail > 0) and can_break(reduced, wrap, $parents, $implicit):
             &arrow_tail = pad
-        if adjust and ($word_gap or $space == two_quads) and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
-            &space = $space + math_gap f level (after_space f prev.atom) reduced.atom
-            &word_gap = false
+        if adjust and ($word_gap or $space == two_quads) and prev.a.id < 0:
+            // A bare bar can open a pending fence instead of immediately
+            // producing a box. Charge the gap after a comma before the
+            // fence consumes the resumed row's left context.
+            my bar = p.tag == "mo" and (p.mark == "|" or p.mark == "‖") and prev.mark == ""
+                and reduced.mark == p.mark and prev.tag == "mrow" and builtin::length $parents == (if $implicit: 0 else: 1)
+            if bar or can_break(reduced, wrap, $parents, $implicit):
+                my right = if bar: "ord" else: reduced.atom
+                &space = $space + math_gap f level (after_space f prev.atom) right
+                &word_gap = false
         if p.tag == "mtd":
             my blank = blank_case p prev $parents
             my b = if blank: empty else: cell p
