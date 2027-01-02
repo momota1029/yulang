@@ -1521,6 +1521,37 @@ def check_list_before_proof_box(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_display_after_float(root, tool):
+    # The g descender sets prevdepth across the float. A new paragraph
+    # inserts an empty line. Otherwise the pre-float line controls the
+    # above skip. A tall fraction also needs lineskip rather than baseline glue.
+    tex = HEAD_LIST_TEX.split("上の結果")[0]
+    yu = "use std::mark::tabular::{*, table, row}\n" + HEAD_LIST_YU.split("上の結果")[0]
+    for lead, fresh in [("甲", True), ("甲", False), ("あ" * 27 + "甲", False)]:
+        tex += lead + r"""$g$
+\begin{table}[ht]\centering
+\begin{tabular}{ll}乙 & 丙\end{tabular}
+\caption{丁}
+\end{table}
+"""
+        yu += lead + r"""$ g $
+
+\table_block(place="ht"):
+    \table[l,l]:
+        \row[乙 & 丙]
+
+    \tablecaption:
+        丁
+
+"""
+        if fresh:
+            tex += "\n"
+            yu += "\\new_paragraph()\n\n"
+        tex += "\\[\\frac{A}{B}\\]\n戊\n\n"
+        yu += "$$ frac(A,B) $$\n\n戊\n\n"
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲g乙丙丁AB戊") * 3, .08)
+
+
 def check_ragged_section(root, tool):
     # The heading exceeds the measure by less than 1pt at natural width.
     # A ragged right margin still permits the spaces to shrink.
@@ -5790,6 +5821,8 @@ def main():
         check_named_proof_list(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_display_after_float(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_list_before_proof_box(Path(folder), str(Path(tool).resolve()))
     for placement, height in (("htbp", 70), ("htbp", 71), ("htbp", 72), ("t", 70)):

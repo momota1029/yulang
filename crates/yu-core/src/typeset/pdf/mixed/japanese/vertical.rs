@@ -616,7 +616,7 @@ impl PageStyle {
         let table_line = self.line_skip();
         let mut after_display = 0.;
         let mut after_figure = 0.;
-        let mut pre_float_depth = 0;
+        let mut pre_float: Option<usize> = None;
         let mut outer_depth = None;
         let mut in_title = false;
         let mut title_note = false;
@@ -839,6 +839,7 @@ impl PageStyle {
                 let interline = step;
                 let parskip = p.composition.parskip;
                 let mut v = parskip;
+                let mut float_display = None;
                 if ps[prev.paragraph].composition.listing_line.is_some()
                     && p.composition.listing_line != Some(false)
                     && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
@@ -876,7 +877,18 @@ impl PageStyle {
                         v -= self.leading;
                     }
                 } else if role == Display {
-                    let short = self.short_display(r, Some(prev), ps, shaped);
+                    // An in-text float interrupts the vertical list, but
+                    // the text preceding it still sets \predisplaysize.
+                    let inserted = self.xe == 0
+                        && ps[prev.paragraph].composition.float_end
+                        && !ps[prev.paragraph].composition.float_here
+                        && !follows_top;
+                    let prior_line = if inserted && !p.composition.new_par {
+                        pre_float.map(|at| &rest[at])
+                    } else {
+                        Some(prev)
+                    };
+                    let short = self.short_display(r, prior_line, ps, shaped);
                     // In vertical mode TeX first starts a paragraph,
                     // then adds an empty line before the display. Its
                     // depth is zero even for a very tall formula.
@@ -921,6 +933,9 @@ impl PageStyle {
                         };
                         step = heading + pitch.max(r.up + line);
                         v += parskip;
+                        float_display = Some((true, v));
+                    } else if inserted {
+                        float_display = Some((false, v + parskip));
                     }
                 } else if before == Display {
                     v = after_display;
@@ -1640,7 +1655,7 @@ impl PageStyle {
                 let after_float = ps[prev.paragraph].composition.float_end;
                 if p.composition.float_start {
                     if !after_float {
-                        pre_float_depth = prev.down;
+                        pre_float = Some(i - 1);
                     }
                     // float.sty's [H] is an ordinary in-place vbox. It
                     // participates in interline glue, unlike a float insert.
@@ -1676,10 +1691,26 @@ impl PageStyle {
                     let depth = if ps[prev.paragraph].composition.float_here && self.xe == 0 {
                         0
                     } else {
-                        pre_float_depth
+                        pre_float.map_or(0, |at| rest[at].down)
                     };
-                    step = prev.down + pitch.saturating_sub(depth).max(r.up);
-                    v = self.intext_sep() + parskip + self.caption_below(before);
+                    let float_skip = self.intext_sep() + self.caption_below(before);
+                    if let Some((empty, above)) = float_display {
+                        // Resume prevdepth at the next line. An empty line
+                        // contributes its own baseline and resets the
+                        // depth before the formula.
+                        let line = mp(line_skip);
+                        let (lead, depth) = if empty {
+                            let body = mp(self.body_pitch(p.composition.size));
+                            (body.saturating_sub(depth).max(line), 0)
+                        } else {
+                            (0, depth)
+                        };
+                        step = prev.down + lead + pitch.saturating_sub(depth).max(r.up + line);
+                        v = float_skip + above;
+                    } else {
+                        step = prev.down + pitch.saturating_sub(depth).max(r.up);
+                        v = float_skip + parskip;
+                    }
                     if matches!(role, Section | Subsection | SmallSection) {
                         v += self.cv;
                     } else if self.xe == 0 && p.composition.runin {
