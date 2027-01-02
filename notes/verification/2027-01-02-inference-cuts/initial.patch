@@ -1,0 +1,171 @@
+--- a/study.rs
++++ b/study.rs
+@@ -19 +19 @@
+-    MODE.with(|x| matches!(x.as_str(), "audit" | "guard"))
++    MODE.with(|x| matches!(x.as_str(), "audit" | "guard" | "shape"))
+@@ -71 +71,7 @@
+-    value.map(|s| format!("{s:?}"))
++    value.map(|s| {
++        if MODE.with(|x| x == "shape") {
++            String::new()
++        } else {
++            format!("{s:?}")
++        }
++    })
+@@ -116 +121,0 @@
+-    initial: Option<Signals>,
+@@ -145 +149,0 @@
+-    initial: Option<Signals>,
+@@ -237,16 +240,0 @@
+-            if trace()
+-                && let Some(old) = prior
+-            {
+-                let id = old
+-                    .origins
+-                    .iter()
+-                    .zip(&step.origins)
+-                    .take_while(|(a, b)| a == b)
+-                    .count();
+-                eprintln!(
+-                    "different {} {} {}",
+-                    id,
+-                    old.origins.len(),
+-                    step.origins.len()
+-                );
+-            }
+@@ -264 +251,0 @@
+-            initial: None,
+@@ -299,18 +285,0 @@
+-// Waiting and changed may already be set by an earlier, unrelated
+-// component. Reject any new deferral or mutation during this candidate.
+-type Signals = (bool, bool);
+-fn signals(s: &Schedule) -> Option<Signals> {
+-    (!s.requested
+-        && s.invalid.is_none()
+-        && s.missing.is_none()
+-        && s.frozen.is_empty()
+-        && s.reentry.is_none()
+-        && s.preview.is_none()
+-        && s.discover.is_none()
+-        && s.observed.is_none()
+-        && s.delayed.is_none()
+-        && s.imported.is_none()
+-        && matches!(s.blocker, retry::Missing::None))
+-    .then_some((s.changed, s.waiting))
+-}
+-
+@@ -325 +294 @@
+-        if !self.eligible || signals(schedule) != self.initial || !frame.accept {
++        if !self.eligible || !schedule.independent() || !frame.accept {
+@@ -358,10 +327,10 @@
+-            .chain(local_schemes(&p.plans));
+-        let inputs = self.seen.reads.iter().filter_map(|r| {
+-            frame
+-                .index
+-                .declarations
+-                .get(r.body.as_ref()?)?
+-                .inferred
+-                .get()
+-        });
+-        if !graph::representations::study_calls(owners, inputs, &p.plans) {
++            .chain(local_schemes(&p.plans))
++            .chain(self.seen.reads.iter().filter_map(|r| {
++                frame
++                    .index
++                    .declarations
++                    .get(r.body.as_ref()?)?
++                    .inferred
++                    .get()
++            }));
++        if !graph::representations::closed_calls(owners, &p.plans) {
+@@ -380 +349,3 @@
+-    assert!(!READING.get(), "nested study");
++    if READING.get() {
++        return false;
++    }
+@@ -388,14 +359 @@
+-            let span = f.body.text_range();
+-            let file = d
+-                .link
+-                .unwrap()
+-                .documentation_program(&f.body.ancestors().last().unwrap())
+-                .map_or("-", |m| m.file());
+-            eprintln!(
+-                "guard {} {} {file} {} {} {}",
+-                reason,
+-                prior.unwrap().captures as u8,
+-                u32::from(span.start()),
+-                u32::from(span.end()),
+-                bits(&[schedule.changed, schedule.waiting])
+-            );
++            eprintln!("guard {} {}", reason, prior.unwrap().captures as u8);
+@@ -412,6 +369,0 @@
+-        if frame.previous.is_some() && !audit() {
+-            // A miss in a replaying pass will not replace the original history.
+-            frame.step.answers.push(None);
+-            return false;
+-        }
+-        frame.initial = signals(schedule);
+@@ -448,2 +400 @@
+-            let eligible = frame.initial.is_some()
+-                && frame.initial == signals(schedule)
++            let eligible = schedule.independent()
+@@ -460,8 +410,0 @@
+-            if trace() {
+-                eprintln!(
+-                    "safe {} {} {}",
+-                    schedule.independent() as u8,
+-                    eligible as u8,
+-                    bits(&[schedule.changed, schedule.waiting])
+-                );
+-            }
+@@ -508 +450,0 @@
+-                initial: frame.initial,
+@@ -636,12 +577,0 @@
+-    if !equality[4] {
+-        let (a, b) = (format!("{s:?}"), format!("{t:?}"));
+-        let at = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+-        let extract = |x: &str| {
+-            x.chars()
+-                .skip(at.saturating_sub(42))
+-                .take(90)
+-                .collect::<String>()
+-                .replace(char::is_whitespace, "_")
+-        };
+-        eprintln!("difference {} {} {}", at, extract(&a), extract(&b));
+-    }
+--- a/observe.py
++++ b/observe.py
+@@ -117,32 +116,0 @@
+-
+-# The columns of a dispatch table are filled on demand after publication.
+-# Compare its immutable source instead of the current state of the memo.
+-edit(rows/"graph/representations/symbolic.rs",
+-     "#[derive(Debug, Default)]\npub(super) struct Columns", """#[derive(Default)]
+-pub(super) struct Columns""")
+-append(rows/"graph/representations/symbolic.rs","""
+-impl std::fmt::Debug for Columns {
+-    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+-        f.debug_struct("Columns").field("closed",&self.closed).finish()
+-    }
+-}
+-""")
+-# Only links in the new records are being reinstalled. Verified inputs
+-# already have their own original dispatch owners in the current driver.
+-append(rows/"graph/representations.rs","""
+-pub(in super::super) fn study_calls<'a>(
+-    outputs:impl Iterator<Item=&'a Arc<Scheme>>+Clone,
+-    inputs:impl Iterator<Item=&'a Arc<Scheme>>,
+-    plans:&Decisions,
+-)->bool {
+-    let bindings=outputs.clone().filter_map(|s|s.dispatch.as_deref())
+-        .chain(plans.lambdas.values().map(Arc::as_ref));
+-    let owners:rustc_hash::FxHashSet<_>=bindings.clone()
+-        .chain(inputs.filter_map(|s|s.dispatch.as_deref()))
+-        .map(|b|Arc::as_ptr(&b.cache)).collect();
+-    let held=|weak:&std::sync::Weak<Cache>| weak.strong_count()==0 || owners.contains(&weak.as_ptr());
+-    bindings.flat_map(|b|b.cache.calls.values())
+-        .chain(outputs.filter_map(|s|s.forwarding.as_deref())).all(|l|held(&l.callee))
+-        && plans.representation_calls.values().all(|a|held(&a.callee))
+-}
+-""")
