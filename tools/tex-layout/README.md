@@ -421,6 +421,10 @@ An increasing sequence of functions converges under these hypotheses.
 伸びを使わない。調整は折り返しの選択に使い、紙面の語間は実際の空白で配分する。
 分綴のハイフンは該当行だけに描き、ソース位置やコピー時の綴りに含めない。
 
+`jsarticle`、`jsbook`、`jsreport` の既定値は、upLaTeX が本文書体を選ぶ前に
+測った全角 3 字分（拡大前で約 28.87 TeX pt）になる。`nomag` の場合もこの値を使う。
+`emergency_stretch` を明示すると、指定した本文の em が優先される。
+
 定理の先頭が番号付きリストなら、定理名、注記と最初の番号を同じ行に置く。
 折り返しはリストの左余白にそろえる。例えば `\enumerate(label="(a)", margin=2)`
 は、斜体の定理で番号も斜体になる。`upright=true` を加えると番号だけ立体に戻る。

@@ -265,6 +265,22 @@ def check_inline_math_widths(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_js_emergency_stretch(root, tool):
+    # jsclasses scans 3zw before selecting the body font. The narrower
+    # body value forces the unbreakable formula onto the first line.
+    lead, digits = "甲" * 18, "123456789012"
+    body = lead + f"$ {digits} $は例である。"
+    for em, first in (("", lead), ("2.774", lead + digits)):
+        yu = YU.replace("width=83", "width=81.3").replace("BODY", body)
+        tex = TEX.replace("right=102mm", "width=81.3mm").replace("BODY", body)
+        if not em:
+            yu = yu.replace("emergency_stretch=@, ", "")
+            tex = tex.replace(r"\setlength{\emergencystretch}{@em}", "")
+        lines, _, exported = typeset(root, tool, yu.replace("@", em), tex.replace("@", em))
+        if lines[0][2] != first or (r"\emergencystretch" in exported) != bool(em):
+            raise ValueError((em, lines, exported))
+
+
 def check_inline_math_edge(root, tool):
     # A display on each side leaves a full-width line with no paragraph
     # indent. TeX keeps both unbreakable formulas at the end of that line.
@@ -5296,6 +5312,8 @@ def main():
         check_heading_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_emergency_stretch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_math_edge(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

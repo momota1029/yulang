@@ -310,7 +310,13 @@ my japanese family engine {
     // cannot distinguish nomag from nomag* or class defaults from geometry.
     // The last line-breaking pass and the LaTeX exporter read the same
     // value in em. It is independent of the baseline stretch.
-    my emergency = if emergency_stretch < 0.0: "" else if emergency_stretch > 14400.0: builtin::abort "invalid emergency stretch" else: " emergency="+emergency_stretch.show
+    // jsclasses reads 3zw before selecting the body font. At that point
+    // upLaTeX's initial zw is 630600sp. Only page magnification scales it.
+    my emergency = if emergency_stretch < 0.0:
+        if engine == "js" and not editor_latex: " emergency="+(3.0*630600.0/65536.0*pt/em).show
+        else: ""
+    else if emergency_stretch > 14400.0: builtin::abort "invalid emergency stretch"
+    else: " emergency="+emergency_stretch.show
     my policy = breaking(
         protrusion=engine == "article" and protrusion, expansion=engine == "article" and expansion,
         display_breaks=display_breaks, hyphen_patterns=hyphen_patterns,
