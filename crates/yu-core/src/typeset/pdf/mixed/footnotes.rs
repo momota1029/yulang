@@ -223,43 +223,66 @@ impl Style {
         title: bool,
         destination: usize,
     ) {
-        let Kind::Japanese { em, zw } = self.kind else {
-            return;
+        // jsclasses hangs every line at 3zw. In article.cls the 1.8em
+        // label box occurs only on the first line, at \footnotesize.
+        let (unit, margin, gap, inner, sup) = match self.kind {
+            Kind::Japanese { em, zw } => {
+                let zw = 0.8 * zw;
+                note.hanging_indent(3. * zw);
+                (em / 10., 3. * zw, 0.3 * zw, 6., 0.35292)
+            }
+            Kind::Standard(size) => {
+                // cmr quad and cmsy sup2 for 8, 9 and 10pt respectively.
+                let (quad, script, sup) = match size {
+                    10 => (1.062515, 6., 0.35292),
+                    11 => (1.027771, 6., 0.42481),
+                    _ => (1., 7., 0.36289),
+                };
+                (PT, 1.8 * quad * self.body, 0., script, sup)
+            }
+            Kind::Ams(_) => return,
         };
-        // The Large title uses 12pt scripts and the large author line
-        // uses 8pt. The mark adds no width to either centered line.
-        let (outer, raise) = if title {
-            (12., 0.36289 * 17.28 / 12.)
-        } else {
-            (8., 0.36289 * 12. / 8.)
+        // The mark adds no width to either centered line. The 12pt
+        // standard class takes the next larger pair from fontmath.ltx.
+        let (base, outer) = match (title, self.kind) {
+            (true, Kind::Standard(12)) => (20.74, 14.4),
+            (false, Kind::Standard(12)) => (14.4, 10.),
+            (true, _) => (17.28, 12.),
+            (false, _) => (12., 8.),
         };
         let start = owner.byte_len();
         owner.reference(mark, 6, Some(outer), destination);
         let m = owner.marks.get_or_insert_with(Default::default);
         let bytes = start..start + mark.len();
-        m.raised.push((bytes.clone(), raise));
-        // \scriptspace is 0.5pt before jsclasses' magnification.
-        m.script_gap = 0.05 * em;
-        // Text companion symbols at 6pt. A doubled mark advances by
-        // one glyph internally, but its whole title box is zero width.
-        let glyph = match mark.chars().next() {
-            Some('∗' | '‖') => 0.611,
-            Some('¶') => 0.741,
-            _ => 0.546,
+        m.raised.push((bytes.clone(), 0.36289 * base / outer));
+        m.script_gap = 0.5 * unit;
+        // Text companion advances. A doubled mark advances by one
+        // glyph internally, but its whole title box is zero width.
+        let glyph = |size: f32| {
+            let (star, pilcrow, dagger) = match size as u8 {
+                6 => (0.611, 0.741, 0.546),
+                7 => (0.569, 0.692, 0.508),
+                8 => (0.531, 0.649, 0.472),
+                10 => (0.500, 0.611, 0.444),
+                12 => (0.489, 0.598, 0.435),
+                _ => (0.476, 0.582, 0.423),
+            };
+            match mark.chars().next() {
+                Some('∗' | '‖') => star,
+                Some('¶') => pilcrow,
+                _ => dagger,
+            }
         };
-        m.title_symbols.push((bytes, 0., glyph));
-        // jsclasses' label ends 0.3zw before the 3zw left margin.
-        let zw = 0.8 * zw;
-        let step = glyph * 0.6 * em;
-        let width = 0.3 * zw + m.script_gap + step * mark.chars().count() as f32;
-        note.hanging_indent(3. * zw);
-        note.composition.indent = Some(3. * zw - width);
-        note.styled_text(mark, 6, Some(6.));
+        m.title_symbols.push((bytes, 0., glyph(outer)));
+        let step = glyph(inner) * inner * unit;
+        let width = gap + m.script_gap + step * mark.chars().count() as f32;
+        note.composition.indent = Some(margin - width);
+        note.styled_text(mark, 6, Some(inner));
         note.marks = Some(Box::new(Marks {
-            raised: vec![(0..mark.len(), 0.35292 * 8. / 6.)],
+            raised: vec![(0..mark.len(), sup * self.body / (inner * unit))],
             body: Some(self),
             script_gap: m.script_gap,
-            title_symbols: vec![(0..mark.len(), width, glyph)],
+            title_symbols: vec![(0..mark.len(), width, glyph(inner))],
         }));
         self.pitch(note);
     }

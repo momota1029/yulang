@@ -836,7 +836,7 @@ pub(super) fn front_text(spans: &mut &[Span], index: &mut Index, centered: bool)
         *spans = rest;
         // \thanks uses the class's own footnote size and line spacing.
         let metrics = index.metrics.take();
-        let note = take_text(spans, index)?;
+        let note = take_lines(spans, index, true)?;
         index.metrics = metrics;
         let [end, rest @ ..] = *spans else {
             return Err("unclosed title note".into());

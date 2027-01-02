@@ -1625,13 +1625,13 @@ pub(in super::super) fn layout(
         && p.inline_cuts.is_empty()
         && !tex_paragraph
         && !article_prose
-        && !p.composition.author_columns
+        && p.composition.author_columns.is_none()
     {
         return None;
     }
     if p.composition.tabs.is_some()
         || p.composition.role == super::Role::Claim
-        || p.composition.author_columns
+        || p.composition.author_columns.is_some()
     {
         let stops: Vec<_> = g
             .items
@@ -1641,13 +1641,21 @@ pub(in super::super) fn layout(
             .collect();
         if let (Some(tabs), [a, b, c]) = (p.composition.tabs, stops.as_slice()) {
             set_index_columns(&mut metrics, [*a, *b, *c], tabs, width, quad);
-        } else if p.composition.author_columns && !stops.is_empty() {
+        } else if let Some(size) = p.composition.author_columns
+            && !stops.is_empty()
+        {
             // Each tabular has a 6pt separation on both sides. The
             // intervening 1em plus .17fil shares the slack with centering.
             let count = stops.len() as f64;
             let letters = sum.width - stops.iter().map(|&i| metrics[i].after.width).sum::<f64>();
-            let gap = (1.2 + 1.2 * 0.9791565) * quad;
-            let free = (f64::from(width) - letters - count * gap - 1.2 * quad).max(0.);
+            // article.cls changes \large in size12.clo, but leaves
+            // \tabcolsep at 6pt. jsclasses magnifies both together.
+            let (padding, large) = super::imported::article_design(size, 12)
+                .map_or((1.2 * quad, 1.2 * quad), |em| {
+                    (12. * pt, f64::from(em / scale))
+                });
+            let gap = padding + large * 0.9791565;
+            let free = (f64::from(width) - letters - count * gap - padding).max(0.);
             for i in stops {
                 metrics[i].after.width = gap + free * 0.17 / (2. + 0.17 * count);
             }

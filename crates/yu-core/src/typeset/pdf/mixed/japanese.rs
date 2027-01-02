@@ -421,7 +421,9 @@ pub struct BlockStyle {
     pub(super) single_tag_skip: Option<f32>,
     pub(super) align_tag_skip: Option<f32>,
     front: Option<(u8, u8)>,
-    author_columns: bool,
+    // Grouped names use the article design size, or zero for the
+    // class whose tabular and author font scale together.
+    author_columns: Option<u8>,
     pub(super) float_start: bool,
     pub(super) float_end: bool,
     pub(super) float_top: Option<TopPlacement>,
@@ -810,7 +812,8 @@ impl Layout {
     pub fn active(&self) -> bool {
         self.style.is_some()
     }
-    /// jsclasses uses a separate sequence of symbols for \maketitle.
+    /// Both jsclasses and article.cls use a separate sequence of symbols
+    /// for \maketitle outside a dedicated title page.
     pub fn title_note(
         &self,
         index: usize,
@@ -819,7 +822,11 @@ impl Layout {
         note: &mut Paragraph,
         destination: usize,
     ) -> bool {
-        if !self.style.as_ref().is_some_and(|s| s.xe == 0 && !s.cover) {
+        if !self
+            .style
+            .as_ref()
+            .is_some_and(|s| !s.cover && (s.xe == 0 || s.article_font.is_some()))
+        {
             return false;
         }
         let title = match self.blocks.get(&index).map(|b| b.role) {
@@ -1340,7 +1347,14 @@ impl Layout {
             };
             b.front = Some((n()?, n()?));
             match fields.next() {
-                Some("and") if name == "author" => b.author_columns = true,
+                Some("and") if name == "author" => {
+                    b.author_columns = Some(
+                        self.style
+                            .as_ref()
+                            .filter(|s| s.article_font.is_some())
+                            .map_or(0, |s| s.xe),
+                    );
+                }
                 Some(_) => return Err("invalid title style"),
                 None => {}
             }
@@ -2598,7 +2612,7 @@ impl PageStyle {
         } else {
             self.latin_size(self.em)
         };
-        if p.composition.author_columns {
+        if p.composition.author_columns.is_some() {
             p.composition.quad = self.em;
         }
         let table_scale = p.composition.cell.map_or(1., table::Cell::scale);
@@ -2626,7 +2640,10 @@ impl PageStyle {
                 .marks
                 .as_ref()
                 .is_some_and(|m| m.title_symbol(r.start).is_some());
-            let ratio = if title_mark {
+            let ratio = if title_mark && self.xe > 0 {
+                // article.cls selects the script design in absolute points.
+                n * PT / self.em
+            } else if title_mark {
                 n / 10.
             } else if r.start == 0 && p.marks.as_ref().is_some_and(|m| m.body.is_some()) {
                 if self.xe > 0 {
@@ -2914,6 +2931,16 @@ impl PageStyle {
                             }
                             _ if self.xe > 0 && !bold && (8.5..9.5).contains(&pt) => 13,
                             _ if self.xe > 0 && !bold && (7.5..8.5).contains(&pt) => 4,
+                            // A 12pt article's 10pt footnotes use cmr10,
+                            // even though their size ratio is below 0.9.
+                            _ if self.article_font.is_some()
+                                && self.xe == 12
+                                && p.marks.as_ref().is_some_and(|m| m.body.is_some())
+                                && !bold
+                                && (9.5..11.5).contains(&pt) =>
+                            {
+                                2
+                            }
                             _ if r.points.is_some() && !bold && r.face == 0 && design < 11.5 => {
                                 if design < 7.5 {
                                     6

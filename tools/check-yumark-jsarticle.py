@@ -2702,6 +2702,56 @@ def check_js_title_note_before_abstract(root, tool):
         raise ValueError((expected, actual))
 
 
+def check_title_note_breaks(root, tool):
+    # The second line starts at the text margin in article, at the
+    # hanging indent in jsarticle. Both use the footnote baseline skip.
+    def marks(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((c.get("c"), float(c.get("y")), float(c.get("x")), float(font.get("size")))
+                      for font in ET.fromstring(xml).iter("font") for c in font.iter("char")
+                      if c.get("c") in "∗XYZ所連")
+
+    for cls, size in [("jsarticle", 11), ("article", 10), ("article", 11), ("article", 12)]:
+        js = cls == "jsarticle"
+        if not js and not shutil.which("pdflatex"):
+            continue
+        options = ("uplatex,dvipdfmx," if js else "") + f"{size}pt"
+        first, second = ("所属", "連絡先") if js else ("X institute", "Y contact")
+        tex = rf"""\documentclass[{options}]{{{cls}}}
+\title{{Sample}}
+\author{{Alice\thanks{{{first}\\{second}: \texttt{{Z}}}} \and John}}
+\date{{}}
+\begin{{document}}
+\maketitle
+Body.
+\end{{document}}
+"""
+        yu = YU.split("jsarticle(")[0] + rf"""{cls}(size={size}, manuscript::get())
+...
+
+\title: Sample
+
+\authors:
+    \author: Alice\thanks[{first}\newline(){second}: \typewriter("Z")]
+
+    \author: John
+
+Body.
+"""
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, "uplatex" if js else "pdflatex", "-no-shell-escape",
+            "-halt-on-error", "-interaction=batchmode", "original.tex")
+        if js:
+            run(root, "dvipdfmx", "-q", "original.dvi")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        expected, actual = marks("original.pdf"), marks("native.pdf")
+        if (len(expected) != 5 or len(actual) != len(expected)
+                or any(a[0] != b[0] or max(abs(x-y) for x, y in zip(a[1:], b[1:])) > .12
+                       for a, b in zip(expected, actual))):
+            raise ValueError((cls, size, expected, actual))
+
+
 def check_article_title_and_optics(root, tool):
     if not shutil.which("pdflatex"):
         return
@@ -5398,6 +5448,8 @@ def main():
         check_article_flush(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_title_note_before_abstract(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_title_note_breaks(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_display_tag(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

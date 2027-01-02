@@ -3641,6 +3641,12 @@ mod tests {
             "{out}"
         );
         assert!(export(&input.replace("thanks-end", "broken")).is_err());
+        let with_break = input.replace("A&B", "A&B\nline-break 1 \n\n|\ntext 1 \n\n|Office");
+        let out = export(&with_break).unwrap();
+        assert!(
+            out.contains("\\author{Name\\thanks{A\\&B\\\\\n    Office} \\and Other}"),
+            "{out}"
+        );
     }
 
     #[test]
