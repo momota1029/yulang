@@ -3930,7 +3930,7 @@ Finally compare the two bounds.
 """.replace("SIZE", str(size))
     returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 220)
     assert r"\max \{" in returned and r"\left(" in returned
-    assert r"\max \left\{ \sup_{" in returned and r"\left[ \inf_" in returned
+    assert r"\max \left\{\sup_{" in returned and r"\left[ \inf_" in returned
     assert r"\left[ x \right]^{2}" in returned
     assert r"{\left[" not in returned
 

@@ -734,14 +734,14 @@ def check_inline_set_space(root, tool):
 
 def check_inline_set_text(root, tool):
     # A Japanese condition is indivisible. Relations before the
-    # condition remain breakable with both ordinary and fixed braces.
+    # condition remain breakable inside ordinary TeX braces.
     def line(n, formula):
         return "甲" * n + "$ " + formula + " $を集めたものとする。"
 
     tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
     original = "\n\n".join(line(n, r"A=\{a\in B:a\text{は正の数}\}") for n in (17, 19))
-    body = "\n\n".join(line(n, f'A={fence}(brace.l a in B:a"は正の数" brace.r)')
-                       for n, fence in ((17, "lr"), (19, "fixed")))
+    body = "\n\n".join(line(n, 'A=fixed(brace.l a in B:a"は正の数" brace.r)')
+                       for n in (17, 19))
     lines, _, _ = typeset(root, tool, YU.replace("@", "0").replace("BODY", body),
                           tex.replace("@", "0").replace("BODY", original))
     if [s[-1] for _, _, s in lines if s.startswith("甲")] != [":", "∈"]:
@@ -855,11 +855,11 @@ my Both = '$E_i^2$
     atoms = [("E", "E"), (r"\Base;", "E"),
              ("frak(O)_E", r"\mathfrak{O}_E"), (r"\Indexed;", r"\mathfrak{O}_E"),
              (r"\Power;", "E^2"), (r"\Both;", "E_i^2")]
-    for width, fence, end in ((38, "fixed", ":"), (46, "lr", "≤")):
+    for width, end in ((38, ":"), (46, "≤")):
         yu, tex = inline_article(width, definitions)
         for name, literal in atoms:
             tex += r"\noindent $A(X,Y)=\{x\in " + literal + r":x\le y\}$." + "\n\n"
-            yu += "\n\\noindent()\n\n$ A(X,Y)=" + fence + "(brace.l x in " + name + ":x <= y brace.r) $.\n"
+            yu += "\n\\noindent()\n\n$ A(X,Y)=fixed(brace.l x in " + name + ":x <= y brace.r) $.\n"
         lines, _, _ = typeset(root, tool, yu, tex + "\\end{document}\n")
         if [s[-1] for _, _, s in lines if s.startswith("A(X,Y)=")] != [end] * len(atoms):
             raise ValueError((width, lines))

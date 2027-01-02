@@ -2605,6 +2605,10 @@ my add_atom(f: metrics, parent: frame, p: frame) =
         // The LaTeX writer braces automatically enlarged pairs
         // when they form a script base. The braces make them Ord.
         else if p.tag == "mrow" and p.cols == 1 and (p.atom == "auto-pair" or p.atom == "auto-call") and parent.tag == "mrow": p.atom
+        // fixed(brace.l ... brace.r) wraps its contents in a row.
+        // Keep the last Japanese character visible to close_fence,
+        // which adds xkanjiskip only for a character-sized right brace.
+        else if parent.mark == "{" and p.tag == "mrow" and kanji_end p.atom: "kanji-end"
         else if p.tag == "mtext" and parent.tag == "mrow": p.atom
         else: "ord"
     // Finish the inner brace with the same code as an ordinary atom.
