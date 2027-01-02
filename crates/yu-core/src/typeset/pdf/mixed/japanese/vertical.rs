@@ -1602,6 +1602,10 @@ impl PageStyle {
                         // follows the section's after-skip, even when
                         // there is no intervening paragraph.
                         self.long_table_pre(before, v - parskip)
+                    } else if self.xe == 0 && before == Caption && p.composition.tied {
+                        // A caption above a tabular inside the same float
+                        // leaves \belowcaptionskip, not the center topsep.
+                        self.caption_below(before) + table_line
                     } else if matches!(before, Section | Subsection | SmallSection)
                         || p.composition.cell.is_some_and(|cell| !cell.centered())
                     {
@@ -1743,7 +1747,13 @@ impl PageStyle {
                         step = prev.down + pitch.saturating_sub(depth).max(r.up);
                         v = float_skip + parskip;
                     }
-                    if matches!(role, Section | Subsection | SmallSection) {
+                    if self.xe == 0 && role == Statement {
+                        // An in-text insertion ends with a penalty. The
+                        // following trivlist still gets its own topsep.
+                        v += self
+                            .proof_skip(&p.composition)
+                            .unwrap_or_else(|| p.composition.theorem_skip(self.em, topsep));
+                    } else if matches!(role, Section | Subsection | SmallSection) {
                         v += self.cv;
                     } else if self.xe == 0 && p.composition.runin {
                         step = prev.down + pitch.max(r.up);

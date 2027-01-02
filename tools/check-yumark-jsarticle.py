@@ -1016,6 +1016,51 @@ $$ x=y $$
     compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁戊"), .08)
 
 
+def check_caption_first(root, tool):
+    # Both sizes keep the same belowcaptionskip. The penalty following
+    # the float keeps the opening skip of the next theorem or proof.
+    for small, env in ((False, "lemma"), (True, "proof")):
+        tex = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "booktabs,amsmath,")
+        tex += r"""甲。\par
+\begin{table}[htbp]
+\centering
+\caption{乙}
+""" + (r"\small" if small else "") + r"""
+\begin{tabular}{@{}ll@{}}
+\toprule
+丙 & 丁 \\
+\midrule
+戊 & 己 \\
+\bottomrule
+\end{tabular}
+\end{table}
+""" + rf"""\begin{{{env}}}庚。\end{{{env}}}
+辛。
+\end{{document}}
+"""
+        yu = "use std::mark::tabular::{*, table, row}\n" + HEAD_LIST_YU.split("上の結果")[0]
+        yu = yu.replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(')
+        yu += r"""甲。
+
+\table_block(place="htbp"):
+    \tablecaption:
+        乙
+
+""" + ("    \\body_font(9)\n\n" if small else "")
+        size = "size=9, " if small else ""
+        yu += rf"""    \table({size}left=0, right=0)[l,l]:
+        \row(above="top")[丙 & 丁]
+
+        \row(above="mid", below="bottom")[戊 & 己]
+
+\{env}:
+    庚。
+
+辛。
+"""
+        compare_math_anchors(root, tool, yu, tex, list("甲乙丙丁戊己庚辛"), .08)
+
+
 def check_statement_glue(root, tool):
     # The skips of two consecutive statements coalesce. An ordinary
     # paragraph following the second one adds its own \parskip.
@@ -5954,6 +5999,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_lesson_glue(Path(folder), str(Path(tool).resolve()))
         check_display_boundaries(Path(folder), str(Path(tool).resolve()))
+        check_caption_first(Path(folder), str(Path(tool).resolve()))
         check_statement_glue(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_theorem_math_text(Path(folder), str(Path(tool).resolve()))
