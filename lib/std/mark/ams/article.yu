@@ -232,5 +232,5 @@ pub amsart({
             my extras = if local == "": "" else: " "+local
             class+" "+spacing+policy.penalties+extras+policy.optical
         else: local
-    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure,0,amsfonts)
+    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure,0,amsfonts,3000)
 pub write_article manuscript = amsart {} manuscript

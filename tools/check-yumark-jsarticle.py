@@ -1959,6 +1959,26 @@ def check_fixed_radical_spacing(root, tool):
     compare_math_anchors(root, tool, yu, tex, list("pq値") * 4, .12)
 
 
+def check_inner_jot(root, tool):
+    # Two internal gaps. Cover both spellings of a boxed alignment,
+    # plus gathered, whose lines have no alignment tab.
+    for env, formula in (("aligned", "aligned(x & =a; y & =b; z & =c)"),
+                         ("aligned", "x & =a \\\n    y & =b \\\n    z & =c"),
+                         ("gathered", "gathered(x=a; y=b; z=c)")):
+        lines = r"x&=a\\y&=b\\z&=c" if env == "aligned" else r"x=a\\y=b\\z=c"
+        tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\setlength{\jot}{4.2pt}
+甲。
+\begin{equation}
+\begin{ENV}ROWS\end{ENV}
+\end{equation}
+乙。
+\end{document}
+""".replace("ENV", env).replace("ROWS", lines)
+        yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", "jsarticle(jot=4.2, ")
+        yu += "甲。\n\n$$:eq_gap\n    " + formula + "\n$$\n\n乙。\n"
+        compare_math_anchors(root, tool, yu, tex, list("甲乙"), .06)
+
+
 def check_split(root, tool):
     # Only split should force full display skips after a short line.
     # An unsplit first row, an empty left cell and a manual tag all
@@ -5988,6 +6008,8 @@ def main():
         check_description_box(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_item_terms(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inner_jot(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_split(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

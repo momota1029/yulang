@@ -155,7 +155,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 my struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int,fine:bool,accents:bool}
+my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int,js_jot:int,fine:bool,accents:bool}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -167,7 +167,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str, pitch: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0,fine:false,accents:false}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0,js_jot:3000,fine:false,accents:false}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex "" 0
 my face slot = math_face slot 0 0 standard.size false
@@ -2147,9 +2147,9 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, sma
             else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
             maximum gap (pitch - occupied)
         else if js_align:
-            // jsclasses scales lineskip with the font. The 3pt jot is
+            // jsclasses scales lineskip with the font. The document jot is
             // independent of that scale under nomag and nomag*.
-            physical f 3000 + maximum (scaled size 100) (scaled size pitch - occupied)
+            physical f f.js_jot + maximum (scaled size 100) (scaled size pitch - occupied)
         else if article_align:
             article_row_gap f (scaled size pitch) occupied
         else if ams_align:
@@ -4293,6 +4293,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
 // Each occurrence gets its own drawing ids, including identical formulas.
 // A replay has to preserve both the drawing stream and its final cursor.
 my act math_job:
+    our alignment_jot: () -> int
     our shape: (int,int,int,int,int,int,str,bool,int,bool,int,str,int) -> (int,int,int,int,int,str)
 // The formula key includes the number that will actually be printed.
 // Labels can move between revisions without changing the formula source.
@@ -4367,7 +4368,8 @@ my shape_formula(f: metrics, level, source: str, wrap, height, measure_wide, fir
             my token = if b.advance > 2 * quad: (word.split "'wide'").join "'amswide'" else: word
             &out = $out + [token]
     $result
-my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool, measure:float, ptex_zw:int) = catch a:
+my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool, measure:float, ptex_zw:int, js_jot:int) = catch a:
+    math_job::alignment_jot(), k -> compose_math(k js_jot, refs, mathtools, amsfonts, measure, ptex_zw, js_jot)
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
         // jsclasses switches to narrow baselines in everydisplay.
@@ -4378,10 +4380,12 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool,
         my fine = flow and tex and wrap and level == 0 and design > 0 and
             (alphabet == "ams" or (alphabet == "" and pitch == 0))
         my accents = tex and design > 0 and tex_math_spacing alphabet (pitch > 0) and source.contains("<mo class='wide'")
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw,fine:fine,accents:accents}
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw,js_jot:js_jot,fine:fine,accents:accents}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
-        my style = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
+        my style = if pitch > 0: alphabet+"+article"+pitch.show
+            else if js_jot == 3000: alphabet
+            else: alphabet+"+jot"+js_jot.show
         my profile = if amsfonts or not accents: style else: style+"+cm-accents"
         my context = if source.contains("<mtable class='premises'>"): profile+"+line"+measure.show else: profile
         my family = if mathtools: context+"+mathtools"
@@ -4400,7 +4404,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, amsfonts:bool,
                     drawing::advance number(after)
                     (number id,number w,number u,number d,number g,parts)
                 _ -> builtin::abort "invalid formula replay"
-        compose_math(k result, refs, mathtools, amsfonts, measure, ptex_zw)
+        compose_math(k result, refs, mathtools, amsfonts, measure, ptex_zw, js_jot)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
@@ -5703,7 +5707,11 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     if flow and not grouped and spacing.lead > 0:
         print_job::line: "slide-align " + spacing.slide_jot.show
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
-    my row_gap = if f.tex and not spacing.ams: 100 + physical f 3000 else: spacing.gap
+    // A grouped display uses the same jot as an embedded aligned box.
+    // Top-level align rows receive their skips during page composition.
+    my row_gap = if grouped and f.tex and not spacing.ams and spacing.lead == 0 and f.article_pitch == 0:
+        100 + physical f (math_job::alignment_jot())
+    else: spacing.gap
     my $stack = empty
     my $prev_depth = 0
     for i in 0..<(builtin::length items):
@@ -7198,7 +7206,7 @@ my math_references(doc: rows, continuous) =
     if $used: with_counters(collect_numbers doc, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0)
     else: []
 
-our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float, ptex_zw:int, amsfonts:bool) =
+our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float, ptex_zw:int, amsfonts:bool, js_jot:int) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -7245,12 +7253,12 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw), 0, false)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw, js_jot), 0, false)
         if words: print_job::line "language-end" else: ()
 // These calls enclose the entire layout, including nested display math.
 // Set the defaults together to keep the caller stack shallow.
 pub article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
-    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0 0 true
+    grid_output kind path manuscript base format_block defaults leading false false "" "" 0.0 0 true 3000
 pub article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =
