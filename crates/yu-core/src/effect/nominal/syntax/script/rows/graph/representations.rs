@@ -4,6 +4,8 @@
 use super::*;
 
 mod arguments;
+#[cfg(test)]
+mod cells;
 mod groups;
 #[cfg(not(target_family = "wasm"))]
 pub(in super::super) mod image;
@@ -133,17 +135,19 @@ pub(super) fn transpose(g: &Graph) -> Successors {
 
 impl Table {
     fn build(g: &Graph, after: &Successors) -> Self {
-        Self::propagate(after, |i| {
-            let cap = g.ports[i].lower;
-            let least = g
-                .assumed
-                .alternatives
-                .get(i)
-                .copied()
-                .flatten()
-                .unwrap_or(cap);
-            Flags::encode(least, cap)
-        })
+        Self::propagate(after, |i| Self::seed(g, i))
+    }
+
+    fn seed(g: &Graph, i: Id) -> Flags {
+        let cap = g.ports[i].lower;
+        let least = g
+            .assumed
+            .alternatives
+            .get(i)
+            .copied()
+            .flatten()
+            .unwrap_or(cap);
+        Flags::encode(least, cap)
     }
 
     fn flags(&self, i: Id) -> Flags {
@@ -249,9 +253,10 @@ impl Graph {
             occurrences: sites,
             links,
         } = std::mem::take(self.dispatch.edit());
-        let dispatch = !sites.is_empty() || !links.is_empty();
-        let cells = !open && !self.reference_centers.is_empty();
-        if !dispatch && !cells {
+        if !open && !self.reference_centers.is_empty() {
+            self.plan_float_references();
+        }
+        if sites.is_empty() && links.is_empty() {
             return None;
         }
         let has_wide = self
@@ -261,22 +266,6 @@ impl Graph {
         // DispatchTransport.Cold.skip is local. Keep exclusion bits
         // when a later body can add a hit of its own.
         let active = has_wide || links.iter().any(|(_, l)| l.downstream());
-        let float_cells = cells
-            && self
-                .ports
-                .iter()
-                .any(|p| p.lower.scalars.contains(Base::Float));
-        if cells && !float_cells {
-            merge_float_cells(
-                &mut self.float_cells,
-                self.reference_centers
-                    .iter()
-                    .map(|site| (site.node.clone(), false)),
-            );
-        }
-        if !dispatch && !float_cells {
-            return None;
-        }
         if !open && !active {
             #[cfg(test)]
             observations::record(self, None);
@@ -285,12 +274,7 @@ impl Graph {
         let after = transpose(self);
         let base = Table::build(self, &after);
         #[cfg(test)]
-        let snapshot = dispatch
-            .then(|| observations::record(self, Some(&base)))
-            .flatten();
-        if float_cells {
-            self.plan_float_references(&after, &base);
-        }
+        let snapshot = observations::record(self, Some(&base));
         self.finish_dispatch(
             open,
             Sites {
@@ -395,68 +379,71 @@ impl Graph {
         })
     }
 
-    // A local reference owns one storage layout.
-    // Do not choose it from the initializer alone, or from an open result with
-    // only one currently visible alternative.
-    fn plan_float_references(&mut self, after: &Successors, base: &Table) {
-        let mut blocked = vec![false; self.ports.len()];
-        let mut todo = Vec::new();
-        let mut forbid = |i| {
-            if !std::mem::replace(&mut blocked[i], true) {
-                todo.push(i);
-            }
-        };
+    // A solved function can have published all its dispatch sites already.
+    // Follow only the suppliers of its cells, even after SCC remapping.
+    fn plan_float_references(&mut self) {
+        let float = Bound::scalar(Base::Float);
+        if !self.ports.iter().any(|p| p.lower == float) {
+            merge_float_cells(
+                &mut self.float_cells,
+                self.reference_centers
+                    .iter()
+                    .map(|site| (site.node.clone(), false)),
+            );
+            return;
+        }
+
+        let mut open = vec![false; self.ports.len()];
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
                 if !pos && !self.ports[i].annotated() {
-                    forbid(i);
+                    open[i] = true;
                 }
             },
         );
-        for (i, port) in self.ports.iter().enumerate() {
-            if !self.leaf(i)
-                || self.product_bounds.contains_key(&i)
-                || (self.before[i].is_empty() && port.lower == Bound::NEVER)
-            {
-                forbid(i);
-            }
+        #[derive(Clone, Copy, Default)]
+        struct Supply {
+            blocked: bool,
+            actual: bool,
+            flags: Flags,
         }
-        while let Some(i) = todo.pop() {
-            for &to in &after[i] {
-                if !std::mem::replace(&mut blocked[to], true) {
-                    todo.push(to);
-                }
-            }
-        }
+        let mut cones = Cones::default();
+        let mut supply = |id| {
+            cones.read(
+                id,
+                |i| &self.before[i],
+                |i| Supply {
+                    blocked: open[i]
+                        || !self.leaf(i)
+                        || self.product_bounds.contains_key(&i)
+                        || (self.before[i].is_empty() && self.ports[i].lower == Bound::NEVER),
+                    actual: self.ports[i].lower == float,
+                    flags: Table::seed(self, i),
+                },
+                |a, b| {
+                    a.blocked |= b.blocked;
+                    a.actual |= b.actual;
+                    a.flags = a.flags.add(b.flags);
+                },
+            )
+        };
 
-        // The dispatch hit can come from an assumed alternative. A cell
-        // additionally needs an actual float producer. Dispatch's exclusion
-        // bits have already ruled out every incompatible actual lower bound.
-        let mut actual_float = vec![false; self.ports.len()];
-        for (i, port) in self.ports.iter().enumerate() {
-            if !blocked[i] && port.lower == Bound::scalar(Base::Float) {
-                actual_float[i] = true;
-                todo.push(i);
-            }
-        }
-        while let Some(i) = todo.pop() {
-            for &to in &after[i] {
-                if !blocked[to] && !std::mem::replace(&mut actual_float[to], true) {
-                    todo.push(to);
-                }
-            }
-        }
+        // A blocker on any path also reaches its endpoint. At an unblocked
+        // center every real float path is clear. A dispatch hit alone can
+        // come from an assumption, and the original input can differ.
         let plans = self
             .reference_centers
             .iter()
             .map(|site| {
                 let i = site.input;
                 let center = self.value_root(i);
-                (
-                    site.node.clone(),
-                    !blocked[i] && actual_float[center] && base.get(center) == Some(Base::Float),
-                )
+                let at = supply(center);
+                let ok = !at.blocked
+                    && at.actual
+                    && at.flags.key() == Some(Base::Float)
+                    && (center == i || !supply(i).blocked);
+                (site.node.clone(), ok)
             })
             .collect::<Vec<_>>();
         merge_float_cells(&mut self.float_cells, plans);

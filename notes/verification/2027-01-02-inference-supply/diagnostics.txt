@@ -1,0 +1,21 @@
+cell_capture.yu check Err(Diagnostic { source: None, range: 0..73, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 0..73, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+cell_capture.yu script Err Diagnostic { source: None, range: 0..73, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+cell_capture.yu cps Err Script(Diagnostic { source: None, range: 0..73, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+cell_conditional.yu check Ok(([], [("example", Some("bool -> [out] (str, float)"))])) Ok([])
+cell_conditional.yu script [] [("example", Some("bool -> [out] (str, float)"))] Ok(["(\"9007199254740992.0\", 9007199254740992.0)", "(\"9007199254740992.0\", 2.5)"]) [105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10]
+cell_conditional.yu cps [] Ok(["(\"9007199254740992.0\", 9007199254740992.0)", "(\"9007199254740992.0\", 2.5)"]) [105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10] Ok([105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10])
+cell_conflict.yu check Err(Diagnostic { source: None, range: 26..178, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 39..42, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 155..158, kind: Expression, ty: "float" }, callee: None }), syntax_detail: None }) Err(Diagnostic { source: None, range: 26..178, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 39..42, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 155..158, kind: Expression, ty: "float" }, callee: None }), syntax_detail: None })
+cell_conflict.yu script Err Diagnostic { source: None, range: 26..178, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 39..42, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 155..158, kind: Expression, ty: "float" }, callee: None }), syntax_detail: None }
+cell_conflict.yu cps Err Script(Diagnostic { source: None, range: 26..178, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 39..42, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 155..158, kind: Expression, ty: "float" }, callee: None }), syntax_detail: None })
+cell_fixed.yu check Ok(([], [("via", Some("int -> float"))])) Ok([])
+cell_fixed.yu script [] [("via", Some("int -> float"))] Ok(["9007199254740992.0"]) []
+cell_fixed.yu cps [] Ok(["9007199254740992.0"]) [] Ok([])
+cell_integer.yu check Ok(([], [("example", Some("bool -> [out] (str, int)"))])) Ok([])
+cell_integer.yu script [] [("example", Some("bool -> [out] (str, int)"))] Ok(["(\"9007199254740993\", 9007199254740993)", "(\"9007199254740993\", 7)"]) [105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10]
+cell_integer.yu cps [] Ok(["(\"9007199254740993\", 9007199254740993)", "(\"9007199254740993\", 7)"]) [105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10] Ok([105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10])
+cell_loop.yu check Ok(([], [])) Ok([])
+cell_loop.yu script [] [] Ok(["()", "6.0"]) []
+cell_loop.yu cps [] Ok(["()", "6.0"]) [] Ok([])
+cell_typed.yu check Ok(([], [("example", Some("bool -> [out] (str, float)"))])) Ok([])
+cell_typed.yu script [] [("example", Some("bool -> [out] (str, float)"))] Ok(["(\"9007199254740992.0\", 9007199254740992.0)", "(\"9007199254740992.0\", 2.5)"]) [105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10]
+cell_typed.yu cps [] Ok(["(\"9007199254740992.0\", 9007199254740992.0)", "(\"9007199254740992.0\", 2.5)"]) [105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10] Ok([105, 110, 105, 116, 10, 105, 110, 105, 116, 10, 119, 114, 105, 116, 101, 10])

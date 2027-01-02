@@ -1,0 +1,179 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -7,6 +7,7 @@
+ use std::collections::{HashSet, VecDeque};
+
+ mod bound_support;
++mod supply_trace;
+ mod cones;
+ pub(super) mod constructors;
+ mod envelope;
+@@ -251,6 +252,7 @@
+
+ #[derive(Clone, Default)]
+ pub(super) struct Graph {
++    audit: supply_trace::Branch,
+     // Evaluation evidence attached to source occurrences, never ordinary
+     // type ports. A call result may share a port with the function body
+     // without sharing the evidence that evaluating it supplies a value.
+@@ -692,6 +694,7 @@
+         #[cfg(test)]
+         self.upper_uses.fresh(i);
+         self.ports.push(Port::default());
++        self.audit.birth(i);
+         i
+     }
+
+@@ -932,6 +935,7 @@
+     }
+
+     fn receiver_evidence(&self, i: Id, mut observe: impl FnMut(Id)) -> Bound {
++        let mut reads = 0;
+         let mut lower = Bound::default();
+         visit(
+             i,
+@@ -939,8 +943,10 @@
+             |k| {
+                 lower = lower.join(self.ports[k].lower);
+                 observe(k);
++                reads += 1;
+             },
+         );
++        eprintln!("READ visit {reads}");
+         lower
+     }
+
+@@ -1729,7 +1735,13 @@
+         self.finish_values_from(UpperDelta::default())
+     }
+
+-    fn finish_values_from(&mut self, mut initial: UpperDelta) -> Option<bool> {
++    fn finish_values_from(&mut self, initial: UpperDelta) -> Option<bool> {
++        let result = self.traced_finish(initial);
++        self.trace_supply("finish", vec![result.map_or(2, usize::from)]);
++        result
++    }
++
++    fn traced_finish(&mut self, mut initial: UpperDelta) -> Option<bool> {
+         debug_assert!(
+             initial.0.is_none()
+                 || (self.elements.is_empty()
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/representations.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/representations.rs
+@@ -284,6 +284,7 @@
+         }
+         let after = transpose(self);
+         let base = Table::build(self, &after);
++        self.trace_supply("table", base.0.iter().map(|v| v.0 as usize).collect());
+         #[cfg(test)]
+         let snapshot = dispatch
+             .then(|| observations::record(self, Some(&base)))
+@@ -316,6 +317,7 @@
+     ) -> Arc<Cache> {
+         let sites = std::mem::take(self.dispatch.edit());
+         let (offsets, edges) = crate::recursive::graph::transpose_by(size, |i| term(i).1);
++        eprintln!("READ direct {size}");
+         let after = Successors { offsets, edges };
+         let mut flags = Vec::with_capacity(size);
+         let mut wide = false;
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/receiver_facts.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/receiver_facts.rs
+@@ -57,16 +57,28 @@
+         // A local value or a direct use of one supplier needs no
+         // table. This lookahead is bounded independently of fan-in.
+         match &self.graph.before[i] {
+-            [] => return ports[i].lower.join(Bound::NEVER),
+-            &[j] if self.graph.before[j].is_empty() => return ports[i].lower.join(ports[j].lower),
++            [] => {
++                eprintln!("READ facts 1");
++                return ports[i].lower.join(Bound::NEVER);
++            }
++            &[j] if self.graph.before[j].is_empty() => {
++                eprintln!("READ facts 2");
++                return ports[i].lower.join(ports[j].lower);
++            }
+             _ => (),
+         }
+-        self.cones.read(
++        let reads = std::cell::Cell::new(0);
++        let answer = self.cones.read(
+             i,
+             |v| &self.graph.before[v],
+-            |v| ports[v].lower.join(Bound::NEVER),
++            |v| {
++                reads.set(reads.get() + 1);
++                ports[v].lower.join(Bound::NEVER)
++            },
+             |a, b| *a = a.join(b),
+-        )
++        );
++        eprintln!("READ facts {}", reads.get());
++        answer
+     }
+
+     pub(in super::super) fn record_kind(&mut self, i: Id) -> Option<bool> {
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/weak_displays.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/weak_displays.rs
+@@ -36,6 +36,7 @@
+     }
+     #[cfg(test)]
+     weak_probe::gathered(pops, &table);
++    g.trace_supply("weak", table.iter().copied().map(supply_trace::mask).collect());
+     table
+ }
+
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
+@@ -53,7 +53,6 @@
+     // than one dictionary could survive selection.
+     order: Vec<Id>,
+     pub open: bool,
+-    #[cfg(test)]
+     visits: usize,
+ }
+
+@@ -97,12 +96,28 @@
+             }
+         }
+         inputs.seeds(g);
++        let original = inputs.entries.clone();
++        let open = inputs.open;
++        let evidence = |e: Evidence| {
++            supply_trace::mask(e.lower) | ((e.live as usize) << 7) | ((e.structured as usize) << 8)
++        };
+         let roots = g
+             .operators
+             .iter()
+             .flat_map(|&(a, b, _)| [a, b])
+             .chain(g.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
+         inputs.collect(g, roots, g.operators.len() > 1);
++        let n = original.len();
++        let mut trace = vec![open as usize, inputs.open as usize, inputs.visits];
++        for (i, old) in original.into_iter().enumerate() {
++            let rep = inputs.entries[i].mark;
++            if rep < n {
++                let bits = evidence(old.evidence) | ((g.ports[i].annotated() as usize) << 9);
++                let div = if old.mark == Id::MAX { 0 } else { old.mark - 2 * n + 1 };
++                trace.extend([i, bits, div, evidence(inputs.get(i)), rep]);
++            }
++        }
++        g.trace_supply("operator", trace);
+         inputs
+     }
+
+@@ -124,7 +139,6 @@
+             ],
+             order: Vec::new(),
+             open: false,
+-            #[cfg(test)]
+             visits: 0,
+         }
+     }
+@@ -206,7 +220,6 @@
+             stack.push(frame);
+             while let Some(frame) = stack.last_mut() {
+                 let completed = if let Some(j) = frame.next() {
+-                    #[cfg(test)]
+                     {
+                         self.visits += 1;
+                     }
