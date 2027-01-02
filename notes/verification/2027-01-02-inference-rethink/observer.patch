@@ -1,0 +1,43 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
+@@ -673,19 +673,34 @@
+     // before requesting a mutable view: a read of a shared record should
+     // not duplicate all its fields just to pass through a function.
+     fn inert_product(&self) -> bool {
++        self.accepts_inert(&mut std::collections::HashSet::new())
++    }
++
++    fn accepts_inert(&self, proven: &mut std::collections::HashSet<*const [Data]>) -> bool {
+         match self {
+             Self::Scalar(..)
+             | Self::Inferred(..)
+             | Self::Sequence(_)
+             | Self::Columns(_)
+             | Self::Pending(_) => true,
+-            Self::Record(_, fields) => fields.values().all(Self::inert_product),
+-            Self::Tuple(_) | Self::List(_) | Self::Constructor(..) => {
+-                self.elements().iter().all(Self::inert_product)
++            Self::Record(_, fields) => fields.values().all(|x| x.accepts_inert(proven)),
++            Self::Tuple(xs) => {
++                // Only a completed true judgment can be shared within this read.
++                let id = Rc::as_ptr(xs);
++                if !proven.contains(&id) {
++                    if !xs.iter().all(|x| x.accepts_inert(proven)) {
++                        return false;
++                    }
++                    proven.insert(id);
++                }
++                true
++            }
++            Self::List(_) | Self::Constructor(..) => {
++                self.elements().iter().all(|x| x.accepts_inert(proven))
+             }
+-            Self::ListView(xs) => xs.inert_product(),
+-            Self::Symbol(_, Some(arg)) => arg.inert_product(),
+-            Self::Optional(pair) => pair.1.inert_product(),
++            Self::ListView(xs) => xs.accepts_inert(proven),
++            Self::Symbol(_, Some(arg)) => arg.accepts_inert(proven),
++            Self::Optional(pair) => pair.1.accepts_inert(proven),
+             _ => false,
+         }
+     }

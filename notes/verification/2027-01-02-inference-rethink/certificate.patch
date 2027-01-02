@@ -1,0 +1,125 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -1958,7 +1958,7 @@
+     // A control join may already have a unique upper tag even when
+     // the selected value still has the narrower representation.
+     Inferred(Expr, Option<Base>),
+-    Tuple(Rc<[Data]>),
++    Tuple(product::Tuple),
+     // Structural elements stay in their original representation. A
+     // checked enum center belongs to the list, even when it is empty.
+     List(lists::Items),
+--- a/crates/yu-core/src/effect/nominal/syntax/script/product.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/product.rs
+@@ -550,7 +550,7 @@
+     }
+
+     pub(super) fn unit() -> Self {
+-        Self::Tuple(Rc::from([]))
++        Self::Tuple([].into())
+     }
+     pub(super) fn literal(v: Value) -> Self {
+         Self::Scalar(v.kind(), Expr::Literal(v))
+@@ -2376,3 +2376,57 @@
+     assert!(driver.annotations.targets.is_empty());
+     assert!(driver.annotations.columns.borrow().is_empty());
+ }
++
++// Sufficient evidence only. The ordinary observer handles all other cases.
++#[derive(Clone)]
++pub(super) struct Tuple {
++    items: Rc<[Data]>,
++    inert: bool,
++}
++
++impl Tuple {
++    fn new(items: Rc<[Data]>) -> Self {
++        let inert = items.iter().all(|v| match v {
++            Data::Scalar(..) | Data::Inferred(..) => true,
++            Data::Tuple(xs) => xs.certified(),
++            _ => false,
++        });
++        Self { items, inert }
++    }
++
++    pub(super) fn certified(&self) -> bool {
++        self.inert
++    }
++}
++
++impl std::ops::Deref for Tuple {
++    type Target = Rc<[Data]>;
++    fn deref(&self) -> &Self::Target {
++        &self.items
++    }
++}
++
++impl std::ops::DerefMut for Tuple {
++    fn deref_mut(&mut self) -> &mut Self::Target {
++        self.inert = false;
++        &mut self.items
++    }
++}
++
++impl From<Vec<Data>> for Tuple {
++    fn from(v: Vec<Data>) -> Self {
++        Self::new(v.into())
++    }
++}
++
++impl<const N: usize> From<[Data; N]> for Tuple {
++    fn from(v: [Data; N]) -> Self {
++        Self::new(v.into())
++    }
++}
++
++impl FromIterator<Data> for Tuple {
++    fn from_iter<T: IntoIterator<Item = Data>>(v: T) -> Self {
++        Self::new(v.into_iter().collect())
++    }
++}
+--- a/crates/yu-core/src/effect/nominal/syntax/script/flow.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/flow.rs
+@@ -277,7 +277,7 @@
+             };
+             Ok(tag("bound", label)?.build(Data::Scalar(Base::Int, raw)))
+         };
+-        let pair = Data::Tuple(Rc::from([
++        let pair = Data::Tuple(product::Tuple::from([
+             bound(start, Some(r.start.clone()), true)?,
+             bound(end, r.end.clone(), false)?,
+         ]));
+--- a/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/effects/callback.rs
+@@ -679,6 +679,7 @@
+             | Self::Sequence(_)
+             | Self::Columns(_)
+             | Self::Pending(_) => true,
++            Self::Tuple(xs) if xs.certified() => true,
+             Self::Record(_, fields) => fields.values().all(Self::inert_product),
+             Self::Tuple(_) | Self::List(_) | Self::Constructor(..) => {
+                 self.elements().iter().all(Self::inert_product)
+@@ -2422,3 +2423,23 @@
+     next.field_mask = Some(Rc::new(Permission::Hidden));
+     assert!(!next.same_join_field(&seed));
+ }
++
++#[test]
++fn tuple_evidence_expires_before_mutation() {
++    let scalar = Data::Scalar(Base::Str, product::text("s"));
++    let leaf = Data::Tuple([scalar].into());
++    let original = Data::Tuple([leaf.clone(), leaf].into());
++    let mut changed = original.clone();
++    assert!(matches!(&original, Data::Tuple(xs) if xs.certified()));
++    changed.elements_mut()[0].elements_mut()[0] = Data::Closure(7);
++    assert!(matches!(&changed, Data::Tuple(xs) if !xs.certified()));
++    assert!(original.inert_product());
++    assert!(!changed.inert_product());
++    let mut crossings = 0;
++    changed.protect_fields(&Env::default(), &mut crossings, |_, _| unreachable!());
++    assert_eq!(crossings, 1);
++    assert!(matches!(
++        changed.elements()[0].elements()[0],
++        Data::Callback(_)
++    ));
++}
