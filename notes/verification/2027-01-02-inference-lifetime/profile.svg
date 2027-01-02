@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 632" width="880" height="632" role="img">
+  <title>初回と再検査での主な時間配分と、履歴を入れ替えた後の未解放要求量</title>
+  <rect width="880" height="632" fill="#FFFFFF" />
+  <text x="28" y="37" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="21" font-weight="700" text-anchor="start">43 本の検査時間に占める割合</text>
+  <circle cx="458" cy="31" fill="#4567A7" r="6" />
+  <text x="472" y="36" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">初回</text>
+  <circle cx="560" cy="31" fill="#007668" r="6" />
+  <text x="574" y="36" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">再検査の中央値と範囲</text>
+  <line x1="208.0" y1="78" x2="208.0" y2="331" stroke="#DCE4EC" stroke-width="1" />
+  <text x="208.0" y="69" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="middle">0%</text>
+  <line x1="322.0" y1="78" x2="322.0" y2="331" stroke="#DCE4EC" stroke-width="1" />
+  <text x="322.0" y="69" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="middle">10%</text>
+  <line x1="436.0" y1="78" x2="436.0" y2="331" stroke="#DCE4EC" stroke-width="1" />
+  <text x="436.0" y="69" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="middle">20%</text>
+  <line x1="550.0" y1="78" x2="550.0" y2="331" stroke="#DCE4EC" stroke-width="1" />
+  <text x="550.0" y="69" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="middle">30%</text>
+  <line x1="664.0" y1="78" x2="664.0" y2="331" stroke="#DCE4EC" stroke-width="1" />
+  <text x="664.0" y="69" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="middle">40%</text>
+  <line x1="778.0" y1="78" x2="778.0" y2="331" stroke="#DCE4EC" stroke-width="1" />
+  <text x="778.0" y="69" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="middle">50%</text>
+  <text x="28" y="101" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">ヘッダの検査・復元</text>
+  <line x1="653.1" y1="92" x2="373.9" y2="100" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="358.3" y1="100" x2="378.3" y2="100" stroke="#007668" stroke-width="3" />
+  <circle cx="653.1" cy="92" fill="#4567A7" r="4.5" />
+  <circle cx="373.9" cy="100" fill="#007668" r="5.5" />
+  <text x="845" y="101" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">14.6%</text>
+  <text x="28" y="137" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">束縛と式</text>
+  <line x1="407.4" y1="128" x2="618.9" y2="136" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="614.2" y1="136" x2="652.0" y2="136" stroke="#007668" stroke-width="3" />
+  <circle cx="407.4" cy="128" fill="#4567A7" r="4.5" />
+  <circle cx="618.9" cy="136" fill="#007668" r="5.5" />
+  <text x="845" y="137" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">36.0%</text>
+  <text x="28" y="173" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">途中と末尾の再訪</text>
+  <line x1="403.2" y1="164" x2="349.5" y2="172" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="330.2" y1="172" x2="355.7" y2="172" stroke="#007668" stroke-width="3" />
+  <circle cx="403.2" cy="164" fill="#4567A7" r="4.5" />
+  <circle cx="349.5" cy="172" fill="#007668" r="5.5" />
+  <text x="845" y="173" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">12.4%</text>
+  <text x="28" y="209" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">検査の準備</text>
+  <line x1="272.4" y1="200" x2="318.4" y2="208" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="306.8" y1="208" x2="322.5" y2="208" stroke="#007668" stroke-width="3" />
+  <circle cx="272.4" cy="200" fill="#4567A7" r="4.5" />
+  <circle cx="318.4" cy="208" fill="#007668" r="5.5" />
+  <text x="845" y="209" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">9.7%</text>
+  <text x="28" y="245" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">文の事前検査</text>
+  <line x1="244.4" y1="236" x2="281.9" y2="244" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="271.5" y1="244" x2="288.5" y2="244" stroke="#007668" stroke-width="3" />
+  <circle cx="244.4" cy="236" fill="#4567A7" r="4.5" />
+  <circle cx="281.9" cy="244" fill="#007668" r="5.5" />
+  <text x="845" y="245" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">6.5%</text>
+  <text x="28" y="281" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">区間グラフと命令</text>
+  <line x1="238.0" y1="272" x2="265.7" y2="280" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="256.5" y1="280" x2="339.6" y2="280" stroke="#007668" stroke-width="3" />
+  <circle cx="238.0" cy="272" fill="#4567A7" r="4.5" />
+  <circle cx="265.7" cy="280" fill="#007668" r="5.5" />
+  <text x="845" y="281" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">5.1%</text>
+  <text x="28" y="317" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="400" text-anchor="start">最終の保存値検査</text>
+  <line x1="232.2" y1="308" x2="227.8" y2="316" stroke="#ADC1D0" stroke-width="2" />
+  <line x1="223.5" y1="316" x2="229.3" y2="316" stroke="#007668" stroke-width="3" />
+  <circle cx="232.2" cy="308" fill="#4567A7" r="4.5" />
+  <circle cx="227.8" cy="316" fill="#007668" r="5.5" />
+  <text x="845" y="317" fill="#007668" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="15" font-weight="600" text-anchor="end">1.7%</text>
+  <line x1="28" y1="346" x2="850" y2="346" stroke="#DCE4EC" stroke-width="1" />
+  <text x="28" y="381" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="20" font-weight="700" text-anchor="start">同じ 2 枠に 3 種類の入力を通したときの保持量</text>
+  <text x="844" y="379" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="14" font-weight="400" text-anchor="end">MiB  ／  各検査の直後</text>
+  <line x1="70" y1="555.0" x2="835" y2="555.0" stroke="#DCE4EC" stroke-width="1" />
+  <text x="55" y="559.0" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="end">0</text>
+  <line x1="70" y1="511.0" x2="835" y2="511.0" stroke="#DCE4EC" stroke-width="1" />
+  <text x="55" y="515.0" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="end">20</text>
+  <line x1="70" y1="467.0" x2="835" y2="467.0" stroke="#DCE4EC" stroke-width="1" />
+  <text x="55" y="471.0" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="end">40</text>
+  <line x1="70" y1="423.0" x2="835" y2="423.0" stroke="#DCE4EC" stroke-width="1" />
+  <text x="55" y="427.0" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="13" font-weight="400" text-anchor="end">60</text>
+  <text x="227" y="581" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="14" font-weight="400" text-anchor="middle">2 種を反復</text>
+  <line x1="380" y1="410" x2="380" y2="561" stroke="#9CB2C5" stroke-width="1" />
+  <text x="482" y="581" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="14" font-weight="400" text-anchor="middle">3 種で入替</text>
+  <line x1="584" y1="410" x2="584" y2="561" stroke="#9CB2C5" stroke-width="1" />
+  <text x="686" y="581" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="14" font-weight="400" text-anchor="middle">最初の 2 種へ</text>
+  <line x1="788" y1="410" x2="788" y2="561" stroke="#9CB2C5" stroke-width="1" />
+  <text x="822" y="581" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="14" font-weight="400" text-anchor="middle">解放</text>
+  <circle cx="91" cy="487.1" fill="#007668" r="4" />
+  <line x1="91" y1="487.1" x2="125" y2="484.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="125" cy="484.5" fill="#007668" r="4" />
+  <line x1="125" y1="484.5" x2="159" y2="465.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="159" cy="465.5" fill="#007668" r="4" />
+  <line x1="159" y1="465.5" x2="193" y2="465.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="193" cy="465.5" fill="#007668" r="4" />
+  <line x1="193" y1="465.5" x2="227" y2="465.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="227" cy="465.5" fill="#007668" r="4" />
+  <line x1="227" y1="465.5" x2="261" y2="464.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="261" cy="464.5" fill="#007668" r="4" />
+  <line x1="261" y1="464.5" x2="295" y2="464.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="295" cy="464.5" fill="#007668" r="4" />
+  <line x1="295" y1="464.5" x2="329" y2="464.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="329" cy="464.5" fill="#007668" r="4" />
+  <line x1="329" y1="464.5" x2="363" y2="464.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="363" cy="464.5" fill="#007668" r="4" />
+  <line x1="363" y1="464.5" x2="397" y2="464.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="397" cy="464.5" fill="#007668" r="4" />
+  <line x1="397" y1="464.5" x2="431" y2="464.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="431" cy="464.5" fill="#007668" r="4" />
+  <line x1="431" y1="464.5" x2="465" y2="504.2" stroke="#192E40" stroke-width="2" />
+  <circle cx="465" cy="504.2" fill="#007668" r="4" />
+  <line x1="465" y1="504.2" x2="499" y2="453.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="499" cy="453.5" fill="#007668" r="4" />
+  <line x1="499" y1="453.5" x2="533" y2="432.6" stroke="#192E40" stroke-width="2" />
+  <circle cx="533" cy="432.6" fill="#007668" r="4" />
+  <line x1="533" y1="432.6" x2="567" y2="494.9" stroke="#192E40" stroke-width="2" />
+  <circle cx="567" cy="494.9" fill="#007668" r="4" />
+  <line x1="567" y1="494.9" x2="601" y2="453.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="601" cy="453.5" fill="#007668" r="4" />
+  <line x1="601" y1="453.5" x2="635" y2="453.3" stroke="#192E40" stroke-width="2" />
+  <circle cx="635" cy="453.3" fill="#007668" r="4" />
+  <line x1="635" y1="453.3" x2="669" y2="432.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="669" cy="432.5" fill="#007668" r="4" />
+  <line x1="669" y1="432.5" x2="703" y2="432.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="703" cy="432.5" fill="#007668" r="4" />
+  <line x1="703" y1="432.5" x2="737" y2="432.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="737" cy="432.5" fill="#007668" r="4" />
+  <line x1="737" y1="432.5" x2="771" y2="432.4" stroke="#192E40" stroke-width="2" />
+  <circle cx="771" cy="432.4" fill="#007668" r="4" />
+  <line x1="771" y1="432.4" x2="805" y2="524.4" stroke="#192E40" stroke-width="2" />
+  <circle cx="805" cy="524.4" fill="#BF530E" r="4" />
+  <line x1="805" y1="524.4" x2="839" y2="524.5" stroke="#192E40" stroke-width="2" />
+  <circle cx="839" cy="524.5" fill="#BF530E" r="4" />
+  <text x="28" y="614" fill="#192E40" font-family="Noto Sans, IPAexGothic, sans-serif" font-size="14" font-weight="400" text-anchor="start">標準環境と入力を準備した後からの増分。最後の 2 点は両枠の消去後とスレッド終了後。</text>
+</svg>

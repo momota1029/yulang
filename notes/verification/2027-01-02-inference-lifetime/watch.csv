@@ -1,0 +1,17 @@
+stage,saved,books,total,live
+stats-initial,1,1,564,564
+stats-repeat,1,1,564,564
+stats-second,1,1,564,564
+stats-third,0,0,564,0
+stats-clear,0,0,564,0
+stats-new,1,1,564,564
+stats-release,1,0,564,0
+stats-end,0,0,564,0
+bioc-initial,1,1,237,237
+bioc-repeat,1,1,237,237
+bioc-second,1,1,237,237
+bioc-third,0,0,237,0
+bioc-clear,0,0,237,0
+bioc-new,1,1,237,237
+bioc-release,1,0,237,0
+bioc-end,0,0,237,0
