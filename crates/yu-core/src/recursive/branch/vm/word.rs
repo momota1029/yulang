@@ -99,21 +99,27 @@ impl Word {
         }
     }
 
+    // Fresh.WordMachine.fast. Both execution paths retry the original
+    // operands at arbitrary precision when a checked operation overflows.
+    #[inline]
+    fn fast(op: Op, a: i64, b: i64) -> Option<Self> {
+        Some(match op {
+            Op::Add => Self::Small(a.checked_add(b)?),
+            Op::Sub => Self::Small(a.checked_sub(b)?),
+            Op::Mul => Self::Small(a.checked_mul(b)?),
+            Op::Eq => Self::Bit(a == b),
+            Op::Less => Self::Bit(a < b),
+            Op::Greater => Self::Bit(a > b),
+            _ => return None,
+        })
+    }
+
     #[inline]
     fn apply(op: Op, x: Self, y: Self) -> Result<Self, Fault> {
-        if let (Self::Small(a), Self::Small(b)) = (&x, &y) {
-            let n = match op {
-                Op::Add => a.checked_add(*b),
-                Op::Sub => a.checked_sub(*b),
-                Op::Mul => a.checked_mul(*b),
-                Op::Eq => return Ok(Self::Bit(a == b)),
-                Op::Less => return Ok(Self::Bit(a < b)),
-                Op::Greater => return Ok(Self::Bit(a > b)),
-                _ => None,
-            };
-            if let Some(n) = n {
-                return Ok(Self::Small(n));
-            }
+        if let (Self::Small(a), Self::Small(b)) = (&x, &y)
+            && let Some(result) = Self::fast(op, *a, *b)
+        {
+            return Ok(result);
         }
         Self::general(op, x, y)
     }
@@ -124,6 +130,11 @@ impl Word {
             Exit::Abort(msg) => Err(Fault::Abort(msg)),
         }
     }
+}
+
+#[inline]
+pub(super) fn binary(op: Op, a: i64, b: i64) -> Option<Value> {
+    Word::fast(op, a, b).map(Word::unpack)
 }
 
 struct Frame<'a> {

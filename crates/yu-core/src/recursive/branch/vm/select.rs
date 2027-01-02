@@ -6,6 +6,7 @@ use crate::{
     fatal::Exit,
     recursive::branch::{Base, Image, Op},
 };
+use num_traits::ToPrimitive;
 
 /// A single assignment fits in the existing control word. An index that
 /// cannot be represented here simply keeps its original instruction.
@@ -16,8 +17,7 @@ pub(crate) struct Assignment {
     sources: [Source; 2],
 }
 
-// A binary initializer stays a single step. A short comparison string
-// fits next to its register without widening the control tape.
+// Small immediates fit next to their register without widening the tape.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Binary {
     pub(super) to: u32,
@@ -30,6 +30,11 @@ const INLINE_BYTES: usize = 14;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Inputs {
     Pair([Source; 2]),
+    Integer {
+        cell: u32,
+        literal: i32,
+        literal_first: bool,
+    },
     TextEq {
         left: u32,
         len: u8,
@@ -164,20 +169,7 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
                 Short::Atom(x) => (None, [x; 2]),
                 // Append uses the scratch buffer in Machine::direct.
                 Short::Binary(a, op, b) if op != Op::Append => {
-                    let inputs = match (a, op, &body.code[1]) {
-                        (Source::Cell(left), Op::TextEq, I::Push(Value::Text(s)))
-                            if s.len() <= INLINE_BYTES && image.bodies.binary_literals_intact() =>
-                        {
-                            let mut bytes = [0; INLINE_BYTES];
-                            bytes[..s.len()].copy_from_slice(s.as_bytes());
-                            Inputs::TextEq {
-                                left,
-                                len: s.len() as u8,
-                                bytes,
-                            }
-                        }
-                        _ => Inputs::Pair([a, b]),
-                    };
+                    let inputs = Inputs::prepare(image, body.code, op, [a, b]);
                     return Some(Decoded::Binary(Binary { to, inputs, op }));
                 }
                 Short::Select(Source::Cell(test), yes, no) => (Some(test), [no, yes]),
@@ -235,6 +227,40 @@ fn literal(image: &Image, to: usize, position: u32) -> Option<&Value> {
     }
 }
 
+impl Inputs {
+    fn prepare(image: &Image, code: &[I], op: Op, pair: [Source; 2]) -> Self {
+        let (cell, at) = match pair {
+            [Source::Cell(i), Source::Literal(_)] => (i, 1),
+            [Source::Literal(_), Source::Cell(i)] => (i, 0),
+            _ => return Self::Pair(pair),
+        };
+        if !image.bodies.binary_literals_intact() {
+            return Self::Pair(pair);
+        }
+        // Short::Binary established the two operand positions.
+        match (&code[at], op) {
+            (I::Push(Value::Text(s)), Op::TextEq) if at == 1 && s.len() <= INLINE_BYTES => {
+                let mut bytes = [0; INLINE_BYTES];
+                bytes[..s.len()].copy_from_slice(s.as_bytes());
+                Self::TextEq {
+                    left: cell,
+                    len: s.len() as u8,
+                    bytes,
+                }
+            }
+            (
+                I::Push(Value::Num(n)),
+                Op::Add | Op::Sub | Op::Mul | Op::Eq | Op::Less | Op::Greater,
+            ) if let Some(literal) = n.to_i32() => Self::Integer {
+                cell,
+                literal,
+                literal_first: at == 0,
+            },
+            _ => Self::Pair(pair),
+        }
+    }
+}
+
 impl Binary {
     #[inline(always)]
     pub(super) fn evaluate(&self, image: &Image, cells: &[Slot]) -> Option<Exit<Value>> {
@@ -244,6 +270,29 @@ impl Binary {
                 let left = a.scalar(image, inputs)?;
                 let right = b.scalar(image, inputs)?;
                 self.op.borrowed(left, right)
+            }
+            Inputs::Integer {
+                cell,
+                literal,
+                literal_first,
+            } => {
+                if !image.bodies.binary_literals_intact() {
+                    return None;
+                }
+                let x = Source::Cell(*cell).scalar(image, inputs)?;
+                let Value::Num(n) = x else { return None };
+                if let Some(a) = n.to_i64() {
+                    let b = i64::from(*literal);
+                    let (l, r) = if *literal_first { (b, a) } else { (a, b) };
+                    if let Some(result) = super::word::binary(self.op, l, r) {
+                        return Some(Exit::Return(result));
+                    }
+                }
+                // Keep the exact operation on this path so the same observer
+                // and snapshot logic receives the unbounded result.
+                let y = Value::Num((*literal).into());
+                let (l, r) = if *literal_first { (&y, x) } else { (x, &y) };
+                self.op.borrowed(l, r)
             }
             Inputs::TextEq { left, len, bytes } => {
                 if !image.bodies.binary_literals_intact() {
@@ -260,14 +309,23 @@ impl Binary {
 
     #[cfg(test)]
     fn replay(mut self, image: &Image) -> Option<Self> {
-        // A disabled inline comparison executes the original initializer.
-        if let Inputs::TextEq { left, .. } = self.inputs
-            && !image.bodies.binary_literals_intact()
-        {
+        // A disabled immediate executes the original initializer.
+        if !image.bodies.binary_literals_intact() {
+            let (cell, at) = match self.inputs {
+                Inputs::Integer {
+                    cell,
+                    literal_first,
+                    ..
+                } => (cell, usize::from(!literal_first)),
+                Inputs::TextEq { left, .. } => (left, 1),
+                Inputs::Pair(_) => return Some(self),
+            };
             let position = image
                 .bodies
-                .position(image.public() + self.to as usize, 1)?;
-            self.inputs = Inputs::Pair([Source::Cell(left), Source::Literal(position)]);
+                .position(image.public() + self.to as usize, at as u32)?;
+            let mut pair = [Source::Cell(cell); 2];
+            pair[at] = Source::Literal(position);
+            self.inputs = Inputs::Pair(pair);
         }
         Some(self)
     }
