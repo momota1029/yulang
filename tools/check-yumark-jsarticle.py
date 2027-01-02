@@ -715,6 +715,18 @@ def check_inline_limit_groups(root, tool):
         raise ValueError(lines)
 
 
+def check_inline_pair_skips(root, tool):
+    # The math skip in the second pair must leave both breaks available.
+    # The longer Japanese prefix forces an earlier cut the second time.
+    def body(expr):
+        return "\n\n".join("甲" * n + "$ " + expr + " $となることを確かめる。"
+                           for n in (18, 19))
+
+    yu = YU.replace("@", "0").replace("BODY", body("A(x+y)(thin u+v)"))
+    tex = TEX.replace("@", "0").replace("BODY", body(r"A(x+y)(\,u+v)"))
+    compare_math_anchors(root, tool, yu, tex, list("Axyuv" * 2), .05)
+
+
 def check_inline_set_space(root, tool):
     # A literal space after the comma must not hide the break after
     # a binary or relation sign in a short set.
@@ -6507,6 +6519,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_inline_pair_skips(Path(folder), str(Path(tool).resolve()))
         check_inline_set_space(Path(folder), str(Path(tool).resolve()))
         check_inline_set_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

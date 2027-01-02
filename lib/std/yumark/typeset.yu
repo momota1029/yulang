@@ -3647,6 +3647,11 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
         if not (close == ""):
             for j in (i+4)..<count:
                 my w = words[j]
+                // An explicit math skip has no height. In a short
+                // pair like (\,u+v) it stays in its fragment without
+                // freezing the medium skips or the break after +.
+                if inline and w == any ["mspace width='0.166667em'/>","mspace width='0.222222em'/>",
+                    "mspace width='0.277778em'/>","mspace width='-0.166667em'/>"]: next
                 if fixed:
                     // A nested row such as a binomial stays boxed.
                     // Its contents cannot provide break points, but
@@ -3661,11 +3666,6 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                         &boxes = $boxes-1
                         next
                     if $boxes > 0: next
-                    // An explicit math skip stays in its fragment. It
-                    // must not freeze the two medium skips around a
-                    // later minus in (\sqrt m\,|p-q|).
-                    if inline and w == any ["mspace width='0.166667em'/>","mspace width='0.222222em'/>",
-                        "mspace width='0.277778em'/>","mspace width='-0.166667em'/>"]: next
                     // A plain \Vert in \Vert\cdot\Vert is an ordinary
                     // atom. The central dot retains both medium skips.
                     if w == "mo fence='false'>‖" or w == "mo fence='false'>|": next
