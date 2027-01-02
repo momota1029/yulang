@@ -1480,6 +1480,12 @@ impl Paper {
             spans = tail;
             let data = &part.text;
             let kind = part.kind;
+            if kind == "statement-end"
+                && matches!(part.family, "counter-prefix" | "equation-within")
+            {
+                structure.counter_setting(part)?;
+                continue;
+            }
             let follows_title = std::mem::take(&mut after_run_in);
             // Displays and jsclasses lists can occur mid-paragraph.
             // The explicit new-par or paragraph-start marker below records

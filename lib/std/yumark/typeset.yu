@@ -4532,6 +4532,7 @@ my act numbering:
     our statement: str -> str
     our enclosing: () -> (str,str)
     our adjust: (str, int, bool) -> ()
+    our configure: (str, str) -> ()
     our book: str -> ()
     our interlude: str -> ()
 my number_all = false
@@ -4638,14 +4639,37 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
         (prefix + ordinal number (scope == "texalpha"), th, keys, next)
     else: (hierarchy ch sec appendix book series + th.show, th+1, names, nums)
 }
-my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool, parts: int) = catch a:
+// A document-wide theorem series owns its printed prefix and can be
+// the parent of equation. The series count is the last value stepped,
+// even after the theorem body has ended. Do not copy it into a label.
+my struct theorem_numbers {owner: str, keys: list str, prefixes: list str}
+my default_numbers = theorem_numbers {owner:"",keys:[],prefixes:[]}
+my theorem_prefix(style: theorem_numbers, key: str) =
+    my $prefix = ""
+    for i in 0..<builtin::length style.keys:
+        if style.keys[i] == key: &prefix = style.prefixes[i]
+    $prefix
+my parent_number(style: theorem_numbers, names: list str, nums: list int) =
+    my $value = 0
+    for i in 0..<builtin::length names:
+        if names[i] == style.owner: &value = nums[i]
+    theorem_prefix style style.owner + $value.show + "."
+my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool, parts: int, style: theorem_numbers) = catch a:
+    numbering::configure (series_name, text), k ->
+        my key = "texdoc-"+series_name
+        if key == any names: builtin::abort "configure a theorem counter before its first use"
+        my configured = if text == "": theorem_numbers {owner:key,keys:style.keys,prefixes:style.prefixes,}
+            else:
+                if not (theorem_prefix style key == ""): builtin::abort "duplicate theorem counter prefix"
+                theorem_numbers {owner:style.owner,keys:style.keys+[key],prefixes:style.prefixes+[text],}
+        with_counters k() ch sec eq th fig tab path names nums appendix book series continuous parts configured
     numbering::book scope, k ->
-        with_counters k() ch sec eq th fig tab path names nums appendix scope series continuous parts
+        with_counters k() ch sec eq th fig tab path names nums appendix scope series continuous parts style
     numbering::interlude label, k ->
         // Unnumbered interludes have a local section series. Keep the
         // containing chapter so the next numbered chapter still advances.
         my (keys,values) = reset_statements "interlude" names nums
-        with_counters k() ch 0 1 1 1 1 [] keys values appendix book label continuous parts
+        with_counters k() ch 0 1 1 1 1 [] keys values appendix book label continuous parts style
     numbering::adjust (name, value, relative), k ->
         // Assignment leaves descendants untouched. Only stepping a parent
         // resets them. Display and float state stores the *next* number.
@@ -4667,10 +4691,10 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my (keys,values) = if name == "figure" or name == "table":
             adjust_float name value relative names nums
         else: (names,nums)
-        with_counters k() c s e th f b next keys values appendix book series continuous count
+        with_counters k() c s e th f b next keys values appendix book series continuous count style
     numbering::section_prefix(), k ->
         my prefix = if appendix == "appendix-ja-heading": "付録" else: ""
-        with_counters k(prefix) ch sec eq th fig tab path names nums appendix book series continuous parts
+        with_counters k(prefix) ch sec eq th fig tab path names nums appendix book series continuous parts style
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
@@ -4688,7 +4712,10 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
             "part" -> (part_number (parts+1),ch,sec,eq,th,fig,tab)
             "chapter" -> (ordinal (ch+1) (appendix == "appendix-chapter"),ch+1,0,1,1,1,1)
             "section" -> (section_number ch (sec+1) appendix book series,ch,sec+1,if continuous or book == "chapter": eq else: 1,1,1,1)
-            "equation" -> ((if continuous: "" else: p) + eq.show,ch,sec,eq+1,th,fig,tab)
+            "equation" ->
+                my prefix = if not (style.owner == ""): parent_number style names nums
+                    else if continuous: "" else: p
+                (prefix + eq.show,ch,sec,eq+1,th,fig,tab)
             "figure" -> (p + fig.show,ch,sec,eq,th,fig+1,tab)
             "table" -> (p + tab.show,ch,sec,eq,th,fig,tab+1)
             _ -> builtin::abort "unknown numbering counter"
@@ -4700,13 +4727,15 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my (keys,values) = if reset or family == "chapter" or family == "section":
             reset_statements family names nums
         else: (names,nums)
-        with_counters k(label) c s e t f b next keys values prefix book local continuous count
+        with_counters k(label) c s e t f b next keys values prefix book local continuous count style
     numbering::nested level, k ->
         my (label, next) = nested_number ch sec path level appendix book series
-        with_counters k(label) ch sec eq th fig tab next names nums appendix book series continuous parts
+        with_counters k(label) ch sec eq th fig tab next names nums appendix book series continuous parts style
     numbering::statement family, k ->
         my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book series
-        with_counters k(label) ch sec eq t fig tab path keys next appendix book series continuous parts
+        my full = if builtin::length style.keys == 0: label else: theorem_prefix style family + label
+        my e = if not (style.owner == "") and family == style.owner: 1 else: eq
+        with_counters k(full) ch sec e t fig tab path keys next appendix book series continuous parts style
     numbering::enclosing(), k ->
         // A starred theorem does not step a counter. Its label sees
         // the surrounding division, including a nested section number.
@@ -4717,8 +4746,12 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         else if ch > 0: ("chapter",ordinal ch (appendix == "appendix-chapter"))
         else if parts > 0: ("part",part_number parts)
         else: ("","")
-        with_counters k(owner) ch sec eq th fig tab path names nums appendix book series continuous parts
-    v -> v
+        with_counters k(owner) ch sec eq th fig tab path names nums appendix book series continuous parts style
+    v ->
+        if not (style.owner == "" or style.owner == any names): builtin::abort "unknown equation parent series"
+        for name in style.keys:
+            if not (name == any names): builtin::abort "unknown theorem counter series"
+        v
 
 my field(s: str) = {
     my (lf,_,_) = builtin::str_partition s "\n"
@@ -6031,7 +6064,9 @@ my counter_event(part: span) =
             my (section,_,_) = builtin::str_partition part.target.name " equations=section "
             numbering::book (if section: "section" else: "chapter")
     else if part.kind == "statement-end":
-        if part.target.family == "section-series":
+        if part.target.family == "counter-prefix" or part.target.family == "equation-within":
+            numbering::configure (part.target.name,part.content)
+        else if part.target.family == "section-series":
             numbering::interlude (field part.content)
         else if part.target.family == "set-counter" or part.target.family == "add-counter":
             numbering::adjust (part.target.name,number part.content,part.target.family == "add-counter")
@@ -6049,9 +6084,15 @@ my span_number(part: span) =
 
 my write_heading(part: span, ams: bool) = {
     my n = span_number part
+    my split_number = part.kind == "heading" and part.target.family.starts_with "tex" and
+        part.font.fonts.regular == 2 and not (n == "")
     if not (part.target.name == ""):
         my (owner,number) = if part.target.family.starts_with "texstar-": numbering::enclosing() else: ("","")
-        if owner == "": print_job::line: "anchor " + key part.target
+        if owner == "":
+            print_job::line: "anchor " + key part.target
+            // A remark paints its number in a separate, upright run.
+            // Give the reference index the entire heading as a single field.
+            if split_number: print_job::line: "end-tag " + field part.content + n
         else:
             my text = if part.font.english:
                 (if owner == "section": "Section " else if owner == "chapter": "Chapter " else: "Part ") + number
@@ -6061,8 +6102,7 @@ my write_heading(part: span, ams: bool) = {
             print_job::line: "end-tag " + number
     // amsthm's \@upn sets the number upright even in an italic remark.
     // The preceding space, note separator and punctuation use the head face.
-    if part.kind == "heading" and part.target.family.starts_with "tex" and
-        part.font.fonts.regular == 2 and not (n == ""):
+    if split_number:
         print_job::line: "heading " + field part.content
         print_job::line: "style " + xy 0 part.font.size
         write_text n
@@ -6835,6 +6875,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             &after = maximum $after (if part.content == "proof": 6 else: scaled leading 500)
             &after_statement = if part.content == "proof": "proof" else: "theorem"
             &statement_ink = part.font.ink
+        if kind == "statement-end" and target_family == "equation-within":
+            print_command "layout ref-style theorem-equations"
         if kind == "paper" or kind == "statement-end": counter_event part
         my joining = not initial and i == $continuation
         if (block or item) and not joining:
@@ -7207,7 +7249,7 @@ my math_references(doc: rows, continuous) =
             if has:
                 &used = true
                 last
-    if $used: with_counters(collect_numbers doc, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0)
+    if $used: with_counters(collect_numbers doc, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0, default_numbers)
     else: []
 
 our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float, ptex_zw:int, amsfonts:bool, js_jot:int) =
@@ -7257,7 +7299,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw, js_jot), 0, false)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0, default_numbers) else: sheet doc, refs, mathtools, amsfonts, line, ptex_zw, js_jot), 0, false)
         if words: print_job::line "language-end" else: ()
 // These calls enclose the entire layout, including nested display math.
 // Set the defaults together to keep the caller stack shallow.

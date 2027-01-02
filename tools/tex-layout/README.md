@@ -642,6 +642,36 @@ my lemma = newtheorem(alias="lemma", "Lemma", "theorem", "section")
 `alias` を省くと参照でも系列名を共有する。LaTeX 出力では
 `\newaliascnt` と `\aliascntresetthe` で別名を宣言する。
 
+和文の `jsarticle`、`jsbook`、`jsreport` で、通し番号を共有する定理と命題の
+どちらからも式番号を振り直すには、`equations` に共通の系列名を指定する。
+英字の接頭辞は `std::mark::print` の `counter_prefix` で、最初の使用前に系列ごとに一度だけ指定する。
+
+```text
+my claim = newtheorem("命題", "claims", "document")
+my result = newtheorem("定理", "claims", "document")
+jsarticle(equations="claims", manuscript::get())
+...
+
+\counter_prefix("claims", "P")
+
+\ref_name("claims", "証明項目")
+
+\claim(ref="first"):
+    主張。
+
+$$:identity
+x = x
+$$
+
+\result(ref="second"):
+    結論。
+```
+
+見出しは「命題 P1」「定理 P2」、`\Cref:first;` は「証明項目 P1」になる。
+`identity` の番号は (P1.1)。命題の外でもその番号が親になり、
+次の定理では (P2.1) から始まる。接頭辞と式番号の親はそれぞれ単独でも使える。
+LaTeX では共通の定理環境を宣言してから、`\renewcommand` と `\numberwithin` を出力する。
+
 AMS の証明や定理を閉じた直後に別行数式を置くと、TeX と同様に新しい段落が始まる。
 たとえば次の式は証明の外にあり、証明後の空きと段落先頭の空行を両方取る。
 式を証明に含めるときは式も本文と同じだけ字下げする。

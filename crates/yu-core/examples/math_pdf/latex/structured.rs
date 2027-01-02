@@ -3,6 +3,7 @@ use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
 use yu_core::typeset::pdf::mixed::book::{CaptionSettings, FloatSettings, Microtype};
 
+mod counters;
 pub(super) mod fonts;
 mod styles;
 
@@ -22,6 +23,8 @@ pub(super) struct Structure {
     pub numbered_depth: u8,
     pub document_equations: bool,
     statements: Vec<Statement>,
+    counter_prefixes: BTreeMap<String, String>,
+    equation_within: Option<String>,
     styles: styles::Styles,
     proof: Option<(String, bool)>,
     last_claim: u32,
@@ -521,7 +524,9 @@ impl Structure {
                 .unwrap();
             }
         }
-        out.push_str("\\renewcommand{\\theequation}{\\Alph{section}.\\arabic{equation}}\n");
+        if self.equation_within.is_none() {
+            out.push_str("\\renewcommand{\\theequation}{\\Alph{section}.\\arabic{equation}}\n");
+        }
         out
     }
 
@@ -687,13 +692,15 @@ impl Structure {
                 writeln!(out, "\\newtheorem{{{name}}}{{{title}}}{within}").unwrap();
                 if family.starts_with("texalpha-") {
                     writeln!(out, "\\renewcommand{{\\the{name}}}{{\\Alph{{{name}}}}}").unwrap();
+                } else if let Some(series) = family.strip_prefix("texdoc-") {
+                    self.declare_counter(out, series, name);
                 }
             }
         }
         if style != "plain" {
             out.push_str("\\theoremstyle{plain}\n");
         }
-        Ok(())
+        self.check_counters(&counters)
     }
 }
 

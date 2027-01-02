@@ -335,7 +335,13 @@ impl<'a> Index<'a> {
                 // the first digit makes distinct appendices indistinguishable.
                 let suffix = brief.split_ascii_whitespace().next_back().unwrap_or(brief);
                 let alpha = suffix.strip_prefix("付録").unwrap_or(suffix);
-                if alpha.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                let serial = suffix.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+                if target.family.starts_with("texdoc-")
+                    && !serial.is_empty()
+                    && serial.bytes().all(|b| b.is_ascii_digit())
+                {
+                    suffix
+                } else if alpha.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
                     && alpha
                         .bytes()
                         .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'.')

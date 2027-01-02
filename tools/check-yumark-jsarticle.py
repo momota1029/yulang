@@ -5208,6 +5208,71 @@ $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
             raise ValueError((name, expected, actual))
 
 
+def check_statement_counter(root, tool):
+    # A theorem and a differently named proposition share the sequence.
+    # Neither an unrelated example nor the next section owns the displays.
+    body = YU.split("jsarticle(")[0] + r"""my claim = newtheorem("命題", "claims", "document")
+my result = newtheorem("定理", "claims", "document")
+my sampleitem = newtheorem("例", "other", "document")
+jsarticle(equations="claims", manuscript::get())
+...
+
+\counter_prefix("claims", "Ex")
+
+\ref_name("claims", "項目")
+
+\ref_name("equation", "式")
+
+先に$ \eqnum("four") $と\Cref:second;と\Cref:four;。
+
+\claim(ref="first"):
+    最初。
+
+$$:one
+x = 1
+$$
+
+\sampleitem:
+    独立。
+
+$$:two
+x = 2
+$$
+
+\result(ref="second"):
+    結論。
+
+$$:three
+y = 3
+$$
+
+#:nextsec 別節
+
+$$:four
+y = 4
+$$
+
+項目\number_ref:first;と式\paren_ref:two;。
+"""
+    for inserted, n in ((False, 2), (True, 3)):
+        yu = body
+        if inserted:
+            yu = yu.replace(r"\result(ref", "\\claim:\n    追加。\n\n\\result(ref")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        for _ in range(2):
+            run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        run(root, "dvipdfmx", "-q", "export.dvi")
+        for name in ("native.pdf", "export.pdf"):
+            text = "".join(line for _, _, line in rows(root, name))
+            for token in (f"先に(Ex{n}.2)と項目Ex{n}と式(Ex{n}.2)", "命題Ex1",
+                          "x=1(Ex1.1)", "例1", "x=2(Ex1.2)", f"定理Ex{n}",
+                          f"y=3(Ex{n}.1)", f"y=4(Ex{n}.2)", "項目Ex1と式(Ex1.2)"):
+                if token not in text:
+                    raise ValueError((name, token, text))
+
+
 def check_appendix_heading(root, tool):
     tex = r"""\documentclass[uplatex,dvipdfmx]{jsarticle}
 \usepackage[margin=25mm]{geometry}
@@ -6120,6 +6185,8 @@ def main():
         check_upright_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_emphasis_break(Path(folder), str(Path(tool).resolve()))
+        check_statement_counter(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
         check_word_space_and_parenthesis_scripts(Path(folder), str(Path(tool).resolve()))

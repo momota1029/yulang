@@ -255,12 +255,13 @@ my japanese family engine {
     my faces = nearest(1000.0*scale/magnification)
     my title = title_scale*zw
     my optical = if fixed: 1000 else: faces
-    my continuous = equations == "document"
+    my parent = engine == "js" and not (equations == any ["document","section","chapter",""])
+    my continuous = equations == "document" or parent
     my counter = if family == "article":
         if continuous: " equations=document"
         else if equations == "section": ""
         else: builtin::abort "article equations must be document or section"
-    else if equations == "chapter": ""
+    else if equations == "chapter" or parent: ""
     else if equations == "section": " equations=section"
     else: builtin::abort "book and report equations must be chapter or section"
     my header_label side text size =
@@ -418,7 +419,12 @@ my japanese family engine {
                 my depth = if p.target.level > 0: p.target.level else if xe: 3 else if family == "article": 2 else: 1
                 span {font:p.font,kind:p.kind,content:p.content,target:cite_at p.target.family (kind+" "+title) depth}
             else: front_matter line pt thm_gap label_gap italic_em p
-        rows {items:start+content,}
+        // Preserve the series as a counter key in both the drawing and LaTeX
+        // streams. A book still has its native chapter reset.
+        my within = if parent:
+            [span {font:standard,kind:"statement-end",content:"",target:cite "equation-within" equations}]
+        else: []
+        rows {items:start+within+content,}
 
 // Standard article.cls shares page dimensions with the XeLaTeX template.
 // Its Latin faces and mathematical extension font use TeX metrics.

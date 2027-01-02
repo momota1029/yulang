@@ -9,6 +9,7 @@ pub(crate) struct Names {
     pub full: bool,
     pub unsorted: bool,
     pub uncompressed: bool,
+    pub theorem_equations: bool,
     pub conjunctions: BTreeMap<&'static str, String>,
     pub entries: BTreeMap<String, (String, String)>,
     pub capitals: BTreeMap<String, (String, String)>,
@@ -68,6 +69,7 @@ impl Names {
                 "full" => self.full = true,
                 "unsorted" => self.unsorted = true,
                 "uncompressed" => self.uncompressed = true,
+                "theorem-equations" => self.theorem_equations = true,
                 _ => return Err("invalid reference option"),
             }
         }
@@ -199,9 +201,16 @@ impl<'a> Part<'a> {
     }
 }
 
-fn consecutive(left: &str, right: &str) -> bool {
-    fn split(value: &str) -> Option<(&str, u32)> {
-        let (prefix, last) = value.rsplit_once('.').unwrap_or(("", value));
+fn consecutive(left: &Number<'_>, right: &Number<'_>) -> bool {
+    fn split<'a>((value, target): &'a Number<'_>) -> Option<(&'a str, u32)> {
+        // Only document theorem series can attach a literal prefix to
+        // the decimal counter. A custom equation tag is still opaque.
+        let (prefix, last) = if target.family.starts_with("texdoc-") {
+            let n = value.bytes().take_while(u8::is_ascii_alphabetic).count();
+            value.split_at(n)
+        } else {
+            value.rsplit_once('.').unwrap_or(("", value))
+        };
         Some((prefix, last.parse().ok()?))
     }
     matches!((split(left), split(right)), (Some((a,n)),Some((b,m))) if a == b && n.checked_add(1) == Some(m))
@@ -225,7 +234,19 @@ impl Names {
     }
 }
 
-fn ranges(numbers: &[Number<'_>], compress: bool) -> Vec<(usize, usize)> {
+// A user-defined theorem counter does not enter cleveref's list of
+// enclosing divisions. Its printed prefix remains part of the link,
+// but only the local equation counter participates in comparisons.
+fn local_equation((number, _): &Number<'_>) -> Option<u32> {
+    let (parent, local) = number.split_once('.')?;
+    let digits = parent.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    local.parse().ok()
+}
+
+fn ranges(numbers: &[Number<'_>], compress: bool, local: bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < numbers.len() {
@@ -233,7 +254,13 @@ fn ranges(numbers: &[Number<'_>], compress: bool) -> Vec<(usize, usize)> {
         if compress {
             while end + 1 < numbers.len()
                 && (numbers[end].1.command == numbers[end + 1].1.command
-                    || consecutive(&numbers[end].0, &numbers[end + 1].0))
+                    || if local {
+                        let n = local_equation(&numbers[end]).unwrap();
+                        let m = local_equation(&numbers[end + 1]).unwrap();
+                        n == m || n.checked_add(1) == Some(m)
+                    } else {
+                        consecutive(&numbers[end], &numbers[end + 1])
+                    })
             {
                 end += 1;
             }
@@ -335,10 +362,19 @@ impl Index<'_> {
         }
         let count = groups.len();
         for (g, (kind, mut numbers)) in groups.into_iter().enumerate() {
+            let local = self.names.theorem_equations
+                && kind == "equation"
+                && numbers.len() > 1
+                && numbers.iter().all(|n| local_equation(n).is_some());
             if !self.names.unsorted {
-                numbers.sort_by_key(|n| n.1.command);
+                if local {
+                    // Keep input order for equal local values in different statements.
+                    numbers.sort_by_key(local_equation);
+                } else {
+                    numbers.sort_by_key(|n| n.1.command);
+                }
             }
-            let spans = ranges(&numbers, !self.names.uncompressed);
+            let spans = ranges(&numbers, !self.names.uncompressed, local);
             let plural = spans.len() > 1 || spans[0].0 != spans[0].1;
             let (name, separate_initial) = self.names.name(g == 0 && op == "Cref", kind, plural);
             if g != 0 {
@@ -412,6 +448,54 @@ fn reference_terms_follow_the_counter_in_both_cases() {
     assert_eq!(names.name(false, "figure", true), ("panels".into(), true));
     names.read("ref-style capitalize").unwrap();
     assert_eq!(names.name(false, "figure", false), ("Panel".into(), false));
+}
+
+#[test]
+fn theorem_equations_use_local_values_for_cleveref_order() {
+    let source = concat!(
+        "layout ref-name equation\t式\t式\n",
+        "layout ref-style\tpair=と\trange=から\n",
+        "paragraph\nanchor equation a\ntag (Ex1.1)\ndisplay a\n",
+        "anchor equation b\ntag (Ex1.2)\ndisplay b\n",
+        "anchor equation c\ntag (Ex1.3)\ndisplay c\n",
+        "anchor equation d\ntag (Ex2.1)\ndisplay d\n",
+    );
+    let mut index = Index::read(source).unwrap();
+    let render = |index: &Index<'_>, keys| {
+        index
+            .parts("Cref", keys)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.text)
+            .collect::<String>()
+    };
+    assert_eq!(render(&index, "b,d"), "式\u{a0}(Ex1.2)と(Ex2.1)");
+    index.names.read("ref-style theorem-equations").unwrap();
+    assert_eq!(render(&index, "b,d"), "式\u{a0}(Ex2.1)と(Ex1.2)");
+    assert_eq!(render(&index, "d,a"), "式\u{a0}(Ex2.1)と(Ex1.1)");
+    assert_eq!(render(&index, "c,d,b"), "式\u{a0}(Ex2.1)から(Ex1.3)");
+    index.names.read("ref-style unsorted").unwrap();
+    assert_eq!(render(&index, "b,d"), "式\u{a0}(Ex1.2)と(Ex2.1)");
+}
+
+#[test]
+fn prefixes_stay_with_their_numbers_when_sorting_and_compressing() {
+    let source = concat!(
+        "layout ref-name claim\t項目\t項目\n",
+        "layout ref-style\tpair=と\trange=から\n",
+        "paragraph\nanchor texdoc-claim a\nheading 例 Ex9\n",
+        "paragraph\nanchor texdoc-claim b\nheading 定理 Ex10\n",
+        "paragraph\nanchor texdoc-claim c\nheading 補題 Ex11\n",
+        "paragraph\nanchor texdoc-claim d\nheading 補題 P12\n",
+    );
+    let index = Index::read(source).unwrap();
+    let text: String = index
+        .parts("Cref", "a,c,b,d")
+        .unwrap()
+        .into_iter()
+        .map(|p| p.text)
+        .collect();
+    assert_eq!(text, "項目\u{a0}Ex9からEx11とP12");
 }
 
 #[test]

@@ -348,6 +348,15 @@ my counter_change action name (value: int) =
     if not (division or name == "equation" or name == "figure" or name == "table"): builtin::abort "unknown document counter"
     if value < (-999999) or value > 999999: builtin::abort "document counter is out of range"
     rows {items:[span {font:standard,kind:"statement-end",content:value.show,target:cite action name}],}
+// One prefix per shared theorem series. It also belongs to the printed
+// number in cross-references and to equations numbered within that series.
+pub counter_prefix(series: str, prefix: str) =
+    if series == "" or prefix == "": builtin::abort "expected theorem series and prefix"
+    for i in 0..<prefix.len:
+        my ch = std::text::str::index_range_raw prefix i: i+1
+        if not ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".contains(ch)):
+            builtin::abort "theorem counter prefix must use Latin letters"
+    rows {items:[span {font:standard,kind:"statement-end",content:prefix,target:cite "counter-prefix" series}],}
 pub set_counter(name: str, value: int) = counter_change "set-counter" name value
 pub add_counter(name: str, value: int) = counter_change "add-counter" name value
 
