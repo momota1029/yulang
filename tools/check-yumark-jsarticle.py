@@ -179,6 +179,21 @@ def compare(root, tool, em):
     return tex[0][2]
 
 
+def check_chapter_pitch(root, tool):
+    # The chapter number is \huge. Every line of the title uses \Huge.
+    title = "甲" + "山" * 26 + "乙"
+    for starred in (False, True):
+        command = r"\chapter*" if starred else r"\chapter"
+        heading = (r"\chapter_title[" + title + "]" if starred else
+                   '\\division("chapter"):\n    # ' + title)
+        tex = (r"""\documentclass[uplatex,dvipdfmx,11pt,a4paper,papersize]{jsbook}
+\begin{document}
+""" + command + "{" + title + "}\n丙。\n\\end{document}\n")
+        yu = (YU.split("jsarticle(")[0] + "jsbook(size=11, manuscript::get())\n...\n\n"
+              + heading + "\n\n丙。\n")
+        compare_math_anchors(root, tool, yu, tex, list("甲乙丙"), .06)
+
+
 def check_division_limit(root, tool):
     # The English dictionary may divide homeomorphism in mixed prose.
     # Zero disallows that break even with a generous emergency pass.
@@ -5599,6 +5614,8 @@ def main():
             first.append(compare(Path(folder), str(Path(tool).resolve()), em))
     if not first[0].endswith("homeomorphism") or not first[1].endswith("homeomor-"):
         raise ValueError(f"expected a different break at 2em, saw {first}")
+    with TemporaryDirectory() as folder:
+        check_chapter_pitch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_division_limit(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

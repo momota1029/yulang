@@ -2580,7 +2580,9 @@ impl PageStyle {
                 Author | Date => self.cv * 17. / 16.,
                 Part if self.part_page => self.cv * 33. / 16.,
                 Part => self.cv * 28. / 16.,
-                Chapter => self.cv * 36. / 16.,
+                // Both chapter forms use \Huge (33pt) for the title.
+                // Cvs stays fixed when baselinestretch changes.
+                Chapter => 3.3 * self.em * (self.leading / self.cv),
                 _ => body_pitch,
             }
         };
