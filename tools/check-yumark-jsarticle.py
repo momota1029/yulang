@@ -938,6 +938,14 @@ $$ z=3 $$
         marks = list("甲乙丙丁戊己" if forced else "甲乙丙丁戊")
         compare_math_anchors(root, tool, yu + tail, tex + end + r"\end{document}", marks, .12)
 
+    # With the last display at the foot, the shorter sheet breaks
+    # before its below skip. The taller one can shrink all four skips.
+    for height in ("48.7", "51"):
+        source = tex.split("丁。")[0].replace("甲", "序。\n\n甲").replace("57.5", height)
+        sheet = yu.split("丁。")[0].replace("甲", "序。\n\n甲").replace("57.5", height)
+        compare_math_anchors(root, tool, sheet + "\\newpage()\n\n己。\n",
+                             source + r"\newpage 己。\end{document}", list("序甲乙丙己"), .12)
+
 
 def check_display_boundaries(root, tool):
     # A theorem's closing skip and the final display precede the

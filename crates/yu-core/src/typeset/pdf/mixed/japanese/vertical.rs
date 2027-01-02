@@ -1975,28 +1975,28 @@ impl PageStyle {
         ps: &[Paragraph],
         shaped: &[Shaped],
         gaps: &mut [u64],
-    ) {
-        let mut below = 0.;
+    ) -> (u64, u64) {
+        let mut trailing = (0., 0.);
         for (i, row) in rows.iter().enumerate() {
             let p = &ps[row.paragraph];
             let b = &p.composition;
-            let mut amount = if row.replaces_below_display {
+            let mut amount = if row.replaces_below_display || b.ams_row {
                 0.
             } else {
-                below
+                trailing.1
             };
-            below = 0.;
+            trailing = (0., 0.);
             if b.role == Display {
                 let short = row.short_display;
                 let (above, after) = self.display_skips(p, short);
                 let (_, normal) = self.display_elasticity(p, false);
-                if !b.ams_row && i > 0 {
-                    amount += if short { 0. } else { normal.min(above) };
+                if !b.ams_row && i > 0 && !short {
+                    amount += normal.min(above);
                 }
                 if detached_tag(row, ps, shaped) <= 0. {
                     // An explicit short skip is a fixed length. The
                     // class default has its own minus 4pt component.
-                    below = if !short || matches!(b.size, 8 | 9) {
+                    let below = if !short || matches!(b.size, 8 | 9) {
                         normal
                     } else if (after - 0.9 * self.em).abs() <= 1e-4 {
                         0.4 * self.em
@@ -2004,9 +2004,7 @@ impl PageStyle {
                         0.
                     }
                     .min(after);
-                }
-                if b.ams_row {
-                    amount = 0.;
+                    trailing = (after, below);
                 }
             }
             let room = i.checked_sub(1).map(|k| &rows[k]).map_or(0, |prev| {
@@ -2014,6 +2012,7 @@ impl PageStyle {
             });
             gaps[i] = mp(amount).min(room);
         }
+        (mp(trailing.0), mp(trailing.1))
     }
 
     fn pages(
@@ -2832,18 +2831,29 @@ impl PageStyle {
                     // is inserted. Keep the existing emergency fit when
                     // normal display skips alone cannot absorb the excess.
                     let depth = pending_depth(&rows[last - 1]);
-                    let excess = (used(last) + depth).saturating_sub(capacity);
-                    if excess > 0 {
+                    let display_end = ps[rows[last - 1].paragraph].composition.role == Display;
+                    let total = used(last);
+                    if total + depth > capacity || display_end {
                         display_gaps.resize(last - start, 0);
-                        self.lesson_display_shrink(
+                        let (gap, shrink) = self.lesson_display_shrink(
                             &rows[start..last],
                             ps,
                             shaped,
                             &mut display_gaps,
                         );
-                        if excess <= display_gaps.iter().sum::<u64>() {
+                        let available = display_gaps.iter().sum::<u64>()
+                            + if has_notes(last) { foot_shrink } else { 0 };
+                        // At \newpage the last display's depth and below
+                        // skip have both been added. If they do not fit,
+                        // the earlier postdisplay penalty is still a valid
+                        // cut. It discards the skip and leaves depth pending.
+                        let forced = total + depth + gap <= capacity + available + shrink;
+                        if forced || display_end && total <= capacity + available {
                             spare[..last - start].copy_from_slice(&display_gaps);
-                            break_depth = depth;
+                            if forced {
+                                break_depth = depth + gap;
+                                tail_shrink = shrink;
+                            }
                         }
                     }
                 }
