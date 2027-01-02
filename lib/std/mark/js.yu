@@ -936,7 +936,10 @@ my leading_list(parts: list span, title: list span, note: bool) =
     for p in parts:
         if $reading:
             &caption = $caption+[p]
-            if p.kind == "statement-gap": &reading = false
+            // A proof title has a label-end marker after its fixed gap.
+            // Keep both inside the label when moving it onto the item.
+            if p.kind == "statement-gap" and not (p.content == "proof"): &reading = false
+            if p.target.family == "layout" and p.target.name == "proof-label-end": &reading = false
         else if $open:
             &result = $result+[p]
             if not (p.kind == "enter" or p.kind == "leave" or p.target.family == "list"):
@@ -1049,10 +1052,15 @@ my proof_with bold caption {title = caption, mark = true, separate = false, upri
             my period = with_body(head_text ".",2)
             proof_intro: phrase {items:[word]+period.items,}
         else: proof_intro: with_body(head_text(title+"."),2)
-    my leading = if print_flow: leading_list(body.items,start.items,false) else: []
-    my first = if builtin::length leading > 0: leading else: case body.items:
+    my first = case body.items:
         [p,..rest] ->
-            if has_head_flag rest "proof-title": body.items
+            my named = has_head_flag rest "proof-title"
+            my leading =
+                if not print_flow: []
+                else if named and p.kind == "paragraph": leading_list(rest,[],true)
+                else: leading_list(body.items,start.items,false)
+            if builtin::length leading > 0: leading
+            else if named: body.items
             else if p.kind == "paragraph": [p] + start.items + rest
             else: ((paper {site:"",}).render_block start).items + body.items
         _ -> ((paper {site:"",}).render_block start).items + body.items
@@ -1062,6 +1070,8 @@ my proof_with bold caption {title = caption, mark = true, separate = false, upri
     for p in first:
         if p.kind == "paragraph": &vertical = false
         if p.kind == "display" or p.kind == "drawing" or p.kind == "sketch" or p.kind == "graphic" or p.kind == "list-start" or p.kind == "list-item": &vertical = true
+        // Closing a list ends even a continuation paragraph in its last item.
+        if p.target.family == "list" and p.target.name == "end": &vertical = true
     my ending =
         if not mark: []
         else if separate or $vertical: [cue "qed-row"] + ((paper {site:"",}).render_block(qed())).items

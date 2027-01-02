@@ -1168,10 +1168,12 @@ impl Layout {
                         }
                     }
                     let italic = self.blocks.get(&start).is_some_and(|b| b.italic_label);
+                    // An explicit first item label can share the proof
+                    // heading without using an automatic inline label.
                     let headed = self
                         .blocks
                         .get(&start)
-                        .is_some_and(|b| b.inline_label_end > 0);
+                        .is_some_and(|b| b.inline_label_end > 0 || b.proof.is_some());
                     for i in start..index {
                         let b = self.blocks.entry(i).or_default();
                         // Inner lists close first and own their own markers.

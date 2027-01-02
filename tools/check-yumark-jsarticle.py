@@ -1483,6 +1483,100 @@ def check_top_float(root, tool, placement, height):
     check_export_rows(root, a)
 
 
+def check_list_before_proof_box(root, tool):
+    # The list closes before amsthm starts a fresh line for the box.
+    # Only a list sharing the proof label omits its closing topsep.
+    tex = HEAD_LIST_TEX.split(r"\setlist")[0] + r"""\begin{document}
+\begin{proof}甲。\begin{enumerate}\item[(1)] 乙。\end{enumerate}\end{proof}
+\begin{lemma}丙。\end{lemma}
+\begin{proof}\begin{enumerate}\item[(1)] 丁。\end{enumerate}\end{proof}
+\begin{lemma}戊。\end{lemma}
+\begin{proof}己。\begin{enumerate}[topsep=1em]\item 庚。\end{enumerate}\end{proof}
+\begin{lemma}辛。\end{lemma}
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""
+\proof:
+    甲。
+
+    \enumerate:
+        - \term[(1)] 乙。
+
+\lemma: 丙。
+
+\proof:
+    \enumerate:
+        - \term[(1)] 丁。
+
+\lemma: 戊。
+
+\proof:
+    己。
+
+    \enumerate(around=1):
+        1. 庚。
+
+\lemma: 辛。
+"""
+    typeset(root, tool, yu, tex)
+
+
+def check_list_ending_in_prose(root, tool):
+    # A paragraph after a display is still in the last item. amsthm
+    # places the box on a fresh line after closing the list.
+    tex = HEAD_LIST_TEX.split(r"\setlist")[0] + r"""\begin{document}
+\begin{proof}
+\begin{enumerate}
+\item[(1)] 計算すると
+\[x=y\]
+となる。
+\end{enumerate}
+\end{proof}
+次の段落。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""
+\proof:
+    \enumerate:
+        - \term[(1)] 計算すると
+
+        $$ x=y $$
+
+        となる。
+
+次の段落。
+"""
+    typeset(root, tool, yu, tex)
+
+
+def check_named_proof_list(root, tool):
+    # A rich proof title shares the first item's baseline, just like Proof.
+    tex = HEAD_LIST_TEX.split(r"\setlist")[0] + r"""\begin{document}
+序文。
+\begin{proof}[命題1の証明]
+\begin{enumerate}
+\item[(1)] 甲。
+\item[(2)] 乙。
+\end{enumerate}
+\end{proof}
+次の段落。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""序文。
+
+\proof:
+    \proof_title[命題1の証明\chars(".")]
+
+    \enumerate:
+        - \term[(1)] 甲。
+
+        - \term[(2)] 乙。
+
+次の段落。
+"""
+    typeset(root, tool, yu, tex)
+
+
 def check_float_table(root, tool):
     tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
     tex = tex.replace("BODY", r"""参考資料を示す。
@@ -5591,7 +5685,13 @@ def main():
     with TemporaryDirectory() as folder:
         check_fixed_radical_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_list_ending_in_prose(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_named_proof_list(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_list_before_proof_box(Path(folder), str(Path(tool).resolve()))
     for placement, height in (("htbp", 70), ("htbp", 71), ("htbp", 72), ("t", 70)):
         with TemporaryDirectory() as folder:
             check_top_float(Path(folder), str(Path(tool).resolve()), placement, height)

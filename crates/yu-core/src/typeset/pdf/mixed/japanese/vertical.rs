@@ -1359,7 +1359,13 @@ impl PageStyle {
                     }
                     if let Some(item) = p.composition.item.as_ref() {
                         if item.first {
-                            v = v.max(seq.group.top(item.em, list_top(&p.composition)) + parskip);
+                            // A list on the proof heading's line has no
+                            // separate topsep. Keep the proof's own skip.
+                            if self.xe != 0 || !seq.headed || p.composition.proof.is_none() {
+                                v = v.max(
+                                    seq.group.top(item.em, list_top(&p.composition)) + parskip,
+                                );
+                            }
                         } else if self.xe > 0 && before == Display {
                             v = v.max(item.sep) + if seq.group.compact { 0. } else { parsep };
                         } else {
@@ -1369,7 +1375,9 @@ impl PageStyle {
                         }
                     }
                 } else if let Some(seq) = prior.sequence {
-                    if seq.closing_skip() && !p.composition.qed_row {
+                    // A standalone proof box starts after the list's
+                    // closing topsep, just like a following paragraph.
+                    if seq.closing_skip() {
                         let em = prior.item.as_ref().map_or(self.em, |it| it.em);
                         v = end_list(v, seq.group.top(em, list_top(prior)));
                     }
