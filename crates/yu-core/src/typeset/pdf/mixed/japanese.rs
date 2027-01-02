@@ -748,6 +748,9 @@ impl BlockStyle {
     pub(super) fn full_display(&self) -> bool {
         self.cell.is_none() && self.label.is_none() && self.column_width().is_none()
     }
+    pub(super) fn list_display(&self) -> bool {
+        self.enabled && !self.xe && self.sequence.is_some() && self.left_only && !self.hanging
+    }
     pub(super) fn pane_width(&self) -> Option<f32> {
         self.pane.map(|p| p.width)
     }

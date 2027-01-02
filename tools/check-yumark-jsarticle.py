@@ -2486,6 +2486,36 @@ def check_display_edge(root, tool):
                 raise ValueError((setting, shift, margin))
 
 
+def check_list_display_edge(root, tool):
+    # The description inset stays at 3zw even if a shift would fit another digit.
+    yu = YU.replace("@", "0").replace("width=83,", 'width=160, folio="none",')
+    for setting, count, lines in (('display_breaks="tex"', 11, 1),
+                                  ('display_breaks="tex"', 12, 2),
+                                  ('display_breaks="yumark"', 11, 2),
+                                  ('display_breaks="tex", overfull="tex"', 13, 1),
+                                  ('display_breaks="tex", overfull="tex"', 15, 2)):
+        formula = "+".join([c * 20 for c in "1234"] + ["5" * count])
+        sample = yu.replace("folio=", setting + ", folio=")
+        sample = sample.replace("BODY", r"""\description:
+    - \term[項] 導入。
+
+    $$ """ + formula + """ $$
+
+    末尾。""")
+        (root / "article.yu").write_text(sample, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "list.pdf")
+        display = rows(root, "list.pdf")[1:-1]
+        if len(display) != lines or "".join(row[2] for row in display) != formula:
+            raise ValueError((setting, count, display))
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "list.pdf")
+        page = ET.fromstring(data).find("page")
+        xs = [float(x) for ch in page.iter("char") if ch.get("c").isdigit()
+              for x in ch.get("quad").split()[::2]]
+        margin = float(page.get("width")) - max(xs)
+        if abs(min(xs) - 98.50) > .1 or margin < (0 if "overfull" in setting else 10 * 72 / 72.27):
+            raise ValueError((setting, count, min(xs), margin))
+
+
 def check_wide_tabular(root, tool):
     # 45 digits plus two 12pt gaps are about 13pt wider than the
     # measure. TeX keeps the three cells on a common baseline.
@@ -6175,6 +6205,8 @@ def main():
         check_bibliography_gap(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_display_edge(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_list_display_edge(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_wide_tabular(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

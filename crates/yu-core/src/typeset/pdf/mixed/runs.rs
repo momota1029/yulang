@@ -701,10 +701,12 @@ pub(super) fn reflow<'a>(
             .ok_or(Error::Geometry)?;
     }
     let mut display_shift = 0;
+    let list = p.composition.list_display();
+    let single = p.callouts.is_empty() && p.multicol.is_none() && area.is_none();
     let full = if (geo.display_margin != 0 || geo.display_shift != 0)
         && p.display_math
         && p.slide.is_none()
-        && side == 0
+        && ((!list && side == 0) || (list && single && p.equation.is_some()))
         && right == 0
         && marker.is_none()
         && shaped.frames.is_empty()
@@ -715,17 +717,19 @@ pub(super) fn reflow<'a>(
             // Use the right margin first. Only an unnumbered equation
             // can borrow the minimum remaining distance from the left.
             // A multi-line fallback must still use the original measure.
-            let shift = if shaped.label.is_none()
-                && p.callouts.is_empty()
-                && p.multicol.is_none()
-                && area.is_none()
-            {
+            let shift = if !list && shaped.label.is_none() && single {
                 geo.display_shift
             } else {
                 0
             };
-            let room =
-                eq.display_measure(full, geo.display_margin.saturating_add(shift), dims[0].0);
+            // In a list TeX reduces \displaywidth by the left margin.
+            // Keep that inset even on an overfull row. The normal width
+            // below still includes it, so put it back exactly once.
+            let measure = full.checked_sub(side).ok_or(Error::Geometry)?;
+            let room = eq
+                .display_measure(measure, geo.display_margin.saturating_add(shift), dims[0].0)
+                .checked_add(side)
+                .ok_or(Error::Geometry)?;
             display_shift = room.saturating_sub(full.saturating_add(geo.display_margin));
             room
         } else if p.unbreakable_alignment()
