@@ -1,0 +1,46 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/defaults.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/defaults.rs
+@@ -284,6 +284,12 @@
+             self.plans.push((call.site, insert));
+         }
+         self.select_method(call.result, out);
++        // The result may expand first on an edge to a field demand,
++        // before visiting the supplier edge. Only resolved calls know
++        // which output supplies the pending result in this snapshot.
++        if let Some((left, right)) = self.slice_gaps(out) {
++            self.record_slice(call.result, left, right);
++        }
+         self.flow(out, call.result);
+         if self.is_block_document(out) {
+             self.mark_block_document(call.result);
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/direct.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/direct.rs
+@@ -116,7 +116,7 @@
+             .insert(id, (left, right));
+     }
+
+-    pub(super) fn slice_gaps(&self, id: Id) -> Option<(usize, usize)> {
++    pub(in super::super) fn slice_gaps(&self, id: Id) -> Option<(usize, usize)> {
+         self.direct.slices.as_ref()?.get(&id).copied()
+     }
+
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
+@@ -75,16 +75,13 @@
+             // A deferred positional call can materialize a second copy
+             // of the skeleton. Account for omitted leaf slots again on
+             // this edge, including when a private table is reused.
+-            let gaps = g.slice_gaps(from).filter(|_| {
+-                id == to && shape.len() == 1 && g.products[&from].keys().eq(shape.keys())
+-            });
++            let gaps = g.slice_gaps(id).filter(|_| shape.len() == 1);
+             let (prefix, suffix) = gaps.unwrap_or_default();
+             if shape.len() + prefix + suffix > TREE_LIMIT.saturating_sub(expanded.charged()) {
+                 return None;
+             }
+             if let Some((left, right)) = gaps {
+                 expanded.omitted += left + right;
+-                g.record_slice(id, left, right);
+                 g.omit_columns(left);
+             }
+             if expanded.reuse(g, id, shape) {

@@ -1,0 +1,102 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -1492,7 +1492,33 @@
+                 } else {
+                     0
+                 };
+-                if direct != 0
++                if direct == 1
++                    && let Ty::Product(fields, layout) = cod.as_ref()
++                    && matches!(dom.as_ref(), Ty::Input(..))
++                    && !g.has_casts()
++                    && g.selections.is_none()
++                    && row.output_record_presence.is_none()
++                    && !self.has_origins
++                    && self.elements.is_empty()
++                    && self.forwarding.is_none()
++                    && let Some((key, field, skipped)) =
++                        site.and_then(|head| projected_column(head, fields, layout))
++                {
++                    // Leave argument checks, effect propagation and the ordinary
++                    // call and field selection in place. Never cache the slice
++                    // in the whole-scheme opening program.
++                    let mut input = instance.open(g, dom, false);
++                    if row.named_input {
++                        input = Instance::named_input(g, input);
++                    }
++                    let output = g.port();
++                    g.omit_columns(skipped);
++                    let retained = instance.open(g, field, true);
++                    g.omit_columns(fields.len() - skipped - 1);
++                    g.product(output, [(key, retained)].into(), true);
++                    let stage = instance.finish_stage(g, input, row, output);
++                    g.direct_stage(stage)
++                } else if direct != 0
+                     && site.is_some()
+                     && matches!(dom.as_ref(), Ty::Input(..))
+                     && (direct > 1 || !matches!(cod.as_ref(), Ty::Arrow(..)))
+@@ -1589,6 +1615,53 @@
+     }
+ }
+
++// Columns.project. An experiment restricted to a single ordinary
++// positional application followed by a single, existing named read.
++fn projected_column<'a>(
++    head: &Node,
++    fields: &'a Product<Ty>,
++    layout: &Layout,
++) -> Option<(Field, &'a Ty, usize)> {
++    if fields.len() < 2
++        || !layout.closed()
++        || layout.input
++        || layout.declaration.is_some()
++        || head.kind() != K::IdentifierExpression
++    {
++        return None;
++    }
++    let chain = head.parent()?;
++    let mut parts = chain.children();
++    if chain.kind() != K::OperatorChain || parts.next()? != *head {
++        return None;
++    }
++    let call = parts.next()?;
++    let field = parts.next()?;
++    let arg = single(&call).ok()?;
++    if call.kind() != K::CallTail
++        || field.kind() != K::FieldTail
++        || parts.next().is_some()
++        || arg.kind() != K::OperatorChain
++        || super::apply::named_parts(&arg).is_some()
++    {
++        return None;
++    }
++    let key = Field::Name(identifier(&field).ok()?);
++    let mut kept = None;
++    for (index, (k, ty)) in fields.iter().enumerate() {
++        let (Field::Name(_), Ty::Output(ids, lower)) = (k, ty) else {
++            return None;
++        };
++        if *k == key {
++            kept = Some((ty, index));
++        } else if !ids.is_empty() || *lower != Bound::scalar(lower.scalars.sole_atom()?) {
++            return None;
++        }
++    }
++    let (ty, index) = kept?;
++    Some((key, ty, index))
++}
++
+ #[derive(Default)]
+ struct Instance<'a> {
+     arithmetic: &'a [Requirement],
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/direct.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/direct.rs
+@@ -108,7 +108,7 @@
+         !self.direct.stages.is_empty()
+     }
+
+-    pub(super) fn omit_columns(&mut self, width: usize) {
++    pub(in super::super) fn omit_columns(&mut self, width: usize) {
+         let gaps = self.direct.gaps.get_or_insert_default();
+         let at = self.ports.len();
+         let total = gaps.last().map_or(0, |&(_, n)| n) + width;

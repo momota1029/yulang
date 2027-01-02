@@ -1,0 +1,9 @@
+limit31.yu check Ok(([], [("read", Some("'a -> ('a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a)"))])) Ok([])
+limit31.yu script [] [("read", Some("'a -> ('a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a, 'a)"))] Ok([]) []
+limit31.yu cps [] Ok([]) [] Ok([])
+limit32.yu check Ok(([], [("read", None)])) Ok([])
+limit32.yu script [] [("read", None)] Ok([]) []
+limit32.yu cps [] Ok([]) [] Ok([])
+limit33.yu check Ok(([], [("read", None)])) Ok([])
+limit33.yu script [] [("read", None)] Ok([]) []
+limit33.yu cps [] Ok([]) [] Ok([])

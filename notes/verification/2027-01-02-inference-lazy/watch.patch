@@ -1,0 +1,197 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -1428,6 +1428,15 @@
+                 reasons.push("nontrivial_output");
+             }
+             g.demand_info.insert(id, (reasons, simple, constants));
++            let field = site.and_then(|n| {
++                let parent = n.parent()?;
++                let mut parts = parent.children();
++                if parts.next()? != *n || parts.next()?.kind() != K::CallTail || parts.next()?.kind() != K::FieldTail {
++                    return None;
++                }
++                Some(())
++            });
++            g.watch_record(id, fields, field.is_some());
+             g.demand_roots.insert(id, eligible);
+         }
+         g.instantiated(value);
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -214,6 +214,7 @@
+         g.rows = std::mem::take(&mut self.rows);
+         g.pending = std::mem::take(&mut self.pending);
+         let result = check(&mut g);
++        g.ports.watched.clear();
+         g.ports.clear();
+         g.before.reset();
+         g.arrows.clear();
+@@ -696,6 +697,33 @@
+         inputs
+     }
+
++    pub(super) fn watch_record(&mut self, root: Id, ty: &Product<Ty>, direct_field: bool) {
++        static ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
++        let Some(items) = self.products.get(&root) else {return};
++        for (key, field) in ty {
++            let (Field::Name(_), Some(&port)) = (key, items.get(key)) else {continue};
++            let role = match field {
++                Ty::Output(v, _) if v.is_empty() => "constant",
++                Ty::Output(..) => "variable",
++                Ty::List(..) => "list",
++                Ty::Arrow(..) => "arrow",
++                Ty::Product(..) => "record",
++                Ty::Enum(..) => "enum",
++                Ty::Top => "top",
++                _ => "other",
++            };
++            let tag = *self.ports.watched.entry(port).or_insert_with(|| ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
++            let center = self.wide_items.read(port, self.ports.get(port).unwrap().item).map(|c| {
++                *self.ports.watched.entry(c).or_insert_with(|| ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
++            }).unwrap_or(0);
++            eprintln!("TYPE {tag} {role} {center} {direct_field}");
++        }
++    }
++
++    pub(super) fn watch_id(&self, port: Id) -> usize {
++        self.ports.watched.get(&port).copied().unwrap_or(0)
++    }
++
+     pub(super) fn next_port(&self) -> Id {
+         self.ports.len()
+     }
+@@ -704,6 +732,7 @@
+         let i = self.ports.len();
+         #[cfg(test)]
+         self.upper_uses.fresh(i);
++        assert!(!self.ports.watched.contains_key(&i));
+         self.ports.push(Port::default());
+         i
+     }
+@@ -1207,6 +1236,8 @@
+         // still belong to the expression supplying the value.
+         if from != to && !self.ports[to].top() {
+             self.demand_edges.push((from, to));
++            self.ports.touch(from, "flow_from");
++            self.ports.touch(to, "flow_to");
+             self.pending.push_back((from, to));
+         }
+     }
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/ports.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/ports.rs
+@@ -12,6 +12,7 @@
+
+ pub(super) struct Ports<T> {
+     values: Vec<T>,
++    pub(super) watched: std::collections::BTreeMap<usize, usize>,
+     spare: Option<Spares<T>>,
+ }
+
+@@ -19,6 +20,7 @@
+     fn default() -> Self {
+         Self {
+             values: Vec::new(),
++            watched: Default::default(),
+             spare: None,
+         }
+     }
+@@ -38,6 +40,7 @@
+         Self {
+             values,
+             spare: self.spare.clone(),
++            watched: Default::default(),
+         }
+     }
+ }
+@@ -66,6 +69,7 @@
+     fn duplicate(&self) -> Self {
+         let mut copy = self.empty_buffer();
+         copy.values.extend_from_slice(&self.values);
++        copy.watched = self.watched.clone();
+         copy
+     }
+ }
+@@ -242,3 +246,28 @@
+         });
+     }
+ }
++
++impl Ports<super::Port> {
++    #[track_caller]
++    pub(super) fn touch(&self, i: usize, mode: &str) {
++        if let Some(tag) = self.watched.get(&i) {
++            let loc = std::panic::Location::caller();
++            eprintln!("TOUCH {tag} {mode} {}:{}", loc.file(), loc.line());
++        }
++    }
++}
++impl std::ops::Index<usize> for Ports<super::Port> {
++    type Output = super::Port;
++    #[track_caller]
++    fn index(&self, i: usize) -> &super::Port {
++        self.touch(i, "read");
++        &self.values[i]
++    }
++}
++impl std::ops::IndexMut<usize> for Ports<super::Port> {
++    #[track_caller]
++    fn index_mut(&mut self, i: usize) -> &mut super::Port {
++        self.touch(i, "write");
++        &mut self.values[i]
++    }
++}
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/lists.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/lists.rs
+@@ -1499,12 +1499,14 @@
+     }
+
+     pub(in super::super) fn list_center(&self, id: Id) -> Option<Id> {
++        self.ports.touch(id, "center");
+         let p = self.ports.get(id)?;
+         self.wide_items.read(id, p.item)
+     }
+
+     #[inline]
+     pub(super) fn has_list(&self, id: Id) -> bool {
++        self.ports.touch(id, "list");
+         self.ports.get(id).is_some_and(|p| p.item.is_some())
+     }
+
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/project.rs
+@@ -1381,6 +1381,7 @@
+
+ impl Reader<'_, '_> {
+     fn read(&mut self, i: Id, pos: bool) -> Ty {
++        self.series.g.ports.touch(i, "project");
+         let env = self.env;
+         #[cfg(test)]
+         env.reading.enter(self.series.g);
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/product.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/product.rs
+@@ -160,6 +160,10 @@
+                 return None;
+             }
+             for (k, &v) in fields {
++                let tag = g.watch_id(v);
++                if tag != 0 {
++                    eprintln!("TOUCH {tag} spread rows/product.rs:0");
++                }
+                 self.field(k.clone(), v);
+             }
+         } else {
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
+@@ -1615,6 +1615,12 @@
+         }
+         counts[5] = names.len();
+         if !sent && counts[0] == counts[1] && !names.is_empty() && names.len() < fields.len() {
++            for (key, &child) in fields.iter() {
++                let Field::Name(name) = key else { unreachable!() };
++                let selected = usize::from(names.contains(name));
++                let tag = g.watch_id(child);
++                eprintln!("FIELD {tag} {selected} {name}");
++            }
+             if let Some((reasons, simple, constants)) = info {
+                 let mut rest = [0usize; 4];
+                 for key in fields.keys() {

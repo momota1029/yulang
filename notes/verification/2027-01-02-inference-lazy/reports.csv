@@ -1,0 +1,5 @@
+build,inputs,checks_differ,script_differ,cps_differ,any_differ,limit_differ,mix_edge_differ
+scan,115,20,20,0,20,2,18
+index,115,20,20,0,20,2,18
+relay,115,20,20,0,20,2,18
+fixed,115,0,0,0,0,0,0

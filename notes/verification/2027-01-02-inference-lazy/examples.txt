@@ -1,0 +1,42 @@
+trial_alias.yu check Ok(([], [("read", Some("'a -> (int, 'a)"))])) Ok([])
+trial_alias.yu script [] [("read", Some("'a -> (int, 'a)"))] Ok(["(1, 7)"]) []
+trial_alias.yu cps [] Ok(["(1, 7)"]) [] Ok([])
+trial_bad.yu check Err(Diagnostic { source: None, range: 31..48, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 10..13, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 43..47, kind: Expression, ty: "bool" }, callee: Some(TypeOrigin { source: None, range: 38..42, kind: Expression, ty: "int" }) }), syntax_detail: None }) Err(Diagnostic { source: None, range: 31..48, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 10..13, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 43..47, kind: Expression, ty: "bool" }, callee: Some(TypeOrigin { source: None, range: 38..42, kind: Expression, ty: "int" }) }), syntax_detail: None })
+trial_bad.yu script Err Diagnostic { source: None, range: 31..48, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 10..13, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 43..47, kind: Expression, ty: "bool" }, callee: Some(TypeOrigin { source: None, range: 38..42, kind: Expression, ty: "int" }) }), syntax_detail: None }
+trial_bad.yu cps Err Script(Diagnostic { source: None, range: 31..48, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 10..13, kind: TypeAnnotation, ty: "int" }, actual: TypeOrigin { source: None, range: 43..47, kind: Expression, ty: "bool" }, callee: Some(TypeOrigin { source: None, range: 38..42, kind: Expression, ty: "int" }) }), syntax_detail: None })
+trial_bad_read.yu check Err(Diagnostic { source: None, range: 49..58, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 43..46, kind: TypeAnnotation, ty: "str" }, actual: TypeOrigin { source: None, range: 54..55, kind: Expression, ty: "int" }, callee: None }), syntax_detail: None }) Err(Diagnostic { source: None, range: 49..58, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 43..46, kind: TypeAnnotation, ty: "str" }, actual: TypeOrigin { source: None, range: 54..55, kind: Expression, ty: "int" }, callee: None }), syntax_detail: None })
+trial_bad_read.yu script Err Diagnostic { source: None, range: 49..58, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 43..46, kind: TypeAnnotation, ty: "str" }, actual: TypeOrigin { source: None, range: 54..55, kind: Expression, ty: "int" }, callee: None }), syntax_detail: None }
+trial_bad_read.yu cps Err Script(Diagnostic { source: None, range: 49..58, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: Some(TypeOrigins { expected: TypeOrigin { source: None, range: 43..46, kind: TypeAnnotation, ty: "str" }, actual: TypeOrigin { source: None, range: 54..55, kind: Expression, ty: "int" }, callee: None }), syntax_detail: None })
+trial_branches.yu check Ok(([], [("read", Some("bool -> int"))])) Ok([])
+trial_branches.yu script [] [("read", Some("bool -> int"))] Ok(["(1, 2)"]) []
+trial_branches.yu cps [] Ok(["(1, 2)"]) [] Ok([])
+trial_effect.yu check Ok(([], [("read", Some("() -> [ask] int"))])) Ok([])
+trial_effect.yu script [] [("read", Some("() -> [ask] int"))] Ok([]) []
+trial_effect.yu cps [] Ok([]) [] Ok([])
+trial_escape.yu check Ok(([], [("read", Some("'a -> ('a, {a: 'a, b: bool})"))])) Ok([])
+trial_escape.yu script [] [("read", Some("'a -> ('a, {a: 'a, b: bool})"))] Ok(["(7, {a: 7, b: true})"]) []
+trial_escape.yu cps [] Ok(["(7, {a: 7, b: true})"]) [] Ok([])
+trial_first.yu check Ok(([], [("read", Some("'a -> 'a")), ("whole", Some("'a -> {a: 'a, b: bool, c: int}"))])) Ok([])
+trial_first.yu script [] [("read", Some("'a -> 'a")), ("whole", Some("'a -> {a: 'a, b: bool, c: int}"))] Ok(["(7, \"s\", {a: false, b: true, c: 42})"]) []
+trial_first.yu cps [] Ok(["(7, \"s\", {a: false, b: true, c: 42})"]) [] Ok([])
+trial_last.yu check Ok(([], [("read", Some("'a -> 'a"))])) Ok([])
+trial_last.yu script [] [("read", Some("'a -> 'a"))] Ok(["(7, \"s\")"]) []
+trial_last.yu cps [] Ok(["(7, \"s\")"]) [] Ok([])
+trial_later.yu check Ok(([], [("read", Some("'a -> ('a, {flag: bool, nested: {a: 'a, b: bool, c: int}}, array 'a)"))])) Ok([])
+trial_later.yu script [] [("read", Some("'a -> ('a, {flag: bool, nested: {a: 'a, b: bool, c: int}}, array 'a)"))] Ok(["((7, {flag: false, nested: {a: 7, b: true, c: 42}}, [7]), (true, {flag: false, nested: {a: true, b: true, c: 42}}, [true]))"]) []
+trial_later.yu cps [] Ok(["((7, {flag: false, nested: {a: 7, b: true, c: 42}}, [7]), (true, {flag: false, nested: {a: true, b: true, c: 42}}, [true]))"]) [] Ok([])
+trial_list.yu check Ok(([], [("read", Some("'a -> 'a"))])) Ok([])
+trial_list.yu script [] [("read", Some("'a -> 'a"))] Ok(["7"]) []
+trial_list.yu cps [] Ok(["7"]) [] Ok([])
+trial_missing.yu check Err(Diagnostic { source: None, range: 38..47, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }) Err(Diagnostic { source: None, range: 38..47, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+trial_missing.yu script Err Diagnostic { source: None, range: 38..47, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None }
+trial_missing.yu cps Err Script(Diagnostic { source: None, range: 38..47, cause: InconsistentTypes, constructor: None, operation: None, shape: None, origins: None, syntax_detail: None })
+trial_multiple.yu check Ok(([], [("read", Some("any -> (int, bool, int, int)"))])) Ok([])
+trial_multiple.yu script [] [("read", Some("any -> (int, bool, int, int)"))] Ok(["(1, true, 2, 3)"]) []
+trial_multiple.yu cps [] Ok(["(1, true, 2, 3)"]) [] Ok([])
+trial_named.yu check Ok(([], [("read", Some("() -> {x: int}"))])) Ok([])
+trial_named.yu script [] [("read", Some("() -> {x: int}"))] Ok(["{x: 7}"]) []
+trial_named.yu cps [] Ok(["{x: 7}"]) [] Ok([])
+trial_spread.yu check Ok(([], [("read", Some("'a -> ('a, bool)"))])) Ok([])
+trial_spread.yu script [] [("read", Some("'a -> ('a, bool)"))] Ok(["(7, true)"]) []
+trial_spread.yu cps [] Ok(["(7, true)"]) [] Ok([])

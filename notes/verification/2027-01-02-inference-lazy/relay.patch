@@ -1,0 +1,88 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -1512,6 +1512,7 @@
+                         input = Instance::named_input(g, input);
+                     }
+                     let output = g.port();
++                    g.record_slice(output, skipped, fields.len() - skipped - 1);
+                     g.omit_columns(skipped);
+                     let retained = instance.open(g, field, true);
+                     g.omit_columns(fields.len() - skipped - 1);
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/direct.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/direct.rs
+@@ -90,6 +90,7 @@
+     // Keep empty graphs small. Projected demands and omitted product
+     // columns contribute to the same cumulative offset.
+     projected: bool,
++    slices: Option<Box<std::collections::BTreeMap<Id, (usize, usize)>>>,
+     gaps: Option<Box<smallvec::SmallVec<[(Id, usize); 2]>>>,
+ }
+
+@@ -108,6 +109,17 @@
+         !self.direct.stages.is_empty()
+     }
+
++    pub(in super::super) fn record_slice(&mut self, id: Id, left: usize, right: usize) {
++        self.direct
++            .slices
++            .get_or_insert_default()
++            .insert(id, (left, right));
++    }
++
++    pub(super) fn slice_gaps(&self, id: Id) -> Option<(usize, usize)> {
++        self.direct.slices.as_ref()?.get(&id).copied()
++    }
++
+     pub(in super::super) fn omit_columns(&mut self, width: usize) {
+         let gaps = self.direct.gaps.get_or_insert_default();
+         let at = self.ports.len();
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width.rs
+@@ -72,10 +72,25 @@
+             if g.has_product(id) {
+                 continue;
+             }
+-            if shape.len() > TREE_LIMIT.saturating_sub(expanded.charged()) {
++            // A deferred positional call can materialize a second copy
++            // of the skeleton. Account for omitted leaf slots again on
++            // this edge, including when a private table is reused.
++            let gaps = g.slice_gaps(from).filter(|_| {
++                id == to && shape.len() == 1 && g.products[&from].keys().eq(shape.keys())
++            });
++            let (prefix, suffix) = gaps.unwrap_or_default();
++            if shape.len() + prefix + suffix > TREE_LIMIT.saturating_sub(expanded.charged()) {
+                 return None;
+             }
++            if let Some((left, right)) = gaps {
++                expanded.omitted += left + right;
++                g.record_slice(id, left, right);
++                g.omit_columns(left);
++            }
+             if expanded.reuse(g, id, shape) {
++                if suffix != 0 {
++                    g.omit_columns(suffix);
++                }
+                 continue;
+             }
+             // The skeleton is already ordered. Preserve its tree and
+@@ -85,6 +100,9 @@
+                 expanded.ports.push(*child);
+                 *child = g.port();
+             }
++            if suffix != 0 {
++                g.omit_columns(suffix);
++            }
+             g.product(id, items, false);
+         }
+         self.before.entry(to).or_default().push(from);
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/cut.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/width/cut.rs
+@@ -36,7 +36,7 @@
+ #[derive(Default)]
+ pub(in super::super) struct Expansion {
+     pub(in super::super) ports: ExpandedPorts,
+-    omitted: usize,
++    pub(super) omitted: usize,
+     group: Vec<Id>,
+     models: Vec<Id>,
+ }

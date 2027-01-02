@@ -1,0 +1,96 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -1502,7 +1502,7 @@
+                     && self.elements.is_empty()
+                     && self.forwarding.is_none()
+                     && let Some((key, field, skipped)) =
+-                        site.and_then(|head| projected_column(head, fields, layout))
++                        site.and_then(|head| projected_column(&self.program, head, fields, layout))
+                 {
+                     // Leave argument checks, effect propagation and the ordinary
+                     // call and field selection in place. Never cache the slice
+@@ -1618,6 +1618,7 @@
+ // Columns.project. An experiment restricted to a single ordinary
+ // positional application followed by a single, existing named read.
+ fn projected_column<'a>(
++    cache: &opening_program::Cache,
+     head: &Node,
+     fields: &'a Product<Ty>,
+     layout: &Layout,
+@@ -1647,18 +1648,8 @@
+         return None;
+     }
+     let key = Field::Name(identifier(&field).ok()?);
+-    let mut kept = None;
+-    for (index, (k, ty)) in fields.iter().enumerate() {
+-        let (Field::Name(_), Ty::Output(ids, lower)) = (k, ty) else {
+-            return None;
+-        };
+-        if *k == key {
+-            kept = Some((ty, index));
+-        } else if !ids.is_empty() || *lower != Bound::scalar(lower.scalars.sole_atom()?) {
+-            return None;
+-        }
+-    }
+-    let (ty, index) = kept?;
++    let index = cache.column(fields, &key)?;
++    let ty = fields.get(&key)?;
+     Some((key, ty, index))
+ }
+
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/opening_program.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/opening_program.rs
+@@ -12,6 +12,7 @@
+
+ #[derive(Default)]
+ pub(super) struct Cache {
++    columns: OnceLock<Option<Box<Columns>>>,
+     seen: AtomicBool,
+     ready: OnceLock<Box<Program>>,
+     relation: OnceLock<Option<Box<matched::Relation>>>,
+@@ -23,7 +24,45 @@
+     }
+ }
+
++// Validate only once per solved scheme. Save the logical rank, never
++// a graph port. At most one column may need a non-literal opening.
++enum Columns {
++    Literals(Box<[Field]>),
++    Required(Field, usize),
++}
++
++impl Columns {
++    fn inspect(fields: &Product<Ty>) -> Option<Self> {
++        let mut required = None;
++        for (index, (key, ty)) in fields.iter().enumerate() {
++            let (Field::Name(_), Ty::Output(ids, lower)) = (key, ty) else {
++                return None;
++            };
++            if !ids.is_empty() || lower.scalars.sole_atom().map(Bound::scalar) != Some(*lower) {
++                if required.is_some() {
++                    return None;
++                }
++                required = Some((key, index));
++            }
++        }
++        Some(match required {
++            Some((key, index)) => Self::Required(key.clone(), index),
++            None => Self::Literals(fields.keys().cloned().collect()),
++        })
++    }
++}
++
+ impl Cache {
++    pub(super) fn column(&self, fields: &Product<Ty>, key: &Field) -> Option<usize> {
++        let columns = self
++            .columns
++            .get_or_init(|| Columns::inspect(fields).map(Box::new));
++        match columns.as_deref()? {
++            Columns::Required(k, index) => (k == key).then_some(*index),
++            Columns::Literals(keys) => keys.binary_search(key).ok(),
++        }
++    }
++
+     pub(super) fn relation(&self, scheme: &Scheme, direct: usize) -> Option<&matched::Relation> {
+         #[cfg(test)]
+         if !matches!(tests::MODE.get(), tests::Mode::Normal) {
