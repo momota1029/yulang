@@ -1,0 +1,68 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs
+@@ -15 +15 @@
+-            let prior = saved.as_mut().filter(|p| p.available(d));
++            let prior = saved.as_mut().filter(|p| p.len <= end && p.available(d));
+@@ -21,10 +21,14 @@
+-            state.collect(d, self, &mut graph, users[start..end].iter().copied())?;
+-            let next = if save && state.independent(d, &graph) {
+-                Some(Box::new(Prefix {
+-                    len: end,
+-                    graph: graph.snapshot(),
+-                    params: state.params.clone(),
+-                    waiting: state.schedule.waiting,
+-                    blocker: state.schedule.blocker,
+-                    missed: d.missed_slot.get(),
+-                }))
++            // A slot miss can leave the first solve undecided. Keep
++            // its first retry point only when collection is independent.
++            let mut users_left = users[start..end].iter().copied();
++            let split = end == users.len() && end > 1;
++            if split {
++                let mid = end / 2;
++                state.collect(d, self, &mut graph, users_left.by_ref().take(mid), true)?;
++                if d.missed_slot.get() {
++                    saved = state.save(d, &mut graph, mid);
++                }
++            }
++            state.collect(d, self, &mut graph, users_left, !split && start == 0)?;
++            let next = if save && start != end {
++                state.save(d, &mut graph, end)
+@@ -36 +40,3 @@
+-                saved = next;
++                if start != end {
++                    saved = next;
++                }
+@@ -105 +111 @@
+-    fn independent(&self, d: &Driver<'_>, graph: &Graph) -> bool {
++    fn save(&self, d: &Driver<'_>, graph: &mut Graph, len: usize) -> Option<Box<Prefix>> {
+@@ -107 +113,2 @@
+-        self.dots.is_empty()
++        (self.dots.is_empty()
++            && graph.inferred_cell.is_none()
+@@ -118 +125,11 @@
+-            && d.with_plans.borrow().is_empty()
++            && d.with_plans.borrow().is_empty())
++        .then(|| {
++            Box::new(Prefix {
++                len,
++                graph: graph.snapshot(),
++                params: self.params.clone(),
++                waiting: s.waiting,
++                blocker: s.blocker,
++                missed: d.missed_slot.get(),
++            })
++        })
+@@ -126,0 +144 @@
++        first: bool,
+@@ -128 +146,3 @@
+-        graph.result_calls = None;
++        if first {
++            graph.result_calls = None;
++        }
+@@ -143 +163 @@
+-        if let Some(i) = outer.g.inferred_cell.take() {
++        if first && let Some(i) = outer.g.inferred_cell.take() {
+@@ -214 +234 @@
+-        state.collect(d, uses, self, subsequent)?;
++        state.collect(d, uses, self, subsequent, true)?;

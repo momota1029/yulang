@@ -1,0 +1,50 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs
+@@ -16,0 +17,2 @@
++                #[cfg(test)]
++                tests::RESUMED.update(|n| n + 1);
+@@ -76,0 +79,4 @@
++        #[cfg(test)]
++        if tests::COLD.get() {
++            return false;
++        }
+@@ -235,0 +242,39 @@
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::cell::Cell;
++
++    thread_local! {
++        pub(super) static COLD: Cell<bool> = const { Cell::new(false) };
++        pub(super) static RESUMED: Cell<usize> = const { Cell::new(0) };
++    }
++
++    #[test]
++    fn resume_preserves_the_later_conflict_in_both_orders() {
++        let lib = Prelude::standard().unwrap();
++        for (first, last) in [("user_id", "int"), ("int", "user_id")] {
++            let src: Arc<str> = format!(
++                "struct user_id {{raw:int}}
++cast(x:user_id): int = x.raw
++cast(x:int): user_id = user_id {{raw:x}}
++my xs = [1]
++my first = xs
++my second = first
++my a:list {first} = second
++my b:list {last} = second"
++            )
++            .into();
++            RESUMED.take();
++            let actual = lib.check_at(src.clone(), None, true).unwrap_err();
++            assert!(RESUMED.take() > 0);
++            COLD.set(true);
++            let cold = lib.check_at(src.clone(), None, true).unwrap_err();
++            COLD.set(false);
++            assert_eq!(actual, cold);
++            assert_eq!(actual.cause, Cause::InconsistentTypes);
++            let start = src.rfind("second").unwrap();
++            assert_eq!(actual.range, start..start + 6);
++        }

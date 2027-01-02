@@ -1,0 +1,8 @@
+struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+cast(x:int): user_id = user_id {raw:x}
+my xs = [1]
+my first = xs
+my second = first
+my ids:list user_id = second
+my nums:list int = second

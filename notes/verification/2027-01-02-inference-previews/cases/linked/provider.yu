@@ -1,0 +1,1 @@
+pub widen(xs:list any) = xs

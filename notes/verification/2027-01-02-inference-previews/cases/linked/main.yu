@@ -1,0 +1,5 @@
+mod provider;
+my xs = [(1,2)]
+my alias = xs
+my ys = provider::widen alias
+say ys

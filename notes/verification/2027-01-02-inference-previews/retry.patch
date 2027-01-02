@@ -1,0 +1,348 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
+index 9cf42abdd5..35af34bdc1 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
+@@ -227 +227 @@ impl Graph {
+-            let mut preview = |end| {
++            uses.search(d, &users, || {
+@@ -230 +230 @@ impl Graph {
+-                let mut graph = if self.inferred_cell.is_some() {
++                if self.inferred_cell.is_some() {
+@@ -237,16 +236,0 @@ impl Graph {
+-                };
+-                let valid = graph.preview_uses(d, uses, users[..end].iter().copied());
+-                (valid == Some(true)).then_some(graph)
+-            };
+-            if let Some(solved) = preview(users.len()) {
+-                return Some(solved);
+-            }
+-            let (mut lo, mut hi) = (0, users.len());
+-            let mut best = None;
+-            while lo + 1 < hi {
+-                let mid = lo + (hi - lo) / 2;
+-                if let Some(solved) = preview(mid) {
+-                    lo = mid;
+-                    best = Some(solved);
+-                } else {
+-                    hi = mid;
+@@ -254,2 +238 @@ impl Graph {
+-            }
+-            best
++            })
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+index 2533941961..f572f91816 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs
+@@ -25,0 +26 @@ mod methods;
++mod preview;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs
+new file mode 100644
+index 0000000000..de38a69bde
+--- /dev/null
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/preview.rs
+@@ -0,0 +1,217 @@
++//! Solve a disposable copy for each prefix, in the original search order.
++//! A successful solve can supply a construction type. Only the unsolved
++//! state just before that solve may continue collecting later uses.
++use super::*;
++
++impl ConstructionUses<'_> {
++    pub(in super::super) fn search(
++        self,
++        d: &Driver<'_>,
++        users: &[(usize, &Node)],
++        mut fresh: impl FnMut() -> Graph,
++    ) -> Option<Graph> {
++        let mut saved: Option<Box<Prefix>> = None;
++        let mut preview = |end: usize, save: bool| {
++            let prior = saved.as_mut().filter(|p| p.available(d));
++            let (start, mut graph, mut state) = if let Some(p) = prior {
++                (p.len, p.graph.snapshot(), p.resume())
++            } else {
++                (0, fresh(), Pending::new(self))
++            };
++            state.collect(d, self, &mut graph, users[start..end].iter().copied())?;
++            let next = if save && state.independent(d, &graph) {
++                Some(Box::new(Prefix {
++                    len: end,
++                    graph: graph.snapshot(),
++                    params: state.params.clone(),
++                    waiting: state.schedule.waiting,
++                    blocker: state.schedule.blocker,
++                    missed: d.missed_slot.get(),
++                }))
++            } else {
++                None
++            };
++            let valid = state.solve(d, &mut graph);
++            if valid == Some(true) {
++                saved = next;
++                Some(graph)
++            } else {
++                None
++            }
++        };
++        if let Some(solved) = preview(users.len(), false) {
++            return Some(solved);
++        }
++        let (mut lo, mut hi) = (0, users.len());
++        let mut best = None;
++        while lo + 1 < hi {
++            let mid = lo + (hi - lo) / 2;
++            if let Some(solved) = preview(mid, mid + 1 < hi) {
++                lo = mid;
++                best = Some(solved);
++            } else {
++                hi = mid;
++            }
++        }
++        best
++    }
++}
++
++struct Prefix {
++    len: usize,
++    graph: Graph,
++    params: LexicalPorts,
++    waiting: bool,
++    blocker: retry::Missing,
++    missed: bool,
++}
++
++impl Prefix {
++    fn available(&self, d: &Driver<'_>) -> bool {
++        self.missed == d.missed_slot.get() && d.with_plans.borrow().is_empty()
++    }
++
++    fn resume(&self) -> Pending {
++        Pending {
++            params: self.params.clone(),
++            dots: Vec::new(),
++            schedule: Schedule {
++                waiting: self.waiting,
++                blocker: self.blocker,
++                ..Schedule::default()
++            },
++        }
++    }
++}
++
++struct Pending {
++    params: LexicalPorts,
++    dots: Vec<handler::Dot>,
++    schedule: Schedule,
++}
++
++impl Pending {
++    fn new(uses: ConstructionUses<'_>) -> Self {
++        Self {
++            params: uses.bindings.clone(),
++            dots: uses.dots.to_vec(),
++            schedule: Schedule::default(),
++        }
++    }
++
++    // A private preview starts with an empty scheduler. Retain the
++    // sticky wait and blocker. Decline a pending selection, diagnostic,
++    // method registration or any externally observed trial.
++    fn independent(&self, d: &Driver<'_>, graph: &Graph) -> bool {
++        let s = &self.schedule;
++        self.dots.is_empty()
++            && graph.result_calls.is_none()
++            && !s.requested
++            && !s.changed
++            && s.frozen.is_empty()
++            && s.invalid.is_none()
++            && s.missing.is_none()
++            && s.reentry.is_none()
++            && !s.transferring
++            && d.selections.is_none()
++            && d.evidence.is_none()
++            && d.with_plans.borrow().is_empty()
++    }
++
++    fn collect<'s>(
++        &mut self,
++        d: &Driver<'_>,
++        uses: ConstructionUses<'_>,
++        graph: &mut Graph,
++        subsequent: impl Iterator<Item = (usize, &'s Node)>,
++    ) -> Option<()> {
++        graph.result_calls = None;
++        let params = &mut self.params;
++        let locals = HashMap::new();
++        let mut outer = Source {
++            marker: None,
++            d,
++            position: None,
++            params: uses.bindings,
++            locals: &locals,
++            g: graph,
++            dots: &mut self.dots,
++            in_arm: false,
++            owner: 0,
++            schedule: &mut self.schedule,
++        };
++        if let Some(i) = outer.g.inferred_cell.take() {
++            let (head, value) = outer.g.list_constructions[i].clone();
++            let mut now = outer.g.row();
++            outer.reference_binding(params, &head, value, &mut now)?;
++        }
++        for (pos, node) in subsequent {
++            let mut src = outer.scoped(params);
++            src.position = Some(pos);
++            let now = src.g.row();
++            match node.kind() {
++                K::BindingStatement if !super::super::super::super::modules::function(node) => {
++                    let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
++                        continue;
++                    };
++                    let Some(body) = node.last_child().and_then(|b| b.first_child()) else {
++                        continue;
++                    };
++                    if let Some(port) = src.initializer(Some(&pat), &body, now) {
++                        let mut bound = LexicalPorts::new();
++                        if let Some(head) = pat.first_child()
++                            && head.kind() == K::IdentifierPattern
++                            && tokens(&head)
++                                .next()
++                                .is_some_and(|t| t.kind() == K::SigilIdentifier)
++                        {
++                            let mut action = now;
++                            src.reference_binding(&mut bound, &head, port, &mut action)?;
++                        } else {
++                            src.declaration_ports(&pat, port, now, &mut bound);
++                        }
++                        for (k, &v) in bound.iter() {
++                            params.insert(k, v);
++                        }
++                    }
++                }
++                K::BindingStatement => {
++                    if let Ok(group) = bindings::Group::preview(d, pos, node) {
++                        let mut extended = params.clone();
++                        if src.local_functions(&mut extended, &group).is_some() {
++                            *params = extended;
++                        }
++                    }
++                }
++                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
++                    src.expr(node, now);
++                }
++                _ => (),
++            }
++        }
++        Some(())
++    }
++
++    fn solve(mut self, d: &Driver<'_>, graph: &mut Graph) -> Option<bool> {
++        graph.result_calls = None;
++        handler::solve_body(d, &HashMap::new(), graph, self.dots, &mut self.schedule)
++    }
++}
++
++// §6.3. A strict initializer has a single dictionary, even if its type
++// becomes known only at a later use. Reuse the expression constraints
++// in a disposable copy. Never publish future calls, rows or effects.
++impl Graph {
++    // Only the solved ports of this copy can be consulted. The caller
++    // discards all events and plans introduced by subsequent statements.
++    pub(in super::super) fn preview_uses<'s>(
++        &mut self,
++        d: &Driver<'_>,
++        uses: ConstructionUses<'_>,
++        subsequent: impl Iterator<Item = (usize, &'s Node)>,
++    ) -> Option<bool> {
++        let mut state = Pending::new(uses);
++        state.collect(d, uses, self, subsequent)?;
++        state.solve(d, self)
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/result_calls.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/result_calls.rs
+index bf54d7d545..7ca3b47d80 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/result_calls.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/result_calls.rs
+@@ -269,3 +268,0 @@ impl ResultRequirement {
+-// §6.3. A strict initializer has a single dictionary, even if its type
+-// becomes known only at a later use. Reuse the expression constraints
+-// in a disposable copy. Never publish future calls, rows or effects.
+@@ -273,79 +269,0 @@ impl Graph {
+-    // Only the solved ports of this copy can be consulted. The caller
+-    // discards all events and plans introduced by subsequent statements.
+-    pub(in super::super) fn preview_uses<'s>(
+-        &mut self,
+-        d: &Driver<'_>,
+-        uses: ConstructionUses<'_>,
+-        subsequent: impl Iterator<Item = (usize, &'s Node)>,
+-    ) -> Option<bool> {
+-        self.result_calls = None;
+-        let bindings = uses.bindings;
+-        let mut params = bindings.clone();
+-        let locals = HashMap::new();
+-        let mut schedule = Schedule::default();
+-        let mut dots = uses.dots.to_vec();
+-        let mut outer = Source {
+-            marker: None,
+-            d,
+-            position: None,
+-            params: bindings,
+-            locals: &locals,
+-            g: self,
+-            dots: &mut dots,
+-            in_arm: false,
+-            owner: 0,
+-            schedule: &mut schedule,
+-        };
+-        if let Some(i) = outer.g.inferred_cell.take() {
+-            let (head, value) = outer.g.list_constructions[i].clone();
+-            let mut now = outer.g.row();
+-            outer.reference_binding(&mut params, &head, value, &mut now)?;
+-        }
+-        for (pos, node) in subsequent {
+-            let mut src = outer.scoped(&params);
+-            src.position = Some(pos);
+-            let now = src.g.row();
+-            match node.kind() {
+-                K::BindingStatement if !super::super::super::super::modules::function(node) => {
+-                    let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
+-                        continue;
+-                    };
+-                    let Some(body) = node.last_child().and_then(|b| b.first_child()) else {
+-                        continue;
+-                    };
+-                    if let Some(port) = src.initializer(Some(&pat), &body, now) {
+-                        let mut bound = LexicalPorts::new();
+-                        if let Some(head) = pat.first_child()
+-                            && head.kind() == K::IdentifierPattern
+-                            && tokens(&head)
+-                                .next()
+-                                .is_some_and(|t| t.kind() == K::SigilIdentifier)
+-                        {
+-                            let mut action = now;
+-                            src.reference_binding(&mut bound, &head, port, &mut action)?;
+-                        } else {
+-                            src.declaration_ports(&pat, port, now, &mut bound);
+-                        }
+-                        for (k, &v) in bound.iter() {
+-                            params.insert(k, v);
+-                        }
+-                    }
+-                }
+-                K::BindingStatement => {
+-                    if let Ok(group) = bindings::Group::preview(d, pos, node) {
+-                        let mut extended = params.clone();
+-                        if src.local_functions(&mut extended, &group).is_some() {
+-                            params = extended;
+-                        }
+-                    }
+-                }
+-                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
+-                    src.expr(node, now);
+-                }
+-                _ => (),
+-            }
+-        }
+-        self.result_calls = None;
+-        handler::solve_body(d, &locals, self, dots, &mut schedule)
+-    }
+-

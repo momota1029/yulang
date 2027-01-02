@@ -1,0 +1,4 @@
+use std::control::junction::*
+my xs = [(1,2)]
+my alias = xs
+say alias[0].1

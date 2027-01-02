@@ -1,0 +1,6 @@
+my xs = [1]
+my first = xs
+my second = first
+my third = second
+my items:list any = third
+say items

@@ -1,0 +1,196 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules.rs b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+index 5d1bac1b01..22151a6100 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+@@ -85,0 +86 @@ pub(super) struct Link {
++    bundled_top: bool,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs b/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs
+index ac6ddf69c3..cae2c9c625 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs
+@@ -147,0 +148 @@ impl Loader<'_> {
++        self.link.bundled_top |= program.possible_top;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs b/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs
+index 7c16c40792..f3956de8da 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs
+@@ -98,0 +99 @@ struct Index {
++    stateful: Vec<bool>,
+@@ -119,0 +121 @@ impl Readers {
++                stateful: vec![false; link.items.len()],
+@@ -127 +129 @@ impl Readers {
+-    fn subsequent(&self, link: &Link, initial: usize) -> Vec<usize> {
++    fn subsequent(&self, link: &Link, initial: usize, skip_plain: bool) -> Vec<usize> {
+@@ -131,4 +133,10 @@ impl Readers {
+-            for site in link.items[pos]
+-                .descendants()
+-                .filter(|n| n.kind() == K::IdentifierExpression)
+-            {
++            for part in link.items[pos].descendants_with_tokens() {
++                match part.kind() {
++                    K::SigilIdentifier | K::WithBodyTail => {
++                        index.stateful[pos] = true;
++                        continue;
++                    }
++                    K::IdentifierExpression => {}
++                    _ => continue,
++                }
++                let site = part.into_node().unwrap();
+@@ -150 +158,8 @@ impl Readers {
+-        index.subsequent(initial)
++        let users = index.subsequent(initial);
++        // Only the actual readers can allocate local reference keys or
++        // publish with-plans. A stateful reader retains the entire prefix.
++        if skip_plain && users.iter().all(|&i| !index.stateful[i]) {
++            Vec::new()
++        } else {
++            users
++        }
+@@ -182 +197,5 @@ impl Link {
+-    pub(in super::super) fn construction_users(&self, position: usize) -> Vec<(usize, &Node)> {
++    pub(in super::super) fn construction_users(
++        &self,
++        position: usize,
++        top_only: bool,
++    ) -> Vec<(usize, &Node)> {
+@@ -185,0 +205,7 @@ impl Link {
++        // An imported scheme can supply top even for an owner-local read.
++        let skip_plain = top_only
++            && !self.bundled_top
++            && !self.scopes[0].control_names
++            && self.sources.is_empty()
++            && !self.has_chapters()
++            && self.scopes.len() == self.programs.len() + 1;
+@@ -189 +215 @@ impl Link {
+-                .subsequent(self, position)
++                .subsequent(self, position, skip_plain)
+@@ -230 +256 @@ mod tests {
+-            link.construction_users(p)
++            link.construction_users(p, false)
+@@ -249,0 +276,57 @@ mod tests {
++
++    #[test]
++    fn top_preview_distinguishes_value_names_types_and_stateful_owners() {
++        let lib = Prelude::standard().unwrap();
++        for code in ["my any = 1\nsay any", "say: any [1,2]", "say: all [1,2]"] {
++            let surface = lib.surface(code.into()).unwrap();
++            assert!(
++                surface.sites.control_names && !surface.possible_top(),
++                "{code}"
++            );
++        }
++        for code in [
++            "my xs:list any = [1]",
++            "my xs:list {v:any} = [{v:1,}]",
++            "type opaque = any",
++            "our widen(xs:list any) = xs",
++        ] {
++            let surface = lib.surface(code.into()).unwrap();
++            assert!(
++                surface.sites.control_names && surface.possible_top(),
++                "{code}"
++            );
++        }
++
++        let surface = lib
++            .surface("use std::bioc::*\nuse std::bioc::pcatools::*\nmy xs = [1]\nsay xs\nmy zs = [2]\nmy $state = zs".into())
++            .unwrap();
++        let link = Link::collect(
++            lib,
++            &surface.root,
++            None,
++            false,
++            &surface.sites,
++            None,
++            None,
++            #[cfg(not(target_family = "wasm"))]
++            None,
++        )
++        .unwrap();
++
++        let pos = |name: &str| {
++            link.items
++                .all()
++                .iter()
++                .position(|n| n.text().to_string().starts_with(&format!("my {name} =")))
++                .unwrap()
++        };
++        assert!(link.control_names && !link.bundled_top);
++        let xs = pos("xs");
++        let zs = pos("zs");
++        assert!(!link.construction_users(xs, false).is_empty());
++        assert!(link.construction_users(xs, true).is_empty());
++        assert!(!link.construction_users(zs, true).is_empty());
++        assert!((0..link.owners.len()).rev().any(|i| link.owners[i] != 0
++            && !link.construction_users(i, false).is_empty()
++            && link.construction_users(i, true).is_empty()));
++    }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/prelude.rs b/crates/yu-core/src/effect/nominal/syntax/prelude.rs
+index ec61e4c82d..5482404594 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/prelude.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/prelude.rs
+@@ -120,0 +121 @@ pub(super) struct Library {
++    pub possible_top: bool,
+@@ -360,0 +362 @@ impl ScriptModule {
++            possible_top: surface.possible_top(),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 18488aec40..674839e49c 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -1250,0 +1251,6 @@ impl Prelude {
++        d.plain_check = record_layout_headers
++            && self.standard_entry
++            && !sites.control_names
++            && d.selections.is_none()
++            && d.evidence.is_none()
++            && d.cps.is_none();
+@@ -2134,0 +2141 @@ struct Driver<'a> {
++    plain_check: bool,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/console.rs b/crates/yu-core/src/effect/nominal/syntax/script/console.rs
+index dc231b5c5d..6c774da519 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/console.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/console.rs
+@@ -19,0 +20 @@ impl Prelude {
++            plain_check: false,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
+index 9cf42abdd5..9bfb5547d7 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
+@@ -219,0 +220 @@ impl Graph {
++        top_only: bool,
+@@ -222 +223 @@ impl Graph {
+-        let users = link.construction_users(uses.position);
++        let users = link.construction_users(uses.position, top_only);
+@@ -274 +275,4 @@ impl Graph {
+-                && let Some(future) = self.later_constraints(d, uses)
++                // A non-cell literal can only copy paths ending at a top
++                // leaf. Cast targets have their own query below.
++                && let Some(future) = self.later_constraints(d, uses,
++                    d.plain_check && self.inferred_cell.is_none() && !self.has_top && d.casts.is_empty())
+@@ -298 +302 @@ impl Graph {
+-                            let mut future = self.later_constraints(d, uses)?;
++                            let mut future = self.later_constraints(d, uses, false)?;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/surface.rs b/crates/yu-core/src/effect/nominal/syntax/surface.rs
+index 0a0683763b..f1bc234f6a 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/surface.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/surface.rs
+@@ -744,0 +745,19 @@ impl<'a> Frame<'a> {
++
++// Control resolution also considers projected identifiers. Inspect the
++// resulting tree once when caching a bundled library. A value read or a
++// binder named 'any' is never itself a type endpoint.
++impl Surface {
++    pub(super) fn possible_top(&self) -> bool {
++        self.sites.control_names
++            && self.root.descendants_with_tokens().any(|part| {
++                part.into_token().is_some_and(|t| {
++                    t.kind() == K::Identifier
++                        && t.text() == "any"
++                        && !matches!(
++                            t.parent().map(|p| p.kind()),
++                            Some(K::IdentifierExpression | K::IdentifierPattern)
++                        )
++                })
++            })
++    }
++}

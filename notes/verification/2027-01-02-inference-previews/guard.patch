@@ -1,0 +1,92 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules.rs b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+index 5d1bac1b01..f5444a32ba 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules.rs
+@@ -85,0 +86,2 @@ pub(super) struct Link {
++    bundled_top: bool,
++    plain_entry: std::cell::OnceCell<bool>,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs b/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs
+index ac6ddf69c3..cae2c9c625 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs
+@@ -147,0 +148 @@ impl Loader<'_> {
++        self.link.bundled_top |= program.possible_top;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs b/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs
+index 7c16c40792..b74f730cb5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/modules/conversions.rs
+@@ -180,0 +181,25 @@ impl Link {
++    // Construction readers stay in the same owner, but a call can import
++    // a top annotation. Account for every linked library, and decline
++    // files, inline modules, chapters and stateful entry bodies.
++    pub(in super::super) fn plain_construction_entry(&self, position: usize) -> bool {
++        self.owners[position] == 0
++            && *self.plain_entry.get_or_init(|| {
++                !self.bundled_top
++                    && !self.scopes[0].control_names
++                    && self.sources.is_empty()
++                    && !self.has_chapters()
++                    && self.scopes.len() == self.programs.len() + 1
++                    && self.entry.as_ref().is_some_and(|entry| {
++                        !entry.descendants_with_tokens().any(|part| {
++                            matches!(
++                                part.kind(),
++                                K::SigilIdentifier
++                                    | K::WithBodyTail
++                                    | K::PatternCallTail
++                                    | K::PatternMlApplicationTail
++                            )
++                        })
++                    })
++            })
++    }
++
+diff --git a/crates/yu-core/src/effect/nominal/syntax/prelude.rs b/crates/yu-core/src/effect/nominal/syntax/prelude.rs
+index ec61e4c82d..f267c157f9 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/prelude.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/prelude.rs
+@@ -120,0 +121 @@ pub(super) struct Library {
++    pub possible_top: bool,
+@@ -363,0 +365,13 @@ impl ScriptModule {
++            // Check the projected tree once per bundled library. A value
++            // read or a binder named 'any' cannot be a type endpoint.
++            possible_top: surface.sites.control_names
++                && surface.root.descendants_with_tokens().any(|part| {
++                    part.into_token().is_some_and(|t| {
++                        t.kind() == K::Identifier
++                            && t.text() == "any"
++                            && !matches!(
++                                t.parent().map(|p| p.kind()),
++                                Some(K::IdentifierExpression | K::IdentifierPattern)
++                            )
++                    })
++                }),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 18488aec40..4e70791bcf 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -1250,0 +1251,6 @@ impl Prelude {
++        d.check_plain_entry = record_layout_headers
++            && self.standard_entry
++            && !sites.control_names
++            && d.selections.is_none()
++            && d.evidence.is_none()
++            && d.cps.is_none();
+@@ -2134,0 +2141 @@ struct Driver<'a> {
++    check_plain_entry: bool,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/console.rs b/crates/yu-core/src/effect/nominal/syntax/script/console.rs
+index dc231b5c5d..ca0c042855 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/console.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/console.rs
+@@ -19,0 +20 @@ impl Prelude {
++            check_plain_entry: false,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
+index 9cf42abdd5..76826e386b 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/casts/construction.rs
+@@ -273,0 +274,5 @@ impl Graph {
++                // Without a cell, the only information copied here is a
++                // path to an explicit top. Cast targets are queried below.
++                && !(d.check_plain_entry && self.inferred_cell.is_none()
++                    && !self.has_top && d.casts.is_empty()
++                    && d.link.is_some_and(|link| link.plain_construction_entry(uses.position)))
