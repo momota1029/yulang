@@ -1,0 +1,142 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index 1b9fb83a37..895ba7e417 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -245,62 +245,26 @@ impl Source {
+         Some(self)
+     }
+
+-    // Keep the common register-to-register copy inside the loop. Constants
+-    // alone need to check the image and may have to construct an integer.
+-    #[inline(always)]
++    #[inline]
+     fn transfer(self, image: &Image, inputs: &[Slot], out: &mut Slot) -> Option<()> {
+-        if let Self::Cell(i) = self {
+-            out.copy_scalar(Self::cell(inputs, i)?);
+-        } else {
+-            self.constant(image, inputs.len(), |value| {
+-                out.copy_scalar(value);
+-                Some(())
+-            })?;
++        match self.live(image, inputs.len())? {
++            Self::Integer { value, .. } => *out = Slot::scalar(Value::Num(value.into())),
++            src => out.copy_scalar(src.scalar(image, inputs)?),
+         }
+         Some(())
+     }
+
+-    #[inline(never)]
+-    fn constant<T>(
+-        self,
+-        image: &Image,
+-        to: usize,
+-        use_value: impl FnOnce(&Value) -> Option<T>,
+-    ) -> Option<T> {
+-        match self.live(image, to)? {
+-            Self::Integer { value, .. } => {
+-                // Reuse the three most common values without constructing
+-                // and dropping a temporary BigInt on each store.
+-                use num_bigint::BigInt;
+-                static UNITS: [Value; 3] = [
+-                    Value::Num(BigInt::NEG_ONE),
+-                    Value::Num(BigInt::ZERO),
+-                    Value::Num(BigInt::ONE),
+-                ];
+-                match UNITS.get(value.wrapping_add(1) as usize) {
+-                    Some(v) => use_value(v),
+-                    None => use_value(&Value::Num(value.into())),
+-                }
+-            }
+-            Self::Bit { value, .. } => use_value(&Value::Bit(value)),
+-            Self::Literal(i) => use_value(literal(image, to, i)?),
+-            Self::Cell(_) => None,
+-        }
+-    }
+-
+-    #[inline]
+-    fn cell(inputs: &[Slot], i: u32) -> Option<&Value> {
+-        let cell = inputs.get(i as usize)?.atom()?;
+-        cell.tag.is_none().then_some(&cell.value)
+-    }
+-
+     #[inline]
+     fn scalar<'a>(self, image: &'a Image, inputs: &'a [Slot]) -> Option<&'a Value> {
+         match self {
+-            Self::Cell(i) => Self::cell(inputs, i),
++            Self::Cell(i) => {
++                let cell = inputs.get(i as usize)?.atom()?;
++                cell.tag.is_none().then_some(&cell.value)
++            }
++            Self::Bit { value: false, .. } => Some(&Value::Bit(false)),
++            Self::Bit { value: true, .. } => Some(&Value::Bit(true)),
+             Self::Literal(i) => literal(image, inputs.len(), i),
+-            // Binary operands never use assignment immediates.
+-            Self::Integer { .. } | Self::Bit { .. } => None,
++            Self::Integer { .. } => None, // Constructed directly on transfer.
+         }
+     }
+ }
+@@ -365,7 +329,7 @@ impl Binary {
+                 if !image.bodies.literals_intact() {
+                     return None;
+                 }
+-                let x = Source::cell(inputs, *cell)?;
++                let x = Source::Cell(*cell).scalar(image, inputs)?;
+                 let Value::Num(n) = x else { return None };
+                 if let Some(a) = n.to_i64() {
+                     let b = i64::from(*literal);
+@@ -384,7 +348,7 @@ impl Binary {
+                 if !image.bodies.literals_intact() {
+                     return None;
+                 }
+-                let Value::Text(s) = Source::cell(inputs, *left)? else {
++                let Value::Text(s) = Source::Cell(*left).scalar(image, inputs)? else {
+                     return None;
+                 };
+                 let equal = s.as_bytes() == &bytes[..*len as usize];
+@@ -451,7 +415,13 @@ impl Assignment {
+         let to = self.to as usize;
+         // Check the selected source and publish before recording a write.
+         // A boolean fits in a local across the snapshot of the old registers.
+-        let bit = match self.sources[arm(self.test, cells)?] {
++        let bit = match self.sources[arm(self.test, cells)?].live(image, to)? {
++            Source::Integer { value, .. } => {
++                let v = Value::Num(value.into());
++                publish(Some(to), &v)?;
++                *choices.destination(cells, to)? = Slot::scalar(v);
++                return Some(Stored::Other);
++            }
+             Source::Cell(i) => {
+                 let i = i as usize;
+                 let cell = cells.get(..to)?.get(i)?.atom()?;
+@@ -468,18 +438,18 @@ impl Assignment {
+                 };
+                 b
+             }
+-            src => {
+-                return src.constant(image, to, |v| {
+-                    publish(Some(to), v)?;
+-                    let out = choices.destination(cells, to)?;
+-                    if let Value::Bit(b) = v {
+-                        out.write_bit(*b);
+-                        Some(Stored::Bit(to, *b))
+-                    } else {
+-                        out.copy_scalar(v);
+-                        Some(Stored::Other)
+-                    }
+-                });
++            Source::Bit { value: b, .. } => {
++                publish(Some(to), &Value::Bit(b))?;
++                b
++            }
++            Source::Literal(i) => {
++                let v = literal(image, to, i)?;
++                publish(Some(to), v)?;
++                let Value::Bit(b) = *v else {
++                    choices.destination(cells, to)?.copy_scalar(v);
++                    return Some(Stored::Other);
++                };
++                b
+             }
+         };
+         choices.destination(cells, to)?.write_bit(bit);

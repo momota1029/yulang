@@ -1,0 +1,758 @@
+diff --git a/crates/yu-core/src/recursive/branch/image.rs b/crates/yu-core/src/recursive/branch/image.rs
+index a810f3b03c..406d97b9c2 100644
+--- a/crates/yu-core/src/recursive/branch/image.rs
++++ b/crates/yu-core/src/recursive/branch/image.rs
+@@ -72,7 +72,6 @@ impl super::Program {
+     /// Only the private, uniquely owned string inputs can change. Validate
+     /// the complete window before changing a single instruction.
+     pub(crate) fn rebind_text(&mut self, first: usize, values: &[Arc<str>]) -> bool {
+-        use super::Value;
+         let image = &mut self.executable.0;
+         if self.relocation.is_some() || first > image.initializers {
+             return false;
+@@ -82,12 +81,12 @@ impl super::Program {
+             return false;
+         }
+         let window = start..start + values.len();
+-        if !window.clone().all(|i| image.bodies.unique_text(i)) {
++        if !window.clone().all(|i| image.bodies.text_mut(i).is_some()) {
+             return false;
+         }
+         for (i, value) in window.zip(values) {
+-            let code = image.bodies.code_mut(i).expect("private initializer");
+-            code[0] = Instruction::Push(Value::Text(value.clone()));
++            let text = image.bodies.text_mut(i).expect("private initializer");
++            *text = value.clone();
+         }
+         true
+     }
+diff --git a/crates/yu-core/src/recursive/branch/image/bodies.rs b/crates/yu-core/src/recursive/branch/image/bodies.rs
+index 01b9b7b5ed..50624c3b0d 100644
+--- a/crates/yu-core/src/recursive/branch/image/bodies.rs
++++ b/crates/yu-core/src/recursive/branch/image/bodies.rs
+@@ -9,8 +9,8 @@ use std::{fmt, sync::Arc};
+ #[serde(from = "Vec<Body>")]
+ pub(in super::super) struct BodyTable {
+     storage: Storage,
+-    #[cfg(feature = "syntax")]
+-    edited_binary: bool,
++    #[cfg(all(test, feature = "syntax"))]
++    edited_literals: bool,
+ }
+
+ enum Storage {
+@@ -24,8 +24,8 @@ impl BodyTable {
+     fn new(storage: Storage) -> Self {
+         Self {
+             storage,
+-            #[cfg(feature = "syntax")]
+-            edited_binary: false,
++            #[cfg(all(test, feature = "syntax"))]
++            edited_literals: false,
+         }
+     }
+
+@@ -46,7 +46,7 @@ impl BodyTable {
+     pub fn owned_mut(&mut self) -> Option<&mut [Body]> {
+         match &mut self.storage {
+             Storage::Owned(bodies) => {
+-                self.edited_binary = true;
++                self.edited_literals = true;
+                 Some(bodies)
+             }
+             _ => None,
+@@ -54,8 +54,14 @@ impl BodyTable {
+     }
+
+     #[cfg(feature = "syntax")]
+-    pub fn binary_literals_intact(&self) -> bool {
+-        !self.edited_binary
++    pub fn literals_intact(&self) -> bool {
++        // Only corruption tests can borrow entire instruction slices.
++        // The production editor receives a mutable string input only.
++        #[cfg(test)]
++        if self.edited_literals {
++            return false;
++        }
++        true
+     }
+
+     pub fn len(&self) -> usize {
+@@ -107,21 +113,18 @@ impl BodyTable {
+     }
+
+     #[cfg(feature = "syntax")]
+-    pub(super) fn unique_text(&mut self, index: usize) -> bool {
++    pub(super) fn text_mut(&mut self, index: usize) -> Option<&mut Arc<str>> {
+         use super::super::{Instruction as I, Value};
+-        // Validate without exposing a mutable binary on a failed rebind.
+-        matches!(
+-            self.storage.code_mut(index),
+-            Some([I::Push(Value::Text(_)), I::Return])
+-        )
++        match self.storage.code_mut(index)? {
++            [I::Push(Value::Text(text)), I::Return] => Some(text),
++            _ => None,
++        }
+     }
+
+-    #[cfg(feature = "syntax")]
++    #[cfg(all(test, feature = "syntax"))]
+     pub fn code_mut(&mut self, index: usize) -> Option<&mut [super::Instruction]> {
+         let code = self.storage.code_mut(index)?;
+-        // A normal text rebind borrows two instructions. Handing out a
+-        // binary body invalidates inline operands even on a prepared tape.
+-        self.edited_binary |= code.len() == 4;
++        self.edited_literals = true;
+         Some(code)
+     }
+
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index f465b2dba7..143c8c1047 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -140,15 +140,42 @@ impl Assignment {
+     }
+ }
+
++// The immediate kind fits next to the tag. Keep the full image position
++// for edits without widening a source or translating its offset twice.
++#[repr(u8)]
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Source {
+     Cell(u32),
+     // A position in this image's storage. Rebinding a literal must
+     // be visible without rebuilding the control tape.
+     Literal(u32),
+-    // Branch arms are part of the checked control flow. Only standalone
+-    // text inputs can be rebound after preparation (Program::rebind_text).
+-    Bit(bool),
++    Immediate { kind: Immediate, position: u32 },
++}
++
++// A borrowed source keeps the same transfer loop for all scalar values.
++#[repr(u8)]
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Immediate {
++    MinusOne,
++    Zero,
++    One,
++    False,
++    True,
++}
++
++impl Immediate {
++    #[inline]
++    fn value(self) -> &'static Value {
++        use num_bigint::BigInt;
++        static VALUES: [Value; 5] = [
++            Value::Num(BigInt::NEG_ONE),
++            Value::Num(BigInt::ZERO),
++            Value::Num(BigInt::ONE),
++            Value::Bit(false),
++            Value::Bit(true),
++        ];
++        &VALUES[self as usize]
++    }
+ }
+
+ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<Decoded> {
+@@ -160,8 +187,15 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
+             let to = u32::try_from(to).ok()?;
+             let source = |op: &I, offset| match op {
+                 I::Capture(i) if *i < to as usize => Some(Source::Cell(*i as u32)),
+-                I::Push(Value::Bit(b)) if matches!(offset, 2 | 4) => Some(Source::Bit(*b)),
+-                I::Push(_) => Some(Source::Literal(image.bodies.position(index, offset)?)),
++                I::Push(_) => {
++                    let src = Source::Literal(image.bodies.position(index, offset)?);
++                    // Binary expressions have their own checked operand format.
++                    Some(if body.code.len() == 4 {
++                        src
++                    } else {
++                        src.prepare(image, op, matches!(offset, 2 | 4))
++                    })
++                }
+                 _ => None,
+             };
+             use super::super::short::Short;
+@@ -205,16 +239,59 @@ fn arm(test: Option<u32>, cells: &[Slot]) -> Option<usize> {
+ }
+
+ impl Source {
++    fn prepare(self, image: &Image, op: &I, branch_arm: bool) -> Self {
++        let Self::Literal(position) = self else {
++            return self;
++        };
++        if !image.bodies.literals_intact() {
++            return self;
++        }
++        let kind = match op {
++            I::Push(Value::Num(n)) => match n.to_i32() {
++                Some(-1) => Immediate::MinusOne,
++                Some(0) => Immediate::Zero,
++                Some(1) => Immediate::One,
++                _ => return self,
++            },
++            I::Push(Value::Bit(false)) if branch_arm => Immediate::False,
++            I::Push(Value::Bit(true)) if branch_arm => Immediate::True,
++            _ => return self,
++        };
++        Self::Immediate { kind, position }
++    }
++
++    // A batch may already have written its prefix. Resolve the chosen
++    // operand at its original position without restarting the batch.
+     #[inline]
+-    fn scalar<'a>(self, image: &'a Image, inputs: &'a [Slot]) -> Option<&'a Value> {
++    fn live(self, image: &Image) -> Self {
+         match self {
+-            Self::Cell(i) => {
+-                let cell = inputs.get(i as usize)?.atom()?;
+-                cell.tag.is_none().then_some(&cell.value)
++            Self::Immediate { position, .. } if !image.bodies.literals_intact() => {
++                Self::Literal(position)
+             }
+-            Self::Bit(false) => Some(&Value::Bit(false)),
+-            Self::Bit(true) => Some(&Value::Bit(true)),
+-            Self::Literal(i) => literal(image, inputs.len(), i),
++            _ => self,
++        }
++    }
++
++    #[inline]
++    fn constant(self, image: &Image, to: usize) -> Option<&Value> {
++        match self.live(image) {
++            Self::Immediate { kind, .. } => Some(kind.value()),
++            Self::Literal(position) => literal(image, to, position),
++            Self::Cell(_) => None,
++        }
++    }
++
++    #[inline]
++    fn cell(inputs: &[Slot], i: u32) -> Option<&Value> {
++        let cell = inputs.get(i as usize)?.atom()?;
++        cell.tag.is_none().then_some(&cell.value)
++    }
++
++    #[inline]
++    fn scalar<'a>(self, image: &'a Image, inputs: &'a [Slot]) -> Option<&'a Value> {
++        match self {
++            Self::Cell(i) => Self::cell(inputs, i),
++            src => src.constant(image, inputs.len()),
+         }
+     }
+ }
+@@ -234,7 +311,7 @@ impl Inputs {
+             [Source::Literal(_), Source::Cell(i)] => (i, 0),
+             _ => return Self::Pair(pair),
+         };
+-        if !image.bodies.binary_literals_intact() {
++        if !image.bodies.literals_intact() {
+             return Self::Pair(pair);
+         }
+         // Short::Binary established the two operand positions.
+@@ -276,10 +353,10 @@ impl Binary {
+                 literal,
+                 literal_first,
+             } => {
+-                if !image.bodies.binary_literals_intact() {
++                if !image.bodies.literals_intact() {
+                     return None;
+                 }
+-                let x = Source::Cell(*cell).scalar(image, inputs)?;
++                let x = Source::cell(inputs, *cell)?;
+                 let Value::Num(n) = x else { return None };
+                 if let Some(a) = n.to_i64() {
+                     let b = i64::from(*literal);
+@@ -295,10 +372,10 @@ impl Binary {
+                 self.op.borrowed(l, r)
+             }
+             Inputs::TextEq { left, len, bytes } => {
+-                if !image.bodies.binary_literals_intact() {
++                if !image.bodies.literals_intact() {
+                     return None;
+                 }
+-                let Value::Text(s) = Source::Cell(*left).scalar(image, inputs)? else {
++                let Value::Text(s) = Source::cell(inputs, *left)? else {
+                     return None;
+                 };
+                 let equal = s.as_bytes() == &bytes[..*len as usize];
+@@ -310,7 +387,7 @@ impl Binary {
+     #[cfg(test)]
+     fn replay(mut self, image: &Image) -> Option<Self> {
+         // A disabled immediate executes the original initializer.
+-        if !image.bodies.binary_literals_intact() {
++        if !image.bodies.literals_intact() {
+             let (cell, at) = match self.inputs {
+                 Inputs::Integer {
+                     cell,
+@@ -382,12 +459,8 @@ impl Assignment {
+                 };
+                 b
+             }
+-            Source::Bit(b) => {
+-                publish(Some(to), &Value::Bit(b))?;
+-                b
+-            }
+-            Source::Literal(i) => {
+-                let v = literal(image, to, i)?;
++            src => {
++                let v = src.constant(image, to)?;
+                 publish(Some(to), v)?;
+                 let Value::Bit(b) = *v else {
+                     choices.destination(cells, to)?.copy_scalar(v);
+@@ -482,9 +555,10 @@ impl Program {
+         steps: &[Step],
+         private: impl Fn(usize) -> bool,
+     ) -> Option<Vec<Step>> {
++        let live = |sources: [Source; 2]| sources.map(|src| src.live(self.image()));
+         let mut original = steps.to_vec();
+         for (pc, step) in steps.iter().enumerate() {
+-            let assignment = match step {
++            let mut assignment = match step {
+                 Step::Binary(op) => {
+                     let eval = Step::Eval(op.to as usize);
+                     if decode(self.image(), &eval, &private)?
+@@ -500,7 +574,9 @@ impl Program {
+                     let run = match batch.as_ref() {
+                         Selection::Rows(rows) => {
+                             original[pc] = Step::Eval(rows.first);
+-                            if rows::Rows::read(self.image(), &original[pc..], &private)?.ne(rows) {
++                            if rows::Rows::read(self.image(), &original[pc..], &private)?
++                                != rows.replay(self.image())
++                            {
+                                 return None;
+                             }
+                             continue;
+@@ -515,7 +591,7 @@ impl Program {
+                         };
+                         if a.test != run.test
+                             || a.to as usize != run.first + j
+-                            || a.sources != *sources
++                            || a.sources != live(*sources)
+                         {
+                             return None;
+                         }
+@@ -528,6 +604,7 @@ impl Program {
+                 }
+                 _ => continue,
+             };
++            assignment.sources = live(assignment.sources);
+             let eval = Step::Eval(assignment.to as usize);
+             if decode(self.image(), &eval, &private)? != Decoded::Lane(assignment, false) {
+                 return None;
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/rows.rs b/crates/yu-core/src/recursive/branch/vm/select/rows.rs
+index a49bb23cb3..c76dcf311f 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/rows.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/rows.rs
+@@ -62,7 +62,9 @@ impl Rows {
+         for row in 0..=height {
+             let at = row * 4 + if row == height { 0 } else { 2 };
+             for to in first..first + width {
+-                values.push(leaf(image, &field(to)?[at], to, at)?);
++                let op = &field(to)?[at];
++                let src = leaf(image, op, to, at)?;
++                values.push(src.prepare(image, op, false));
+             }
+         }
+         Some(Self {
+@@ -73,6 +75,15 @@ impl Rows {
+         })
+     }
+
++    #[cfg(test)]
++    pub(super) fn replay(&self, image: &Image) -> Self {
++        let mut rows = self.clone();
++        for src in &mut rows.values {
++            *src = src.live(image);
++        }
++        rows
++    }
++
+     pub(super) fn execute(
+         &self,
+         image: &Image,
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/rows/tests.rs b/crates/yu-core/src/recursive/branch/vm/select/rows/tests.rs
+index 26f077cbb2..f3cf2cd033 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/rows/tests.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/rows/tests.rs
+@@ -137,3 +137,82 @@ fn replay_checks_all_rows_and_private_boundaries() {
+     rows.values[0] = Source::Cell(3);
+     assert!(code.replay_assignments(&steps, private).is_none());
+ }
++
++#[test]
++fn immediate_rows_resolve_the_selected_body_and_offset_after_an_edit() {
++    let n = |i: i32| Expr::Literal(Value::Num(i.into()));
++    let mut bindings = vec![
++        Expr::Literal(Value::Bit(false)),
++        Expr::Literal(Value::Bit(true)),
++        n(21),
++        n(22),
++    ];
++    let values = [[-1, 0, 1, 21], [1, -1, 0, 32], [0, 1, -1, -12]];
++    for i in 0..4 {
++        bindings.push(Expr::Select(
++            vec![
++                (Expr::Read(1), n(values[0][i])),
++                (Expr::Read(2), n(values[1][i])),
++            ],
++            Box::new(n(values[2][i])),
++        ));
++    }
++    let slots = (0..bindings.len()).map(Binding::Value).collect::<Vec<_>>();
++    let program = Program::module(
++        vec![Function {
++            bindings,
++            body: n(0),
++        }],
++        &slots,
++    )
++    .unwrap();
++    super::super::tests::each_storage(program, |mut p| {
++        let mut steps = (4..8).map(Step::Eval).collect::<Vec<_>>();
++        p.group_selections(&mut steps, private);
++        let Step::Select(batch) = &steps[0] else {
++            panic!()
++        };
++        let Selection::Rows(rows) = batch.as_ref() else {
++            panic!()
++        };
++        let index = p.image().public() + 6;
++        for (row, offset) in [2, 6, 8].into_iter().enumerate() {
++            let Source::Immediate { kind, position } = rows.values[4 * row + 2] else {
++                panic!()
++            };
++            assert_eq!(Some(position), p.image().bodies.position(index, offset));
++            assert_eq!(*kind.value(), Value::Num(values[row][2].into()));
++            assert!(matches!(rows.values[4 * row + 3], Source::Literal(_)));
++        }
++        for edited in [false, true] {
++            if edited {
++                let column = p.executable.0.bodies.code_mut(index).unwrap();
++                column[2] = I::Push(Value::Num(22.into()));
++                column[6] = I::Push(Value::Num(66.into()));
++                column[8] = I::Push(Value::Num(88.into()));
++            }
++            assert!(p.replay_assignments(&steps, private).is_some());
++            for (row, (first, second)) in [(true, true), (false, true), (false, false)]
++                .into_iter()
++                .enumerate()
++            {
++                let mut cells = (0..8)
++                    .map(|i| Slot::scalar(Value::Num(i.into())))
++                    .collect::<Vec<_>>();
++                cells[0] = Slot::scalar(Value::Bit(first));
++                cells[1] = Slot::scalar(Value::Bit(second));
++                assert_eq!(
++                    batch.execute(p.image(), &mut cells, &mut Choices::default()),
++                    Some(4)
++                );
++                let mut expected = values[row];
++                if edited {
++                    expected[2] = [22, 66, 88][row];
++                }
++                for (cell, value) in cells[4..].iter().zip(expected) {
++                    assert_eq!(cell.atom().unwrap().value, Value::Num(value.into()));
++                }
++            }
++        }
++    });
++}
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/tests.rs b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+index c75595f9d1..69ea878d48 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/tests.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+@@ -423,12 +423,12 @@ fn inline_text_compares_bytes_and_tracks_binary_edits() {
+             let Step::Binary(op) = steps[2] else { panic!() };
+             let inline = matches!(op.inputs, Inputs::TextEq { .. });
+             assert!(!p.rebind_text(1, &["unused".into(), "invalid".into()]));
+-            assert!(p.image().bodies.binary_literals_intact());
++            assert!(p.image().bodies.literals_intact());
+             assert!(p.replay_assignments(&steps, |_| true).is_some());
+             assert_eq!(inline, rhs.len() <= INLINE_BYTES);
+             for input in [rhs, "", "é", "e\u{301}", "\0", "雨雪風月ac"] {
+                 assert!(p.rebind_text(0, &[input.into()]));
+-                assert!(p.image().bodies.binary_literals_intact());
++                assert!(p.image().bodies.literals_intact());
+                 assert_eq!(
+                     observe_binary(&p, &steps, false),
+                     observe_binary(&p, &original, false)
+@@ -551,7 +551,19 @@ fn boolean_arms_observe_rebound_guards_in_assignments_and_batches() {
+             }
+             _ => panic!("missing conditional assignment"),
+         };
+-        assert!(matches!(arms, [Source::Bit(false), Source::Bit(true)]));
++        assert!(matches!(
++            arms,
++            [
++                Source::Immediate {
++                    kind: Immediate::False,
++                    position: 4
++                },
++                Source::Immediate {
++                    kind: Immediate::True,
++                    position: 2
++                }
++            ]
++        ));
+         assert!(code.replay_assignments(&steps, private).is_some());
+         assert!(!code.rebind_text(2, &["no".into()]));
+         for name in ["yes", "no", "yes"] {
+@@ -589,7 +601,10 @@ fn boolean_arms_observe_rebound_guards_in_assignments_and_batches() {
+             }
+             _ => unreachable!(),
+         };
+-        *unselected = Source::Bit(true);
++        *unselected = Source::Immediate {
++            kind: Immediate::True,
++            position: 4,
++        };
+         assert!(code.replay_assignments(&steps, private).is_none());
+     }
+ }
+@@ -773,3 +788,4 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
+
+ mod blocks;
+ mod integers;
++mod stores;
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/tests/stores.rs b/crates/yu-core/src/recursive/branch/vm/select/tests/stores.rs
+new file mode 100644
+index 0000000000..6294c8bf00
+--- /dev/null
++++ b/crates/yu-core/src/recursive/branch/vm/select/tests/stores.rs
+@@ -0,0 +1,234 @@
++use super::*;
++use num_bigint::BigInt;
++
++fn int(n: impl Into<BigInt>) -> Value {
++    Value::Num(n.into())
++}
++
++fn stores(first: i32) -> Program {
++    let mut bindings = vec![Expr::Literal(Value::Bit(false)), Expr::Literal(int(first))];
++    for n in [-1, 0, 1, -1, -6, -7] {
++        bindings.push(Expr::Branch(
++            Box::new(Expr::Read(1)),
++            Box::new(Expr::Read(bindings.len())),
++            Box::new(Expr::Literal(int(n))),
++        ));
++    }
++    let slots = (0..bindings.len()).map(Binding::Value).collect::<Vec<_>>();
++    Program::module(
++        vec![Function {
++            bindings,
++            body: Expr::Literal(int(0)),
++        }],
++        &slots,
++    )
++    .unwrap()
++}
++
++#[test]
++fn selection_sources_keep_exact_indices_and_only_borrow_known_values() {
++    assert_eq!(size_of::<Source>(), 8);
++    assert!(size_of::<Step>() <= 32);
++    let p = program(false);
++    let lit = Source::Literal(u32::MAX);
++    for v in [int(-1), int(0), int(1), Value::Bit(false), Value::Bit(true)] {
++        let op = I::Push(v.clone());
++        let src = lit.prepare(p.image(), &op, true);
++        assert!(matches!(
++            src,
++            Source::Immediate {
++                position: u32::MAX,
++                ..
++            }
++        ));
++        let mut out = Slot::scalar(int(BigInt::from(1) << 193usize));
++        out.copy_scalar(src.scalar(p.image(), &[]).unwrap());
++        assert_eq!(out.atom().unwrap().value, v);
++    }
++    for v in [
++        int(-2),
++        int(2),
++        int(i32::MIN),
++        int(i32::MAX),
++        int(i64::from(i32::MIN) - 1),
++        int(i64::from(i32::MAX) + 1),
++        int(BigInt::from(-1) << 193usize),
++        int((BigInt::from(1) << 193usize) + 1i32),
++        Value::Bit(true),
++    ] {
++        assert!(lit.prepare(p.image(), &I::Push(v), false) == lit);
++    }
++}
++
++#[test]
++fn standalone_integer_observes_live_edits_and_restores_the_first_tagged_value() {
++    use super::super::super::LiveTag;
++    for first in [-1, 0, 1, 12] {
++        each_storage(stores(first), |mut p| {
++            let mut steps = [Step::Eval(1)];
++            p.group_selections(&mut steps, |_| true);
++            let Step::Assign(a) = steps[0] else { panic!() };
++            assert_eq!(
++                matches!(a.sources[1], Source::Immediate { .. }),
++                first != 12
++            );
++            assert!(p.replay_assignments(&steps, |_| true).is_some());
++            let mut cells = [Slot::scalar(Value::Bit(false)), Slot::scalar(int(first))];
++            let tag = LiveTag::Inline { owner: 3, tag: 4 };
++            cells[1].atom_mut().unwrap().tag = Some(tag.clone());
++            let mut choices = Choices::default();
++            choices.offer(0..2, 1, 2, true, 2, Default::default());
++            assert_eq!(
++                a.execute(p.image(), &mut cells, &mut choices, &mut |_, _| None),
++                None
++            );
++            assert_eq!(cells[1].atom().unwrap().tag, Some(tag.clone()));
++            let mut seen = vec![];
++            for n in [int(first), int(BigInt::from(1) << 130usize)] {
++                if !seen.is_empty() {
++                    let index = p.image().public() + 1;
++                    p.executable.0.bodies.code_mut(index).unwrap()[0] = I::Push(n.clone());
++                    assert!(p.replay_assignments(&steps, |_| true).is_some());
++                    let mut later = [Step::Eval(1)];
++                    p.group_selections(&mut later, |_| true);
++                    assert!(matches!(
++                        later[0],
++                        Step::Assign(Assignment {
++                            sources: [Source::Literal(_), _],
++                            ..
++                        })
++                    ));
++                }
++                assert_eq!(
++                    a.execute(p.image(), &mut cells, &mut choices, &mut |i, v| {
++                        seen.push((i, v.clone()));
++                        Some(())
++                    }),
++                    Some(Stored::Other)
++                );
++                let dest = cells[1].atom().unwrap();
++                assert_eq!(dest.value, n);
++                assert!(dest.tag.is_none());
++                assert_eq!(seen.last().unwrap(), &(Some(1), n));
++            }
++            assert_eq!(seen.len(), 2);
++            choices.resolve(2, true, &mut cells);
++            let old = cells[1].atom().unwrap();
++            assert_eq!(old.value, int(first));
++            assert_eq!(old.tag, Some(tag));
++        });
++    }
++}
++
++#[test]
++fn a_batch_checks_dead_constants_and_resolves_edits_in_place() {
++    each_storage(stores(12), |mut p| {
++        let mut steps = (2..8).map(Step::Eval).collect::<Vec<_>>();
++        p.group_selections(&mut steps, |_| true);
++        let Step::Select(batch) = &steps[0] else {
++            panic!()
++        };
++        let mut altered = steps.clone();
++        let Step::Select(copy) = &mut altered[0] else {
++            panic!()
++        };
++        let Selection::Pairs(pairs) = copy.as_mut() else {
++            panic!()
++        };
++        let Source::Immediate { kind, position } = &mut pairs.fields[3][0] else {
++            panic!()
++        };
++        let index = p.image().public() + 5;
++        assert_eq!(Some(*position), p.image().bodies.position(index, 4));
++        assert_eq!(*kind.value(), int(-1));
++        *kind = Immediate::One;
++        assert!(p.replay_assignments(&altered, |_| true).is_none());
++        for (edited, b, expected) in [
++            (false, false, [-1, 0, 1, -1, -6, -7]),
++            (true, false, [-1, 0, 1, 57, -6, -7]),
++            (true, true, [1; 6]),
++        ] {
++            if edited {
++                p.executable.0.bodies.code_mut(index).unwrap()[4] = I::Push(int(57));
++            }
++            assert!(p.replay_assignments(&steps, |_| true).is_some());
++            let mut cells = (0..8).map(|i| Slot::scalar(int(i))).collect::<Vec<_>>();
++            cells[0] = Slot::scalar(Value::Bit(b));
++            assert_eq!(
++                batch.execute(p.image(), &mut cells, &mut Choices::default()),
++                Some(6)
++            );
++            let values = cells[2..]
++                .iter()
++                .map(|x| x.atom().unwrap().value.clone())
++                .collect::<Vec<_>>();
++            assert_eq!(values, expected.map(int));
++        }
++    });
++}
++
++#[test]
++fn a_prepared_bit_or_integer_arm_tracks_the_current_constant() {
++    use crate::recursive::branch::Links;
++    let bit = |b| Expr::Literal(Value::Bit(b));
++    for n in [-1, 0, 1, 5] {
++        let code = Program::prepare_script(
++            vec![Function {
++                bindings: vec![
++                    bit(true),
++                    Expr::Branch(
++                        Box::new(Expr::Read(1)),
++                        Box::new(bit(true)),
++                        Box::new(Expr::Literal(int(n))),
++                    ),
++                ],
++                body: bit(false),
++            }],
++            Links::default(),
++            None,
++        )
++        .unwrap()
++        .link()
++        .unwrap();
++        each_storage(code, |mut p| {
++            let mut steps = [Step::Eval(1)];
++            p.group_selections(&mut steps, |_| true);
++            let Step::Assign(a) = steps[0] else { panic!() };
++            assert_eq!(matches!(a.sources[0], Source::Immediate { .. }), n != 5);
++            assert!(matches!(
++                a.sources[1],
++                Source::Immediate {
++                    kind: Immediate::True,
++                    ..
++                }
++            ));
++            for edited in [false, true] {
++                if edited {
++                    let index = p.image().public() + 1;
++                    let body = p.executable.0.bodies.code_mut(index).unwrap();
++                    body[2] = I::Push(Value::Bit(false));
++                    body[4] = I::Push(Value::Bit(true));
++                }
++                assert!(p.replay_assignments(&steps, |_| true).is_some());
++                for guard in [true, false] {
++                    let mut stack = [Slot::scalar(Value::Bit(guard)), Slot::scalar(int(7))];
++                    let result = a.execute(
++                        p.image(),
++                        &mut stack,
++                        &mut Choices::default(),
++                        &mut |_, _| Some(()),
++                    );
++                    let (stored, expected) = if edited {
++                        (Stored::Bit(1, !guard), Value::Bit(!guard))
++                    } else if guard {
++                        (Stored::Bit(1, true), Value::Bit(true))
++                    } else {
++                        (Stored::Other, int(n))
++                    };
++                    assert_eq!(result, Some(stored));
++                    assert_eq!(stack[1].atom().unwrap().value, expected);
++                }
++            }
++        });
++    }
++}

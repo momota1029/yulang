@@ -1,0 +1,9 @@
+version,case,symbol,Ir
+after,math,execute,8786182
+after,math,transfer,17125185
+after,math,constant,0
+after,math,drop_slot,26596935
+after,paper,execute,1359619
+after,paper,transfer,2081756
+after,paper,constant,0
+after,paper,drop_slot,13067059
