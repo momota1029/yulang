@@ -22,7 +22,9 @@ Visit the [project gallery](./gallery.md) to see the results and download the pr
 
 | Task | Where to look |
 | --- | --- |
-| Try an expression, inspect a type, or run tests | [`run`, `repl`, `check --types`, and `test`](./cli.md) |
+| Try an expression or a multiline definition | [The Playground and terminal REPL, line breaks, and indentation](./cli.md) |
+| Inspect a type or run tests | [`:type`, `check --types`, and `test`](./cli.md) |
+| Read a function type | [Parentheses, `->`, effect rows, and `where`](./types.md) |
 | Continue an expression on the next line or document a declaration | [Indentation and comments](./syntax.md) |
 | Pass arguments or chain calls | [Functions, lambdas, partial application, and named arguments](./functions.md) |
 | Work out which operation comes first | [Operator precedence and whitespace](./operators.md) |
@@ -49,7 +51,10 @@ The same symbol can have different meanings depending on where it appears.
 | --- | --- |
 | `:` | [`say: x + y` passes the whole expression as an argument.](./functions.md) [`x: int` specifies a type.](./types.md) |
 | `::`, `.` | [`m::name` looks up a name in a module.](./modules.md) [`x.name` selects a field or method.](./roles.md) |
-| `$`, `&` | [`$x` reads the value and `&x = 3` updates it.](./control.md) |
+| `$`, `&` | [`$x` reads the value, `&x` passes the reference, and `&x = 3` updates it.](./control.md) |
+| `\.meth` | [`\.add(1)` is short for `\x -> x.add(1)`.](./functions.md) |
+| `==`, `!=`, `<=`, `>=` | [Compare values for equality or order.](./operators.md) |
+| `xs[1..]` | [Take the part of the list from position 1 through the end.](./collections.md) |
 | `..`, `..<` | [`1..3` includes 3 and `1..<3` excludes it.](./collections.md) [In a record, `..` supplies the remaining fields.](./types.md) |
 | `\`, `->`, `\|` | [`\x -> x + 1` builds a function. `3 \| f` passes 3 to `f`.](./functions.md) |
 | `[ ]` | [`[1, 2]` is a list.](./collections.md) [In `[out] ()`, `[out]` is an effect row.](./effects.md) |

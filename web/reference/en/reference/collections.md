@@ -54,6 +54,48 @@ The spread expression `..xs` accepts any value that implements `Fold`, which def
 Spreading an unbounded range such as `1..` into a list never finishes.
 Use [`for` and `last`](./control.md) to stop iterating early.
 
+## Slice a list with `xs[1..]`, `xs[1..2]`, and `xs[1..<2]`
+
+`xs[i]` returns one element.
+A range subscript returns a list of matching elements in their original order.
+Even a single match produces a list.
+
+| Form | Positions included |
+| --- | --- |
+| `xs[i..]` | From `i` through the end of the list |
+| `xs[i..j]` | From `i` through `j`, including `j` |
+| `xs[i..<j]` | From `i` up to but excluding `j` |
+
+Here positions 0 through 3 hold 10, 20, 30, and 40.
+
+```yuami
+my xs = [10, 20, 30, 40]
+say xs[1]
+say xs[1..]
+say xs[1..2]
+say xs[1..<2]
+say xs[-2..1]
+say xs[2..99]
+say xs[4..]
+say xs[3..1]
+```
+
+```text
+20
+[20, 30, 40]
+[20, 30]
+[20]
+[10, 20]
+[30, 40]
+[]
+[]
+```
+
+Yuami clips the range to the valid positions in the list.
+Negative positions lie before the first element.
+A range outside the list or one that starts past its end returns `[]`.
+For this list, `xs[4..]` is empty, whereas reading `xs[4]` aborts the program.
+
 ## Transform each element with `map`
 
 `xs.map f` applies `f` to each element and returns a list of the results in iteration order.

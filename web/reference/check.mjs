@@ -42,6 +42,9 @@ function checkEdition(lang, base) {
   for (const [term, page] of [
     ["ＣＳＶ", "dataframes"], ["numeric_column", "numeric"], ["..<", "collections"], ["$x", "control"],
     ["::", "modules"], [":", "functions"], ["+", "operators"], ["|", "functions"],
+    ["\\.meth", "functions"], ["\\.", "functions"], ["$", "control"], ["&", "control"],
+    ["!=", "operators"], ["xs[1..]", "collections"], ["['e]", "types"],
+    [ja ? "REPL 改行" : "REPL block", "cli"], ["Playground REPL", "cli"],
     [ja ? "部分適用" : "partial application", "functions"],
     [ja ? "パイプライン" : "pipeline", "functions"], ["--types", "cli"], [":type", "cli"],
   ]) {

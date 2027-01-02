@@ -142,6 +142,41 @@ say $total
 `&total += price`は`$total`を読み、`price`を足して書き戻す。
 `-=`、`*=`、`/=`も対応する[演算子](./operators.md)で計算する。
 
+## `$`と`&`で値と参照を使い分ける
+
+名前の先頭に付ける記号をシジル（sigil）という。
+`$`と`&`は名前に続けて書く。
+
+| 書き方 | 意味 |
+| --- | --- |
+| `my $count = 4` | 初期値が4の参照を作る。 |
+| `my saved = $count` | 今の値に`saved`という名前を付ける。 |
+| `my &other = &count` | 同じ参照に`other`という別名を付ける。 |
+| `my bump &r = &r += 1` | 参照を受け取り、その値を1増やす関数を定義する。 |
+
+次の例では、`bump`が`other`を通して`count`を更新する。
+
+```yuami
+my $count = 4
+my saved = $count
+my &other = &count
+my bump &r = &r += 1
+bump &other
+say saved
+say $count
+say $other
+```
+
+```text
+4
+5
+5
+```
+
+`saved`は読み出した時点の値を保つ。
+`bump $count`では整数を渡すため、参照を受け取る`bump`の引数に合わない。
+関数に更新を任せるには`bump &count`と書く。
+
 ## `&p.x`で一つの項目を更新する
 
 `&p.x = 値`は[`record`や`struct`](./types.md)の既存の必須項目`x`だけを書き換える。
@@ -163,4 +198,3 @@ say $p.y
 ```
 
 先に読み出した`before`の値は変わらない。
-同じ参照を別の名前で扱うには`my &other = &p`と書く。

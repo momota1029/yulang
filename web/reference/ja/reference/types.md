@@ -55,6 +55,44 @@ say: keep "青"
 `(int, int) -> int`が受け取るのは、二つの整数をまとめた組一つである。
 矢印の右に`[console]`のような記載がある場合は[エフェクト行](./effects.md)を参照。
 
+## `:t`で調べた型の括弧、`['e]`、`where`を読む
+
+関数を引数に取るときは、括弧の内側の矢印をひとまとまりとして読む。
+たとえば`(int -> int) -> int -> int`の最初の引数は整数を受け取って整数を返す関数である。
+その関数を渡すと`int -> int`が残る。
+
+次の`twice`は引数の関数を2回使う。
+[`\.add(1)`](./functions.md)を渡すと、整数に2を足す関数が得られる。
+
+```yuami
+my twice(f: int -> int, x: int) = f (f x)
+my plus_two = twice (\.add(1))
+say: plus_two 3
+```
+
+```text
+5
+```
+
+[REPL](./cli.md)で`:t`（`:type`の短縮形）を使うと、型の中にエフェクトや制約も現れる。
+
+```text
+yu> my twice(f: int -> int, x: int) = f (f x)
+yu> :t twice
+(int ['e] -> ['e] int) -> int -> ['e] int
+yu> :t twice (\.add(1))
+int -> int
+yu> :t say
+'a -> [out] () where 'a: Display
+```
+
+| 表示 | 読み方 |
+| --- | --- |
+| `(int ['e] -> ['e] int)` | `twice`に渡す関数の型。`'e`は[エフェクト行](./effects.md)を表す変数である。 |
+| `-> int -> ['e] int` | 次の整数を渡すと、その関数が使うエフェクトを伴って整数を返す。`\.add(1)`の場合、残る行は空なので表示から省かれる。 |
+| `'a -> [out] ()` | `say`は型`'a`の値を一つ受け取り、出力を行って`()`を返す。 |
+| `where 'a: Display` | 引数の型`'a`には[`Display`の実装](./roles.md)が必要になる。 |
+
 ## `my`で組と`record`を分解する
 
 組（`tuple`）は位置で、`record`は項目名で値を取り出す。

@@ -70,6 +70,53 @@ In this preview, the REPL reruns the program from the start, including earlier d
 It discards entries that fail.
 The REPL uses the same runtime as the Playground, so use `yuami run` for the [example that reads a file](./library.md).
 
+## Start a REPL block after `my f n =` or `say:`
+
+In a terminal or the Playground REPL, press Enter after `my f n =` or `say:`.
+The prompt changes to `...` and the next line starts one level deeper (four spaces).
+Pressing Enter after a line of code keeps its indentation.
+Press Enter on a blank line to run the whole block.
+
+On each line that shows only `...` below, leave the spaces in place and press Enter.
+The first blank line defines `f` and the second runs `say`.
+
+```text
+yu> my f n =
+...     my m = n + 1
+...     m * 2
+...
+yu> say:
+...     f 20
+...
+42
+```
+
+To align `else:` with `if`, delete the extra spaces before typing.
+To discard the block, enter `:cancel` on a continuation line.
+To leave blank lines between several definitions, enclose them in `:{` and `:}`.
+
+## Use editor definitions in the Playground REPL
+
+Enter `my double n = n * 2` in the [Playground](https://yulang.momota.pw/) editor and select **REPL** in the output pane.
+Try these two [calls](./functions.md) to see how `:` changes which value gets doubled.
+
+```text
+yu> double 4 + 3
+11
+yu> double: 4 + 3
+14
+yu> :t double 4
+int
+```
+
+Shift+Enter inserts a line break without submitting.
+Press the up arrow on the first line to recall the previous input.
+Esc cancels a pending block.
+
+If the editor code has an error, the REPL starts with an empty session so you can still try expressions such as `1`.
+Definitions you enter in the REPL remain available to subsequent entries.
+Editing the source, switching examples, or using `:reset` clears those definitions.
+
 ## Show expression values with `--print-roots`
 
 By default, `run` evaluates expressions without printing their values.

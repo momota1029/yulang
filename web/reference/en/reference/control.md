@@ -143,6 +143,41 @@ say $total
 `&total += price` reads `$total`, adds `price`, and writes the result back.
 The forms `-=`, `*=`, and `/=` use the corresponding [operators](./operators.md).
 
+## Choose between a value and a reference with `$` and `&`
+
+A **sigil** is a symbol at the start of a name.
+Write `$` or `&` directly before the name.
+
+| Form | Meaning |
+| --- | --- |
+| `my $count = 4` | Create a reference with an initial value of 4. |
+| `my saved = $count` | Bind the current value to `saved`. |
+| `my &other = &count` | Give the same reference another name, `other`. |
+| `my bump &r = &r += 1` | Define a function that takes a reference and increments its value. |
+
+Here `bump` updates `count` through `other`.
+
+```yuami
+my $count = 4
+my saved = $count
+my &other = &count
+my bump &r = &r += 1
+bump &other
+say saved
+say $count
+say $other
+```
+
+```text
+4
+5
+5
+```
+
+`saved` keeps the value it had when you read the reference.
+Calling `bump $count` passes an integer, which fails because `bump` expects a reference.
+Use `bump &count` to let the function update the value.
+
 ## Update one field with `&p.x`
 
 `&p.x = value` changes only the existing required field `x` of a [record or struct](./types.md).
@@ -164,4 +199,3 @@ say $p.y
 ```
 
 The value read earlier into `before` stays unchanged.
-To give the same reference another name, write `my &other = &p`.

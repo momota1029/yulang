@@ -56,6 +56,44 @@ Passing one integer returns a function that takes another integer.
 A function of type `(int, int) -> int` takes a single tuple containing two integers.
 For annotations such as `[console]` to the right of an arrow, see [effect rows](./effects.md).
 
+## Read parentheses, `['e]`, and `where` in the output of `:t`
+
+When a function takes another function as an argument, read the arrow inside parentheses as part of that argument.
+For example, the first argument of `(int -> int) -> int -> int` is a function from integers to integers.
+Supplying that function leaves `int -> int`.
+
+Here `twice` applies its function argument twice.
+Passing [`\.add(1)`](./functions.md) gives a function that adds two to an integer.
+
+```yuami
+my twice(f: int -> int, x: int) = f (f x)
+my plus_two = twice (\.add(1))
+say: plus_two 3
+```
+
+```text
+5
+```
+
+In the [REPL](./cli.md), `:t` (short for `:type`) also shows effects and constraints.
+
+```text
+yu> my twice(f: int -> int, x: int) = f (f x)
+yu> :t twice
+(int ['e] -> ['e] int) -> int -> ['e] int
+yu> :t twice (\.add(1))
+int -> int
+yu> :t say
+'a -> [out] () where 'a: Display
+```
+
+| Output | Meaning |
+| --- | --- |
+| `(int ['e] -> ['e] int)` | The type of the function passed to `twice`. The variable `'e` stands for an [effect row](./effects.md). |
+| `-> int -> ['e] int` | Supplying the next integer returns an integer with the effects of the function you passed. For `\.add(1)`, the remaining row is empty and Yuami omits it. |
+| `'a -> [out] ()` | `say` takes one value of type `'a`, writes output, and returns `()`. |
+| `where 'a: Display` | The argument type `'a` must implement [`Display`](./roles.md). |
+
 ## Destructure tuples and records with `my`
 
 Access tuple elements by position and record fields by name.

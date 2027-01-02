@@ -92,6 +92,45 @@ say: twice (\n -> n * 2) 10
 With `add3`, the value goes from 10 to 13 to 16.
 The lambda doubles 10 to 20 and then doubles 20 to 40.
 
+## Omit the receiver with `\.meth`
+
+`\.meth` is a one-argument lambda equivalent to `\x -> x.meth`.
+Write `\`, `.`, and the first name without spaces.
+When you pass the lambda to [`map`](./collections.md), each list element takes the place of `x` in turn.
+
+| Shorthand | Explicit receiver |
+| --- | --- |
+| `\.name` | `\x -> x.name` |
+| `\.get()` | `\x -> x.get()` |
+| `\.add(offset)` | `\x -> x.add(offset)` |
+| `\.scores[0]` | `\x -> x.scores[0]` |
+
+The first two calls below add `offset` to each element.
+The last call takes the first score from each record.
+
+```yuami
+my offset = 2
+my xs = [1, 4, 7]
+say: xs.map(\.add(offset))
+say: xs.map(\x -> x.add(offset))
+my rows = [{scores: [7, 8],}, {scores: [9, 10],}]
+say: rows.map(\.scores[0])
+```
+
+```text
+[3, 6, 9]
+[3, 6, 9]
+[7, 9]
+```
+
+The lambda body includes subsequent member selections, parenthesized calls, and subscripts.
+The name `offset` refers to the value defined outside the lambda.
+Of `\.get` and `\.get()`, only the second passes `()`.
+
+Space-separated arguments and infix operators fall outside the body.
+Yuami reads `\.score + 1` as `(\x -> x.score) + 1`.
+To add one to the score, write `\x -> x.score + 1`.
+
 ## Chain expressions in a pipeline with `|`
 
 `x | f` means `f x`.

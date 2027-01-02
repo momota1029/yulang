@@ -35,7 +35,7 @@ The table lists common standard operators from strongest to weakest.
 | `*`, `/` | Multiplication, division | `6 * 7` |
 | `+`, infix `-` | Addition, concatenation, subtraction | `"a" + "b"` |
 | `..`, `..<` | Ranges with an inclusive or exclusive endpoint | `1..3`, `1..<4` |
-| `==`, `<`, `>` | Equality and order comparisons | `x == 0` |
+| `==`, `!=`, `<`, `>`, `<=`, `>=` | Equality and order comparisons | `x != 0` |
 | `and` | Logical AND | `a and b` |
 | `or` | Logical OR | `a or b` |
 | `\|` | Pass the left operand to the function on the right | `3 \| f` |
@@ -43,6 +43,33 @@ The table lists common standard operators from strongest to weakest.
 `+` calls `.add` on the left operand.
 [Roles and methods](./roles.md) determine which implementation to use for a given type.
 The suffix form of `..` omits the endpoint, as in `1..`.
+
+## Test equality with `==` and `!=`
+
+`x == y` returns `true` when the values are equal.
+`x != y` returns the same result as `not (x == y)`.
+Both operators evaluate the left operand first and the right operand second, once each.
+
+This loop prints only values that differ from 4.
+
+```yuami
+my xs = [4, 2, 4]
+for x in xs:
+    say x if x != 4
+say: 2 + 2 == 4
+say: 2 + 2 != 4
+say: 2 <= 2 and 2 < 3
+```
+
+```text
+2
+true
+false
+true
+```
+
+Use `<=` (less than or equal to) and `>=` (greater than or equal to) to include the boundary.
+Join two comparisons with `and` to check that both hold, as in the last line.
 
 ## Short-circuit evaluation of `and` and `or`
 
