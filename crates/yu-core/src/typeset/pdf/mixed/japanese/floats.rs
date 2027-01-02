@@ -118,7 +118,17 @@ impl PageStyle {
                 continue;
             }
             budget -= rows.len();
-            let top = if deferred {
+            // A trailing \newpage ships the preceding text, leaving
+            // a deferred top float and the next paragraph on one sheet.
+            // There are no intervening rows to move in this case.
+            let at_break = deferred
+                && limit == after
+                && self.xe == 0
+                && rows.get(after).is_some_and(|r| {
+                    let b = &ps[r.paragraph].composition;
+                    b.new_page && !b.clear_page && b.before_break.is_none()
+                });
+            let top = if deferred && !at_break {
                 if limit == after {
                     continue;
                 }

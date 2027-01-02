@@ -1513,7 +1513,7 @@ def check_mixed_number(root, tool):
     check_export_rows(root, a)
 
 
-def check_top_float(root, tool, placement, height):
+def check_top_float(root, tool, placement, height, page_break=None):
     # jsclasses defers an oversized in-text figure and fills the
     # vacated space with the following text, even inside a paragraph.
     lead = "\n\n".join(f"前の段落{k}。" for k in range(7 if placement == "htbp" else 2))
@@ -1545,6 +1545,9 @@ def check_top_float(root, tool, placement, height):
         直角を挟む辺
 
 """ + tail).replace('place="htbp"', f'place="{placement}"')
+    if page_break:
+        tex = tex.replace(tail, "\\" + page_break + "\n\n" + tail)
+        yu = yu.replace(tail, "\\" + page_break + "()\n\n" + tail)
     a, _, source = typeset(root, tool, yu, tex)
     if rf"\begin{{figure}}[{placement}]" not in source or r"\label{angle}" not in source:
         raise ValueError(source)
@@ -1552,6 +1555,14 @@ def check_top_float(root, tool, placement, height):
     # tests its natural height, so it crosses five lines. At 72mm it
     # fits below all seven preceding paragraphs. A top-only box comes
     # before both paragraphs on the first page.
+    if page_break:
+        # \newpage can leave the deferred float at the top of the
+        # next text page. \clearpage flushes it on a separate page.
+        caption = 0 if height == 72 else 1
+        text = 2 if caption and page_break == "clearpage" else 1
+        if (a[7][0], a[8][0]) != (caption, text) or "直角" not in a[7][2]:
+            raise ValueError(a)
+        return
     index = 0 if placement == "t" else 7 if height == 72 else 12
     if a[index][0] != int(index == 12) or "直角" not in a[index][2]:
         raise ValueError(a)
@@ -5952,6 +5963,10 @@ def main():
     for placement, height in (("htbp", 70), ("htbp", 71), ("htbp", 72), ("t", 70)):
         with TemporaryDirectory() as folder:
             check_top_float(Path(folder), str(Path(tool).resolve()), placement, height)
+    for page_break in ("newpage", "clearpage"):
+        for height in (70, 72):
+            with TemporaryDirectory() as folder:
+                check_top_float(Path(folder), str(Path(tool).resolve()), "htbp", height, page_break)
     with TemporaryDirectory() as folder:
         check_mixed_number(Path(folder), str(Path(tool).resolve()))
     for height in (48.5, 51.75, 54):

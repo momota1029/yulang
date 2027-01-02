@@ -748,7 +748,11 @@ impl PageStyle {
                 _ => outer_depth = Some(prev.down),
             }
             let follows_top = first && super::floats::resumes(rest, ps);
-            if first && (p.composition.new_page || r.top_float && !follows_top) {
+            // A deferred top float already starts the new page. Only
+            // \clearpage also flushes the float before the next text.
+            let new_page = p.composition.new_page
+                && (!follows_top || self.xe != 0 || p.composition.clear_page);
+            if first && (new_page || r.top_float && !follows_top) {
                 breaks.push(i);
                 r.locked = false;
             }
@@ -2764,7 +2768,23 @@ impl PageStyle {
                             && (i == start || rows[i].paragraph != rows[i - 1].paragraph)
                     })
                     .count();
-                if fills > 0 {
+                if self.xe == 0
+                    && self.can_float()
+                    && start > 0
+                    && last == stop
+                    && fills == 0
+                    && ps[a.paragraph].composition.float_start
+                    && ps[a.paragraph].composition.float_top.is_some()
+                    && ps[rows[last - 1].paragraph].composition.float_end
+                    && rows
+                        .get(last)
+                        .is_some_and(|r| ps[r.paragraph].composition.clear_page)
+                    && rows[start + 1..last].iter().all(|r| r.locked)
+                {
+                    // The single deferred box on a float-only page is
+                    // centred by equal \@fptop and \@fpbot glue.
+                    first_fill = capacity.saturating_sub(used(last)) / 2;
+                } else if fills > 0 {
                     let end = &rows[last - 1];
                     let occupied = first
                         + (end.baseline - a.baseline)
