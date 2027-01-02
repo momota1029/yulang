@@ -1,0 +1,120 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index b837b3af44..c58d0bbc18 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -624,7 +624,7 @@ impl Program {
+                     continue;
+                 };
+                 pc += 1;
+-                let jump = match *step {
++                let mut jump = match *step {
+                     Step::Assign(ref assignment) => assignment
+                         .execute(&exe.0, &mut machine.stack, &mut choices, &mut observe)?
+                         .next_jump(steps, &mut pc),
+@@ -653,14 +653,34 @@ impl Program {
+                         let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {
+                             return None;
+                         };
+-                        (!b).then_some(target)
++                        (!b).then_some((test, target))
+                     }
+                     _ => break step,
+                 };
+-                if let Some(target) = jump {
++                while let Some((test, target)) = jump {
+                     handlers.jump(target, steps)?;
+                     choices.jump(target);
+                     pc = target;
++
++                    // Both jumps can retire frames, but neither writes slots.
++                    // Consume only the immediate target in this session. An
++                    // event resumption or a different entry must read afresh.
++                    let Some(Step::Assign(next)) = steps.get(pc) else {
++                        break;
++                    };
++                    if !next.tests(test) {
++                        break;
++                    }
++                    pc += 1;
++                    jump = next
++                        .write(
++                            false,
++                            &exe.0,
++                            &mut machine.stack,
++                            &mut choices,
++                            &mut observe,
++                        )?
++                        .next_jump(steps, &mut pc);
+                 }
+             };
+             // A cold entry has not touched the machine. Retry the exact
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index f465b2dba7..d76fb2bd18 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -331,8 +331,8 @@ impl Binary {
+     }
+ }
+
+-/// Only the immediately following guard may use the saved bit. The
+-/// register itself remains live for merges, snapshots and later reads.
++/// The adjacent guard can reuse the stored bit. A taken guard also
++/// identifies the register known to be false on that edge.
+ #[derive(Debug, PartialEq, Eq)]
+ pub(super) enum Stored {
+     Bit(usize, bool),
+@@ -341,13 +341,13 @@ pub(super) enum Stored {
+
+ impl Stored {
+     #[inline]
+-    pub(super) fn next_jump(self, steps: &[Step], pc: &mut usize) -> Option<usize> {
++    pub(super) fn next_jump(self, steps: &[Step], pc: &mut usize) -> Option<(usize, usize)> {
+         if let Self::Bit(to, bit) = self
+             && let Some(Step::Unless { test, target }) = steps.get(*pc)
+             && *test == to
+         {
+             *pc += 1;
+-            return (!bit).then_some(*target);
++            return (!bit).then_some((to, *target));
+         }
+         None
+     }
+@@ -355,17 +355,37 @@ impl Stored {
+
+ impl Assignment {
+     #[inline]
++    pub(super) fn tests(&self, register: usize) -> bool {
++        self.test.is_some_and(|i| i as usize == register)
++    }
++
++    #[inline(always)]
+     pub(super) fn execute(
+         &self,
+         image: &Image,
+         cells: &mut [Slot],
+         choices: &mut Choices,
+         publish: &mut impl FnMut(Option<usize>, &Value) -> Option<()>,
++    ) -> Option<Stored> {
++        let yes = arm(self.test, cells)? != 0;
++        self.write(yes, image, cells, choices, publish)
++    }
++
++    // Both paths are hot. Keeping the write with its caller avoids a
++    // separate call for every ordinary assignment as well as taken guards.
++    #[inline(always)]
++    pub(super) fn write(
++        &self,
++        yes: bool,
++        image: &Image,
++        cells: &mut [Slot],
++        choices: &mut Choices,
++        publish: &mut impl FnMut(Option<usize>, &Value) -> Option<()>,
+     ) -> Option<Stored> {
+         let to = self.to as usize;
+         // Check the selected source and publish before recording a write.
+         // A boolean fits in a local across the snapshot of the old registers.
+-        let bit = match self.sources[arm(self.test, cells)?] {
++        let bit = match self.sources[yes as usize] {
+             Source::Cell(i) => {
+                 let i = i as usize;
+                 let cell = cells.get(..to)?.get(i)?.atom()?;

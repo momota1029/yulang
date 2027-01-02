@@ -1,0 +1,24 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index d76fb2bd18..6abb329d1c 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -359,7 +359,7 @@ impl Assignment {
+         self.test.is_some_and(|i| i as usize == register)
+     }
+
+-    #[inline(always)]
++    #[inline]
+     pub(super) fn execute(
+         &self,
+         image: &Image,
+@@ -371,9 +371,7 @@ impl Assignment {
+         self.write(yes, image, cells, choices, publish)
+     }
+
+-    // Both paths are hot. Keeping the write with its caller avoids a
+-    // separate call for every ordinary assignment as well as taken guards.
+-    #[inline(always)]
++    #[inline]
+     pub(super) fn write(
+         &self,
+         yes: bool,

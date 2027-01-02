@@ -1,0 +1,37 @@
+item,before,after,delta
+standard headers ams (run=false),701945,701945,0
+standard headers ams (run=true),701956,701956,0
+standard headers article (run=false),686325,686325,0
+standard headers article (run=true),686336,686336,0
+standard headers article-math (run=false),686325,686325,0
+standard headers article-math (run=true),686336,686336,0
+standard headers dataframe (run=false),300841,300841,0
+standard headers dataframe (run=true),300841,300841,0
+standard headers frames (run=false),289647,289647,0
+standard headers frames (run=true),289647,289647,0
+standard headers jlreq (run=false),662037,662037,0
+standard headers jlreq (run=true),662048,662048,0
+standard headers methods (run=false),1265518,1265518,0
+standard headers methods (run=true),1265518,1265518,0
+standard headers pcatools (run=false),486497,486497,0
+standard headers pcatools (run=true),486497,486497,0
+standard headers plain-article (run=false),656049,656049,0
+standard headers plain-article (run=true),656060,656060,0
+standard headers plain-math (run=false),656049,656049,0
+standard headers plain-math (run=true),656060,656060,0
+standard headers report (run=false),798262,798262,0
+standard headers report (run=true),798273,798273,0
+standard headers series (run=false),163103,163103,0
+standard headers series (run=true),163103,163103,0
+standard headers stats (run=false),110414,110414,0
+standard headers stats (run=true),110414,110414,0
+standard headers typeset (run=false),602438,602438,0
+standard headers typeset (run=true),602449,602449,0
+standard print ams 0,875373,875373,0
+standard print ams 1,878436,878436,0
+standard print ams 2,899994,899994,0
+standard print article 0,870296,870296,0
+standard print article 1,874592,874592,0
+standard print article 2,889988,889988,0
+bundle,21419787,21419787,0
+cli,83366792,83414432,47640

@@ -1,0 +1,13 @@
+row	81f7581385b3ca35a162049f33956bca381de474418b357cf6430f12a9905e12
+japanese	b4885ea3e92eca25ff949cc1deb43249b328a48606b81e95e5bc45090c759ee0
+nuclei	eabbecb47d2501043069bb84238a4c02313494c56b578f66a3ab577f459e8349
+notes	628e081dd82ca40edeea2649099759126a5b76e1a1582182f6ad53841904f965
+inference	95e5183d9c721d5679185be101a74e8213356c1df9772aca7c8f0746d456fa12
+highlight	497a7864a34d0c685d5c33052037c02c77e147c4f7ffb2f7684637c2e9d44d73
+empty-highlight	expected one highlight child
+empty-rule	expected an inference conclusion
+empty-script	empty msub
+table-label	expected a rule name
+label-first	expected a rule name
+child-first	missing child in mfrac
+fourth	too many children in msubsup
