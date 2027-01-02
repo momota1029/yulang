@@ -231,7 +231,17 @@ fn pen(style: Pen) -> String {
 }
 
 fn style(node: &Node) -> String {
-    let mut style = pen(node.pen);
+    let mut style = if node.circle {
+        format!(
+            "circle,{}",
+            pen(Pen {
+                radius: 0.,
+                ..node.pen
+            })
+        )
+    } else {
+        pen(node.pen)
+    };
     if node.dashed {
         style.push_str(",dashed");
     }
@@ -528,7 +538,8 @@ fn edge(
     }
     if flags & 8 == 0 {
         let head = match tip {
-            Tip::Stealth => "Stealth",
+            // Match the filled lowercase PGF tip used by the native renderer.
+            Tip::Stealth => "stealth",
             Tip::ComputerModern => "Computer Modern Rightarrow",
             Tip::Standard => "Latex",
         };
@@ -664,6 +675,27 @@ mod tests {
         assert_eq!(nodes[0].lines[0].0, 10);
         assert!((nodes[0].lines[0].1 - 2.).abs() < 0.001);
         assert!(imported::diagram_at_magnification(spec, &labels, 0.).is_err());
+    }
+
+    #[test]
+    fn circle_pin_exports_the_tikz_shape_and_keeps_frame_options() {
+        let input = concat!(
+            "statement-end 1 layout\ngraph canvas 60000 40000|stealth 0 1 1 -12000 0 400 0 -1\n|\n",
+            "statement-end 1 layout\nnode pin 20000 20000 0 0 0 0 0 0 2000 400 0 -1 frame 1 0 circle 10 0\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|A\n",
+            "statement-end 1 layout\nnode pin 50000 35000 0 0 0 0 0 0 0 400 0 -1 circle 10 0\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|B\nstatement-end 1 layout\nendgraph\n|\n",
+        );
+        let tex = export(input).unwrap();
+        assert!(tex.contains("arrows={-stealth}"), "{tex}");
+        let node = tex.lines().find(|s| s.contains(r"\node[")).unwrap();
+        assert!(
+            node.contains("circle,") && node.contains(",dashed"),
+            "{node}"
+        );
+        assert!(!node.contains("rounded corners"), "{node}");
+        let rect = export(&input.replace(" circle", "")).unwrap();
+        assert!(rect.contains("rounded corners=2.0000bp"), "{rect}");
     }
 
     #[test]

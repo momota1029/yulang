@@ -124,8 +124,9 @@ my label spec (body:rows) =
         else: &content = $content+[p]
     if $sizes == "": builtin::abort "a label needs at least one line"
     rows {items:[cue ("node "+spec+$sizes)]+$content,}
-pub pin({side = "center",turn=0.0,size=10,padding=(-1.0),width=0.0,stroke=(0,0,0),fill=((-1),(-1),(-1)),corner=0.0,min_width=0.0,min_height=0.0,dashed=false,wrap=0.0},p:(float,float),d: _ -> [typography] phrase) =
-    label ((position p side turn)+(style min_width min_height padding width stroke fill corner dashed wrap)) (pin_line(size=size,d))
+pub pin({side = "center",turn=0.0,size=10,padding=(-1.0),circle=false,width=(if circle: 0.4 else: 0.0),stroke=(0,0,0),fill=((-1),(-1),(-1)),corner=0.0,min_width=0.0,min_height=0.0,dashed=false,wrap=0.0},p:(float,float),d: _ -> [typography] phrase) =
+    my shape = if circle: " circle" else: ""
+    label ((position p side turn)+(style min_width min_height padding width stroke fill corner dashed wrap)+shape) (pin_line(size=size,d))
 pub block_at({side = "center",turn=0.0,padding=(-1.0),width=0.0,stroke=(0,0,0),fill=((-1),(-1),(-1)),corner=0.0,min_width=0.0,min_height=0.0,dashed=false,wrap=0.0},p:(float,float),d: _ -> [typography,axes] rows) =
     label ((position p side turn)+(style min_width min_height padding width stroke fill corner dashed wrap)) (d(paper {site:"",}))
 pub next_to({side = "right",gap=1.0,gap_x=0.0,padding=(-1.0),width=0.0,stroke=(0,0,0),fill=((-1),(-1),(-1)),corner=0.0,min_width=0.0,min_height=0.0,dashed=false,wrap=0.0},n:int,d: _ -> [typography,axes] rows) =

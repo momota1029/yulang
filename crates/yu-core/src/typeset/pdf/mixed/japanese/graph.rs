@@ -32,6 +32,7 @@ pub struct Node {
     pub min: P,
     pub wrap: Option<f32>,
     pub dashed: bool,
+    pub circle: bool,
     pub pen: Pen,
 }
 #[derive(PartialEq, Clone, Copy)]
@@ -349,6 +350,11 @@ impl Builder {
                 wrap = Some(w.max(1000) as f32 * unit);
             }
         }
+        let circle = matches!(pos, Position::Pin(..) | Position::Baseline(_))
+            && s.0.clone().next() == Some("circle");
+        if circle {
+            s.word()?;
+        }
         let mut lines = vec![];
         while s.0.clone().next().is_some() {
             if lines.len() >= 12 {
@@ -367,6 +373,7 @@ impl Builder {
             min,
             pen,
             dashed,
+            circle,
             wrap,
         });
         Ok(())
@@ -433,6 +440,13 @@ fn sub(a: P, b: P) -> P {
 fn angle(t: f32) -> P {
     [t.cos(), t.sin()]
 }
+fn anchor_direction(dir: P, circle: bool) -> P {
+    if circle && dir[0] != 0. && dir[1] != 0. {
+        mul(dir, std::f32::consts::FRAC_1_SQRT_2)
+    } else {
+        dir
+    }
+}
 fn mean(a: P, b: P) -> P {
     mul(add(a, b), 0.5)
 }
@@ -455,7 +469,10 @@ impl Rect {
             half: add(self.half, [d, d]),
         }
     }
-    fn border(self, a: f32) -> P {
+    fn border(self, a: f32, circle: bool) -> P {
+        if circle {
+            return add(self.c, mul(angle(a), self.half[0]));
+        }
         let [x, y] = angle(a);
         add(
             self.c,
@@ -609,6 +626,16 @@ impl Pen {
             dash: None,
         }
     }
+    fn circle(self, c: P, radius: f32, out: &mut Vec<DiagramPath>) {
+        let steps = ((radius * 100.).sqrt().ceil() as usize).clamp(24, 256);
+        let points = (0..steps)
+            .map(|i| {
+                let t = std::f32::consts::TAU * i as f32 / steps as f32;
+                add(c, mul(angle(t), radius))
+            })
+            .collect();
+        out.push(self.path(points, true));
+    }
     fn panel(self, rect: Rect, out: &mut Vec<DiagramPath>) {
         if (self.width == 0. && self.fill.is_none()) || rect.half.contains(&0.) {
             return;
@@ -716,8 +743,8 @@ fn stealth_tip(out: &mut Vec<DiagramPath>, end: P, toward: P, pen: Pen) -> P {
 
 fn edge(
     out: &mut Vec<DiagramPath>,
-    from: Rect,
-    to: Rect,
+    (from, from_circle): (Rect, bool),
+    (to, to_circle): (Rect, bool),
     flags: u8,
     bend: f32,
     pen: Pen,
@@ -725,8 +752,8 @@ fn edge(
 ) -> P {
     let diff = sub(to.c, from.c);
     let theta = diff[1].atan2(diff[0]);
-    let a = from.border(theta + bend);
-    let b = to.border(theta - bend + std::f32::consts::PI);
+    let a = from.border(theta + bend, from_circle);
+    let b = to.border(theta - bend + std::f32::consts::PI, to_circle);
     let diff = sub(b, a);
     // TikZ's in/out angles are relative to the line of centres.
     let length = diff[0].hypot(diff[1]) * 0.3915;
@@ -848,9 +875,26 @@ fn plot(points: &mut Vec<P>, samples: &[P], smooth: bool, control: &mut impl FnM
 }
 
 impl Node {
+    fn half_size(&self, [x, y]: P) -> P {
+        // PGF surrounds the padded text box by its circumcircle before
+        // enforcing the minimum diameter on both axes.
+        let [w, h] = mul(self.min, 0.5);
+        if self.circle {
+            [x.hypot(y).max(w).max(h); 2]
+        } else {
+            [x.max(w), y.max(h)]
+        }
+    }
+
     fn panel(&self, rect: Rect, out: &mut Vec<DiagramPath>) {
         let n = out.len();
-        self.pen.panel(rect, out);
+        if self.circle {
+            if self.pen.width > 0. || self.pen.fill.is_some() {
+                self.pen.circle(rect.c, rect.half[0], out);
+            }
+        } else {
+            self.pen.panel(rect, out);
+        }
         if self.dashed && out.len() > n {
             out[n].dash = Some([3. * PT, 3. * PT]);
         }
@@ -929,10 +973,10 @@ fn draw(
             Position::Matrix(_, _, _, h) => h,
             _ => pad,
         };
-        let half = [
-            (0.5 * max_width.max(node.wrap.unwrap_or(0.)) + pad).max(node.min[0] * 0.5),
-            (height * 0.5 + pad_y).max(node.min[1] * 0.5),
-        ];
+        let half = node.half_size([
+            0.5 * max_width.max(node.wrap.unwrap_or(0.)) + pad,
+            height * 0.5 + pad_y,
+        ]);
         for v in &mut baselines {
             *v -= height * 0.5;
         }
@@ -942,6 +986,7 @@ fn draw(
                 // TikZ defaults outer sep to half the current line width,
                 // including on text-only nodes whose border is invisible.
                 let sep = if d > 0. { d } else { 0.2 * js.tex_point };
+                let dir = anchor_direction(dir, node.circle);
                 add(
                     p,
                     rotate([dir[0] * (half[0] + sep), dir[1] * (half[1] + sep)], theta),
@@ -966,7 +1011,8 @@ fn draw(
             node.pos,
             Position::OnEdge(..) | Position::Along(..) | Position::Matrix(..)
         ) {
-            include(footprint(rect.outer(d), node.pos.rotation()));
+            let turn = if node.circle { 0. } else { node.pos.rotation() };
+            include(footprint(rect.outer(d), turn));
         }
         items.push(Item {
             rect,
@@ -1033,6 +1079,7 @@ fn draw(
                     Path::Join(n, dir, p, reverse, ..) => {
                         let node = items.get(n)?;
                         let r = node.rect.outer(node.pad);
+                        let dir = anchor_direction(dir, plan.nodes[n].circle);
                         let q = add(r.c, [r.half[0] * dir[0], r.half[1] * dir[1]]);
                         if reverse { (p, q) } else { (q, p) }
                     }
@@ -1115,14 +1162,7 @@ fn draw(
                     }
                     .outer(pen.width * 0.5),
                 );
-                let steps = ((radius * 100.).sqrt().ceil() as usize).clamp(24, 256);
-                let points = (0..steps)
-                    .map(|i| {
-                        let t = std::f32::consts::TAU * i as f32 / steps as f32;
-                        add(c, mul(angle(t), radius))
-                    })
-                    .collect();
-                paths.push(pen.path(points, true));
+                pen.circle(c, radius, &mut paths);
             }
             Path::Quadratic(a, control, b, pen) => {
                 // The TikZ writer elevates a quadratic to a cubic.
@@ -1199,8 +1239,8 @@ fn draw(
             }
             let mid = edge(
                 &mut paths,
-                start,
-                end,
+                (start, false),
+                (end, false),
                 flags,
                 bend,
                 pen,
@@ -1224,7 +1264,11 @@ fn draw(
             }
         }
         if let &Path::Edge(a, b, flags, angle, pen, head) = path {
-            let node = |i: usize| items.get(i).map(|v| v.rect.outer(v.pad));
+            let node = |i: usize| {
+                items
+                    .get(i)
+                    .map(|v| (v.rect.outer(v.pad), plan.nodes[i].circle))
+            };
             let mid = edge(&mut paths, node(a)?, node(b)?, flags, angle, pen, head);
             for (item, spec) in items.iter_mut().zip(&plan.nodes) {
                 if let Position::OnEdge(k, [x, y]) = spec.pos
@@ -1358,5 +1402,43 @@ pub(in super::super) fn prepare(
         };
         let _ = draw(&first.plan, js, &mut rows[i..end], shaped, scale, width);
         i = end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Path, Position, Rect, diagram, edge};
+
+    #[test]
+    fn circle_pin_encloses_text_and_clips_diagonal_edges_at_the_radius() {
+        let labels = [
+            "pin 0 0 0 0 0 6000 8000 0 0 0 0 16777215 circle 10 0",
+            "pin 30000 40000 0 0 0 10000 10000 0 0 0 0 16777215 10 0",
+        ];
+        let (paths, nodes) = diagram("line 0 1 0 0 0 400 0 -1", &labels).unwrap();
+        assert!(nodes[0].circle && !nodes[1].circle);
+        assert_eq!(nodes[0].half_size([1., 1.]), [4., 4.]);
+        assert_eq!(nodes[0].half_size([3., 4.]), [5., 5.]);
+
+        let endpoint = |i: usize| {
+            let node = &nodes[i];
+            let Position::Pin(c, ..) = node.pos else {
+                panic!()
+            };
+            let half = node.half_size([3., 4.]);
+            (Rect { c, half }, node.circle)
+        };
+        let Path::Edge(a, b, flags, bend, pen, tip) = paths[0] else {
+            panic!()
+        };
+        let mut out = Vec::new();
+        edge(&mut out, endpoint(a), endpoint(b), flags, bend, pen, tip);
+        // Both bounding boxes are 10 bp squares. The same ray meets the
+        // circle at (3, 4) and the opposite square on its upper edge.
+        let [start, end] = out[0].points.as_slice() else {
+            panic!()
+        };
+        assert!((start[0] - 3.).abs() < 0.001 && (start[1] - 4.).abs() < 0.001);
+        assert!((end[0] - 26.25).abs() < 0.001 && (end[1] - 35.).abs() < 0.001);
     }
 }

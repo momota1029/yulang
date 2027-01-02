@@ -600,6 +600,11 @@ amsart(in_text_sep=8, text_float_sep=10, float_sep=4, manuscript::get())
 接続線の番号と `left`、`right`、`above`、`below`、`center` を指定できる。
 ベジェ曲線は PGF と同じく、制御点が曲線の外側にあっても図の領域に含める。
 
+`\pin(circle=true, min_width=0.8, (0, 1.8))[$ a $]` は最小直径 8 mm の円で、
+線幅の既定値は 0.4 TeX pt。余白を含むラベルの対角線が長ければ円も大きくなる。
+座標の倍率は最小直径に掛けない。斜めの接続線も円周で止まり、
+TeX では TikZ の `circle` を使う。`stealth=true` は PGF の小文字の `stealth` に対応する。
+
 ## AMS の引用段落
 
 `quote` はその文書の番号付きリストから測った左右の余白を、
