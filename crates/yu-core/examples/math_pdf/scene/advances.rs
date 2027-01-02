@@ -90,7 +90,7 @@ impl Advance {
                     size,
                 };
                 match cluster {
-                    Cluster::Single => {}
+                    Cluster::Single | Cluster::FallbackOffset(_) => {}
                     // tex_dots packs three glyphs and two thin skips in
                     // one drawing node. In scripts the skips disappear.
                     Cluster::Ellipsis(_, step) => {

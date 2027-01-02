@@ -86,6 +86,23 @@ impl PageStyle {
         self.ptex_article && self.article_font == Some(false)
     }
 
+    /// Magnification of the Computer Modern math designs, if selected.
+    /// jsclasses can enlarge an entire 10pt page, including 7pt and
+    /// 5pt scripts. With nomag the printed size selects the design.
+    pub fn cm_math_magnification(&self) -> Option<f32> {
+        if let Some(lmodern) = self.article_font {
+            return (!lmodern).then_some(1.);
+        }
+        if self.modern || self.lua || self.xe != 0 || self.bx_xe {
+            return None;
+        }
+        Some(if self.fixed_design {
+            self.em / (10. * super::PT)
+        } else {
+            1.
+        })
+    }
+
     pub(super) fn read(s: &str) -> Result<Self, &'static str> {
         let (s, guides) = match s.split_once(" guides=") {
             Some((fields, guides)) if guides.len() <= 786432 => (fields, Some(guides.to_owned())),

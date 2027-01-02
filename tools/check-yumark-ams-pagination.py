@@ -1141,6 +1141,34 @@ def check_text_accents(root, yulang):
         raise ValueError("Missing accented letter")
 
 
+def check_script_radicals(root, yulang):
+    # At 10pt the two signs are from cmsy7 and cmsy5. Reusing cmsy10
+    # shortens both roots, thins their rules and moves the final Z.
+    tex = TEX[:TEX.index(r"\title")] + r"""\begin{document}
+Let $x^{\sqrt{a}}X\quad x^{y^{\sqrt{b}}}Y\quad \sqrt{x}+1=Z.$
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+Let $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y quad sqrt(x)+1=Z. $
+"""
+    roundtrip_positions(root, yulang, tex, yu, 12)
+    ref = sorted(segments(root, "ref.pdf"))
+    if len(ref) != 3:
+        raise ValueError(ref)
+    for name in ("article.pdf", "returned.pdf"):
+        actual = sorted(segments(root, name))
+        if len(actual) != len(ref) or any(
+                abs(a[4]-b[4]) > .005 or max(abs(x-y) for x, y in zip(a[:4], b[:4])) > .06
+                for a, b in zip(ref, actual)):
+            raise ValueError((name, ref, actual))
+
+
 def check_scripted_fences(root, yulang):
     # The closing parenthesis owns the outer exponent. A paragraph may
     # still break at the direct sum, but never at the minus in a power.
@@ -4634,7 +4662,7 @@ if __name__ == "__main__":
                      check_end_display_ink, check_ams_inked_citations,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_scripted_fences, check_power_fences, check_tall_pairs,
+                     check_script_radicals, check_scripted_fences, check_power_fences, check_tall_pairs,
                      check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
                      check_variant_limits,
                      check_paragraph_table, check_narrow_table, check_table_row_alignment,

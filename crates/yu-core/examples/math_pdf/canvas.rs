@@ -381,13 +381,9 @@ impl Page for Sheets<'_> {
                     }
                 }
                 Mark::Glyph(f, i, n, cluster) => {
-                    let glyph = if let Some((face, id)) = self
-                        .scene
-                        .optical
-                        .as_ref()
-                        .filter(|_| matches!(cluster, Cluster::Single))
-                        .and_then(|faces| faces.glyph(f, i, f32::from(n) * s))
-                    {
+                    let (cluster, optical) =
+                        cluster.resolve(self.scene.optical.as_ref(), f, i, f32::from(n) * s);
+                    let glyph = if let Some((face, id)) = optical {
                         key(scaled_face(body_face(face), expansion), id.into())
                     } else {
                         key(

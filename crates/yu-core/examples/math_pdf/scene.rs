@@ -81,6 +81,8 @@ impl FontSizes {
 #[derive(Clone, Copy)]
 pub enum Cluster {
     Single,
+    /// Offset only the fallback outline, in thousandths of the parent em.
+    FallbackOffset(i16),
     Ellipsis(char, u16),
     /// Left edge of the box and vertical centre of its horizontal rules.
     Brace(brace::Brace),
@@ -95,14 +97,14 @@ pub enum Cluster {
 impl Cluster {
     fn count(self) -> usize {
         match self {
-            Self::Single | Self::Brace(_) => 1,
+            Self::Single | Self::FallbackOffset(_) | Self::Brace(_) => 1,
             Self::Ellipsis(..) => 3,
             Self::Bars { step, .. } => 1 + usize::from(step != 0),
         }
     }
     pub fn symbol(self, original: char) -> char {
         match self {
-            Self::Single => original,
+            Self::Single | Self::FallbackOffset(_) => original,
             Self::Brace(b) => b.symbol(),
             Self::Ellipsis(c, _) => c,
             Self::Bars { step: 0, .. } => '|',
@@ -111,11 +113,33 @@ impl Cluster {
     }
     pub fn step(self) -> f32 {
         match self {
-            Self::Single | Self::Brace(_) => 0.,
+            Self::Single | Self::FallbackOffset(_) | Self::Brace(_) => 0.,
             Self::Ellipsis(_, step) | Self::Bars { step, .. } => f32::from(step),
         }
     }
+    pub fn resolve(
+        self,
+        designs: Option<&super::measure::optical::Designs>,
+        face: usize,
+        slot: usize,
+        em: f32,
+    ) -> (Self, Option<(usize, u16)>) {
+        if matches!(self, Self::Single | Self::FallbackOffset(_))
+            && let Some(glyph) = designs.and_then(|d| d.glyph(face, slot, em))
+        {
+            (Self::Single, Some(glyph))
+        } else {
+            (self, None)
+        }
+    }
+    pub fn origin(self, x: f32, scale: f32) -> f32 {
+        match self {
+            Self::FallbackOffset(dx) => x + f32::from(dx) * scale,
+            _ => x,
+        }
+    }
     pub fn positions(self, x: f32, scale: f32) -> impl Iterator<Item = f32> {
+        let x = self.origin(x, scale);
         (0..self.count()).map(move |i| x + i as f32 * self.step() * scale)
     }
 }
@@ -335,15 +359,14 @@ impl Scene {
         )?;
         scene.inline_expansion(&mut paragraphs, tables, &labels.math);
         scene.inline_advances(&mut paragraphs, tables);
-        if scene
-            .book
-            .as_ref()
-            .and_then(|b| b.composition.as_ref())
-            .is_some_and(|style| style.ptex_computer_modern())
-            && let Some(index) = scene.symbols
-        {
-            scene.optical = super::measure::optical::Designs::read(index, bodies, tables);
-        }
+        scene.optical = scene.book.as_ref().and_then(|book| {
+            let magnification = match book.style {
+                PageStyle::AmsArticle if !book.lmodern => 1.,
+                PageStyle::Standard => book.composition.as_ref()?.cm_math_magnification()?,
+                _ => return None,
+            };
+            super::measure::optical::Designs::read(scene.symbols?, bodies, tables, magnification)
+        });
         Ok((scene, paragraphs, labels))
     }
 
@@ -2130,6 +2153,14 @@ impl Scene {
                             weight,
                             step,
                         }
+                    } else if op == "sized" && words.clone().next() == Some("fallback") {
+                        words.next();
+                        let dx = words
+                            .next()
+                            .and_then(|w| w.parse::<i16>().ok())
+                            .filter(|dx| dx.unsigned_abs() <= size)
+                            .ok_or("invalid glyph fallback offset")?;
+                        Cluster::FallbackOffset(dx)
                     } else {
                         Cluster::Single
                     };
@@ -2746,6 +2777,33 @@ mod tests {
                 Err("too many visible marks")
             );
         }
+    }
+
+    #[test]
+    fn fallback_glyph_joins_the_rule_at_script_scale() {
+        for value in ["", "701", "-701", "10 20"] {
+            let mut scene = Scene::default();
+            assert!(
+                scene
+                    .push(&format!("sized 0 1 700 fallback {value}"), &TestGlyph, 1)
+                    .is_err()
+            );
+        }
+        let mut scene = Scene::default();
+        scene
+            .push("sized 0 1 700 fallback 74", &TestGlyph, 1)
+            .unwrap();
+        scene.push("put 0 5 10", &TestGlyph, 1).unwrap();
+        assert_eq!(scene.leaves, 1);
+        scene.visit(|x, _, mark, _| {
+            let Mark::Glyph(f, i, size, cluster) = mark else {
+                panic!()
+            };
+            let (cluster, glyph) = cluster.resolve(None, f, i, f32::from(size));
+            assert_eq!(glyph, None);
+            assert_eq!(cluster.symbol('√'), '√');
+            assert_eq!(cluster.positions(x as f32, 0.5).collect::<Vec<_>>(), [42.]);
+        });
     }
 
     #[test]

@@ -4,6 +4,7 @@ use super::{Face, Table, tex_metrics};
 
 pub struct Designs {
     face: usize,
+    magnification: f32,
     ids: Vec<[u16; 7]>,
 }
 
@@ -15,7 +16,12 @@ fn address(slot: u32, design: usize) -> char {
 }
 
 impl Designs {
-    pub fn read(face: usize, bodies: &[impl AsRef<[u8]>], tables: &[Table]) -> Option<Self> {
+    pub fn read(
+        face: usize,
+        bodies: &[impl AsRef<[u8]>],
+        tables: &[Table],
+        magnification: f32,
+    ) -> Option<Self> {
         let table = tables.first()?;
         let tex = table.optical_directory?;
         let font = Face::parse(bodies.get(face)?.as_ref(), 0).ok()?;
@@ -35,14 +41,18 @@ impl Designs {
                 });
             }
         }
-        Some(Self { face, ids })
+        Some(Self {
+            face,
+            magnification,
+            ids,
+        })
     }
 
     pub fn glyph(&self, family: usize, slot: usize, size: f32) -> Option<(usize, u16)> {
         if family != 0 {
             return None;
         }
-        let pt = size * (72.27 / 72.);
+        let pt = size * (72.27 / 72.) / self.magnification;
         let design = [5.5, 6.5, 7.5, 8.5, 9.5, 11.5].partition_point(|&limit| pt >= limit);
         let id = self.ids.get(slot)?[design];
         (id != 0).then_some((self.face, id))
@@ -64,6 +74,7 @@ mod tests {
         assert_eq!(tex_metrics::optical_slot('𝔸'), None);
         let faces = Designs {
             face: 3,
+            magnification: 1.,
             ids: vec![[1, 2, 3, 4, 5, 6, 7], [0; 7]],
         };
         let select = |pt: f32| faces.glyph(0, 0, pt * 72. / 72.27);
@@ -72,6 +83,17 @@ mod tests {
         assert_eq!(select(12.), Some((3, 7)));
         assert_eq!(faces.glyph(0, 1, 12.), None);
         assert_eq!(faces.glyph(1, 0, 12.), None);
+
+        let enlarged = Designs {
+            magnification: 1.2,
+            ..faces
+        };
+        for (size, expected) in [(12., 6), (8.4, 3), (6., 1)] {
+            assert_eq!(
+                enlarged.glyph(0, 0, size * 72. / 72.27),
+                Some((3, expected))
+            );
+        }
     }
 
     #[test]
@@ -82,7 +104,7 @@ mod tests {
         let tables = [table];
         let original = tables[0].values().collect::<Vec<_>>();
         let font = read("TEX_SYMBOLS");
-        let faces = Designs::read(0, &[&font], &tables).unwrap();
+        let faces = Designs::read(0, &[&font], &tables, 1.).unwrap();
         let slot = |c| tables[0].glyphs.iter().position(|g| g.symbol == c).unwrap();
         for c in ['𝑥', 'A', '𝛽', '+', '=', '∈', '→', '('] {
             for size in [5., 6., 7., 8., 9., 10., 12.] {

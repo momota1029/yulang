@@ -772,8 +772,8 @@ done
 
 配布版の `ams_symbols.py --subscripts --math` は、配布用フォルダの `LiberationSans-Regular.ttf` から下付き文字を、TeX Live の `amsfonts/cm` からサイズ別の Computer Modern 数式字形を取り込む。下付き文字には同じフォルダの `Liberation-LICENSE.txt` も必要となる。補助書体 `FuzukueSymbols-Regular.otf` と、両書体のライセンスを収録した `FuzukueSymbols-OFL.txt` は一緒に配布する。
 
-`article(japanese="ptex")` で Computer Modern を使うとき、プレビューと直接出力の PDF は数式の大きさに応じて 5・6・7・8・9・10・12 pt の字形を選ぶ。12 pt の記号用書体は TeX と同じく cmsy10 を拡大する。補助書体の内部番号は原稿や PDF の選択テキストに書き込まない。旧版の補助書体や未収録の字形では、従来の数式書体を使う。
+AMS 論文、標準の `article`（`japanese="ptex"` を含む）、jsclasses で Computer Modern を使うとき、プレビューと直接出力の PDF は数式の大きさに応じて 5・6・7・8・9・10・12 pt の字形を選ぶ。12 pt の記号用書体は TeX と同じく cmsy10 を拡大する。jsclasses で紙面を一括拡大するときは、拡大前の大きさで字形を選ぶ。`nomag` では実際の大きさを使う。補助書体の内部番号は原稿や PDF の選択テキストに書き込まない。旧版の補助書体や未収録の字形では、従来の数式書体を使う。
 
-同じ指定で和文と欧文が混ざる段落では、本文の欧文ローマン体にもこの補助書体の Computer Modern を使う。文字の位置を決めた後に字形を選ぶので、合字の元の文字列や単語間の空白を PDF から取り出せる。該当する字形がない場合は元の書体を使う。既に `--math` で生成した補助書体はそのまま使える。`lmodern=true` で指定した Latin Modern は置換しない。
+`article(japanese="ptex")` で和文と欧文が混ざる段落では、本文の欧文ローマン体にもこの補助書体の Computer Modern を使う。文字の位置を決めた後に字形を選ぶので、合字の元の文字列や単語間の空白を PDF から取り出せる。該当する字形がない場合は元の書体を使う。既に `--math` で生成した補助書体はそのまま使える。`lmodern=true` で指定した Latin Modern は置換しない。
 
 本文幅を左右の余白から決めるときは、用紙と各余白を別々に TeX の内部単位 sp に変換する。和文の自動的な文字間の伸縮は境界ごとに丸め、明示的な空白の伸縮は行内で累積して丸める。文字幅を [TeX が切り捨てる処理](https://github.com/TeX-Live/texlive-source/blob/tags/texlive-2025.0/texk/web2c/tex.web#L10215-L10225) と [dvipdfmx が丸める処理](https://github.com/TeX-Live/texlive-source/blob/tags/texlive-2025.0/texk/dvipdfm-x/numbers.c#L130-L160) の差を、書体が変わる箇所や単独の数式文字の前後でも引き継ぐ。`tools/check-yumark-jsarticle.py` は upLaTeX の組版と直接出力の文字位置を照合する。`TEX_SYMBOLS` に配布用の補助書体を指定すると、欧文の書体と選択テキストも検査する。

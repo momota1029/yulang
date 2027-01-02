@@ -98,6 +98,9 @@ impl Edition {
                             Mark::Glyph(f, i, n, cluster) => {
                                 let g = self.tables[f].glyphs[i];
                                 let em = n as f32 * scale;
+                                let (cluster, _) =
+                                    cluster.resolve(self.scene.optical.as_ref(), f, i, em);
+                                let x = cluster.origin(x, scale);
                                 // Keep tall delimiters on the math baseline
                                 // for copying and searching.
                                 let (x, y, advance) = if let Cluster::Bars { .. } = cluster {

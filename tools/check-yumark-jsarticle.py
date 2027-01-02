@@ -3239,6 +3239,35 @@ def ptex_companion_text(doc):
     return unicodedata.normalize("NFKC", "".join(chars))
 
 
+def check_cm_math_outlines(root, tool):
+    # The two radicals use different symbol widths within a single line.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""例 $x^{\sqrt a}X\quad x^{y^{\sqrt b}}Y$ 終。
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "例 $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y $ 終。\n"
+    compare_math_anchors(root, tool, yu, tex, list("aXbY終"), .06)
+    if not os.environ.get("TEX_SYMBOLS"):
+        return
+
+    # With the companion installed, the same Unicode string must be
+    # selectable even when the font and the design size change.
+    for header, template in [
+            ("amsart", yu.split("use std::mark::*")[0] + "use std::mark::ams::article::*\n"),
+            ("jsarticle", yu.split("my lemma")[0]),
+            ("article", yu.split("my lemma")[0])]:
+        for latin in (False, True):
+            options = "lmodern=true, " if latin else ""
+            source = (template + header + "(" + options + "manuscript::get())\n...\n\n"
+                      + "Let $ x_(i_j)+2=Y $.\n")
+            (root / "article.yu").write_text(source, encoding="utf8")
+            run(root, tool, "article.yu", "-o", "native.pdf")
+            doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext",
+                                    "-o", "-", "native.pdf"))
+            math = ptex_companion_text(doc)
+            text = unicodedata.normalize("NFKC", "".join(c.get("c") for c in doc.iter("char")))
+            if math != ("" if latin else "xij+2=Y") or "xij+2=Y" not in "".join(text.split()):
+                raise ValueError((header, latin, math, text))
+
+
 def check_ptex_article(root, tool):
     # In article.cls, 11pt changes the Mincho em but not the format's
     # kanjiskip or xkanjiskip. The first line only fits with that shrink.
@@ -5249,6 +5278,8 @@ def main():
         check_fraction_pins(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_parskip_break(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_cm_math_outlines(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ptex_article(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

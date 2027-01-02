@@ -878,6 +878,9 @@ pub(super) fn extended(commands: &str) -> bool {
         }
         (article
             && (optical_body(s)
+                // A 10pt article can require the CM outlines even
+                // when none of its prose uses the extra families.
+                || s.starts_with("sized 0 ")
                 || (subsection && matches!(s, "style 0 7" | "style 0 8"))
                 || s.starts_with("mtext ")
                 || s.starts_with("style 2 ")
@@ -1081,6 +1084,9 @@ mod tests {
         ));
         assert!(!super::extended("paragraph\ntext style mono 10\n"));
         assert!(super::extended("english-article\nmtext 3 700\n"));
+        assert!(super::extended("english-article\nsized 0 15 700\n"));
+        assert!(!super::extended("english-article\ntext sized 0 15 700\n"));
+        assert!(!super::extended("paragraph\nsized 0 15 700\n"));
         assert!(!super::extended("paragraph\ntext mtext 3 700\n"));
         for size in [7, 8] {
             let heading = "english-article\narticle-part subsection\n";

@@ -1032,9 +1032,19 @@ my roots = root_style {gap:0, share:500, right:50}
 // TeX first tries the one-em symbol root. The next four radicals
 // belong to the extension family. Their height is the actual thickness
 // of the joining bar. Align the outline with that bar at the top.
-my ams_root(f: metrics, size, need) =
+my ams_root(f: metrics, level, size, need) =
     my slot = find_slot "√"
-    if not (need > size): glyph f size slot
+    if not (need > size):
+        my sign = style_slot f level slot
+        my i = glyph_index f sign
+        my width = metric f size i
+        // A fallback MATH face may have only the narrower text design.
+        // Keep its right edge against the rule without moving the radicand.
+        my delta = width - metric f size (data[f.offset+18] + sign*4)
+        if level < 2 or delta == 0: draw_glyph f size sign i
+        else:
+            my id = drawing::store: "sized " + f.slot.show + " " + xy sign size + " fallback " + delta.show
+            box {id:id,width:width,up:glyph_height f size sign i,down:signed size data[f.offset+i+2],slot:sign}
     else:
         my em = extension_em f size
         if need > scaled em 3001: stretch f em slot need
@@ -1046,17 +1056,21 @@ my ams_root(f: metrics, size, need) =
             my b = stretch f em slot (total - scaled em 12)
             my id = if b.width == width: b.id else: drawing::store: "shift " + at b.id (width-b.width) 0
             box {id:id,width:width,up:b.up,down:total-b.up,slot:(-1)}
-my radical(f: metrics, size, display, a: box) = {
+my radical(f: metrics, level, size, a: box) = {
     if roots.share < 0 or roots.share > 1000 or roots.gap < 0 or roots.right < 0:
         builtin::abort "invalid radical settings"
     my ams = cm_symbols f.alphabet
+    my display = level == 0
     my rule = if ams: extension_rule f size else: metric f size 13
     my clearance = if ams: rule + (if display: scaled size 108 else: std::int::div(rule,4))
         else: metric(f, size, if display: 12 else: 24)
     my gap = clearance + scaled size roots.gap
     my need = a.up + a.down + gap + rule
-    my root = if ams: ams_root f size need else: stretch(f, size, find_slot "√", need)
-    my weight = if ams and not (need > size): root.up else: rule
+    // The one-em sign is a symbol-font glyph. In scripts its width
+    // and the thickness of its top bar both depend on the design.
+    my small = not (need > size) and (ams or (f.tex and level > 1 and f.alphabet == "" and f.article_pitch == 0))
+    my root = if ams or small: ams_root f level size need else: stretch(f, size, find_slot "√", need)
+    my weight = if small: root.up else: rule
     my excess = maximum 0: root.up + root.down - weight - a.up - a.down - gap
     my top = a.up + gap + weight + scaled(excess, roots.share)
     my y = root.up - top
@@ -2031,7 +2045,7 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
     if b.id < 0:
         case p.tag:
             "menclose" -> if p.mark == "box": frame_rule f a else: cancel_mark f size a
-            "msqrt" -> radical(f, size, p.level == 0, a)
+            "msqrt" -> radical(f, p.level, size, a)
             _ -> builtin::abort: "missing child in " + p.tag
     else if p.tag == "mfrac" and p.mark == "infer": frac f size true (rule_strut f a) (rule_strut f b)
     else if p.tag == "mfrac" and p.mark == "stack": stack_box(f, size, p.level == 0, a, b)
