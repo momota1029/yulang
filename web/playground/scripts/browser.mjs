@@ -43,27 +43,35 @@ try {
     const examples = page.locator(".example-button");
     // The editor uses the same small edits as the native examples. In the
     // tour there are three upper bounds of 15, only the third should change.
-    for (const [name, before, after, initial, changed] of [
-        ["Tour", "15", "10", tour, tour.replace("(5, 12, 13), ", "").replace(", (9, 12, 15)", "")],
-        ["Two Dice", "7", "12", "[(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1)]", "[(6, 6)]"],
-        ["Calls with a Colon", "2", "4", "7\n10", "11\n14"],
+    for (const [name, prefix, before, after, initial, changed] of [
+        ["Tour", "b..", "15", "10", tour, tour.replace("(5, 12, 13), ", "").replace(", (9, 12, 15)", "")],
+        ["Two Dice", "total = ", "7", "12", "[(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1)]", "[(6, 6)]"],
+        ["Calls with a Colon", "n = ", "2", "4", "7\n10", "11\n14"],
     ]) {
         await page.getByRole("button", {name, exact: true}).click();
         await ready();
         assert.equal(await result.textContent(), initial);
         const original = await source.inputValue();
-        await page.getByRole("button", {name: "Select " + before, exact: true}).click();
-        assert.equal(await source.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), before);
-        await page.keyboard.insertText(after);
-        assert.ok(await page.locator("#first-edit").isHidden());
-        if (name === "Tour") {
-            assert.equal(await source.inputValue(), original.replace("b..15", "b..10"));
-        }
-        await source.press("Control+Enter");
+        await page.getByRole("button", {name: "Run with " + after, exact: true}).click();
         await ready();
+        assert.equal(await source.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), after);
+        assert.ok(await page.locator("#first-edit").isHidden());
+        assert.equal(await source.inputValue(), original.replace(prefix + before, prefix + after));
         assert.equal(await result.textContent(), changed);
-        await source.fill(original);
+        page.once("dialog", dialog => dialog.accept());
+        await page.locator("#restore-example").click();
+        await ready();
+        assert.equal(await source.inputValue(), original);
+        assert.equal(await result.textContent(), initial);
     }
+    await page.locator('[data-language-choice="ja"]').click();
+    await page.getByRole("button", {name: "4 で実行", exact: true}).click();
+    await ready();
+    assert.equal(await result.textContent(), "11\n14");
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator("#restore-example").click();
+    await ready();
+    await page.locator('[data-language-choice="en"]').click();
     await page.getByRole("button", {name: "String Match", exact: true}).click();
     await ready();
     assert.ok(await page.locator("#first-edit").isHidden());

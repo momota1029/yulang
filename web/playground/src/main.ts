@@ -115,7 +115,7 @@ const runButton = requireElement<HTMLButtonElement>("#run-button");
 const restoreButton = requireElement<HTMLButtonElement>("#restore-example");
 const firstEdit = requireElement<HTMLElement>("#first-edit");
 const editPrompt = requireElement<HTMLElement>("#edit-prompt");
-const selectEdit = requireElement<HTMLButtonElement>("#select-edit");
+const applyEdit = requireElement<HTMLButtonElement>("#select-edit");
 const result = requireElement<HTMLPreElement>("#result");
 const types = requireElement<HTMLPreElement>("#types");
 const exampleSearch = requireElement<HTMLInputElement>("#example-search");
@@ -458,13 +458,16 @@ function applyLanguage(): void {
 }
 
 function setupExampleButtons(): void {
-    selectEdit.addEventListener("click", () => {
+    applyEdit.addEventListener("click", () => {
         const {source, edit} = examples[activeExampleIndex];
         if (!edit || sourceInput.value !== source) return;
-        const at = source.indexOf(edit.before + edit.target);
+        const at = source.indexOf(edit.prefix + edit.from);
         if (at < 0) return;
-        const start = at + edit.before.length;
-        assist.select({start, end: start + edit.target.length});
+        const start = at + edit.prefix.length;
+        sourceInput.setRangeText(edit.to, start, start + edit.from.length, "select");
+        sourceInput.dispatchEvent(new Event("input", {bubbles: true}));
+        runSource();
+        assist.select({start, end: start + edit.to.length});
     });
     restoreButton.addEventListener("click", () => {
         if (!window.confirm(t("discardEdits"))) return;
@@ -567,7 +570,7 @@ function updateExampleButtonState(): void {
     firstEdit.hidden = !edit || drafts.has(activeExampleIndex);
     if (edit) {
         editPrompt.textContent = edit.prompt[activeLang];
-        selectEdit.textContent = activeLang === "ja" ? `${edit.target} を選択` : `Select ${edit.target}`;
+        applyEdit.textContent = activeLang === "ja" ? `${edit.to} で実行` : `Run with ${edit.to}`;
     }
     const title = requireElement<HTMLElement>("#example-title");
     title.textContent = examples[activeExampleIndex].label[activeLang];

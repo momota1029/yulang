@@ -37,8 +37,9 @@ type Example = {
     category: Category;
     source: string;
     edit?: {
-        before: string;
-        target: string;
+        prefix: string;
+        from: string;
+        to: string;
         prompt: Record<"ja" | "en", string>;
     };
 };
@@ -47,27 +48,27 @@ export const examples: Example[] = [
     {
         label: { ja: "ツアー", en: "Tour" }, category: "basics", source: tour,
         edit: {
-            before: "my c = each b..", target: "15",
+            prefix: "my c = each b..", from: "15", to: "10",
             prompt: {
-                ja: "斜辺 c の上限を 15 から 10 に変えて実行。どの組が残る？",
-                en: "Change the limit for c from 15 to 10 and run. Which triples remain?",
+                ja: "斜辺 c の上限を 15 から 10 に変えると、どの組が残る？",
+                en: "Which triples remain if you lower the limit for c from 15 to 10?",
             },
         },
     },
     {
         label: { ja: "サイコロの和", en: "Two Dice" }, category: "basics", source: dice,
         edit: {
-            before: "my total = ", target: "7",
+            prefix: "my total = ", from: "7", to: "12",
             prompt: {
-                ja: "合計を 7 から 12 に変えて実行。出目は何通り？",
-                en: "Change the sum from 7 to 12 and run. How many pairs are left?",
+                ja: "合計を 7 から 12 に変えると、出目は何通り？",
+                en: "How many pairs are left if you change the sum from 7 to 12?",
             },
         },
     },
     {
         label: { ja: "コロンと計算順序", en: "Calls with a Colon" }, category: "basics", source: colon,
         edit: {
-            before: "my n = ", target: "2",
+            prefix: "my n = ", from: "2", to: "4",
             prompt: {
                 ja: "下の行では n + 3 を計算してから 2 倍する。n を 4 に変えて比べよう。",
                 en: "In the last line, double: takes all of n + 3. Try n = 4 and compare the results.",
