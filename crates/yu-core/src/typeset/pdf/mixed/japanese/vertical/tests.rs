@@ -123,6 +123,36 @@ fn opening_display_keeps_its_own_below_skip() {
 }
 
 #[test]
+fn a_single_align_row_commits_its_depth_before_the_page_break() {
+    let style = article(1).style.unwrap();
+    let mut ps = [(); 3].map(|_| Paragraph {
+        line_pitch: NonZeroU32::new(16_000),
+        ..Paragraph::default()
+    });
+    ps[1].composition.role = super::Display;
+    ps[1].composition.ams_first = true;
+    let shaped = [(); 3].map(|_| Shaped::default());
+    let mut rows = [row(8000, 2000), row(14000, 13000), row(8000, 2000)];
+    for (i, r) in rows.iter_mut().enumerate() {
+        r.paragraph = i;
+    }
+    let pages = style
+        .pages(
+            &mut rows,
+            &ps,
+            &shaped,
+            48_000,
+            ParagraphPenalties::LATEX,
+            &Goals::default(),
+        )
+        .unwrap();
+    assert_eq!(pages[0].end, 2);
+    // With a 10pt top skip and 13pt final depth, the natural
+    // baseline distance of 27pt must shrink by 2pt.
+    assert_eq!(rows[1].baseline - rows[0].baseline, 25_000);
+}
+
+#[test]
 fn a_proof_box_after_a_deep_display_can_start_the_next_page() {
     let mut layout = article(1);
     let mut ps = [(); 3].map(|_| Paragraph {

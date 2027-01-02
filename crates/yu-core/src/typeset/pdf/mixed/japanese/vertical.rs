@@ -2073,7 +2073,10 @@ impl PageStyle {
                     // amsmath ends an alignment row with a penalty
                     // and zero glue. The glue has already committed
                     // the final box's depth at the postdisplay break.
-                    if self.xe == 0 && !self.custom && ps[r.paragraph].composition.ams_row {
+                    // A one-row align has only the first-row marker.
+                    // mathpar uses a boxed display without this final glue.
+                    let b = &ps[r.paragraph].composition;
+                    if self.xe == 0 && !self.custom && (b.ams_row || b.ams_first && !b.mathpar) {
                         return 0;
                     }
                     r.table
