@@ -1,0 +1,14 @@
+// Make a table of cumulative charges in cents and sum the bills.
+my h = std::io::float_rows::create()
+my $total = 0
+for units in 0..<4096:
+    my cents =
+        if units < 128: 3 * units
+        else if units < 512: 384 + (units - 128) * 5
+        else if units < 2048: 2304 + (units - 512) * 7
+        else: 13056 + (units - 2048) * 9
+    std::io::float_rows::push (h, [1.0 * cents])
+    &total += cents
+my last = std::io::float_rows::get (h, 4095)
+std::io::float_rows::close h
+say ($total, last[0])
