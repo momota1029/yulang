@@ -1521,6 +1521,15 @@ def check_list_before_proof_box(root, tool):
     typeset(root, tool, yu, tex)
 
 
+def check_ragged_section(root, tool):
+    # The heading exceeds the measure by less than 1pt at natural width.
+    # A ragged right margin still permits the spaces to shrink.
+    title = "Examples of Simple Operations and Their Applications to Algebra"
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + "\\section{" + title + "}\n甲。\n\\end{document}\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "# " + title + "\n\n甲。\n"
+    typeset(root, tool, yu, tex)
+
+
 def check_list_ending_in_prose(root, tool):
     # A paragraph after a display is still in the last item. amsthm
     # places the box on a fresh line after closing the list.
@@ -1547,6 +1556,16 @@ def check_list_ending_in_prose(root, tool):
 次の段落。
 """
     typeset(root, tool, yu, tex)
+
+
+def check_mixed_list_hyphenation(root, tool):
+    # The item label is boxed, but the words in its body still hyphenate.
+    text = "甲" * 19 + "Propositionを参照。"
+    tex = TEX.replace("@", "0").replace("BODY", r"\begin{enumerate}\item " + text + r"\end{enumerate}")
+    yu = YU.replace("@", "0").replace("BODY", "\\enumerate:\n    1. " + text)
+    lines, _, _ = typeset(root, tool, yu, tex)
+    if not lines[0][2].endswith("Propo-"):
+        raise ValueError(lines)
 
 
 def check_named_proof_list(root, tool):
@@ -5685,7 +5704,11 @@ def main():
     with TemporaryDirectory() as folder:
         check_fixed_radical_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_ragged_section(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_list_ending_in_prose(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_mixed_list_hyphenation(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_proof_list(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

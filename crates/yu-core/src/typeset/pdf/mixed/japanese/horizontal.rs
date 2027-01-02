@@ -874,6 +874,9 @@ pub(in super::super) fn layout(
     let article_prose = p.composition.enabled
         && p.slide.is_none()
         && (p.article_heading()
+            // An item can contain Japanese prose and Latin words just
+            // like a body paragraph. Its label stays outside the search.
+            || p.composition.js_text && p.composition.role == super::Role::Entry
             || matches!(
                 p.composition.role,
                 super::Role::Body
@@ -888,18 +891,19 @@ pub(in super::super) fn layout(
                 .text
                 .char_indices()
                 .any(|(i, c)| !c.is_ascii() && ideographic(&p.text[i..])));
-    // A ragged p column has infinite side glue even when all of its
-    // cells are Latin. Try whole words first, just as in a mixed cell.
-    let ragged_column = p.composition.enabled
+    // Ragged section headings and p columns still have shrinkable
+    // word spaces even when the entire text is Latin. Keep the same
+    // paragraph search as for mixed text before trying a word break.
+    let ragged_latin = p.composition.enabled
         && !p.composition.xe
         && p.slide.is_none()
-        && p.composition.paragraph_column()
+        && (p.composition.paragraph_column() || p.composition.role == super::Role::Section)
         && p.block.align != Alignment::Justify;
     if pieces.is_empty()
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || !tex_paragraph && !article_prose && !ragged_column && p.text.is_ascii()
+        || !tex_paragraph && !article_prose && !ragged_latin && p.text.is_ascii()
     {
         return None;
     }
@@ -967,7 +971,7 @@ pub(in super::super) fn layout(
     // ragged list, a full word can move to the next line without paying
     // justification or discretionary hyphenation costs.
     let mut contains_japanese = false;
-    let mut any = ragged_column
+    let mut any = ragged_latin
         || p.composition.term_end.is_some()
         || p.composition.bib_label.is_some()
         || p.composition.hanging && p.block.align != Alignment::Justify;
@@ -1074,7 +1078,7 @@ pub(in super::super) fn layout(
                 // stretches or shrinks it. Like an explicit control space
                 // it does not take on the preceding sentence factor.
                 let at = item.text_range.start;
-                let tied = (tex_paragraph || article_prose || ragged_column) && text == "\u{a0}"
+                let tied = (tex_paragraph || article_prose || ragged_latin) && text == "\u{a0}"
                     || p.article_ink && text == " " && p.citation_gap(at);
                 if k == Space
                     && !ties.is_empty()
@@ -1949,7 +1953,7 @@ pub(in super::super) fn layout(
             // The printed mark is already present. An automatic split
             // instead has a Dash carrying the width of the inserted ink.
             hyphenated: article
-                && (!any || article_prose || ragged_column)
+                && (!any || article_prose || ragged_latin)
                 && !piece.hard
                 && piece.visible == piece.end
                 && !ptex_glue
@@ -2184,7 +2188,7 @@ pub(in super::super) fn layout(
         };
         #[cfg(feature = "layout-trace")]
         if (p.article_ink && super::super::layout_trace::enabled())
-            || ((article_prose || p.composition.xe || ragged_column)
+            || ((article_prose || p.composition.xe || ragged_latin)
                 && super::super::layout_trace::japanese())
         {
             let a = points[i].end;
