@@ -1,0 +1,13 @@
+pass,case,components,start,e1,e4,e16,e64,e256,body,solve,align
+0,add_no.yu,9,0,0,0,0,,,1,1,1
+0,add_yes.yu,1,0,0,0,0,,,0,0,0
+0,alias_no.yu,2,0,1,1,1,,,1,1,1
+0,alias_yes.yu,2,0,0,0,0,,,0,0,0
+0,call_no.yu,2,0,0,1,1,,,1,1,1
+0,call_yes.yu,2,0,0,0,0,,,0,0,0
+0,cond_no.yu,1,0,0,1,1,,,1,1,1
+0,cond_yes.yu,1,0,0,0,0,,,0,0,0
+0,field_no.yu,1,0,0,0,0,,,0,0,0
+0,field_yes.yu,1,0,0,0,0,,,0,0,0
+0,output_no.yu,1,0,0,0,0,,,1,1,1
+0,output_yes.yu,1,0,0,0,0,,,0,0,0
