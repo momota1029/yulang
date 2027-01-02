@@ -4,3 +4,5 @@ pub role Fold 'container:
     pub container.fold: 'acc -> ('acc -> ['e] item -> ['e] 'acc) -> ['e] 'acc
     pub container.each: [nondet] item = std::control::nondet::each container
     pub container.map: (item -> ['e] 'b) -> ['e] list 'b = std::data::list::map_fold container
+    -- 条件を満たす要素を元の順に集める。各要素の判定は1回ずつ行う。
+    pub container.filter: (item -> ['e] bool) -> ['e] list item = std::data::list::filter_fold container

@@ -1489,3 +1489,19 @@ fn nominal_payload_name_errors_precede_cps_dispatch() {
         assert_eq!(ordinary.range, cps.range, "{src}");
     }
 }
+
+#[test]
+fn recipe_sequence_methods() {
+    check(
+        r#"my xs = [3, 1, 3, 4]
+say xs.len
+say xs.reverse
+say xs.enumerate
+say: xs.zip ["a", "b"]
+say: [1].zip [true, false]
+say: xs.filter: \x -> x > 2
+say: (2..<6).filter: \x -> x < 4
+say: [].len"#,
+        "4\n[4, 3, 1, 3]\n[(0, 3), (1, 1), (2, 3), (3, 4)]\n[(3, a), (1, b)]\n[(1, true)]\n[3, 3, 4]\n[2, 3]\n0\n",
+    );
+}

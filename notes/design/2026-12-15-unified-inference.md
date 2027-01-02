@@ -2225,6 +2225,10 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 対象は受け手と添字が決まった後の読み出しである。Unicode の書記素分割、添字の型からの実装の選択と
 二つの実行機での表現との対応は証明の範囲外である。
 
+リストの長さと逆順は Lean の `List.length` と `List.reverse`、組は `List.zip`、
+番号付けは位置を先に置く `(List.range xs.length).zip xs` に対応する。
+`filterResults` は走査順の各要素と述語の応答から結果を作る。述語の効果の実行はこのモデルの外にある。
+
 [`WeakProducts.check_iff`](../../lean/Yulang/WeakProducts.lean) は、
 文をまたぐ可変の束縛で、タプルの値を下限として開き直す位置を扱う。
 共有された根から到達するタプルのうち、幅を要求されておらず、

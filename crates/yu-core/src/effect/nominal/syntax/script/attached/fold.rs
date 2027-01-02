@@ -386,20 +386,29 @@ fn forwarding_member(owner: &str, default: &Node, body: &Node) -> Check<(String,
         return Err(unsupported(default));
     }
     let name = identifier(&label)?;
-    if name == "map" {
+    if matches!(name.as_str(), "map" | "filter") {
         let [group, arrow] = children(&result, [K::ParenthesizedTypeGroup, K::TypeArrowTail])?;
         let callback = one(&group, K::TypeExpression)?;
         let reply = one(&one(&callback, K::TypeArrowTail)?, K::TypeExpression)?;
         let output = one(&arrow, K::TypeExpression)?;
         let [row, arg] = children(&output, [K::BracketRow, K::TypeApplyArgument])?;
         let effect = acts::variable(&one(&row, K::TypeExpression)?)?;
-        let item = acts::variable(&reply)?;
-        if path != "std::data::list::map_fold"
+        let valid = if name == "map" {
+            let item = acts::variable(&reply)?;
+            path == "std::data::list::map_fold"
+                && parameter(&arg)? == item
+                && item != owner
+                && effect != item
+        } else {
+            let item = one(&arg, K::TypeExpression)?;
+            path == "std::data::list::filter_fold"
+                && identifier(&reply)? == "bool"
+                && identifier(&item)? == "item"
+                && item.first_child().is_none()
+        };
+        if !valid
             || identifier(&callback)? != "item"
             || identifier(&output)? != "list"
-            || parameter(&arg)? != item
-            || item == owner
-            || effect == item
             || effect == owner
             || acts::variable(&one(&one(&reply, K::BracketRow)?, K::TypeExpression)?)? != effect
         {

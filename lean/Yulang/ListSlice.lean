@@ -53,4 +53,15 @@ theorem text_tail (head : String) (tail : List String) :
     readText (head :: tail) 1 none true = String.join tail := by
   simp [readText, read, clip, stop]
 
+/-- Predicate replies have already been evaluated in traversal order. -/
+def filterResults (items : List (α × Bool)) : List α :=
+  items.filterMap fun (x, keep) => if keep then some x else none
+
+theorem zip_length (xs : List α) (ys : List β) :
+    (xs.zip ys).length = min xs.length ys.length := by
+  simp
+
+theorem enumerate_length (xs : List α) : ((List.range xs.length).zip xs).length = xs.length := by
+  simp
+
 end Yulang.ListSlice
