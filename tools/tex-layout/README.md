@@ -431,6 +431,11 @@ An increasing sequence of functions converges under these hypotheses.
 この検査では注記の有無と両方の書体について、元の TeX、直接出力、再出力した
 TeX の各文字の位置を比べる。
 
+標準の和文組版では、定理直前の `\smallskip()`、`\medskip()`、`\bigskip()` の
+前後を別々の改ページ候補として比べる。空きを入れた後の候補には、直前の行の
+ベースラインより下の深さと、空きの伸縮を含める。参照用ラベルがあるときは、
+定理の上の余白を入れた後も候補になる。
+
 ```sh
 YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark-jsarticle.py
 ```

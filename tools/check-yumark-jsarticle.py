@@ -3165,6 +3165,39 @@ def check_rule_before_heading(root, tool):
         check_export_rows(root, a)
 
 
+def check_named_skip_before_theorem(root, tool):
+    # The trivlist penalty follows the skip and the previous depth.
+    # The break before the skip has no penalty.
+    height = 93.3
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+    tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{Lemma}
+\begin{document}\pagestyle{empty}""")
+    yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+    yu = yu.replace("jsarticle(", 'my lemma = newtheorem("Lemma", "lemma", "document")\njsarticle(')
+    tail = "後の条件。\n\n" * 4
+    tex = tex.replace("BODY", r"条件。\[x=y\]" * 6 + r"""
+最後の行。\par\smallskip
+\begin{lemma}\label{one}結論。\[x=y\]
+証明する。\end{lemma}
+""" + tail)
+    yu = yu.replace("BODY", "条件。\n\n$$ x=y $$\n\n" * 6 + r"""最後の行。
+
+\smallskip()
+
+\lemma(ref="one"):
+    結論。
+
+    $$ x=y $$
+
+    証明する。
+
+""" + tail)
+    a, _, _ = typeset(root, tool, yu, tex)
+    if a[12][0] != 0 or a[13][0] != 1:
+        raise ValueError(a)
+
+
 def check_named_skip_before_heading(root, tool):
     # The section penalty follows \bigskip. At that breakpoint TeX
     # counts both the glue and the depth of the last body line.
@@ -5431,6 +5464,8 @@ def main():
         check_cramped_scripts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inference_rules(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_named_skip_before_theorem(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_skip_before_heading(Path(folder), str(Path(tool).resolve()))
         check_rule_before_heading(Path(folder), str(Path(tool).resolve()))

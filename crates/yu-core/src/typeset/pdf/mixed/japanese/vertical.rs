@@ -1966,7 +1966,7 @@ impl PageStyle {
                 let mut best = i32::MAX;
                 let mut break_depth = 0;
                 let mut tail_shrink = 0;
-                let mut heading_skip = None;
+                let mut named_skip = None;
                 let mut spare = Vec::new();
                 let mut auto_float = false;
                 // Only the first footnote on the page contributes the
@@ -2580,22 +2580,32 @@ impl PageStyle {
                     if penalty >= 10_000 {
                         continue;
                     }
-                    let mut cost = page_cost(used(end), capacity, stretch, elastic, penalty);
-                    let mut depth = 0;
-                    if self.xe == 0
+                    // A named skip before a heading or an amsthm trivlist
+                    // offers an unpenalised break. Only the subsequent
+                    // penalty includes the previous line's depth and the
+                    // flexible skip in the page total.
+                    let (gap, flex) = if self.xe == 0
                         && !self.custom
-                        && penalty == -300
+                        && (penalty == -300 || penalty == -51 && next.role == Statement)
                         && next.skip_flex != 0
                         && next.gap > 0
                         && rows[at].paragraph != rows[end].paragraph
                     {
-                        // \smallskip, \medskip and \bigskip precede
-                        // \@startsection. TeX can break either before
-                        // the glue or at the subsequent heading penalty,
-                        // where the preceding depth is already committed.
-                        cost = page_cost(used(end), capacity, stretch, elastic, 0);
-                        let extra = pending_depth(&rows[at]) + next.gap as u64;
-                        let flex = u64::from(next.skip_flex).min(next.gap as u64);
+                        let gap = next.gap as u64;
+                        (gap, u64::from(next.skip_flex).min(gap))
+                    } else {
+                        (0, 0)
+                    };
+                    let mut cost = page_cost(
+                        used(end),
+                        capacity,
+                        stretch,
+                        elastic,
+                        if gap > 0 { 0 } else { penalty },
+                    );
+                    let mut depth = 0;
+                    if gap > 0 {
+                        let extra = pending_depth(&rows[at]) + gap;
                         let after = page_cost(
                             used(end) + extra,
                             capacity,
@@ -2606,9 +2616,6 @@ impl PageStyle {
                         if after <= cost && used(end) + extra <= capacity + elastic + flex {
                             cost = after;
                             depth = extra;
-                            if after <= best {
-                                heading_skip = Some((end, flex));
-                            }
                         }
                     } else if penalty == -300
                         && rows[at].table.as_ref().is_some_and(|t| t.long && t.last)
@@ -2639,8 +2646,14 @@ impl PageStyle {
                         // second legal breakpoint, after the previous depth
                         // has entered the page total. Without it the first
                         // line of a theorem can steal a line on this page.
-                        let extra = pending_depth(&rows[at]) + mp(0.5 * self.cv);
-                        let after = page_cost(used(end) + extra, capacity, stretch, elastic, 0);
+                        let extra = pending_depth(&rows[at]) + gap + mp(0.5 * self.cv);
+                        let after = page_cost(
+                            used(end) + extra,
+                            capacity,
+                            stretch + flex,
+                            elastic + flex,
+                            0,
+                        );
                         if after <= cost {
                             // Pack the page at the same breakpoint we
                             // priced. The fixed skip can force earlier
@@ -2660,6 +2673,9 @@ impl PageStyle {
                         last = end;
                         best = cost;
                         break_depth = depth;
+                        if flex > 0 && depth > 0 {
+                            named_skip = Some((end, flex));
+                        }
                     }
                 }
                 if last == start {
@@ -2671,7 +2687,7 @@ impl PageStyle {
                 } else {
                     (used(last) + break_depth).saturating_sub(capacity)
                 };
-                if let Some((end, flex)) = heading_skip
+                if let Some((end, flex)) = named_skip
                     && last == end
                     && break_depth > 0
                 {
