@@ -3382,6 +3382,29 @@ Closing.
             raise ValueError((name, left, right))
 
 
+def check_js_centered_title(root, tool):
+    # The centered title has infinite stretch on both margins. A
+    # second katakana pair would force the first line to shrink.
+    name = "mm-spaceのpyramid上の距離の比較と図形上のセパレーションの例"
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\title{TITLE}
+\author{A. Reader}
+\date{}
+\maketitle
+本文。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""\title: TITLE
+
+\author: A. Reader
+
+本文。
+"""
+    a, b, _ = typeset(root, tool, yu.replace("TITLE", name), tex.replace("TITLE", name))
+    if not a[0][-1].endswith("セパ") or not a[1][-1].startswith("レーション"):
+        raise ValueError((a, b))
+    check_export_rows(root, a)
+
+
 def check_js_title_note_before_abstract(root, tool):
     # A title footnote separates the title's final skip from the opening
     # center of the abstract in jsclasses. Latin-only authors still have
@@ -6326,6 +6349,8 @@ def main():
         check_js_scripted_accents(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_flush(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_centered_title(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_title_note_before_abstract(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

@@ -503,12 +503,12 @@ fn choose(
     // use infinite margin stretch too. A short line costs less than
     // splitting an inline formula at a relation to fill that margin.
     // jsclasses sets parts, chapters and sections with raggedright
-    // (centering for a book part). Subsections keep the normal skips.
+    // (centering for a book part or a document title). Subsections keep the normal skips.
     let ragged_heading = p.composition.enabled
         && !p.composition.xe
         && matches!(
             p.composition.role,
-            super::Role::Part | super::Role::Chapter | super::Role::Section
+            super::Role::Title | super::Role::Part | super::Role::Chapter | super::Role::Section
         );
     let ragged = (ragged_heading
         || p.slide_format.is_some()
