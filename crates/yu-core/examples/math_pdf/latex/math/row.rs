@@ -39,18 +39,31 @@ fn modulus<'a>(items: &[Element<'a>]) -> Option<(&'static str, Element<'a>)> {
 }
 
 pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
-    // An explicit lr(:) between two atoms is an ordinary group.
-    // Removing it would turn x{:}T into a spaced relation x:T.
-    if let [colon] = items
-        && colon.has_tag_name("mo")
-        && colon.text() == Some(":")
-        && colon.attribute("form") == Some("infix")
+    // Explicit groups turn a relation into an ordinary nucleus, e.g.
+    // x{:}T or a quotient X/{\sim_i}. Keep the group only where a
+    // sibling can see its spacing. A script's own row is not a group.
+    if let [atom] = items
         && n.has_tag_name("mrow")
         && n.attributes().len() == 0
         && n.parent_element().is_some_and(|p| p.has_tag_name("mrow"))
         && (n.prev_sibling_element().is_some() || n.next_sibling_element().is_some())
     {
-        return Ok("{:}".into());
+        if atom.has_tag_name("mo")
+            && atom.text() == Some(":")
+            && atom.attribute("form") == Some("infix")
+        {
+            return Ok("{:}".into());
+        }
+        let mut base = *atom;
+        while matches!(base.tag_name().name(), "msub" | "msup" | "msubsup") {
+            let Some(child) = base.first_element_child() else {
+                break;
+            };
+            base = child;
+        }
+        if base.has_tag_name("mo") && base.text() == Some("∼") {
+            return Ok(format!("{{{}}}", render(*atom)?));
+        }
     }
     if n.attributes().len() == 0
         && let Some((command, arg)) = modulus(items)

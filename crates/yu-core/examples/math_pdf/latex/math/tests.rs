@@ -213,6 +213,15 @@ fn all_measured_symbols_have_a_tex_spelling() {
 }
 
 #[test]
+fn a_grouped_equivalence_relation_in_a_quotient_keeps_its_braces() {
+    let sim = "<msub><mo>∼</mo><mi>i</mi></msub>";
+    let grouped = format!("<mrow><mi>X</mi><mo>/</mo><mrow>{sim}</mrow></mrow>");
+    let relation = format!("<mrow><mi>X</mi>{sim}<mi>Y</mi></mrow>");
+    assert_eq!(formula(&grouped).unwrap(), r"X / {\sim_{i}}");
+    assert_eq!(formula(&relation).unwrap(), r"X \sim_{i} Y");
+}
+
+#[test]
 fn explicit_ams_colon_spacing_overrides_context() {
     let punct = "<mo lspace='0.111111em' rspace='0.333333em'>:</mo>";
     let relation = "<mo form='infix'>:</mo>";
