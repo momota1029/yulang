@@ -86,6 +86,51 @@ fn an_unrelated_open_parameter_still_starts_upper_propagation() {
 }
 
 #[test]
+fn a_shared_list_item_can_be_reopened_by_an_element_demand() {
+    let mut g = Graph::default();
+    let item = g.port();
+    let xs = g.list(item, true);
+    g.ports[xs].set_annotated(true);
+    let row = g.row();
+    // Both polarities visit the same list. Seeing the result first
+    // must not mask the argument or turn a shared leaf into a seed.
+    let member = g.arrow(xs, xs, row);
+    g.members.push(member);
+    g.request(item, item, Arithmetic::Add);
+    for (shared, demand, expected) in [
+        (false, false, true),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        if shared {
+            g.shared.values.insert((0, 0), xs);
+        }
+        if demand {
+            g.elements.push((xs, None, item));
+        }
+        let inputs = Inputs::new(&mut g);
+        assert_eq!(inputs.get(item).live, expected);
+        assert_eq!(inputs.open, expected);
+    }
+}
+
+#[test]
+fn without_arrows_unrelated_element_demands_and_structural_bounds_still_count() {
+    let mut g = Graph::default();
+    let item = g.port();
+    let xs = g.list(item, true);
+    let receiver = g.port();
+    g.projections.push(xs);
+    g.structure_bound(receiver, xs);
+    g.elements.push((xs, None, item));
+    g.request(receiver, receiver, Arithmetic::Add);
+    let inputs = Inputs::new(&mut g);
+    assert!(inputs.open);
+    assert!(!inputs.get(receiver).live);
+    assert!(inputs.get(receiver).structured);
+}
+
+#[test]
 fn structural_evidence_follows_the_declared_interface_only() {
     for direct in [false, true] {
         let mut g = Graph::default();
@@ -219,6 +264,26 @@ fn composed_exits_match_a_separate_partition_and_fold() {
             }
         }
     }
+}
+
+#[test]
+fn a_ready_prefix_preserves_a_cycle_and_a_pending_division() {
+    let mut g = Graph::default();
+    let a = g.literal(Bound::scalar(Base::Int));
+    let f = g.literal(Bound::scalar(Base::Float));
+    let i = g.port();
+    let j = g.port();
+    let div = g.port();
+    g.before.extend(i, [a, a, j, div]);
+    g.before.push(j, i);
+    let mut inputs = Inputs::empty(&g);
+    inputs.set_division(div, f);
+    inputs.collect(&g, [i].into_iter(), true);
+    assert_eq!(inputs.visits, 6);
+    assert_eq!(inputs.order, [a, f, div, i, j]);
+    assert_eq!(inputs.entries[j].mark, i);
+    assert_eq!(inputs.get(i).lower, Bound::scalar(Base::Float));
+    assert!(!inputs.open);
 }
 
 #[test]

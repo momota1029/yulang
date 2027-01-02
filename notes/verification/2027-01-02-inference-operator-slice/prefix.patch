@@ -1,0 +1,50 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/operators/inputs.rs
+@@ -187,8 +187,8 @@
+         let mut active = SmallVec::<[Id; 8]>::new();
+         let mut stack = SmallVec::<[Frame; 4]>::new();
+         let enter = |inputs: &mut Self, active: &mut SmallVec<[Id; 8]>, i: Id| {
+-            let entry = &mut inputs.entries[i];
+-            let before = &g.before[i];
++            let entry = inputs.entries[i];
++            let mut before = &g.before[i];
+             let division = if entry.mark == Id::MAX {
+                 Id::MAX
+             } else {
+@@ -196,8 +196,34 @@
+             };
+             let mut total = entry.evidence;
+             total.lower = g.ports[i].lower;
+-            // A terminal supplier is a singleton component. Publish it
+-            // in the same order without pushing either stack.
++            // A completed component cannot reach i. A fresh leaf without
++            // a pending division is itself a complete singleton. Fold that
++            // prefix in order, leaving any possible back edge, the remaining
++            // predecessors and the virtual division to the usual DFS.
++            while let Some((&j, rest)) = before.split_first() {
++                let mark = inputs.entries[j].mark;
++                let ready = if mark < n {
++                    inputs.entries[mark].evidence
++                } else if mark == Id::MAX && g.before[j].is_empty() {
++                    let child = &mut inputs.entries[j];
++                    child.mark = j;
++                    child.evidence.lower = g.ports[j].lower;
++                    inputs.open |= child.evidence.live;
++                    if keep_order {
++                        inputs.order.push(j);
++                    }
++                    child.evidence
++                } else {
++                    break;
++                };
++                #[cfg(test)]
++                {
++                    inputs.visits += 1;
++                }
++                total.transfer(ready, &g.ports[i], false);
++                before = rest;
++            }
++            let entry = &mut inputs.entries[i];
+             if before.is_empty() && division == Id::MAX {
+                 entry.mark = i;
+                 entry.evidence = total;
