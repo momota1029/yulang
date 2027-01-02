@@ -5207,6 +5207,14 @@ $$ focus(Q_i(z)) $$
 """
     compare_math_anchors(root, tool, yu, tex, list("先Qi(z)後"), .10)
 
+    # The first \min inherits bold upright letters from \bm while
+    # the next one, outside the highlight, keeps the regular face.
+    tex = tex.split("先。")[0] + r"""先。$\begingroup\setlength{\fboxsep}{2.5pt}\colorbox{yellow}{$\bm{b_{\min}}$}\endgroup = \min_j b_j$。
+\end{document}
+"""
+    yu = yu.split("先。")[0] + '先。$ focus(b_(limits("min"))) = limits("min")_j b_j $。\n'
+    compare_math_anchors(root, tool, yu, tex, list("先bmin=minjbj"), .05)
+
 
 def check_claim_line(root, tool):
     # The lemma used as a JS claim is a one-line heading with a right tab.
