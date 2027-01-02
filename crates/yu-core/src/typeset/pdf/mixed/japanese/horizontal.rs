@@ -2165,7 +2165,11 @@ pub(in super::super) fn layout(
     let mut pos = 0.;
     let mut i = 0;
     let mut ends = links.iter_mut().peekable();
-    let fine = p.composition.ptex_article && contains_japanese;
+    // Latin-only prose in jsclasses is still set by dvipdfmx.
+    // Keep the DVI pen separate from the truncated Type 1 advances,
+    // including the fractional widths of justified interword glue.
+    let js_latin = js && !p.composition.lua && !p.lmodern && !contains_japanese;
+    let fine = p.composition.ptex_article && contains_japanese || js_latin;
     if fine {
         g.residual.resize(g.items.len(), 0.);
     }

@@ -5876,6 +5876,30 @@ def check_ragged_heading(root, tool):
         raise ValueError((a, b))
 
 
+def check_js_bibliography_advances(root, tool):
+    # Compare the last letters on a Latin-only line. Dvipdfmx keeps
+    # fractional TFM advances for the DVI pen but truncates Type 1 widths.
+    for size in (10, 11):
+        text = "A. Writer. Metric spaces and invariant measures in probability theory. Z"
+        prose = "B. Young. Geometry and probability on compact metric spaces. Q"
+        tex = rf"""\documentclass[uplatex,dvipdfmx,{size}pt]{{jsarticle}}
+\begin{{document}}
+{prose}
+\begin{{thebibliography}}{{1}}
+\bibitem{{a}} {text}
+\end{{thebibliography}}
+\end{{document}}
+"""
+        yu = YU.split("jsarticle(")[0] + rf"""jsarticle(size={size}, manuscript::get())
+...
+{prose}
+
+\reference_section(widest="1", "参考文献"):
+    \bibitem("a", "1"){text}
+"""
+        compare_math_anchors(root, tool, yu, tex, list("BYGQAWMZ"), .06)
+
+
 def check_bibliography_margin(root, tool):
     # \labelwidth follows the author's sample, even if a later number
     # takes more space. Both a short and a wide label wrap here.
@@ -6573,6 +6597,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_one_author(Path(folder), str(Path(tool).resolve()), "2026年12月27日", cover=True)
     with TemporaryDirectory() as folder:
+        check_js_bibliography_advances(Path(folder), str(Path(tool).resolve()))
         check_bibliography_margin(Path(folder), str(Path(tool).resolve()))
     for size, scale in [(11, 1.095), (12, 1.2)]:
         with TemporaryDirectory() as folder:
