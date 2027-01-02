@@ -6,6 +6,8 @@ pub struct Designs {
     face: usize,
     magnification: f32,
     ids: Vec<[u16; 7]>,
+    // CMEX10, 9, 8, 7 in native TeX encoding order.
+    extensions: Box<[u16; 512]>,
 }
 
 // The font builder keeps the original TeX encoding slots in three private
@@ -45,7 +47,16 @@ impl Designs {
             face,
             magnification,
             ids,
+            extensions: Box::new(std::array::from_fn(|i| {
+                font.glyph_index(char::from_u32(0xf1000 + i as u32).unwrap())
+                    .map_or(0, |id| id.0)
+            })),
         })
+    }
+
+    pub fn extension(&self, family: usize, index: u16) -> Option<(usize, u16)> {
+        let id = *self.extensions.get(usize::from(index))?;
+        (family == 0 && id != 0).then_some((self.face, id))
     }
 
     pub fn glyph(&self, family: usize, slot: usize, size: f32) -> Option<(usize, u16)> {
@@ -76,6 +87,7 @@ mod tests {
             face: 3,
             magnification: 1.,
             ids: vec![[1, 2, 3, 4, 5, 6, 7], [0; 7]],
+            extensions: Box::new([0; 512]),
         };
         let select = |pt: f32| faces.glyph(0, 0, pt * 72. / 72.27);
         assert_eq!(select(8.), Some((3, 4)));
@@ -83,6 +95,8 @@ mod tests {
         assert_eq!(select(12.), Some((3, 7)));
         assert_eq!(faces.glyph(0, 1, 12.), None);
         assert_eq!(faces.glyph(1, 0, 12.), None);
+        assert_eq!(faces.extension(0, 90), None);
+        assert_eq!(faces.extension(0, 512), None);
 
         let enlarged = Designs {
             magnification: 1.2,
@@ -124,6 +138,21 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(faces.glyph(0, variant, 12.), None);
+        let integral = faces
+            .extension(0, 90)
+            .expect("missing cmex10 display integral");
+        assert_ne!(faces.extension(0, 82), Some(integral));
+        assert_eq!(faces.extension(1, 90), None);
+        let cluster = super::super::super::scene::Cluster::Extension {
+            index: 90,
+            dx: -8,
+            dy: -1024,
+        };
+        let (plain, chosen, origin) =
+            cluster.resolve(Some(&faces), 0, slot('∫'), 1000, 0.125, [5., 170.]);
+        assert_eq!(chosen, Some(integral));
+        assert_eq!(plain.symbol('∫'), '∫');
+        assert_eq!(origin, [4., 42.]);
         assert_eq!(original, tables[0].values().collect::<Vec<_>>());
     }
 }

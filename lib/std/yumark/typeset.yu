@@ -1457,6 +1457,32 @@ my place_fence(b: box, width, total, axis) =
     my x = std::int::div(width-b.width, 2)
     my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
     box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
+// Retain the MATH variant and its origin for older bundles and SVG.
+// The companion carries the original TeX origin near the top of the
+// glyph. Its encoding uses four blocks of 128 slots, starting at 10pt.
+my extension_glyph(f: metrics, size, slot: int, design, code, axis, top, centered, width) =
+    my i = glyph_index f slot
+    my w = metric f size i
+    my up = glyph_height f size slot i
+    my down = signed size data[f.offset+i+2]
+    my x = if centered: half(width-w) else: 0
+    my y = half(up-down) - axis
+    my extra = if code < 0: ""
+        else: " cmex " + at ((3-design)*128+code) (0-x) (top-y)
+    my id = drawing::store: "sized " + f.slot.show + " " + xy slot size + extra
+    my placed = if x == 0 and y == 0: id else: drawing::store: "shift " + at id x y
+    box {id:placed,width:w,up:up-y,down:down+y,slot:slot}
+my extension_fence_slot(symbol: str, unit) =
+    my slots = case symbol:
+        "(" | ")" -> [0,16,18,32]
+        "[" | "]" -> [2,104,20,34]
+        "⌊" | "⌋" -> [4,106,22,36]
+        "⌈" | "⌉" -> [6,108,24,38]
+        "{" | "}" -> [8,110,26,40]
+        "⟨" | "⟩" -> [10,68,28,42]
+        "/" -> [14,46,30,44]
+        _ -> [(-1),(-1),(-1),(-1)]
+    slots[unit] + (if symbol == any [")","]","⌋","⌉","}","⟩"]: 1 else: 0)
 // CMEX offers discrete 1.2, 1.8, 2.4 and 3 em fences. OpenType
 // includes intermediate optical sizes and narrower vertical bars.
 // Keep the TeX advance even when a nearby outline is selected.
@@ -1477,8 +1503,9 @@ my tex_fence(f: metrics, size, symbol, need, axis, design: int) =
     my total = scaled size (1200+600*unit)
     my want = if symbol == "/": scaled size (1100+540*unit) else: total - scaled size 12
     my slot = find_slot symbol
-    my b = recenter(axis, glyph f size: variant f size slot want)
-    place_fence b width total axis
+    my top = scaled size [49,45,42,40][design] - half(total) - axis
+    my b = extension_glyph f size (variant f size slot want) design (extension_fence_slot symbol unit) axis top true width
+    box {id:b.id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
 // CMEX builds a pair of ends (and a middle for braces) with a fixed
 // 0.6em step. Rounding the body up to that step matters to the distance
 // to the next baseline. Floors/ceilings have one end, bars only a stem.
@@ -2064,9 +2091,26 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
 // cmex10 operators share a vertical extent and a math axis. The
 // advances differ between the text and display designs. Keep the
 // outline centered when an OpenType variant has a different width.
-my tex_op(f: metrics, size, level, text, op_box: box) =
+my extension_operator_slot(text: str, display) =
+    my slots = case text:
+        "∫" -> [82,90]
+        "∮" -> [72,73]
+        "∑" -> [80,88]
+        "∏" -> [81,89]
+        "∐" -> [96,97]
+        "⋃" -> [83,91]
+        "⋂" -> [84,92]
+        "⨄" -> [85,93]
+        "⋀" -> [86,94]
+        "⋁" -> [87,95]
+        "⨆" -> [70,71]
+        "⨀" -> [74,75]
+        "⨁" -> [76,77]
+        "⨂" -> [78,79]
+        _ -> [(-1),(-1)]
+    slots[if display: 1 else: 0]
+my tex_op(f: metrics, size, level, text, fallback: int, em) =
     if f.tex and (level < 2 or is_ams f.alphabet) and (text == any ["∑","∏","∐","⋂","⋃","⋁","⋀","⨄","⨆","⨁","⨂","⨀"] or integral_count text > 0):
-        my em = extension_em f size
         my design = extension_index f size
         my axis = metric f size 0
         my display = level == 0
@@ -2082,14 +2126,14 @@ my tex_op(f: metrics, size, level, text, op_box: box) =
         my width = scaled em: widths[design] + (if display: std::int::div(2000*extra+1,3) else: 500*extra)
         my height = if integrals > 0: (if display: 2222 else: 1111) else: (if display: 1600 else: 1000)
         my radius = half: scaled em height
-        my x = if integrals > 0: 0 else: std::int::div(width-op_box.width, 2)
-        my id = if x == 0: op_box.id else: drawing::store: "shift " + at op_box.id x 0
+        my top = (if display and integrals == 0: scaled em 100 else: 0) - radius - axis
+        my op_box = extension_glyph f em fallback design (extension_operator_slot text display) axis top (integrals == 0) width
         // A large operator has already been boxed by TeX's make_op.
         // In particular, the subscript of an accented direct sum
         // clears the full box. Keep the integral slot for its slant.
         my slot = if integrals > 0: op_box.slot else: (-1)
-        box {id:id,width:width,up:radius+axis,down:radius-axis,slot:slot}
-    else: op_box
+        box {id:op_box.id,width:width,up:radius+axis,down:radius-axis,slot:slot}
+    else: recenter(metric f size 0, glyph f em fallback)
 // A prose family (italic or sans) can enclose a literal in a formula.
 // Only use an optical face when the host could shape this exact string.
 // Older bundles and Japanese text keep the original measured body face.
@@ -2270,7 +2314,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             my em = if atom == "limits" or integral_count text > 0: extension_em f size else: size
             my large = maximum(height f em i + 1, metric f em 28)
             my slot = if level == 0: variant f em i large else: i
-            tex_op f size level text: recenter(metric f size 0, glyph f em slot)
+            tex_op f size level text slot em
         else if dots: tex_dots f level text
         else: ordinary_token f level tag text slide: f.tex and atom == "rel"
         frame {tag:tag,level:level,tight:tight,a:leaf,b:empty,c:empty,atom:atom,mark:text,cols:0,rows:0}

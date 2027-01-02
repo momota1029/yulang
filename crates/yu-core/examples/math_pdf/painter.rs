@@ -135,8 +135,8 @@ impl Painter<'_> {
             }
             Mark::Glyph(f, i, size, cluster) => {
                 let g = self.tables[f].glyphs[i];
-                let (cluster, optical) =
-                    cluster.resolve(self.optical, f, i, f32::from(size) * scale);
+                let (cluster, optical, [x, y]) =
+                    cluster.resolve(self.optical, f, i, size, scale, [x, y]);
                 let x = cluster.origin(x, scale);
                 let id = optical.map_or(g.id, |(_, id)| id);
                 let mut bytes = [0u8; 4];
@@ -157,7 +157,9 @@ impl Painter<'_> {
                 let mut stem = None;
                 let mut paint = fill(ink);
                 let glyphs: &[KrillaGlyph] = match cluster {
-                    Cluster::Single | Cluster::FallbackOffset(_) => &[glyph(g.advance)],
+                    Cluster::Single | Cluster::FallbackOffset(_) | Cluster::Extension { .. } => {
+                        &[glyph(g.advance)]
+                    }
                     Cluster::Brace(b) => {
                         if g.symbol != b.symbol()
                             || g.advance <= 0.

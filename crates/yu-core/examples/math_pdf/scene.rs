@@ -83,6 +83,13 @@ pub enum Cluster {
     Single,
     /// Offset only the fallback outline, in thousandths of the parent em.
     FallbackOffset(i16),
+    /// A CMEX glyph has a different origin from the MATH variant
+    /// in the fallback box. Apply the offset only if that glyph exists.
+    Extension {
+        index: u16,
+        dx: i16,
+        dy: i16,
+    },
     Ellipsis(char, u16),
     /// Left edge of the box and vertical centre of its horizontal rules.
     Brace(brace::Brace),
@@ -97,14 +104,14 @@ pub enum Cluster {
 impl Cluster {
     fn count(self) -> usize {
         match self {
-            Self::Single | Self::FallbackOffset(_) | Self::Brace(_) => 1,
+            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) | Self::Brace(_) => 1,
             Self::Ellipsis(..) => 3,
             Self::Bars { step, .. } => 1 + usize::from(step != 0),
         }
     }
     pub fn symbol(self, original: char) -> char {
         match self {
-            Self::Single | Self::FallbackOffset(_) => original,
+            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) => original,
             Self::Brace(b) => b.symbol(),
             Self::Ellipsis(c, _) => c,
             Self::Bars { step: 0, .. } => '|',
@@ -113,7 +120,7 @@ impl Cluster {
     }
     pub fn step(self) -> f32 {
         match self {
-            Self::Single | Self::FallbackOffset(_) | Self::Brace(_) => 0.,
+            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) | Self::Brace(_) => 0.,
             Self::Ellipsis(_, step) | Self::Bars { step, .. } => f32::from(step),
         }
     }
@@ -122,14 +129,27 @@ impl Cluster {
         designs: Option<&super::measure::optical::Designs>,
         face: usize,
         slot: usize,
-        em: f32,
-    ) -> (Self, Option<(usize, u16)>) {
+        size: u16,
+        scale: f32,
+        origin: [f32; 2],
+    ) -> (Self, Option<(usize, u16)>, [f32; 2]) {
+        if let Self::Extension { index, dx, dy } = self {
+            if let Some(glyph) = designs.and_then(|d| d.extension(face, index)) {
+                let [x, y] = origin;
+                return (
+                    Self::Single,
+                    Some(glyph),
+                    [x + f32::from(dx) * scale, y + f32::from(dy) * scale],
+                );
+            }
+            return (Self::Single, None, origin);
+        }
         if matches!(self, Self::Single | Self::FallbackOffset(_))
-            && let Some(glyph) = designs.and_then(|d| d.glyph(face, slot, em))
+            && let Some(glyph) = designs.and_then(|d| d.glyph(face, slot, f32::from(size) * scale))
         {
-            (Self::Single, Some(glyph))
+            (Self::Single, Some(glyph), origin)
         } else {
-            (self, None)
+            (self, None, origin)
         }
     }
     pub fn origin(self, x: f32, scale: f32) -> f32 {
@@ -2161,6 +2181,25 @@ impl Scene {
                             .filter(|dx| dx.unsigned_abs() <= size)
                             .ok_or("invalid glyph fallback offset")?;
                         Cluster::FallbackOffset(dx)
+                    } else if op == "sized" && words.clone().next() == Some("cmex") {
+                        words.next();
+                        let index = words
+                            .next()
+                            .and_then(|s| s.parse::<u16>().ok())
+                            .filter(|&i| i < 512)
+                            .ok_or("invalid CMEX index")?;
+                        let mut offset = || {
+                            words
+                                .next()
+                                .and_then(|s| s.parse::<i16>().ok())
+                                .filter(|x| u32::from(x.unsigned_abs()) <= 4 * u32::from(size))
+                                .ok_or("invalid CMEX offset")
+                        };
+                        Cluster::Extension {
+                            index,
+                            dx: offset()?,
+                            dy: offset()?,
+                        }
                     } else {
                         Cluster::Single
                     };
@@ -2780,6 +2819,34 @@ mod tests {
     }
 
     #[test]
+    fn a_cmex_variant_keeps_the_math_origin_without_the_companion() {
+        for tail in ["512 0 0", "-1 0 0", "90 1", "90 0 4001", "90 -4001 0"] {
+            let mut scene = Scene::default();
+            assert!(
+                scene
+                    .push(&format!("sized 0 1 1000 cmex {tail}"), &TestGlyph, 1)
+                    .is_err()
+            );
+        }
+        let mut scene = Scene::default();
+        scene
+            .push("sized 0 1 1000 cmex 90 -33 -1024", &TestGlyph, 1)
+            .unwrap();
+        scene.push("put 0 5 10", &TestGlyph, 1).unwrap();
+        assert_eq!(scene.leaves, 1);
+        scene.visit(|x, y, mark, _| {
+            let Mark::Glyph(f, i, size, cluster) = mark else {
+                panic!()
+            };
+            let (cluster, glyph, pos) =
+                cluster.resolve(None, f, i, size, 0.01, [x as f32, y as f32]);
+            assert_eq!(glyph, None);
+            assert_eq!(pos, [5., 10.]);
+            assert_eq!(cluster.symbol('∫'), '∫');
+        });
+    }
+
+    #[test]
     fn fallback_glyph_joins_the_rule_at_script_scale() {
         for value in ["", "701", "-701", "10 20"] {
             let mut scene = Scene::default();
@@ -2799,7 +2866,7 @@ mod tests {
             let Mark::Glyph(f, i, size, cluster) = mark else {
                 panic!()
             };
-            let (cluster, glyph) = cluster.resolve(None, f, i, f32::from(size));
+            let (cluster, glyph, _) = cluster.resolve(None, f, i, size, 0.5, [0., 0.]);
             assert_eq!(glyph, None);
             assert_eq!(cluster.symbol('√'), '√');
             assert_eq!(cluster.positions(x as f32, 0.5).collect::<Vec<_>>(), [42.]);
