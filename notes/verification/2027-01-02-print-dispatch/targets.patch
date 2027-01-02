@@ -1,0 +1,435 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 69e1e22ae0..9fc83c1d6a 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -621,7 +621,7 @@ impl Program {
+                 let jump = match *step {
+                     Step::Assign(ref assignment) => assignment
+                         .execute(&exe.0, &mut machine.stack, &mut choices, &mut observe)?
+-                        .next_jump(steps, &mut pc),
++                        .next_jump(assignment.guard, steps.len(), &mut pc),
+                     Step::Binary(ref op) => {
+                         let Some(result) = op.evaluate(&exe.0, &machine.stack) else {
+                             // A miss has no effects. Let the ordinary evaluator
+@@ -637,7 +637,7 @@ impl Program {
+                         let out = choices.destination(&mut machine.stack, i)?;
+                         if let Value::Bit(b) = v {
+                             out.write_bit(b);
+-                            select::Stored::Bit(i, b).next_jump(steps, &mut pc)
++                            select::Stored::Bit(b).next_jump(op.guard, steps.len(), &mut pc)
+                         } else {
+                             *out = Slot::scalar(v);
+                             None
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index e45c96cf8e..3228f93e33 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -6,13 +6,16 @@ use crate::{
+     fatal::Exit,
+     recursive::branch::{Base, Image, Op},
+ };
++use std::num::NonZeroU32;
+
+ /// A single assignment fits in the existing control word. An index that
+ /// cannot be represented here simply keeps its original instruction.
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ pub(crate) struct Assignment {
+     to: u32,
+-    test: Option<u32>,
++    // A test always precedes its destination, so index + 1 fits.
++    test: Option<NonZeroU32>,
++    pub(super) guard: Guard,
+     sources: [Source; 2],
+ }
+
+@@ -22,6 +25,7 @@ pub(crate) struct Assignment {
+ pub(crate) struct Binary {
+     pub(super) to: u32,
+     inputs: [Source; 2],
++    pub(super) guard: Guard,
+     op: Op,
+ }
+
+@@ -63,7 +67,8 @@ impl Program {
+         while pc <= steps.len() {
+             let next = match steps.get(pc).and_then(|step| decode(image, step, &private)) {
+                 Some(Decoded::Lane(lane, lists)) => Some((lane, lists)),
+-                Some(Decoded::Binary(op)) => {
++                Some(Decoded::Binary(mut op)) => {
++                    op.guard = Guard::read(op.to, steps.get(pc + 1));
+                     steps[pc] = Step::Binary(op);
+                     None
+                 }
+@@ -79,7 +84,13 @@ impl Program {
+                     pc += 1;
+                     continue;
+                 }
+-                head.install(&mut steps[pc - fields.len()..pc], &fields, lists);
++                let (prefix, suffix) = steps.split_at_mut(pc);
++                head.install(
++                    &mut prefix[pc - fields.len()..],
++                    &fields,
++                    lists,
++                    suffix.first(),
++                );
+                 fields.clear();
+             }
+             if next.is_none()
+@@ -102,10 +113,14 @@ impl Program {
+ }
+
+ impl Assignment {
+-    fn install(self, steps: &mut [Step], fields: &[[Source; 2]], lists: bool) {
++    fn test(self) -> Option<u32> {
++        self.test.map(|i| i.get() - 1)
++    }
++
++    fn install(self, steps: &mut [Step], fields: &[[Source; 2]], lists: bool, next: Option<&Step>) {
+         if fields.len() >= 4 {
+             steps[0] = Step::Select(Box::new(Selection::Pairs(Pairs {
+-                test: self.test,
++                test: self.test(),
+                 first: self.to as usize,
+                 lists,
+                 fields: fields.into(),
+@@ -113,9 +128,15 @@ impl Assignment {
+         } else if !lists {
+             // Small groups need no allocation. Retain every entry point.
+             for (i, step) in steps.iter_mut().enumerate() {
++                let to = self.to + i as u32;
+                 *step = Step::Assign(Assignment {
+-                    to: self.to + i as u32,
++                    to,
+                     test: self.test,
++                    guard: if i + 1 == fields.len() {
++                        Guard::read(to, next)
++                    } else {
++                        Guard::default()
++                    },
+                     sources: fields[i],
+                 });
+             }
+@@ -155,25 +176,39 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
+                     return Some(Decoded::Binary(Binary {
+                         to,
+                         inputs: [a, b],
++                        guard: Guard::default(),
+                         op,
+                     }));
+                 }
+-                Short::Select(Source::Cell(test), yes, no) => (Some(test), [no, yes]),
++                Short::Select(Source::Cell(test), yes, no) => {
++                    (NonZeroU32::new(test + 1), [no, yes])
++                }
+                 _ => return None,
+             };
+-            Some(Decoded::Lane(Assignment { to, test, sources }, false))
++            Some(Decoded::Lane(
++                Assignment {
++                    to,
++                    test,
++                    sources,
++                    guard: Guard::default(),
++                },
++                false,
++            ))
+         }
+         Step::List(ref inst) if inst.cast.is_none() => {
+             let lists::Op::Select { test, yes, no } = inst.op else {
+                 return None;
+             };
+             let to = u32::try_from(inst.to).ok()?;
+-            let sources = [Source::Cell(no as u32), Source::Cell(yes as u32)];
+-            (test < inst.to && yes < inst.to && no < inst.to).then_some(Decoded::Lane(
++            if test >= inst.to || yes >= inst.to || no >= inst.to {
++                return None;
++            }
++            Some(Decoded::Lane(
+                 Assignment {
+                     to,
+-                    test: Some(test as u32),
+-                    sources,
++                    test: NonZeroU32::new(test as u32 + 1),
++                    guard: Guard::default(),
++                    sources: [Source::Cell(no as u32), Source::Cell(yes as u32)],
+                 },
+                 true,
+             ))
+@@ -223,23 +258,40 @@ impl Binary {
+     }
+ }
+
+-/// Only the immediately following guard may use the saved bit. The
+-/// register itself remains live for merges, snapshots and later reads.
++// Store the successor's target plus one without growing the control word.
++// The original Unless remains a separate entry point for other edges.
++// A target too large to encode simply keeps separate dispatch.
++#[derive(Clone, Copy, Default, PartialEq, Eq)]
++pub(super) struct Guard(Option<NonZeroU32>);
++
++impl Guard {
++    fn read(to: u32, next: Option<&Step>) -> Self {
++        if let Some(Step::Unless { test, target }) = next
++            && *test == to as usize
++            && let Ok(dst) = u32::try_from(*target)
++        {
++            return Self(NonZeroU32::new(dst.wrapping_add(1)));
++        }
++        Self::default()
++    }
++}
++
+ #[derive(Debug, PartialEq, Eq)]
+ pub(super) enum Stored {
+-    Bit(usize, bool),
++    Bit(bool),
+     Other,
+ }
+
+ impl Stored {
+     #[inline]
+-    pub(super) fn next_jump(self, steps: &[Step], pc: &mut usize) -> Option<usize> {
+-        if let Self::Bit(to, bit) = self
+-            && let Some(Step::Unless { test, target }) = steps.get(*pc)
+-            && *test == to
++    pub(super) fn next_jump(self, guard: Guard, end: usize, pc: &mut usize) -> Option<usize> {
++        // A deferred session may end just before the prepared successor.
++        if let Self::Bit(bit) = self
++            && let Some(dst) = guard.0
++            && *pc < end
+         {
+             *pc += 1;
+-            return (!bit).then_some(*target);
++            return (!bit).then_some((dst.get() - 1) as usize);
+         }
+         None
+     }
+@@ -257,7 +309,7 @@ impl Assignment {
+         let to = self.to as usize;
+         // Check the selected source and publish before recording a write.
+         // A boolean fits in a local across the snapshot of the old registers.
+-        let bit = match self.sources[arm(self.test, cells)?] {
++        let bit = match self.sources[arm(self.test(), cells)?] {
+             Source::Cell(i) => {
+                 let i = i as usize;
+                 let cell = cells.get(..to)?.get(i)?.atom()?;
+@@ -289,7 +341,7 @@ impl Assignment {
+             }
+         };
+         choices.destination(cells, to)?.write_bit(bit);
+-        Some(Stored::Bit(to, bit))
++        Some(Stored::Bit(bit))
+     }
+ }
+
+@@ -379,14 +431,27 @@ impl Program {
+         for (pc, step) in steps.iter().enumerate() {
+             let assignment = match step {
+                 Step::Binary(op) => {
++                    let mut op = *op;
++                    if op.guard != Guard::read(op.to, steps.get(pc + 1)) {
++                        return None;
++                    }
++                    op.guard = Guard::default();
+                     let eval = Step::Eval(op.to as usize);
+-                    if decode(self.image(), &eval, &private)? != Decoded::Binary(*op) {
++                    if decode(self.image(), &eval, &private)? != Decoded::Binary(op) {
+                         return None;
+                     }
+                     original[pc] = eval;
+                     continue;
+                 }
+-                Step::Assign(a) => *a,
++                Step::Assign(a) => {
++                    if a.guard != Guard::read(a.to, steps.get(pc + 1)) {
++                        return None;
++                    }
++                    Assignment {
++                        guard: Guard::default(),
++                        ..*a
++                    }
++                }
+                 Step::Select(batch) => {
+                     let run = match batch.as_ref() {
+                         Selection::Rows(rows) => {
+@@ -404,7 +469,7 @@ impl Program {
+                         let Decoded::Lane(a, false) = decode(self.image(), next, &private)? else {
+                             return None;
+                         };
+-                        if a.test != run.test
++                        if a.test() != run.test
+                             || a.to as usize != run.first + j
+                             || a.sources != *sources
+                         {
+@@ -413,7 +478,11 @@ impl Program {
+                     }
+                     Assignment {
+                         to: run.first.try_into().ok()?,
+-                        test: run.test,
++                        test: match run.test {
++                            None => None,
++                            Some(t) => NonZeroU32::new(t.checked_add(1)?),
++                        },
++                        guard: Guard::default(),
+                         sources: *run.fields.first()?,
+                     }
+                 }
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/tests.rs b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+index d99d645d3f..9b6a8fc341 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/tests.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+@@ -664,7 +664,14 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
+                 steps.extend([Step::Eval(4), Step::Eval(5)]);
+                 let mut grouped = steps.clone();
+                 p.group_selections(&mut grouped, |i| i < 4);
+-                assert!(matches!(grouped[3 + usize::from(bypass)], Step::Binary(_)));
++                let Step::Binary(binary) = grouped[3 + usize::from(bypass)] else {
++                    panic!()
++                };
++                assert_eq!(binary.guard.0.is_some(), test == 3);
++                assert!(p.replay_assignments(&grouped, |i| i < 4).is_some());
++                let mut stale = grouped.clone();
++                stale[4 + usize::from(bypass)] = Step::Unless { test: 3, target: 0 };
++                assert!(p.replay_assignments(&stale, |i| i < 4).is_none());
+                 let run = |tape: &[Step]| {
+                     let mut events = Vec::new();
+                     let result = p.run_script(
+@@ -691,3 +698,138 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
+         }
+     }
+ }
++
++#[test]
++fn guarded_selections_preserve_both_entry_points_and_observers() {
++    use crate::recursive::branch::Links;
++    let bit = |v| Expr::Literal(Value::Bit(v));
++    for flag in [true, false] {
++        let entry = Function {
++            bindings: vec![
++                bit(flag),
++                bit(true),
++                Expr::Branch(
++                    Box::new(Expr::Read(1)),
++                    Box::new(Expr::Read(2)),
++                    Box::new(bit(false)),
++                ),
++                bit(true),
++                Expr::Read(3),
++            ],
++            body: bit(false),
++        };
++        let program = Program::prepare_script(vec![entry], Links::default(), None)
++            .unwrap()
++            .link()
++            .unwrap();
++        each_storage(program, |p| {
++            for bypass in [false, true] {
++                let mut original = vec![Step::Eval(0), Step::Eval(1)];
++                if bypass {
++                    original.push(Step::Jump(4));
++                }
++                let at = original.len();
++                original.extend([
++                    Step::Eval(2),
++                    Step::Unless {
++                        test: 2,
++                        target: at + 3,
++                    },
++                    Step::Eval(3),
++                    Step::Eval(4),
++                ]);
++                let mut prepared = original.clone();
++                let private = |i| i == 2;
++                p.group_selections(&mut prepared, private);
++                assert!(matches!(prepared[at], Step::Assign(a) if a.guard.0.is_some()));
++                assert!(matches!(prepared[at + 1], Step::Unless { test: 2, .. }));
++                assert!(p.replay_assignments(&prepared, private).is_some());
++                for accept in [false, true] {
++                    let run = |ops: &[Step]| {
++                        let mut events = Vec::new();
++                        let result = p.run_script(
++                            ops,
++                            1,
++                            None,
++                            None,
++                            |_, _| None,
++                            |i, v| {
++                                events.push((i?, v.clone()));
++                                (i != Some(2) || accept).then_some(())
++                            },
++                        );
++                        (result, events)
++                    };
++                    let actual = run(&prepared);
++                    assert_eq!(actual, run(&original));
++                    assert_eq!(actual.0.is_some(), bypass || accept);
++                    if !bypass {
++                        // A deferred session may stop just before Unless.
++                        assert_eq!(run(&prepared[..at + 1]), run(&original[..at + 1]));
++                    }
++                }
++                prepared[at + 1] = Step::Unless {
++                    test: 2,
++                    target: at + 2,
++                };
++                assert!(p.replay_assignments(&prepared, private).is_none());
++            }
++        });
++    }
++}
++
++#[test]
++fn prepared_branch_respects_bounds_and_the_active_prefix() {
++    let read = |test, target| Guard::read(2, Some(&Step::Unless { test, target }));
++    assert!(read(1, 4).0.is_none());
++    assert!(read(2, u32::MAX as usize).0.is_none());
++    assert!(read(2, usize::MAX).0.is_none());
++    for target in [0, 4, u32::MAX as usize - 1] {
++        let guard = read(2, target);
++        let mut pc = 3;
++        assert_eq!(Stored::Other.next_jump(guard, 4, &mut pc), None);
++        assert_eq!(pc, 3);
++        assert_eq!(Stored::Bit(false).next_jump(guard, 3, &mut pc), None);
++        assert_eq!(pc, 3);
++        assert_eq!(
++            Stored::Bit(false).next_jump(guard, 4, &mut pc),
++            Some(target)
++        );
++        assert_eq!(pc, 4);
++    }
++    let invalid = Step::List(Box::new(lists::Instruction {
++        to: 2,
++        cast: None,
++        op: lists::Op::Select {
++            test: usize::MAX,
++            yes: 1,
++            no: 0,
++        },
++    }));
++    assert!(decode(program(false).image(), &invalid, &|_| true).is_none());
++}
++
++#[test]
++fn only_the_last_private_copy_before_a_test_can_consume_it() {
++    use crate::recursive::branch::{Links, handlers::Kind};
++    let entry = Function {
++        bindings: vec![Expr::Literal(Value::Bit(true)), Expr::Read(1)],
++        body: Expr::Read(2),
++    };
++    let p = Program::prepare_script(vec![entry], Links::default(), None)
++        .unwrap()
++        .link()
++        .unwrap();
++    let mut tape = [
++        Step::Eval(0),
++        Step::Eval(1),
++        Step::Unless { test: 1, target: 0 },
++    ];
++    assert!(p.check_steps(&mut tape, |_| Kind::Scalar));
++    p.group_selections(&mut tape, |_| true);
++    assert!(matches!(tape[0], Step::Assign(a) if a.guard.0.is_none()));
++    assert!(matches!(tape[1], Step::Assign(a) if a.guard.0.is_some()));
++    assert!(p.replay_assignments(&tape, |_| true).is_some());
++    tape[2] = Step::Unless { test: 0, target: 0 };
++    assert!(p.replay_assignments(&tape, |_| true).is_none());
++}

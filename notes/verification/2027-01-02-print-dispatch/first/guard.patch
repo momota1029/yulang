@@ -1,0 +1,352 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs b/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs
+index b9114a3cfd..ce1ce6509a 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/flow/strict_exit_replay.rs
+@@ -34,7 +34,9 @@ impl Op {
+                 Self::Advance
+             }
+             step if lists::is_length_read(step) => Self::ListLength,
+-            Step::Sum(_) | Step::Assign(_) | Step::Binary(_) if prepared => Self::Advance,
++            Step::Sum(_) | Step::Assign(_) | Step::Guard(_) | Step::Binary(_) if prepared => {
++                Self::Advance
++            }
+             Step::Select(batch) if prepared => {
+                 if let Some((test, first, fields)) = batch.replay_list_fields() {
+                     Self::ListSelectBatch(test, first, fields)
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 69e1e22ae0..9df9b2c527 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -348,6 +348,14 @@ pub(crate) enum Step {
+         first: usize,
+         value: usize,
+     },
++    // Appended so the original tape retains its persisted discriminants.
++    Guard(
++        #[cfg_attr(
++            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
++            serde(with = "crate::recursive::branch::vm::print_skip")
++        )]
++        select::Guard,
++    ),
+ }
+
+ #[cfg(feature = "syntax")]
+@@ -488,7 +496,9 @@ impl Program {
+                         || (mask(result + 1 + width) == Some(super::Union::atom(super::Base::Int))
+                             && mask(result + 2 + width) == text))
+             }
+-            Step::Select(_) | Step::Assign(_) | Step::Binary(_) | Step::Sum(_) => false,
++            Step::Select(_) | Step::Assign(_) | Step::Guard(_) | Step::Binary(_) | Step::Sum(_) => {
++                false
++            }
+             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
+             Step::EvalRange { start, end } => {
+                 start < end
+@@ -619,6 +629,14 @@ impl Program {
+                 };
+                 pc += 1;
+                 let jump = match *step {
++                    Step::Guard(ref guard) => guard.execute(
++                        &exe.0,
++                        &mut machine.stack,
++                        &mut choices,
++                        &mut observe,
++                        steps.len(),
++                        &mut pc,
++                    )?,
+                     Step::Assign(ref assignment) => assignment
+                         .execute(&exe.0, &mut machine.stack, &mut choices, &mut observe)?
+                         .next_jump(steps, &mut pc),
+@@ -658,7 +676,7 @@ impl Program {
+                 }
+             };
+             match *step {
+-                Step::Assign(_) | Step::Unless { .. } => unreachable!(),
++                Step::Assign(_) | Step::Guard(_) | Step::Unless { .. } => unreachable!(),
+                 Step::Defer(ref body) => {
+                     let id = session.capture(pc, body, &machine.stack)?;
+                     *choices.destination(&mut machine.stack, body.id)? =
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index e45c96cf8e..7d6634f961 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -79,7 +79,13 @@ impl Program {
+                     pc += 1;
+                     continue;
+                 }
+-                head.install(&mut steps[pc - fields.len()..pc], &fields, lists);
++                let (prefix, suffix) = steps.split_at_mut(pc);
++                head.install(
++                    &mut prefix[pc - fields.len()..],
++                    &fields,
++                    lists,
++                    suffix.first(),
++                );
+                 fields.clear();
+             }
+             if next.is_none()
+@@ -102,7 +108,7 @@ impl Program {
+ }
+
+ impl Assignment {
+-    fn install(self, steps: &mut [Step], fields: &[[Source; 2]], lists: bool) {
++    fn install(self, steps: &mut [Step], fields: &[[Source; 2]], lists: bool, next: Option<&Step>) {
+         if fields.len() >= 4 {
+             steps[0] = Step::Select(Box::new(Selection::Pairs(Pairs {
+                 test: self.test,
+@@ -113,16 +119,83 @@ impl Assignment {
+         } else if !lists {
+             // Small groups need no allocation. Retain every entry point.
+             for (i, step) in steps.iter_mut().enumerate() {
+-                *step = Step::Assign(Assignment {
++                let op = Assignment {
+                     to: self.to + i as u32,
+                     test: self.test,
+                     sources: fields[i],
+-                });
++                };
++                *step = if i + 1 == fields.len()
++                    && let Some(guard) = Guard::read(op, next)
++                {
++                    Step::Guard(guard)
++                } else {
++                    Step::Assign(op)
++                };
+             }
+         }
+     }
+ }
+
++// A private conditional assignment followed by a branch on that result.
++// Keep the guard PC executable for other incoming edges and resumptions.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) struct Guard {
++    to: u32,
++    test: u32,
++    sources: [Source; 2],
++    target: u32,
++}
++
++impl Guard {
++    fn read(op: Assignment, next: Option<&Step>) -> Option<Self> {
++        let Step::Unless { test, target } = *next? else {
++            return None;
++        };
++        (test == op.to as usize).then_some(Self {
++            to: op.to,
++            test: op.test?,
++            sources: op.sources,
++            target: target.try_into().ok()?,
++        })
++    }
++
++    fn assignment(self) -> Assignment {
++        Assignment {
++            to: self.to,
++            test: Some(self.test),
++            sources: self.sources,
++        }
++    }
++
++    #[inline]
++    pub(super) fn execute(
++        &self,
++        image: &Image,
++        cells: &mut [Slot],
++        choices: &mut Choices,
++        publish: &mut impl FnMut(Option<usize>, &Value) -> Option<()>,
++        end: usize,
++        pc: &mut usize,
++    ) -> Option<Option<usize>> {
++        let to = self.to as usize;
++        let source = self.sources[arm(Some(self.test), cells)?];
++        let value = source.scalar(image, cells.get(..to)?)?;
++        let Value::Bit(bit) = *value else {
++            // Preserve even a non-bit write before the separate guard
++            // rejects it. A deferred session can also end at that PC.
++            self.assignment().execute(image, cells, choices, publish)?;
++            return Some(None);
++        };
++        publish(Some(to), value)?;
++        choices.destination(cells, to)?.write_bit(bit);
++        if *pc == end {
++            return Some(None);
++        }
++        *pc += 1;
++        Some((!bit).then_some(self.target as usize))
++    }
++}
++
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Source {
+     Cell(u32),
+@@ -386,6 +459,13 @@ impl Program {
+                     original[pc] = eval;
+                     continue;
+                 }
++                Step::Guard(g) => {
++                    let a = g.assignment();
++                    if Guard::read(a, steps.get(pc + 1)) != Some(*g) {
++                        return None;
++                    }
++                    a
++                }
+                 Step::Assign(a) => *a,
+                 Step::Select(batch) => {
+                     let run = match batch.as_ref() {
+diff --git a/crates/yu-core/src/recursive/branch/vm/select/tests.rs b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+index d99d645d3f..a0c2f46e36 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select/tests.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select/tests.rs
+@@ -691,3 +691,150 @@ fn guards_keep_independent_entry_points_operands_and_later_reads() {
+         }
+     }
+ }
++
++#[test]
++fn guarded_selections_preserve_both_entry_points_and_observers() {
++    use crate::recursive::branch::Links;
++    let bit = |v| Expr::Literal(Value::Bit(v));
++    for flag in [true, false] {
++        let entry = Function {
++            bindings: vec![
++                bit(flag),
++                bit(true),
++                Expr::Branch(
++                    Box::new(Expr::Read(1)),
++                    Box::new(Expr::Read(2)),
++                    Box::new(bit(false)),
++                ),
++                bit(true),
++                Expr::Read(3),
++            ],
++            body: bit(false),
++        };
++        let program = Program::prepare_script(vec![entry], Links::default(), None)
++            .unwrap()
++            .link()
++            .unwrap();
++        each_storage(program, |p| {
++            for bypass in [false, true] {
++                let mut original = vec![Step::Eval(0), Step::Eval(1)];
++                if bypass {
++                    original.push(Step::Jump(4));
++                }
++                let at = original.len();
++                original.extend([
++                    Step::Eval(2),
++                    Step::Unless {
++                        test: 2,
++                        target: at + 3,
++                    },
++                    Step::Eval(3),
++                    Step::Eval(4),
++                ]);
++                let mut prepared = original.clone();
++                let private = |i| i == 2;
++                p.group_selections(&mut prepared, private);
++                assert!(matches!(prepared[at], Step::Guard(_)));
++                assert!(matches!(prepared[at + 1], Step::Unless { test: 2, .. }));
++                assert!(p.replay_assignments(&prepared, private).is_some());
++                for accept in [false, true] {
++                    let run = |ops: &[Step]| {
++                        let mut events = Vec::new();
++                        let result = p.run_script(
++                            ops,
++                            1,
++                            None,
++                            None,
++                            |_, _| None,
++                            |i, v| {
++                                events.push((i?, v.clone()));
++                                (i != Some(2) || accept).then_some(())
++                            },
++                        );
++                        (result, events)
++                    };
++                    let actual = run(&prepared);
++                    assert_eq!(actual, run(&original));
++                    assert_eq!(actual.0.is_some(), bypass || accept);
++                    if !bypass {
++                        // A deferred session may stop just before Unless.
++                        assert_eq!(run(&prepared[..at + 1]), run(&original[..at + 1]));
++                    }
++                }
++                prepared[at + 1] = Step::Unless {
++                    test: 2,
++                    target: at + 2,
++                };
++                assert!(p.replay_assignments(&prepared, private).is_none());
++            }
++        });
++    }
++}
++
++#[test]
++fn guarded_selection_reads_only_the_selected_value_and_saves_before_writing() {
++    use super::super::{Atom, LiveTag};
++    let p = program(true);
++    let op = Assignment {
++        to: 2,
++        test: Some(0),
++        sources: [Source::Bit(false), Source::Cell(1)],
++    };
++    let guard = |test, target| Guard::read(op, Some(&Step::Unless { test, target }));
++    assert!(guard(1, 4).is_none());
++    if usize::BITS > 32 {
++        assert!(guard(2, usize::MAX).is_none());
++    }
++    let g = guard(2, 4).unwrap();
++    let tagged = Slot::Atom(Atom {
++        tag: Some(LiveTag::Inline { owner: 2, tag: 1 }),
++        value: Value::Bit(true),
++    });
++    let mut cells = [Slot::scalar(Value::Bit(false)), tagged.clone(), tagged];
++    let mut choices = Choices::default();
++    choices.offer(0..2, 0, 3, true, 2, Default::default());
++    let mut pc = 1;
++    let result = g.execute(
++        p.image(),
++        &mut cells,
++        &mut choices,
++        &mut |_, _| Some(()),
++        4,
++        &mut pc,
++    );
++    assert_eq!(result, Some(Some(4)));
++    assert_eq!(pc, 2);
++    assert!(cells[2].atom().unwrap().tag.is_none());
++    choices.resolve(2, true, &mut cells);
++    assert!(cells[2].atom().unwrap().tag.is_some());
++    cells[0] = Slot::scalar(Value::Bit(true));
++    assert!(
++        g.execute(
++            p.image(),
++            &mut cells,
++            &mut choices,
++            &mut |_, _| panic!(),
++            4,
++            &mut pc
++        )
++        .is_none()
++    );
++    assert_eq!(pc, 2);
++    cells[1] = Slot::scalar(Value::Num(12.into()));
++    let mut seen = vec![];
++    let result = g.execute(
++        p.image(),
++        &mut cells,
++        &mut choices,
++        &mut |i, v| {
++            seen.push((i?, v.clone()));
++            Some(())
++        },
++        4,
++        &mut pc,
++    );
++    assert_eq!(result, Some(None));
++    assert_eq!(pc, 2);
++    assert_eq!(seen, [(2, Value::Num(12.into()))]);
++    assert_eq!(cells[2].atom().unwrap().value, Value::Num(12.into()));
++}
