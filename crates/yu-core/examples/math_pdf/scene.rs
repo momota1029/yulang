@@ -2283,10 +2283,16 @@ impl Scene {
                     if w <= 0 || (x == 0 && y == 0) {
                         return Err("empty stroke");
                     }
-                    Node {
-                        item: Item::Leaf(Mark::Stroke(x, y, w)),
-                        leaves: 1,
-                    }
+                    let item = match words.next() {
+                        None => Item::Leaf(Mark::Stroke(x, y, w)),
+                        Some("bottom") if x > 0 && y == 0 => Item::Rule {
+                            width: x,
+                            height: w,
+                            lift: 0,
+                        },
+                        _ => return Err("extra arguments"),
+                    };
+                    Node { item, leaves: 1 }
                 }
                 _ => return Err("unknown drawing command"),
             };
@@ -2721,6 +2727,22 @@ mod tests {
     }
 
     #[test]
+    fn a_radical_rule_keeps_its_bottom_on_the_sign_even_for_odd_thickness() {
+        let scene = Scene::parse(
+            "stroke 833 0 45 bottom\nstroke 833 0 45\npair 0 0 -700 1 0 -700\nput 2 0 0",
+            &[],
+            2,
+        )
+        .unwrap();
+        let mut ys = vec![];
+        scene.visit(|_, y, mark, _| {
+            assert!(matches!(mark, Mark::Stroke(833, 0, 45)));
+            ys.push(y);
+        });
+        assert_eq!(ys, [-722.5, -700.]);
+    }
+
+    #[test]
     fn shared_offsets_and_order() {
         let s = Scene::parse(
             "stroke 10 0 1\npair 0 1 -2 0 3 4\npair 1 10 10 1 20 20\nput 2 100 100",
@@ -3001,6 +3023,9 @@ mod tests {
             "put 0 0 0",
             "stroke 1 0 0",
             "stroke 1 0 1 extra",
+            "stroke 1 1 2 bottom",
+            "stroke -1 0 1 bottom",
+            "stroke 1 0 1 bottom extra",
         ] {
             assert!(Scene::parse(&format!("{bad}\nput 0 0 0"), &[], 4).is_err());
         }

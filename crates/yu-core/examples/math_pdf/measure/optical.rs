@@ -1,4 +1,4 @@
-//! Select the Computer Modern outline at the actual size of a TeX atom.
+//! Select the Computer Modern, AMS or Euler outline at the design size of a TeX atom.
 //! The main MATH table continues to own layout, accents and stretch variants.
 use super::{Face, Table, tex_metrics};
 
@@ -10,9 +10,16 @@ pub struct Designs {
     extensions: Box<[u16; 512]>,
 }
 
-// The font builder keeps the original TeX encoding slots in three private
-// blocks per design. These addresses never enter source text or PDF ActualText.
+// Each family occupies 128 private slots per design. The AMS and Euler
+// block follows the original CM and CMEX blocks so older font files
+// still work. These addresses never enter source text or PDF ActualText.
 fn address(slot: u32, design: usize) -> char {
+    if slot >= 384 {
+        // umsa.fd, umsb.fd and ueuf.fd select 5, 7 and 10 pt, even
+        // when the TeX distribution has additional optical designs.
+        let bank = [0, 1, 1, 2, 2, 2, 2][design];
+        return char::from_u32(0xf1200 + 512 * bank + slot - 384).unwrap();
+    }
     let design = if slot >= 256 { design.min(5) } else { design };
     char::from_u32(0xf0000 + design as u32 * 512 + slot).unwrap()
 }
@@ -82,7 +89,11 @@ mod tests {
         assert_eq!(slot('→'), 256 + 33);
         assert_ne!(address(slot('𝑥'), 6), address(slot('𝑥'), 5));
         assert_eq!(address(slot('→'), 6), address(slot('→'), 5));
-        assert_eq!(tex_metrics::optical_slot('𝔸'), None);
+        assert_eq!(address(slot('⊞'), 0) as u32, 0xf1201);
+        assert_eq!(address(slot('𝕂'), 1) as u32, 0xf1400 + 128 + 75);
+        assert_eq!(address(slot('𝕂'), 2), address(slot('𝕂'), 1));
+        assert_eq!(address(slot('𝔄'), 3) as u32, 0xf1600 + 256 + 65);
+        assert_eq!(address(slot('𝔄'), 6), address(slot('𝔄'), 3));
         let faces = Designs {
             face: 3,
             magnification: 1.,
@@ -129,7 +140,19 @@ mod tests {
             faces.glyph(0, slot('𝑥'), 12.),
             faces.glyph(0, slot('𝑥'), 10.)
         );
-        assert_eq!(faces.glyph(0, slot('𝔸'), 12.), None);
+        let companion = Face::parse(&font, 0).unwrap();
+        // Check each family independently against the file's actual cmap.
+        // Old or partial bundles must fall back only for the missing designs.
+        for (c, base) in [('⊞', 0xf1201), ('𝕂', 0xf12cb), ('𝔄', 0xf1341)] {
+            for (pt, bank) in [(5., 0), (6., 1), (7., 1), (8., 2), (12., 2)] {
+                let ch = char::from_u32(base + 512 * bank).unwrap();
+                assert_eq!(
+                    faces.glyph(0, slot(c), pt * 72. / 72.27),
+                    companion.glyph_index(ch).map(|id| (0, id.0)),
+                    "{c} {pt}"
+                );
+            }
+        }
         let variant = tables[0]
             .glyphs
             .iter()

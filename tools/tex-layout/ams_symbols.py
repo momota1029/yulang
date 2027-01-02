@@ -79,10 +79,18 @@ def math_faces(directory):
         font = directory.parent / "cmextra" / f"cmex{points}.pfb"
         if font.is_file():
             yield font, 0xF1000 + 128 * (10 - points)
+    # Reserve each design and family even when a partial AMSFonts
+    # installation lacks the corresponding symbol or Fraktur face.
+    for design, points in enumerate((5, 7, 10)):
+        for face, family in enumerate(("msam", "msbm", "eufm")):
+            folder = "euler" if family == "eufm" else "symbols"
+            font = directory.parent / folder / f"{family}{points}.pfb"
+            if font.is_file():
+                yield font, 0xF1200 + 512 * design + 128 * face
 
 
 def add_math(directory, mapping, outlines, metrics):
-    """Keep OT1, OML, OMS and OMX designs out of the ordinary alphabet.
+    """Keep TeX math designs out of the ordinary alphabet.
 
     Only the renderer uses these addresses. PDF text retains the original Unicode.
     """
@@ -90,6 +98,7 @@ def add_math(directory, mapping, outlines, metrics):
     from fontTools.pens.t2CharStringPen import T2CharStringPen
     from fontTools.t1Lib import T1Font
 
+    ascent = 850
     for path, base in math_faces(directory):
         font = T1Font(str(path))
         glyphs = font.getGlyphSet()
@@ -101,6 +110,7 @@ def add_math(directory, mapping, outlines, metrics):
             glyph.draw(bounds)
             if not bounds.bounds:
                 continue
+            ascent = max(ascent, bounds.bounds[3])
             advance = round(glyph.width)
             pen = T2CharStringPen(advance, glyphs)
             glyph.draw(pen)
@@ -111,6 +121,7 @@ def add_math(directory, mapping, outlines, metrics):
             # Specialization can turn a shallow cubic into a line
             # (notably on small OML capitals). Preserve the source path.
             outlines[name] = pen.getCharString(optimize=False)
+    return ascent
 
 
 def build(out, license_file=None, font=None, subscripts=False, math=False):
@@ -145,8 +156,9 @@ def build(out, license_file=None, font=None, subscripts=False, math=False):
     if subscripts:
         notice = add_subscripts(out, mapping, outlines, metrics)
         license += "\n\nAdditional subscript letters derived from Liberation Sans Regular.\n" + notice
+    ascent = 850
     if math:
-        add_math(font.parent.parent / "cm", mapping, outlines, metrics)
+        ascent = add_math(font.parent.parent / "cm", mapping, outlines, metrics)
     builder.setupGlyphOrder(list(outlines))
     builder.setupCharacterMap(mapping)
     family = "Fuzukue Symbols"
@@ -155,16 +167,17 @@ def build(out, license_file=None, font=None, subscripts=False, math=False):
                      outlines, {})
     builder.setupHorizontalMetrics(metrics)
     builder.setupHorizontalHeader(ascent=850, descent=-250)
-    version = "1.003" if math else "1.001"
+    version = "1.004" if math else "1.001"
     builder.setupNameTable({
         "familyName": family, "styleName": "Regular", "psName": ps_name,
         "fullName": family, "uniqueFontIdentifier": version + ";" + ps_name, "version": "Version " + version,
         "copyright": license.splitlines()[0], "licenseDescription": license,
     })
-    # The deepest CMEX10 glyphs descend 2960 units below the baseline.
+    # Small AMS symbols can rise above 850. The deepest CMEX10 glyphs
+    # descend 2960 units below the baseline.
     # Keep the typographic line metrics unchanged.
     builder.setupOS2(sTypoAscender=850, sTypoDescender=-250,
-                     usWinAscent=850, usWinDescent=2960 if math else 250, fsType=0)
+                     usWinAscent=ascent, usWinDescent=2960 if math else 250, fsType=0)
     builder.setupPost()
     builder.font.recalcTimestamp = False
     builder.font["head"].created = builder.font["head"].modified = 3849984000
@@ -181,6 +194,6 @@ if __name__ == "__main__":
     parser.add_argument("--subscripts", action="store_true",
                         help="use the bundled Liberation Sans regular font and license in directory")
     parser.add_argument("--math", action="store_true",
-                        help="include optical math designs from AMSFonts cm and optional cmextra")
+                        help="include AMSFonts cm and available cmextra, symbols and euler designs")
     options = parser.parse_args()
     build(options.directory, options.license, options.font, options.subscripts, options.math)

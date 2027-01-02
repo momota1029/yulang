@@ -1169,6 +1169,39 @@ Let $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y quad sqrt(x)+1=Z. $
             raise ValueError((name, ref, actual))
 
 
+def check_short_radicals(root, yulang):
+    # Compare relative to the radicand, so rounding in the page builder
+    # cannot conceal a shifted vinculum. Both signs use the one-em CMSY.
+    tex = TEX[:TEX.index(r"\title")] + r"""\begin{document}
+Short radicals.
+\[\sqrt{x}+\sqrt{y}=Z.\]
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+Short radicals.
+
+$$ sqrt(x)+sqrt(y)=Z. $$
+"""
+    roundtrip_positions(root, yulang, tex, yu, 12)
+
+    def offsets(name):
+        xml = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name))
+        baseline, = [float(c.get("y")) for c in xml.iter("char") if c.get("c") in ("Z", "𝑍")]
+        return [baseline - y for _, y, *_ in sorted(segments(root, name))]
+
+    ref = offsets("ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        actual = offsets(name)
+        if len(ref) != 2 or len(actual) != 2 or max(abs(a-b) for a, b in zip(ref, actual)) > .004:
+            raise ValueError((name, ref, actual))
+
+
 def check_assembled_radicals(root, yulang):
     # Crossing from CMEX's four fixed sizes to an assembly changes
     # both the check's width and the height available to its radicand.
@@ -4717,7 +4750,8 @@ if __name__ == "__main__":
                      check_end_display_ink, check_ams_inked_citations,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_script_radicals, check_assembled_radicals, check_scripted_fences, check_power_fences, check_tall_pairs,
+                     check_script_radicals, check_short_radicals, check_assembled_radicals,
+                     check_scripted_fences, check_power_fences, check_tall_pairs,
                      check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
                      check_variant_limits,
                      check_paragraph_table, check_narrow_table, check_table_row_alignment,

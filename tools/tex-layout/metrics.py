@@ -389,12 +389,12 @@ def generate_stock_sans():
 
 
 def optical_slots():
-    """Addresses of the OT1, OML and OMS blocks in ams_symbols.py."""
+    """Family and encoding slot in the TeX companion, before choosing a design."""
     yield "// Optical glyphs in the optional TeX companion, by encoding and slot."
     yield "#[rustfmt::skip]"
     yield "pub(super) fn optical_slot(c: char) -> Option<u32> {"
     yield "    Some(match c {"
-    for i, family in enumerate(("cmr", "cmmi", "cmsy")):
+    for i, family in enumerate(("cmr", "cmmi", "cmsy", "msam", "msbm", "eufm")):
         slots = sorted((ord(c), slot) for c, (font, slot) in lookup().items() if font == family)
         while slots:
             a, start = slots.pop(0)

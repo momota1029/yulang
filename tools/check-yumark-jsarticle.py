@@ -3255,6 +3255,14 @@ def check_cm_math_outlines(root, tool):
 \end{document}"""
     yu = HEAD_LIST_YU.split("上の結果")[0] + "例 $ x^(sqrt(frac(a,b))) X quad x^(sqrt(a^2)) Y $ 終。\n"
     compare_math_anchors(root, tool, yu, tex, list("XY終"), .06)
+    # amsmath measures explicit sizes in a fresh text-style box.
+    # The enclosed letter stays in the surrounding script style.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""例 $x^{\Big|a\Big|}+y_{\Bigl\|b\Bigr\|}+z^{\biggl(c\biggr)}=Q$ 終。
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + (
+        "例 $ x^(Big(bar) a Big(bar))+y_(Big(norm) b Big(norm))"
+        "+z^(bigg(paren.l) c bigg(paren.r))=Q $ 終。\n")
+    compare_math_anchors(root, tool, yu, tex, list("abcQ終"), .06)
     if not os.environ.get("TEX_SYMBOLS"):
         return
 

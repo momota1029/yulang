@@ -778,7 +778,12 @@ TeX の段落が行内数式だけのとき、移行先では `\in_text[$ x_i $]
 拡大用の括弧・積分・総和などには同じ配布元の `cmex10` と、利用できる場合は `cmextra` の `cmex7`〜`cmex9` を使う。直接 PDF とプレビューでは、4 段階の字形を超える括弧や根号を TeX の部品から組み立てる。丸括弧は中央を 0.6 em ずつ、波括弧は中央の上下を 0.3 em ずつ伸ばす。根号の横棒は上部の部品の右端から始まる。部品が一つでも不足する場合は記号全体に従来の MATH 書体を使う。
 
 原稿には例えば `sqrt(matrix(a; b; c; d))` と書く。組み立てた記号も PDF の文字列では一つの根号に対応する。和文の js 系では、添字内の分数線や根号の太さをページ拡大前の書体サイズから決める。添字で伸縮する括弧や根号は、本文サイズまでの通常字形を試してから、拡大用の書体に移る。行列の各セルは本文の数式サイズで組み、行列全体は添字の数式軸にそろえる。
-`TEX_SYMBOLS=/path/to/FuzukueSymbols-Regular.otf python3 -B tools/tex-layout/test_ams_symbols.py` で、拡大字形の輪郭と横幅を TeX Live の元フォントと照合できる。
+
+補助書体 1.004 以降は、TeX Live に `amsfonts/symbols` と `amsfonts/euler` があれば、AMS 記号、黒板太字、フラクトゥールの 5・7・10 pt 用の字形も取り込む。例えば `sqrt(r_(bb(K))n slash 2)` の添字と `frak(g)` の本文では、それぞれの大きさに合う字形を使う。旧版の補助書体でも未収録の字形には従来の数式書体を使える。
+
+根号の横棒は太さにかかわらず下端を根号に合わせる。jsclasses でも、添字に書いた `Big(bar)` や `bigg(paren.l)` は本文の数式サイズを基準にし、中の文字は添字のサイズを保つ。
+
+`TEX_SYMBOLS=/path/to/FuzukueSymbols-Regular.otf python3 -B tools/tex-layout/test_ams_symbols.py` で、サイズ別の字形の輪郭と横幅を TeX Live の元フォントと照合できる。
 
 AMS 論文、標準の `article`（`japanese="ptex"` を含む）、jsclasses で Computer Modern を使うとき、プレビューと直接出力の PDF は数式の大きさに応じて 5・6・7・8・9・10・12 pt の字形を選ぶ。12 pt の記号用書体は TeX と同じく cmsy10 を拡大する。jsclasses で紙面を一括拡大するときは、拡大前の大きさで字形を選ぶ。`nomag` では実際の大きさを使う。補助書体の内部番号は原稿や PDF の選択テキストに書き込まない。旧版の補助書体や未収録の字形では、従来の数式書体を使う。
 

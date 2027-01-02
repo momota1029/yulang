@@ -1088,21 +1088,32 @@ my radical(f: metrics, level, size, a: box) = {
     my ams = tex_rules f
     my display = level == 0
     my rule = if ams: extension_rule f size else: metric f size 13
-    my clearance = if ams: rule + (if display: scaled size 108 else: std::int::div(rule,4))
-        else: metric(f, size, if display: 12 else: 24)
-    my gap = clearance + scaled size roots.gap
+    // TeX adds a quarter of the symbol x-height (display) or of
+    // the rule (other styles). Carry the fractional part through the
+    // division of the excess depth; rounding twice lifts short roots.
+    my clearance = if ams:
+        my quarter = if display: std::int::div(size*cm_x_height_units+200,400)
+            else: rule*250
+        rule*1000 + quarter
+    else: 1000 * metric(f, size, if display: 12 else: 24)
+    my space = clearance + 1000 * scaled size roots.gap
+    my gap = std::int::div(space+500,1000)
     my need = a.up + a.down + gap + rule
     // The one-em sign is a symbol-font glyph. In scripts its width
     // and the thickness of its top bar both depend on the design.
     my root = if ams: ams_root f level size need else: stretch(f, size, find_slot "√", need)
     my weight = if ams: root.up else: rule
-    my excess = maximum 0: root.up + root.down - weight - a.up - a.down - gap
-    my top = a.up + gap + weight + scaled(excess, roots.share)
+    my excess = maximum 0: (root.up + root.down - weight - a.up - a.down)*1000 - space
+    my padding = std::int::div(space*1000 + excess*roots.share + 500000,1000000)
+    my top = a.up + padding + weight
     my y = root.up - top
     my parts = pair root.id 0 y a.id root.width 0
     my length = if f.tex: a.width else: a.width + scaled size roots.right
-    my bar = stroke length 0 weight
-    my id = pair parts 0 0 bar root.width: half weight - top
+    // The bottom of the rule touches the sign's baseline. Keep
+    // the half-unit in the renderer when the thickness is odd.
+    my bar = if ams: drawing::store: "stroke " + at length 0 weight + " bottom"
+        else: stroke length 0 weight
+    my id = pair parts 0 0 bar root.width: if ams: y else: half weight - top
     my extra = if ams: weight else: metric f size 14
     box {id:id,width:root.width+length,up:top+extra,down:y+root.down,slot:(-1)}
 }
@@ -1600,8 +1611,7 @@ my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my b = if not (sans == ""): variable_box size sans false
         else if small or finite:
             my chosen = if small:
-                my entry = stack_info(f)+6+2*slot+(if size < 600: 1 else: 0)
-                data[f.offset+entry]
+                style_slot f (if size == em_at f 3: 3 else: 2) slot
             else: variant f size slot need
             glyph f size chosen
         else: stretch f size slot need
@@ -2653,7 +2663,7 @@ my delimiter_size(tag: str) = case tag:
 // The strut also contributes to the final height if the chosen glyph
 // is shorter. In Latin Modern the extension font stays at 10pt.
 my fixed_delimiter(f: metrics, level, text, target: int) =
-    my ams = f.tex and is_ams f.alphabet
+    my ams = f.tex and (is_ams f.alphabet or (f.alphabet == "" and f.article_pitch == 0))
     my size = if ams: 1000 else: em_at f level
     my axis = metric f size 0
     my need = if ams: maximum (scaled target 901) (target - physical f 5000)
