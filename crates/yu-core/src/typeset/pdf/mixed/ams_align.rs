@@ -143,7 +143,7 @@ impl Paragraph {
             );
         let japanese = self.composition.enabled
             && (self.composition.ams_first || self.composition.ams_row)
-            && fields.pairs.is_some();
+            && (fields.pairs.is_some() || self.composition.align_tag_skip.is_some());
         if (article || japanese)
             && self.display_math
             && self.side_inset == 0
@@ -266,7 +266,33 @@ pub(super) fn place(
         let left = tagged.is_some_and(|i| ps[i].left_label);
         let row = |i: usize| &rows[ranges[i].start];
         let size = |i: usize| ps[i].runs[0].size.unwrap_or(geo.settings.size);
-        let pitch = geo.settings.leading;
+        // jsclasses switches to a narrow pitch inside a display.
+        // A displaced number in align is a vtop with its own strut,
+        // packed inside the alignment row rather than below it.
+        let strut = |i: usize| {
+            let em = size(i);
+            if let Some(skip) = ps[i].composition.align_tag_skip {
+                let pitch = ps[i]
+                    .line_pitch
+                    .map_or(geo.settings.leading, |n| n.get() as f32 / 1000.);
+                let (high, low) = ps[i]
+                    .tag_dimensions()
+                    .map_or((0.75 * em, 0.25 * em), |(up, down)| {
+                        (up as f32 / 1000., down as f32 / 1000.)
+                    });
+                (
+                    pitch,
+                    skip,
+                    0.69 * em,
+                    high.max(0.69 * em),
+                    low.max(0.41 * em),
+                )
+            } else {
+                let pitch = geo.settings.leading;
+                let up = 0.7 * pitch - 1.5 * PT;
+                (pitch, PT, up, up.max(0.75 * em), 0.3 * pitch + 0.5 * PT)
+            }
+        };
         let mut shift = 0f32;
         // The compact box has n-1 internal minima. Put the same amount
         // in both outer margins, then share the remainder n+1 ways.
@@ -300,13 +326,14 @@ pub(super) fn place(
             // \mintagsep gaps. Unused fields are part of the margin.
             if available < tag + em * quad(em) {
                 let extent = if i == start { peak } else { extent(i) };
-                let high = (0.7 * pitch - 1.5 * PT).max(0.75 * em);
-                let low = 0.3 * pitch + 0.5 * PT;
-                g.tag_offset = if left {
-                    -pitch.max(extent + low + PT)
+                let (pitch, skip, _, high, low) = strut(i);
+                let occupied = extent + if left { low } else { high };
+                let step = if ps[i].composition.align_tag_skip.is_some() && occupied <= pitch {
+                    pitch
                 } else {
-                    pitch.max(extent + high + PT)
+                    pitch.max(occupied + skip)
                 };
+                g.tag_offset = if left { -step } else { step };
             } else {
                 // Empty outer pairs contribute their gaps to the space
                 // available for this tag. A close tag takes its width
@@ -331,9 +358,8 @@ pub(super) fn place(
             let em = size(i);
             if d != 0. {
                 let f = ps[i].ams_fields().unwrap();
-                let up = (0.7 * pitch - 1.5 * PT).max(f.up as f32 * em / 1000.);
-                let high = (0.7 * pitch - 1.5 * PT).max(0.75 * em);
-                let low = 0.3 * pitch + 0.5 * PT;
+                let (_, _, ascent, high, low) = strut(i);
+                let up = ascent.max(f.up as f32 * em / 1000.);
                 r.up = (1000. * up.max(high - d)).round() as u64;
                 r.down = r.down.max((1000. * (low + d)).round() as u64);
             }

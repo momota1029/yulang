@@ -3952,6 +3952,80 @@ def check_parenthesized_distance(root, tool):
     check_export_rows(root, rows_tex)
 
 
+def check_js_alignment_tags(root, tool):
+    # With the same measure, the three numbered rows respectively
+    # fit, shift the whole group, or lower the number within the row.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
+    yu = "use std::mark::ams::math::*\n" + YU.replace("@", "0").replace(
+        "width=83,", 'width=83, equations="document", folio="none",')
+    t = y = ""
+    for n, label in [(28, "i"), (35, "j"), (40, "k")]:
+        digits = ("1234567890" * 4)[:n]
+        t += r"""次の式。
+\begin{align}
+A &= B \notag \\
+C &= DIGITS\label{eqID}
+\end{align}
+以上。
+
+""".replace("DIGITS", digits).replace("ID", label)
+        y += r"""次の式。
+
+\align:
+    $$
+        A & =B
+    $$
+    $$:eqID
+        C & =DIGITS
+    $$
+
+以上。
+
+""".replace("DIGITS", digits).replace("ID", label)
+    tex = tex.replace("BODY", t)
+    yu = yu.replace("BODY", y)
+    compare_math_anchors(root, tool, yu, tex, list("ABC以" * 3), .12)
+    for name in ("original.pdf", "native.pdf"):
+        lines = rows(root, name)
+        if [line for _, _, line in lines if line.startswith("(")] != ["(3)"]:
+            raise ValueError(lines)
+
+
+def check_js_alignment_japanese_tags(root, tool):
+    # A Japanese appendix prefix makes the tag wide enough to shift
+    # the group even though each row already fits beside its number.
+    digits = ("1234567890" * 6)[:53]
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\pagestyle{empty}
+次の式。
+\begin{align}
+A &= B \notag \\
+C &= D \tag{付録A.1} \\
+E &= DIGITS \tag{付録A.2}
+\end{align}
+以上。
+\end{document}
+""".replace("DIGITS", digits)
+    yu = "use std::mark::ams::math::*\n" + HEAD_LIST_YU.split("上の結果")[0].replace(
+        "size=11,", 'size=11, folio="none",')
+    yu += r"""次の式。
+
+\align:
+    $$
+        A & =B
+    $$
+    $$
+        C & =D \tag("付録A.1")
+    $$
+    $$
+        E & =DIGITS \tag("付録A.2")
+    $$
+
+以上。
+""".replace("DIGITS", digits)
+    compare_math_anchors(root, tool, yu, tex, list("BCDE以"), .16)
+
+
 def check_js_alignment_columns(root, tool):
     # Each row uses the same axes, including a row without a right pair.
     # Changing the measure should move both pairs, not just the tags.
@@ -5119,6 +5193,8 @@ def main():
         check_brace_spacing(Path(folder), str(Path(tool).resolve()))
         check_brace_ink(Path(folder), str(Path(tool).resolve()))
         check_inner_product_glue(Path(folder), str(Path(tool).resolve()))
+        check_js_alignment_tags(Path(folder), str(Path(tool).resolve()))
+        check_js_alignment_japanese_tags(Path(folder), str(Path(tool).resolve()))
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))

@@ -5286,8 +5286,8 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     // The page layout can distribute the remaining space once the
     // actual line width and the equation numbers are both available.
     my outer = flow and spacing.ams and not grouped
-    // In jsclasses only a top-level multi-pair align shares the
-    // available display width. Leave aligned, split and slides boxed.
+    // A top-level align shares its axis even with one pair: a close
+    // tag can move every row. Leave aligned, split and slides boxed.
     my js = flow and f.tex and f.alphabet == "" and f.article_pitch == 0 and not grouped and spacing.lead == 0 and builtin::length sites > 0
     // amsmath sets \alignsep@ to \minalignsep (10pt) inside aligned.
     // Unlike align, these pairs never stretch to fill the display.
@@ -5344,7 +5344,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                     else: print_job::line "layout ams-first branches"
                 row_number lines[i] parent i
                 put_display line
-                if (outer or spread) and builtin::length row > 0: write_fields raw row columns separation present
+                if (outer or js) and builtin::length row > 0: write_fields raw row columns separation present
                 if not (site == ""): print_job::line "leave"
                 ()
     if grouped:

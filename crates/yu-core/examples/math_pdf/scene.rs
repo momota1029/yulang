@@ -476,8 +476,7 @@ impl Scene {
                 let (fields, pairs) = spec
                     .split_once(" pairs ")
                     .map_or((spec, None), |(f, p)| (f, Some(p)));
-                let alignment = article.is_some()
-                    || layout.active() && display_group.is_some() && pairs.is_some();
+                let alignment = article.is_some() || layout.active() && display_group.is_some();
                 let p = paragraphs
                     .last_mut()
                     .filter(|p| alignment && p.display_math)

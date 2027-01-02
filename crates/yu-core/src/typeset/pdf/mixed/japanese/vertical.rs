@@ -19,6 +19,16 @@ pub(super) fn mp(pt: f32) -> u64 {
     (pt * 1000.).round() as u64
 }
 
+// An alignment contains its lowered number inside the measured row.
+// Only a standalone equation can end with a separate tag baseline.
+fn detached_tag(row: &Row, ps: &[Paragraph], shaped: &[Shaped]) -> f32 {
+    if ps[row.paragraph].ams_fields().is_some() {
+        0.
+    } else {
+        shaped[row.paragraph].tag_offset
+    }
+}
+
 impl Paragraph {
     // TeX packs the visible tag alongside the display. A plain tag has
     // no implicit parentheses. The same dimensions determine whether
@@ -318,7 +328,7 @@ impl PageStyle {
         let short = self.short_display(r, at.checked_sub(1).map(|i| &rows[i]), ps, shaped);
         // When a proof follows a display, \addvspace can replace the
         // entire below-display glue, including both flexible components.
-        let detached = !above && shaped[r.paragraph].tag_offset > 0.;
+        let detached = !above && detached_tag(r, ps, shaped) > 0.;
         if !above
             && rows
                 .get(at + 1)
@@ -656,9 +666,10 @@ impl PageStyle {
                     }
                 }
             }
-            // Single equations already include the tag at its final offset.
+            // Displaced tags already contribute at their final offset.
             if p.composition.measure_tag
                 && !p.tagged_equation()
+                && shaped[r.paragraph].tag_offset == 0.
                 && let Some((up, down)) = p.tag_dimensions()
             {
                 r.up = r.up.max(up);
@@ -711,7 +722,7 @@ impl PageStyle {
                 return Err(typeset::Error::NoPagination.into());
             }
             let Some(prev) = rest.last() else {
-                if role == Display && shaped[r.paragraph].tag_offset <= 0. {
+                if role == Display && detached_tag(r, ps, shaped) <= 0. {
                     after_display = self.display_skips(p, self.short_opening(r, p)).1;
                 }
                 continue;
@@ -810,7 +821,7 @@ impl PageStyle {
             };
             // The row is indivisible, but TeX computes the next
             // baselineskip from the detached tag's own baseline.
-            let tag = mp(shaped[prev.paragraph].tag_offset);
+            let tag = mp(detached_tag(prev, ps, shaped));
             let baseline = pitch + tag;
             let mut step = if self.xe == 0 {
                 baseline.max(clearance)
@@ -886,7 +897,7 @@ impl PageStyle {
                         let (above, after) = self.display_skips(p, short);
                         // TeX's detached right number is the final box
                         // of the display and replaces its below skip.
-                        after_display = if shaped[r.paragraph].tag_offset > 0. {
+                        after_display = if detached_tag(r, ps, shaped) > 0. {
                             0.
                         } else {
                             after
@@ -2128,7 +2139,7 @@ impl PageStyle {
                             // its below skip can pay for a tighter page.
                             let pitch =
                                 u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
-                            let tag = mp(shaped[prev.paragraph].tag_offset);
+                            let tag = mp(detached_tag(prev, ps, shaped));
                             let heading = if b == Display {
                                 self.display_heading_pitch(
                                     &ps[r.paragraph],
@@ -2173,7 +2184,7 @@ impl PageStyle {
                                     (0., 0.)
                                 };
                                 let (below, reduce) =
-                                    if b == Display && shaped[prev.paragraph].tag_offset <= 0. {
+                                    if b == Display && detached_tag(prev, ps, shaped) <= 0. {
                                         self.display_elasticity(&ps[prev.paragraph], false)
                                     } else {
                                         (0., 0.)

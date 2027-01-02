@@ -419,6 +419,7 @@ pub struct BlockStyle {
     pub(super) tag_zw: f32,
     measure_tag: bool,
     pub(super) single_tag_skip: Option<f32>,
+    pub(super) align_tag_skip: Option<f32>,
     front: Option<(u8, u8)>,
     author_columns: bool,
     pub(super) float_start: bool,
@@ -1958,6 +1959,14 @@ impl Layout {
             }
             if p.display_math && b.cell.is_none() {
                 b.role = Role::Display;
+                // Keep unnumbered rows on the same axis as their
+                // numbered neighbours. Only outer align has fields.
+                b.align_tag_skip = (shift_tags
+                    && roman
+                    && (b.ams_first || b.ams_row)
+                    && b.qed.is_none()
+                    && b.full_display())
+                .then(|| js.line_skip());
                 if p.end_label.is_some() && roman {
                     b.single_tag_skip = (shift_tags
                         && !b.ams_first
