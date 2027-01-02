@@ -2982,7 +2982,7 @@ my reference_atom(previous: str, shown: str, i: int, c: str) =
 // jsclasses uses a fullwidth JFM box for each ideograph and the
 // surrounding paragraph's quarter-em xkanjiskip at Latin boundaries.
 // Optical script metrics belong to the Latin characters alone.
-my reference_box(f: metrics, level, shown: str, upright) =
+my reference_box(f: metrics, level, shown: str, upright, sans) =
     my size = em_at f level
     my $out = empty
     my $east = false
@@ -3021,7 +3021,11 @@ my reference_box(f: metrics, level, shown: str, upright) =
                 if f.tex and f.body == 0: literal_box f level c else: measured_text size text
             else if latin:
                 my tag = if sign or c == "∗": "mo" else if upright: "mn" else: "mi"
-                token f level tag: if c == "*": "∗" else if c == "-": "−" else: c
+                // Resolve the label before applying the math family, just
+                // as for a digit or a variable written directly in sans().
+                token f level tag: if c == "*": "∗" else if c == "-": "−"
+                    else if sans and not upright: sans_token c
+                    else: c
             else:
                 my b = measured_text size entry
                 my up = scaled b.width 880
@@ -3038,12 +3042,12 @@ my reference_box(f: metrics, level, shown: str, upright) =
 // to the article, including when this drawing is replayed from the cache.
 // A reference can be a literal AMS tag. It is plain text, even when it
 // contains angle brackets. Ordinary numbers use optical math sizes.
-my numeric_reference(f: metrics, level, raw: str, kind: str) =
+my numeric_reference(f: metrics, level, raw: str, kind: str, sans) =
     my (ok,name,shown) = builtin::str_partition raw "\t"
     if not ok or name == "" or shown == "": builtin::abort "invalid math reference"
     my parens = kind == "eqref"
     my link = not (kind == "ref*" or kind == "text-ref*")
-    my b = reference_box f level shown (parens or kind == "text-ref" or kind == "text-ref*")
+    my b = reference_box f level shown (parens or kind == "text-ref" or kind == "text-ref*") sans
     my id = if link: drawing::store: "mlink " + at b.id b.width b.up + " " + b.down.show + " " + name
         else: b.id
     my number = with_edges(id, b.width, b, (-1))
@@ -3193,7 +3197,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             else: ""
         my q = if layout == "": open_tag f level cramped(p) tag value heavy
         else if layout == "number":
-            my b = numeric_reference f level text tag
+            my b = numeric_reference f level text tag sans
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if layout == "link":
             my b = caption_reference f level text (tag == "link-page")

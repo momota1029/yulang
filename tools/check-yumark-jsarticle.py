@@ -5218,6 +5218,35 @@ jsarticle(size=11, parindent=0, custom=true, manuscript::get())
         raise ValueError(positions)
 
 
+def check_sans_number(root, tool):
+    # A live formula number and the same digit typed into the same
+    # script style should use the same sans-serif font and baseline.
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::ams::math::{*, overset}
+use std::mark::print::*
+jsarticle(equations="document", manuscript::get())
+...
+
+$$:test
+    x=y
+$$
+
+$$ a overset(sans((\refnum("test"))),<=) b wide a overset(sans((1)),<=) b $$
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    xml = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "native.pdf"))
+    digits = [(f.get("name"), float(f.get("size")), float(c.get("y")))
+              for f in xml.iter("font") for c in f.iter("char")
+              if unicodedata.normalize("NFKC", c.get("c")) == "1" and float(f.get("size")) < 9]
+    if (len(digits) != 2 or digits[0][:2] != digits[1][:2]
+            or abs(digits[0][2] - digits[1][2]) > .05):
+        raise ValueError(digits)
+
+
 def check_js_limit_text(root, tool):
     # The script \text box carries the JFM height and depth, even if
     # the particular kana have shorter outlines. Check both the lower
@@ -6521,6 +6550,7 @@ def main():
         check_japanese_fraction_edges(Path(folder), str(Path(tool).resolve()))
         check_bold_scripts(Path(folder), str(Path(tool).resolve()))
         check_claim_line(Path(folder), str(Path(tool).resolve()))
+        check_sans_number(Path(folder), str(Path(tool).resolve()))
         check_js_limit_text(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
