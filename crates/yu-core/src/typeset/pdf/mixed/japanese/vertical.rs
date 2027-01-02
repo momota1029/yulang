@@ -634,6 +634,8 @@ impl PageStyle {
                 r.extra = notes;
             }
             let p = &ps[r.paragraph];
+            r.short_display = false;
+            r.replaces_below_display = false;
             if role != Center {
                 in_title = role == Headline;
             }
@@ -723,7 +725,8 @@ impl PageStyle {
             }
             let Some(prev) = rest.last() else {
                 if role == Display && detached_tag(r, ps, shaped) <= 0. {
-                    after_display = self.display_skips(p, self.short_opening(r, p)).1;
+                    r.short_display = self.short_opening(r, p);
+                    after_display = self.display_skips(p, r.short_display).1;
                 }
                 continue;
             };
@@ -893,6 +896,7 @@ impl PageStyle {
                         Some(prev)
                     };
                     let short = self.short_display(r, prior_line, ps, shaped);
+                    r.short_display = short;
                     // In vertical mode TeX first starts a paragraph,
                     // then adds an empty line before the display. Its
                     // depth is zero even for a very tall formula.
@@ -1017,6 +1021,7 @@ impl PageStyle {
                 if matches!(role, Sub | Claim) {
                     v = if before == Display {
                         // A heading starts a real paragraph after addvspace.
+                        r.replaces_below_display = self.sub_before * scale > v;
                         v.max(self.sub_before * scale) + parskip
                     } else {
                         v + self.sub_before * scale
@@ -1936,6 +1941,56 @@ impl PageStyle {
         paginate(rows)
     }
 
+    // Fixed lesson sheets normally have emergency space between lines.
+    // For an author-forced break, try the actual TeX display glue first.
+    // Inspect only the selected sheet, and only when it needs compression.
+    fn lesson_display_shrink(
+        &self,
+        rows: &[Row],
+        ps: &[Paragraph],
+        shaped: &[Shaped],
+        gaps: &mut [u64],
+    ) {
+        let mut below = 0.;
+        for (i, row) in rows.iter().enumerate() {
+            let p = &ps[row.paragraph];
+            let b = &p.composition;
+            let mut amount = if row.replaces_below_display {
+                0.
+            } else {
+                below
+            };
+            below = 0.;
+            if b.role == Display {
+                let short = row.short_display;
+                let (above, after) = self.display_skips(p, short);
+                let (_, normal) = self.display_elasticity(p, false);
+                if !b.ams_row && i > 0 {
+                    amount += if short { 0. } else { normal.min(above) };
+                }
+                if detached_tag(row, ps, shaped) <= 0. {
+                    // An explicit short skip is a fixed length. The
+                    // class default has its own minus 4pt component.
+                    below = if !short || matches!(b.size, 8 | 9) {
+                        normal
+                    } else if (after - 0.9 * self.em).abs() <= 1e-4 {
+                        0.4 * self.em
+                    } else {
+                        0.
+                    }
+                    .min(after);
+                }
+                if b.ams_row {
+                    amount = 0.;
+                }
+            }
+            let room = i.checked_sub(1).map(|k| &rows[k]).map_or(0, |prev| {
+                (row.baseline - prev.baseline).saturating_sub(prev.down + row.up)
+            });
+            gaps[i] = mp(amount).min(room);
+        }
+    }
+
     fn pages(
         &self,
         rows: &mut [Row],
@@ -1978,6 +2033,7 @@ impl PageStyle {
         breaks.push(rows.len());
         let mut start = 0;
         let mut lines = Vec::new();
+        let mut display_gaps = Vec::new();
         for stop in breaks {
             while start < stop {
                 let a = &rows[start];
@@ -2739,6 +2795,33 @@ impl PageStyle {
                     last = same_page_fallback.ok_or(typeset::Error::NoPagination)?;
                 }
                 let (capacity, compact) = goals.sheet(capacity, start, last);
+                if self.xe == 0
+                    && self.custom
+                    && self.display_flex.is_some()
+                    && !compact
+                    && last == stop
+                    && (last == rows.len() || ps[rows[last].paragraph].composition.new_page)
+                    && !ps[rows[last - 1].paragraph].composition.float_end
+                {
+                    // TeX has added the final depth by the time \vfil
+                    // is inserted. Keep the existing emergency fit when
+                    // normal display skips alone cannot absorb the excess.
+                    let depth = pending_depth(&rows[last - 1]);
+                    let excess = (used(last) + depth).saturating_sub(capacity);
+                    if excess > 0 {
+                        display_gaps.resize(last - start, 0);
+                        self.lesson_display_shrink(
+                            &rows[start..last],
+                            ps,
+                            shaped,
+                            &mut display_gaps,
+                        );
+                        if excess <= display_gaps.iter().sum::<u64>() {
+                            spare[..last - start].copy_from_slice(&display_gaps);
+                            break_depth = depth;
+                        }
+                    }
+                }
                 let need = if compact {
                     spare[..last - start].iter().sum()
                 } else {

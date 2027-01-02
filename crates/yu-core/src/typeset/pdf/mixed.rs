@@ -908,6 +908,10 @@ struct Row {
     // The vertical list already includes all required interline glue
     // in "before". An explicit zero skip must remain zero.
     exact_gap: bool,
+    // Decisions made while assembling the jsclasses vertical list.
+    // Pagination must use the same skips, including after a moved float.
+    short_display: bool,
+    replaces_below_display: bool,
     // Retain the actual break even when the current page penalty is zero.
     divided_word: bool,
     // Horizontal expansion of eligible Latin text, in thousandths.
@@ -2602,6 +2606,8 @@ mod tests {
             top_float: false,
             top_padding: None,
             exact_gap: false,
+            short_display: false,
+            replaces_below_display: false,
             divided_word: false,
             expansion: 0,
             page_penalty: 0,

@@ -27,6 +27,8 @@ fn body(n: usize) -> Vec<Row> {
             top_float: false,
             top_padding: None,
             exact_gap: false,
+            short_display: false,
+            replaces_below_display: false,
             expansion: 0,
             page_penalty: 0,
             extra: 0,

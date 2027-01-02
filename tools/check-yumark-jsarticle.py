@@ -889,6 +889,56 @@ def check_inline_implications(root, tool):
             raise ValueError((expected, actual))
 
 
+def check_lesson_glue(root, tool):
+    # A fixed page is three points too tall including the depth of g.
+    # Only the first and third equations have elastic skips. Neither the
+    # two fixed short skips nor the ordinary line gaps should shrink.
+    tex = r"""\documentclass[uplatex,dvipdfmx,nomag*,11pt,a4paper]{jsarticle}
+\usepackage[left=25mm,width=83mm,top=25mm,height=57.5mm]{geometry}
+\usepackage{amsmath}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{0pt}
+\AtBeginDocument{\abovedisplayskip=7pt plus 2pt minus 1pt
+  \belowdisplayskip=7pt plus 2pt minus 1pt
+  \abovedisplayshortskip=5pt \belowdisplayshortskip=6pt}
+\begin{document}
+\pagestyle{empty}
+甲あいうえおかきくけこ。
+\[x=1\]
+乙。
+\[y=2\]
+丙あいうえおかきくけこ。
+\[z=3\]
+丁。
+
+戊。$g$
+"""
+    yu = YU.split("jsarticle(")[0] + r"""jsarticle(
+    size=11, magnify=false, fixed=true, margin=25, width=83, height=57.5,
+    parskip=2, parindent=0, display_spacing=(7,2,1), short_above=5,
+    short_below=6, custom=true, folio="none", manuscript::get())
+...
+
+甲あいうえおかきくけこ。
+$$ x=1 $$
+
+乙。
+$$ y=2 $$
+
+丙あいうえおかきくけこ。
+$$ z=3 $$
+
+丁。
+
+戊。$ g $
+"""
+    for forced in (True, False):
+        end = r"\newpage 己。" if forced else ""
+        tail = "\n\\newpage()\n\n己。\n" if forced else ""
+        marks = list("甲乙丙丁戊己" if forced else "甲乙丙丁戊")
+        compare_math_anchors(root, tool, yu + tail, tex + end + r"\end{document}", marks, .12)
+
+
 def check_statement_glue(root, tool):
     # The skips of two consecutive statements coalesce. An ordinary
     # paragraph following the second one adds its own \parskip.
@@ -5825,6 +5875,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_lesson_glue(Path(folder), str(Path(tool).resolve()))
         check_statement_glue(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_theorem_math_text(Path(folder), str(Path(tool).resolve()))

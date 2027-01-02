@@ -1553,6 +1553,8 @@ pub(super) fn reflow<'a>(
             top_float: false,
             top_padding: None,
             exact_gap: false,
+            short_display: false,
+            replaces_below_display: false,
             divided_word,
             page_penalty: broken_penalty,
             note_rule: (0, 0),
