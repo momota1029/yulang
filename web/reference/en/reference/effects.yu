@@ -106,6 +106,8 @@ The continuation excludes the current `catch`.
 Wrapping `k 120` in `fixed` again handles the second call to `unit()` the same way.
 When the computation finishes normally, `value -> value` returns its result.
 
+Follow the [guide’s `console::read()` example](https://yuami.momota.pw/guide/effects.html#declaring-and-receiving-an-operation) to see which expression receives the value from `k 42`.
+
 ## Read `[price]` and `'r` in function types
 
 Running [`yuami check --types`](./cli.yu) on the previous example shows which effects the functions use.

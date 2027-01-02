@@ -36,6 +36,8 @@ Room 3 vacant
 If the call site can see multiple implementations of the same role for the same type, the call is ambiguous and causes an error.
 When a method declaration has no body and omits the [effect row](./effects.yu) on its return type, its implementation must handle any effects internally.
 
+The [guide to role implementations](https://yuami.momota.pw/guide/roles.html#declaring-and-implementing) walks through the `int` and `bool` implementations of a single role, `Describe`.
+
 ## Constrain an argument with `where`
 
 `where 'a: Add` requires `'a` to implement `Add`.

@@ -104,6 +104,8 @@ say: fixed: bill()
 2回目の`unit()`も同じ方法で処理するため、`fixed`で再び包む。
 通常の値で終わると`value -> value`がその値を返す。
 
+操作と応答を一つずつ追うには、[ガイドの`console::read()`の例](https://yuami.momota.pw/ja/guide/effects.html#操作を宣言して受け取る)で、`k 42`がどの式に値を渡すかを見てみよう。
+
 ## `[price]`と`'r`から型を読む
 
 上の例を[`yuami check --types`](./cli.yu)で調べると、関数の型に操作の名前が現れる。

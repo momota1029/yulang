@@ -182,13 +182,29 @@ for (const [link, other] of Object.entries(en.alternate)) {
   assert.equal(ja.alternate[other], link);
 }
 
+// The guide has translated heading IDs. Compare the linked sections by
+// position and check the actual destination in the corresponding edition.
+function destination(lang, href) {
+  if (!/^https:\/\/yuami\.momota\.pw\/(ja\/)?guide\//.test(href)) return href;
+  const { pathname, hash } = new URL(href);
+  const base = lang === "ja" ? "/ja/guide/" : "/guide/";
+  assert.ok(pathname.startsWith(base), href);
+  const chapter = pathname.slice(base.length) || "index.html";
+  const html = read(new URL("../dist" + base + chapter, import.meta.url));
+  if (!hash) return chapter;
+  const headings = [...html.matchAll(/<h2 id="([^"]+)"/g)].map(match => match[1]);
+  const section = headings.indexOf(decodeURIComponent(hash.slice(1)));
+  assert.ok(section >= 0, href);
+  return chapter + "#" + section;
+}
+
 // Keep the example/output pairs and the destinations of cross-references
 // in sync while allowing idiomatic strings and different sentence order.
 function structure(lang, name) {
   return chapterText(lang, name.replace(/\.html$/, "")).split(/^## /m).map(section => ({
     fences: section.match(/^```\S+$/gm) || [],
     links: [...section.matchAll(/\]\(([^)]+)\)/g)]
-      .map(match => match[1].replace("yuami.momota.pw/ja/guide/", "yuami.momota.pw/guide/")).sort(),
+      .map(match => destination(lang, match[1])).sort(),
   }));
 }
 for (const name of en.pages.keys()) assert.deepEqual(structure("en", name), structure("ja", name), name);

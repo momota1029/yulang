@@ -99,6 +99,8 @@ say: twice (\n -> n * 2) 10
 With `add3`, the value goes from 10 to 13 to 16.
 The lambda doubles 10 to 20 and then doubles 20 to 40.
 
+The [guide to functions](https://yuami.momota.pw/guide/values.html#functions) gives `add 1` the name `add1`. In the \playground(), change `add 3` above to `add 1`. The first result becomes 12.
+
 ## Omit the receiver with `\.meth`
 
 `\.meth` is a one-argument lambda equivalent to `\x -> x.meth`.

@@ -97,6 +97,8 @@ say: twice (\n -> n * 2) 10
 `twice`は受け取った関数を2回使う。
 `add3`なら3を2回足し、ラムダなら2倍した結果をさらに2倍する。
 
+[ガイドの関数の例](https://yuami.momota.pw/ja/guide/values.html#関数)では、`add 1`を`add1`という名前で使う。\playground() で上の`add 3`を`add 1`に変えると、最初の出力は12になる。
+
 ## `\.meth`で受け手を省略する
 
 `\.meth`は`\x -> x.meth`と同じ1引数のラムダである。

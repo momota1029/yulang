@@ -35,6 +35,8 @@ say: 3.label + " " + false.label
 呼び出す場所から同じ型に対する実装が複数見えると、どれを使うか決められずエラーになる。
 本体を持たないメソッドの宣言で戻り側の[エフェクト行](./effects.yu)を省くと、その実装は外側にエフェクトを出せない。
 
+[ガイドの宣言と実装](https://yuami.momota.pw/ja/guide/roles.html#宣言と実装)では、一つの`Describe`に対して`int`と`bool`の実装を順に読む。
+
 ## `where`で引数に条件を付ける
 
 `where 'a: Add`は`'a`に`Add`の実装を要求する。
