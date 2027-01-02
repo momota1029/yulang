@@ -283,18 +283,10 @@ pub spearman xs ys = pearson(rank xs, rank ys)
 
 // The same indices can align matrix rows, labels and responses. Repeated
 // indices are meaningful for resampling. Do not alter the source column.
-pub gather(ids: list int, xs: list 'a) =
-    my n = builtin::length xs
-    for i in ids:
-        if i < 0 or not (i < n): builtin::abort "stats: row index out of bounds"
-    ids.map: \i -> xs[i]
+pub gather(ids: list int, xs: list 'a) = xs[ids]
 
 -- keep が真の位置の要素を元の順に返す。keep と xs の長さはそろえる。
-pub select(keep: list bool, xs: list 'a) =
-    my n = same_length keep xs
-    my add a i = if keep[i]: a+[i] else: a
-    my ids = (0..<n).fold [] add
-    ids.map: \i -> xs[i]
+pub select(keep: list bool, xs: list 'a) = xs[keep]
 
 pub complete_pairs(left: list bool, right: list bool, xs: list float, ys: list float) =
     my n = same_length xs ys

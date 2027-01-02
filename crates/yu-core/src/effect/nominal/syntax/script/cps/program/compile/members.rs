@@ -324,7 +324,16 @@ impl<'a> Compiler<'a> {
             _ => None,
         }));
         bodies.extend(facts.casts.values().flatten().flatten());
-        bodies.extend(facts.methods.values().flat_map(|m| m.calls.values()));
+        bodies.extend(
+            facts
+                .methods
+                .values()
+                .flat_map(|m| m.calls.values())
+                .filter_map(|s| match s {
+                    Selection::Method(body) => Some(body),
+                    _ => None,
+                }),
+        );
         // Derived bodies are checked syntax trees with their own root.
         // Their individual comparisons can select more Eq members.
         let operators = facts
@@ -470,6 +479,20 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    pub(super) fn list_index_entry(&mut self, d: usize) -> Check<u32> {
+        if let Some(entry) = self.members.list_index {
+            return Ok(entry);
+        }
+        let params = [Param::transparent(), Param::transparent()];
+        let entry = self.reserve(&params);
+        self.function_code(entry, &params, None, None, d, |c| {
+            let dst = c.top;
+            Ok(c.produce(dst, Instr::Index(dst, Src::Local(1), Src::Local(2))))
+        })?;
+        self.members.list_index = Some(entry);
+        Ok(entry)
+    }
+
     pub(super) fn selected(
         &mut self,
         dst: u32,
@@ -488,20 +511,7 @@ impl<'a> Compiler<'a> {
                 return Ok(Some((value, count)));
             }
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
-            Some(Selection::ListIndex) => {
-                if let Some(entry) = self.members.list_index {
-                    entry
-                } else {
-                    let params = [Param::transparent(), Param::transparent()];
-                    let entry = self.reserve(&params);
-                    self.function_code(entry, &params, None, None, d, |c| {
-                        let dst = c.top;
-                        Ok(c.produce(dst, Instr::Index(dst, Src::Local(1), Src::Local(2))))
-                    })?;
-                    self.members.list_index = Some(entry);
-                    entry
-                }
-            }
+            Some(Selection::ListIndex) => self.list_index_entry(d)?,
             Some(Selection::ReadReference) => {
                 if args
                     .first()

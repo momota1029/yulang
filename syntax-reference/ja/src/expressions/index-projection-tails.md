@@ -61,6 +61,11 @@ item内のcolon applicationはright-hand-side chainを一つだけ取り、conta
 item内でqualifyするML continuationはそのitemに残る。
 equal-or-shallower newlineはML separatorにならず、区切りownerへ返る。
 
+添字の項目の先頭では、`..` または `..<` と終点の式を並べて始点を省略できる。
+`xs[..2]` と `xs[..<n]` の先頭の記号は `OperatorChain` の `PrefixOperatorUse` として残る。
+CST に始点の `0` は挿入しない。この規則はリストリテラルの展開には適用しない。
+（2027-01-02 のユーザー決定、仕様 §3.2）
+
 ## 4. 直接 Rowan CST
 
 `IndexTail`、`ProjectionTupleTail`、`ProjectionRecordTail`は`OperatorChain`のdirect source-order childである。

@@ -403,6 +403,12 @@ pub(super) struct MemberSite {
 
 impl MemberSite {
     pub fn read(node: &Node) -> Option<Self> {
+        if node.kind() == K::IndexTail {
+            return Some(Self {
+                name: "index".into(),
+                range: usize::from(node.text_range().start())..usize::from(node.text_range().end()),
+            });
+        }
         let token = tokens(node).find(|t| t.kind() == K::Identifier)?;
         let span = token.text_range();
         Some(Self {

@@ -452,6 +452,19 @@ impl Graph {
     pub(in super::super) fn take_representations(&mut self) -> Vec<(Node, Base)> {
         self.prepare_dispatch(false);
         self.collect_role_keys();
+        // The solved element type distinguishes masks even when the
+        // expression produces no values or no physical list tag.
+        for ((_, key, _), site) in &self.direct_inputs {
+            if site.kind() == K::IndexTail
+                && let Some(center) = self.list_center(*key)
+            {
+                let port = &self.ports[center];
+                let bit = Bound::scalar(Base::Bool);
+                if self.receiver_bound(center) == bit || port.upper == Some(bit) {
+                    self.inner_representations.push((site.clone(), Base::Bool));
+                }
+            }
+        }
         std::mem::take(&mut self.inner_representations)
     }
 }
@@ -633,6 +646,10 @@ impl Instance {
             .calls
             .get(&Site::new(node, self.delta))?;
         self.shared.as_ref()?.for_call(*formal)
+    }
+
+    pub(in super::super::super) fn index_key(&self, node: &Node) -> Option<Base> {
+        self.shared.as_ref()?.argument(&Site::new(node, self.delta))
     }
 
     // At a binary method the field tail also has a receiver site.

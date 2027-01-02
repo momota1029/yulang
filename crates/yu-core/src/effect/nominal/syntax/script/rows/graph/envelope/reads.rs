@@ -1,5 +1,6 @@
 //! Delayed list observations. The shape closure owns no graph ports.
 //! Commit the demands only after the whole model has been checked.
+use super::super::lists::ListRead;
 use super::*;
 use smallvec::SmallVec;
 
@@ -7,7 +8,7 @@ type Indices = SmallVec<[usize; 8]>;
 
 #[derive(Clone, Default)]
 pub(super) struct Reads {
-    order: Indices,
+    order: SmallVec<[(usize, ListRead); 8]>,
     ranges: PortSet,
 }
 
@@ -20,6 +21,18 @@ impl Reads {
         let mut plan = Self::default();
         if g.elements.is_empty() || g.list_heads.is_empty() && g.variants.is_empty() {
             return Some(plan);
+        }
+        let outputs = g.pending_list_keys(shapes);
+        if !outputs.is_empty()
+            && g.elements.iter().any(|(_, key, _)| {
+                key.as_ref().is_some_and(|k| {
+                    let root = shapes.root(k.port);
+                    shapes.unstructured(root) && outputs.contains(&root)
+                })
+            })
+        {
+            // The general closure can also suspend on an index key.
+            return None;
         }
         plan.ranges = g.range_keys();
         let mut equations = VecDeque::new();
@@ -63,19 +76,16 @@ impl Reads {
     fn observe(
         &mut self,
         g: &Graph,
-        shapes: &shape::Classes,
+        shapes: &mut shape::Classes,
         root: Id,
         i: usize,
         equations: &mut VecDeque<(Id, Id)>,
     ) -> Option<()> {
         let (source, key, item) = &g.elements[i];
         if let Some(child) = shapes.list(root) {
-            self.order.push(i);
-            let child = if key.as_ref().is_some_and(|k| self.ranges.contains(&k.port)) {
-                *source
-            } else {
-                child
-            };
+            let read = ListRead::resolve(key.as_ref(), shapes, &self.ranges);
+            self.order.push((i, read));
+            let child = read.output(*source, child);
             if child != *item {
                 equations.push_back((child, *item));
             }
@@ -91,10 +101,9 @@ impl Reads {
             return;
         }
         let mut elements = std::mem::take(&mut g.elements);
-        for &i in &self.order {
+        for &(i, read) in &self.order {
             let (source, key, item) = &mut elements[i];
-            let slice = key.as_ref().is_some_and(|k| self.ranges.contains(&k.port));
-            g.connect_element(*source, key.as_ref(), *item, slice);
+            g.connect_element(*source, key.as_ref(), *item, read);
             // A vector index never occupies the sentinel. Keep every
             // remaining constraint and its original insertion order.
             *source = Id::MAX;

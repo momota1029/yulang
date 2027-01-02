@@ -397,7 +397,7 @@ impl Driver<'_> {
 
     pub(super) fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.transfer_cell(ty);
-        let tag = if self.attached.list_keys {
+        let tag = if self.attached.list_keys || self.lib.standard_entry {
             let tag = |id| self.fixed_list(id).or_else(|| self.list_tag(id));
             let merge = |x, y| match (x, y) {
                 (Some(a), Some(b)) if a != b => None,
@@ -835,11 +835,20 @@ impl Driver<'_> {
         site: &Node,
         arg: &Node,
     ) -> Check<Data> {
-        if let Data::Range(span) = &key
-            && value.upper_tag() == Some(Base::Str)
-            && self.attached.explicit_index(site).is_none()
-        {
-            return self.read_string_slice(value, span, site);
+        if value.upper_tag() == Some(Base::Str) && self.attached.explicit_index(site).is_none() {
+            if let Data::Range(span) = &key {
+                return self.read_string_slice(value, span, site);
+            }
+            if key.upper_tag() == Some(Base::Int) {
+                return self.call_index_helper(
+                    env,
+                    value,
+                    key,
+                    site,
+                    text::STRINGS,
+                    "std::text::str::index_raw",
+                );
+            }
         }
         if self.attached.keyed_receiver(&value)
             && (self.attached.index_method("index", site)
@@ -847,12 +856,58 @@ impl Driver<'_> {
         {
             return self.call_dictionary(env, value, "index", key, site, site);
         }
+        if key.is_sequence() && value.is_sequence() && self.attached.explicit_index(site).is_none()
+        {
+            let base = env
+                .representations
+                .as_ref()
+                .and_then(|p| p.index_key(site))
+                .or_else(|| self.decisions.representations.get(site).copied())
+                .or_else(|| match &key {
+                    Data::Sequence(i) => self.fixed_list(*i).or_else(|| self.list_tag(*i)),
+                    Data::List(xs) => xs.first().and_then(Data::upper_tag),
+                    _ => None,
+                });
+            let path = match base {
+                Some(Base::Bool) => "std::data::list::select_mask",
+                Some(Base::Int) | None => "std::data::list::gather_positions",
+                _ => return Err(mismatch(arg)),
+            };
+            return self.call_index_helper(env, value, key, site, text::LIST, path);
+        }
+        if site.kind() == K::IndexTail
+            && let Some(facts) = &mut self.cps
+        {
+            facts.select(site, cps::Selection::Other);
+        }
         if let Data::Range(span) = key {
             let xs = self.list_input(value);
             return self.slice_list(xs, &span, site);
         }
         let index = self.scalar_input(key, arg).int(arg)?;
         self.read_item(value, index, site)
+    }
+
+    fn call_index_helper(
+        &mut self,
+        env: &Env,
+        value: Data,
+        key: Data,
+        site: &Node,
+        module: &str,
+        path: &str,
+    ) -> Check<Data> {
+        self.load_library(module)?;
+        let fun = self
+            .bundled
+            .imported(path)
+            .ok_or_else(|| unsupported(site))?
+            .clone();
+        if let Some(facts) = &mut self.cps {
+            facts.select(site, cps::Selection::Default(path.to_owned()));
+        }
+        let partial = self.supply(env, fun, value, site)?;
+        self.supply(env, partial, key, site)
     }
 
     // A nonterminal writable index uses the same physical list

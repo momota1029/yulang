@@ -35,6 +35,7 @@ mod rules;
 pub(super) use members::Selection;
 mod packets;
 mod products;
+pub(super) use products::opaque;
 mod quote;
 pub(super) use quote::BlockDraw;
 #[cfg(test)]
@@ -2881,6 +2882,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, save: bool) -> Option<Id> {
+        if let Some((_, end)) = expression::index_prefix(nodes) {
+            let rhs = condition::parse_in(self.d.lib, self.d.link, end, n).ok()?;
+            let value = self.group(rhs, now)?;
+            self.g.require(value, Bound::scalar(Base::Int));
+            return Some(self.g.literal(Bound::RANGE));
+        }
         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
             let value = self.group(
                 condition::parse_in(self.d.lib, self.d.link, operand, n).ok()?,

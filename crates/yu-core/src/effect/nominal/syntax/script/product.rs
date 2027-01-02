@@ -905,6 +905,11 @@ impl Driver<'_> {
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
+            Data::Record(Some(owner), fields)
+                if owner == text::CHAR && mode == Rendering::Display =>
+            {
+                self.render(&fields["text"], site, mode)
+            }
             Data::Record(Some(owner), _) if mode == Rendering::Display => {
                 Err(Diagnostic::missing_display(site, owner))
             }

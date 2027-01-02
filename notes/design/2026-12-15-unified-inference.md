@@ -2222,6 +2222,10 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 半開区間で特徴付ける。`length` と `position` は結果の長さと元のリスト上の位置を与える。
 文字列では、入力をあらかじめ書記素に分けた列に同じ `read` を適用し、選んだ部分を
 [`readText`](../../lean/Yulang/ListSlice.lean) で連結する。`text_empty` は切り詰めた終点が始点以下のときの結果を与える。
+始点の省略は `read_prefix` のとおり0からの読み出しに展開する。`atPosition` は要素1個の検査付き読み出しを表す。
+文字列では分割済みの書記素を要素とし、選んだ書記素を `char` として表示する。
+位置列では `gather`、真偽値列では `select` を使い、`none` は異常終了に対応する。
+型未確定の空列には `gather_empty` が適用される。真偽値列なら `select_empty` のとおり非空の対象で失敗する。
 対象は受け手と添字が決まった後の読み出しである。Unicode の書記素分割、添字の型からの実装の選択と
 二つの実行機での表現との対応は証明の範囲外である。
 

@@ -2,7 +2,7 @@
 //! Parentheses belong to the constructor tree, never to a search for
 //! spaces in the formatted text. Unary chains are walked iteratively.
 use super::*;
-use crate::effect::nominal::syntax::script::text::PATH;
+use crate::effect::nominal::syntax::script::text::{CHAR, PATH};
 use crate::recursive::branch::format::Kind;
 use smallvec::SmallVec;
 use std::fmt::Write;
@@ -96,6 +96,11 @@ impl V {
                     v.render(out, arg)?;
                 }
                 out.push('}');
+            }
+            Self::Struct(data, _)
+                if data.layout.name.as_ref() == CHAR && mode == Rendering::Display =>
+            {
+                self.named_field("text")?.render(out, mode)?;
             }
             value @ Self::Struct(data, _)
                 if data.layout.name.as_ref() == PATH && mode != Rendering::Display =>

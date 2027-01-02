@@ -61,6 +61,11 @@ Within an item, a colon application takes one right-hand-side chain and returns 
 An ML continuation that qualifies in an item remains part of that item.
 An equal-or-shallower newline returns to the delimited owner rather than becoming an ML separator.
 
+An index item can start with `..` or `..<` followed by the end expression.
+In `xs[..2]` and `xs[..<n]`, the marker appears as a `PrefixOperatorUse` in the `OperatorChain`.
+The CST contains no synthetic `0`. This rule leaves list literal spreads unchanged.
+(Language design decision of 2027-01-02, §3.2.)
+
 ## 4. Direct Rowan CST
 
 `IndexTail`, `ProjectionTupleTail`, and `ProjectionRecordTail` are direct source-order children of `OperatorChain`.

@@ -7,7 +7,7 @@ use crate::{
         current_item::{
             AcceptedPayload, CurrentPayload, LineEntry, current_item_with_trivia_policy,
         },
-        item::{Item, LeadingView},
+        item::{Item, LeadingView, OperatorToken, OperatorUse},
         lexer::{scan_expression_payload_with_symbols, scan_operator_shaped_unknown},
         observation::implicit_delimited_newline,
         operator_scan::OperatorSite,
@@ -18,6 +18,7 @@ use crate::{
         quote_run, scan_expression_rule_literal_opener_token, scan_pattern_literal_opener_token,
         scan_string_opener_token,
     },
+    operator_table::BindingPower,
     sequence::{SequenceContext, SequenceOwner},
 };
 
@@ -160,6 +161,25 @@ fn scan_expression_item_lexical_with_doc_boundary(
             fence,
             |source, leading, origin| !is_doc_marker(source, leading, origin),
             |mut lex, leading, origin, fence, _| {
+                // Only at the start of an index. In a list the same dots
+                // introduce a spread, and in a tail they are infix or suffix.
+                if matches!(sequence, Some(SequenceOwner::Index))
+                    && matches!(site, OperatorSite::Nud)
+                    && let Some(rest) = lex.remainder().strip_prefix("..")
+                    && !rest.starts_with('.')
+                {
+                    let op = if rest.starts_with('<') { "..<" } else { ".." };
+                    for _ in op.bytes() {
+                        lex.next()?;
+                    }
+                    return Some(AcceptedPayload {
+                        payload: CurrentPayload::Operator(OperatorToken {
+                            text: op.into(),
+                            use_: OperatorUse::Prefix(BindingPower::new(4, [])),
+                        }),
+                        next_line_entry: LineEntry::InLine,
+                    });
+                }
                 if is_doc_marker(lex.remainder(), leading, origin) {
                     return lex
                         .token(scan_operator_shaped_unknown)

@@ -4,6 +4,8 @@ pub type char with:
     struct self { text: str }
     -- 書記素を文字列として返す。
     pub c.to_string = c.text
+    -- 書記素を引用符で囲まずに表示する。
+    pub c.show = c.text
 
 -- 文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。
 pub type ref with:

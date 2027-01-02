@@ -1505,3 +1505,93 @@ say: [].len"#,
         "4\n[4, 3, 1, 3]\n[(0, 3), (1, 1), (2, 3), (3, 4)]\n[(3, a), (1, b)]\n[(1, true)]\n[3, 3, 4]\n[2, 3]\n0\n",
     );
 }
+
+#[test]
+fn recipe_prefix_and_char() {
+    check(
+        r#"my xs = [1,2,3,4]
+my n = 1
+say xs[..<n + 1]
+say xs[..2]
+say xs[..99]
+say xs[..<(-1)]
+my s = "が👩‍🚀湯"
+say s[..1]
+say s[..<1]
+say s[..<0].len
+say s[0]
+say s[1].to_string
+my at s i = s[i]
+say: (at "yuami" 1).to_string"#,
+        "[1, 2]\n[1, 2, 3]\n[1, 2, 3, 4]\n[]\nが👩‍🚀\nが\n0\nが\n👩‍🚀\nu\n",
+    );
+}
+
+#[test]
+fn recipe_positions_and_masks() {
+    check(
+        r#"my xs = [2, 4, 7]
+say xs[[2,0,2]]
+say xs[[]]
+say xs[[true,false,true]]
+my mask = xs.map: \x -> x > 2
+say xs[mask]
+say [[1,2],[3,4]][[1,0]]
+say xs[[[2,1],[0,1]][0]]
+say ["a","b"][[false,false]]"#,
+        "[7, 2, 7]\n[]\n[2, 7]\n[4, 7]\n[[3, 4], [1, 2]]\n[7, 4]\n[]\n",
+    );
+}
+
+#[test]
+fn recipe_index_errors() {
+    let lib = Prelude::standard().unwrap();
+    for (src, message) in [
+        (r#"say "a"[1].to_string"#, "string range out of bounds"),
+        (r#"say "a"[-1].to_string"#, "string range out of bounds"),
+        ("say [4,5][[1,-1]]", "stats: row index out of bounds"),
+        ("say [4,5][[2]]", "stats: row index out of bounds"),
+        ("say [4,5][[true]]", "stats: unequal column lengths"),
+        (
+            "my keep: list bool = []\nsay [4,5][keep]",
+            "stats: unequal column lengths",
+        ),
+        (
+            "my at xs i = xs[i]\nmy keep: list bool = []\nsay: at [4,5] []\nsay: at [4,5] keep",
+            "stats: unequal column lengths",
+        ),
+    ] {
+        let (script, p) = lib.compile_cps_at(src.into(), None).unwrap();
+        assert!(
+            script
+                .run_with_host(&mut Vec::new(), 65536, Host::Preview)
+                .is_err(),
+            "{src}"
+        );
+        assert_eq!(
+            p.run(65_536),
+            Err(RuntimeError::Abort(message.into())),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn recipe_multiple_uses_of_index() {
+    check(
+        "my at xs i = xs[i]\nsay: at [1,2,3] [true,false,true]\nsay: at [1,2,3] [1,0]\nsay: at [7,8] 0\nsay: at \"yuami\" 1",
+        "[1, 3]\n[2, 1]\n7\nu\n",
+    );
+}
+
+#[test]
+fn recipe_reading_the_index_list_before_the_outer_read() {
+    check(
+        r#"my p = [1,0,2]
+say p[p[..1]]
+say p[p[..<0]]
+say p[p[p[[1,0]]]]
+say p[p[0]]"#,
+        "[0, 1]\n[]\n[0, 1]\n0\n",
+    );
+}

@@ -80,6 +80,17 @@ impl Compiler<'_> {
 
     fn chain(&mut self, n: &Node, ns: &[Node], d: usize) -> Check<Src> {
         let link = self.namespace.map(|(link, _)| link);
+        if let Some((op, end)) =
+            crate::effect::nominal::syntax::script::expression::index_prefix(ns)
+        {
+            let dst = self.top;
+            let rhs = condition::parse_in(self.lib, link, end, n)?;
+            let value = self.group(&rhs, n, d + 1)?;
+            return Ok(self.produce(
+                dst,
+                Instr::Range(dst, Src::Small(0), value, op == Infix::Inclusive),
+            ));
+        }
         if !self.retries.is_empty()
             && let Some(name) = labels::retry(n, ns)
             && let Some((_, _, pc)) = self

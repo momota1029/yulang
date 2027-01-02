@@ -14,7 +14,9 @@ use crate::{
     handoff::{Either, MlMode, NormalizedExit, complete, handoff},
     lexical::{
         current_item::LineEntry,
-        expression_item::{expression_item, scan_expression_item_lexical},
+        expression_item::{
+            expression_item, expression_item_with_doc_boundary, scan_expression_item_lexical,
+        },
         item::{Item, LeadingTrivia, Payload, TokenKind},
         lexer::{is_operator_shaped_unknown, scan_operator_shaped_unknown},
         observation::{implicit_delimited_newline, is_close, is_separator, token_kind},
@@ -198,7 +200,7 @@ fn delimited_items_normalized_contents(
         };
     let baseline =
         delimited_baseline_from_source(i.rb(), incoming_baseline, item_origin, line_entry, fence);
-    let (mut item, next_origin, next_line) = expression_item(
+    let (mut item, next_origin, next_line) = expression_item_with_doc_boundary(
         i.rb(),
         OperatorSite::Nud,
         item_origin,
@@ -206,6 +208,7 @@ fn delimited_items_normalized_contents(
         fence,
         baseline,
         stops,
+        sequence,
     );
     item_origin = next_origin;
     line_entry = next_line;

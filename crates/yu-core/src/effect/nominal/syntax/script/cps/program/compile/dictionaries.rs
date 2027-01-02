@@ -97,12 +97,22 @@ impl Compiler<'_> {
         }
         let mut rows = FxHashMap::<usize, Row>::default();
         for (site, uses) in &facts.methods {
-            for (&v, body) in &uses.calls {
-                let &id = self
-                    .members
-                    .entries
-                    .get(body)
-                    .ok_or_else(|| unsupported(site))?;
+            for (&v, selection) in &uses.calls {
+                let id = match selection {
+                    Selection::Method(body) => *self
+                        .members
+                        .entries
+                        .get(body)
+                        .ok_or_else(|| unsupported(site))?,
+                    Selection::Default(path) => {
+                        let Some(Src::Function(id)) = self.library_function(path, site)? else {
+                            return Err(unsupported(site));
+                        };
+                        id
+                    }
+                    Selection::Other if site.kind() == K::IndexTail => self.list_index_entry(0)?,
+                    _ => return Err(unsupported(site)),
+                };
                 let owner = self
                     .dictionary_owner(Some(v), site)
                     .ok_or_else(|| unsupported(site))?;

@@ -8,6 +8,37 @@ mod centers;
 mod declarations;
 mod elements;
 
+#[derive(Clone, Copy)]
+pub(super) enum ListRead {
+    Item,
+    Slice,
+    Indices(Id),
+}
+
+impl ListRead {
+    pub(super) fn resolve(
+        key: Option<&Selector>,
+        shapes: &mut shape::Classes,
+        ranges: &PortSet,
+    ) -> Self {
+        match key {
+            Some(k) if ranges.contains(&k.port) => Self::Slice,
+            Some(k) => {
+                let root = shapes.root(k.port);
+                shapes.list(root).map_or(Self::Item, Self::Indices)
+            }
+            None => Self::Item,
+        }
+    }
+
+    pub(super) fn output(self, source: Id, element: Id) -> Id {
+        match self {
+            Self::Item => element,
+            Self::Slice | Self::Indices(_) => source,
+        }
+    }
+}
+
 impl Scheme {
     pub(in super::super::super) fn returns_any_list(&self, arity: usize) -> bool {
         matches!(self.after_inputs(arity), Some(Ty::List(_, item, _, ListHead::Known(kind, _)))
@@ -1378,16 +1409,27 @@ impl Graph {
         source: Id,
         key: Option<&Selector>,
         item: Id,
-        slice: bool,
+        read: ListRead,
     ) {
         if let Some(key) = key {
             debug_assert!(key.declaration.is_none());
-            if slice {
-                self.require(key.port, Bound::RANGE);
+            let int = Bound::scalar(Base::Int);
+            match read {
+                ListRead::Slice => self.require(key.port, Bound::RANGE),
+                ListRead::Indices(center) => {
+                    let center = self.list_or_insert(key.port, center);
+                    let bit = Bound::scalar(Base::Bool);
+                    if self.ports[center].upper == Some(bit) || self.receiver_bound(center) == bit {
+                        self.retain_role_key(item, key, Base::Bool);
+                    }
+                    self.require(center, int.join(bit));
+                }
+                ListRead::Item => self.require(key.port, int),
+            }
+            if !matches!(read, ListRead::Item) {
                 self.flow(source, item);
                 return;
             }
-            self.require(key.port, Bound::scalar(Base::Int));
             #[cfg(test)]
             self.reads.push((source, key.port, item));
         }
@@ -1398,22 +1440,57 @@ impl Graph {
         self.flow(center, item);
     }
 
+    // In xs[groups[i]] the inner read can supply a list head for the
+    // outer key. Wait for that equation before defaulting to an integer.
+    pub(super) fn pending_list_keys(&self, shapes: &mut shape::Classes) -> PortSet {
+        if self.elements.len() < 2
+            || !self.elements.iter().any(|(_, key, _)| {
+                key.as_ref().is_some_and(|k| {
+                    k.declaration.is_none() && {
+                        let root = shapes.root(k.port);
+                        shapes.unstructured(root)
+                    }
+                })
+            })
+        {
+            return PortSet::default();
+        }
+        // A read may itself depend on another read or a range. Use the
+        // output classes of this wave, independent of source order.
+        self.elements
+            .iter()
+            .filter_map(|(_, key, item)| {
+                if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
+                    return None;
+                }
+                let root = shapes.root(*item);
+                shapes.unstructured(root).then_some(root)
+            })
+            .collect()
+    }
+
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
         let ranges = self.range_keys();
         while !self.elements.is_empty()
             && (!self.list_heads.is_empty() || !self.variants.is_empty())
         {
             let mut equations = VecDeque::new();
+            let outputs = self.pending_list_keys(shapes);
             for (source, key, item) in std::mem::take(&mut self.elements) {
                 if let Some(element) = shapes.list(source) {
                     // The list's Index impl cannot discharge an unrelated role.
-                    if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
+                    if key.as_ref().is_some_and(|k| {
+                        k.declaration.is_some()
+                            || !outputs.is_empty()
+                                && shapes.unstructured(k.port)
+                                && outputs.contains(&shapes.representative(k.port))
+                    }) {
                         self.elements.push((source, key, item));
                         continue;
                     }
-                    let slice = key.as_ref().is_some_and(|k| ranges.contains(&k.port));
-                    let result = if slice { source } else { element };
-                    self.connect_element(source, key.as_ref(), item, slice);
+                    let read = ListRead::resolve(key.as_ref(), shapes, &ranges);
+                    let result = read.output(source, element);
+                    self.connect_element(source, key.as_ref(), item, read);
                     equations.push_back((result, item));
                 } else if let Some(key) = key {
                     self.elements.push((source, Some(key), item));
@@ -1456,13 +1533,59 @@ impl Graph {
             .is_some_and(|b| lower == Bound::scalar(b) && self.scalar_methods.has_receiver(b, role))
     }
 
+    // Calls may still have value edges in pending when their result
+    // is first probed. A shape alone cannot distinguish text and lists.
+    pub(super) fn resolve_characters(&mut self) -> bool {
+        if self.elements.is_empty()
+            || !self.elements.iter().any(|(source, key, _)| {
+                self.leaf(*source) && key.as_ref().is_some_and(|k| k.declaration.is_none())
+            })
+            || !self
+                .positive_ports()
+                .any(|(_, p)| p.lower.scalars.contains(Base::Str))
+        {
+            return false;
+        }
+        let mut inputs = PortMap::<ProductLinks>::default();
+        for (from, to) in self.before.edges().chain(self.pending.iter().copied()) {
+            inputs.entry(to).or_default().push(from);
+        }
+        let mut table = Cones::default();
+        let mut value = |g: &Graph, i| {
+            table.read(
+                i,
+                |p| inputs.get(&p).map_or(&[][..], |v| &v[..]),
+                |p| g.ports[p].lower,
+                |a, b| *a = a.join(b),
+            )
+        };
+        let text = Bound::scalar(Base::Str);
+        let int = Bound::scalar(Base::Int);
+        let mut changed = false;
+        for (source, key, item) in std::mem::take(&mut self.elements) {
+            if let Some(k) = &key
+                && k.declaration.is_none()
+                && self.leaf(source)
+                && value(self, source) == text
+                && value(self, k.port) == int
+            {
+                self.require(source, text);
+                self.require(k.port, int);
+                let result = source::opaque(self, text::CHAR, true);
+                self.flow(result, item);
+                changed = true;
+            } else {
+                self.elements.push((source, key, item));
+            }
+        }
+        changed
+    }
+
     // A range alone cannot distinguish text from a list. Consume only
     // built-in Index demands with a known string producer, including
     // demands reopened at the call of a polymorphic indexing function.
-    pub(super) fn resolve_text_slices(&mut self) {
-        if self.elements.is_empty() {
-            return;
-        }
+    pub(super) fn resolve_text_indices(&mut self) {
+        self.resolve_characters();
         let ranges = self.range_keys();
         if ranges.is_empty() {
             return;
@@ -1478,9 +1601,9 @@ impl Graph {
                 self.require(source, text);
                 self.require(k.port, Bound::RANGE);
                 self.supply(item, text);
-            } else {
-                self.elements.push((source, key, item));
+                continue;
             }
+            self.elements.push((source, key, item));
         }
     }
 

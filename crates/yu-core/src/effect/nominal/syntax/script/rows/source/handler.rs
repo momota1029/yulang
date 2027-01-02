@@ -307,6 +307,11 @@ impl Dot {
             }
             g.direct_input((self.value, key, item), &self.node);
         }
+        if declaration.is_none() && self.node.kind() == K::IndexTail {
+            member = attached::MemberSite::read(&self.node).map(Arc::new);
+            g.representation_site(self.value, &self.node);
+            g.direct_input((self.value, key, item), &self.node);
+        }
         g.keyed_sites.push(self.node.clone());
         g.elements.push((
             self.value,

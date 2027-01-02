@@ -207,6 +207,10 @@ import Lean
 #print axioms Yulang.ListSlice.position
 #print axioms Yulang.ListSlice.covers
 #print axioms Yulang.ListSlice.text_empty
+#print axioms Yulang.ListSlice.read_prefix
+#print axioms Yulang.ListSlice.gather_empty
+#print axioms Yulang.ListSlice.select_empty
+#print axioms Yulang.ListSlice.gather_cons
 #print axioms Yulang.ListSlice.zip_length
 #print axioms Yulang.ListSlice.enumerate_length
 #print axioms Yulang.ListSlice.text_tail

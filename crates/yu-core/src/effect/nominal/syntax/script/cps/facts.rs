@@ -2,7 +2,7 @@
 //! occur at several instantiations. Retain a static target only when
 //! they agree, or collect a dictionary per call. No slot or VM instruction escapes in Facts.
 use super::super::super::{declarations, yumark::math};
-use super::super::{Data, Driver, Node, bindings, poly};
+use super::super::{Data, Driver, K, Node, bindings, poly};
 use super::program::Shape;
 use crate::{interval::Base, recursive::branch::recognizer::Rule};
 use rustc_hash::FxHashMap;
@@ -55,7 +55,7 @@ pub(super) struct Visit {
 
 pub(super) struct MethodUses {
     pub owner: Node,
-    pub calls: FxHashMap<usize, Node>,
+    pub calls: FxHashMap<usize, Selection>,
 }
 
 #[derive(Default)]
@@ -611,7 +611,12 @@ impl Capture {
         // enclosing definition and each call selects a unique method.
         // Never re-enable a site that has lost that information.
         if !self.facts.selections.contains_key(site) || self.facts.methods.contains_key(site) {
-            if let Selection::Method(body) = &selection
+            // Even two empty lists may select different operations.
+            // Carry the resolved index method at each call, as for
+            // user-defined dictionaries, without inspecting values.
+            if (matches!(selection, Selection::Method(_))
+                || site.kind() == K::IndexTail
+                    && matches!(selection, Selection::Default(_) | Selection::Other))
                 && let Some(call) = self.facts.enclosing_visit(self.active, site, |_| true)
             {
                 let owner = &self.facts.visits[call].owner;
@@ -624,7 +629,7 @@ impl Capture {
                         calls: FxHashMap::default(),
                     });
                 if uses.owner != *owner
-                    || uses.calls.entry(call).or_insert_with(|| body.clone()) != body
+                    || uses.calls.entry(call).or_insert_with(|| selection.clone()) != &selection
                 {
                     self.facts.methods.remove(site);
                 }

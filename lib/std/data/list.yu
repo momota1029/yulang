@@ -48,6 +48,21 @@ pub zip(xs: list 'a, ys: list 'b) =
     my count = if m < n: m else: n
     (0..<count).map: \i -> (xs[i], ys[i])
 
+-- 位置の順序と重複を保って要素を取り出す。範囲外の位置があれば失敗する。
+pub gather_positions(xs: list 'a, ids: list int) =
+    my n = builtin::length xs
+    for i in ids:
+        if i < 0 or not (i < n): builtin::abort "stats: row index out of bounds"
+    ids.map: \i -> xs[i]
+
+-- keep が真の位置の要素を元の順に返す。keep と xs の長さはそろえる。
+pub select_mask(xs: list 'a, keep: list bool) =
+    my n = builtin::length xs
+    if builtin::length keep != n: builtin::abort "stats: unequal column lengths"
+    my add a i = if keep[i]: a+[i] else: a
+    my ids = (0..<n).fold [] add
+    ids.map: \i -> xs[i]
+
 pub enum list_view 'a = empty | leaf 'a | node(list 'a, list 'a)
 
 pub view_raw xs = builtin::list_view_raw xs

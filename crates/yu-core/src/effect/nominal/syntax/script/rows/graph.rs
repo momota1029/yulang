@@ -1642,6 +1642,13 @@ impl Graph {
     }
 
     fn solve_constraints(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
+        // A text read adds an opaque constructor. Close it with all
+        // its consumers, before expanding the structural model.
+        let prefix = if self.resolve_characters() {
+            None
+        } else {
+            prefix
+        };
         // FamilyChannels.snapshot_exact. Only a possible value link
         // can require structural replay. Row routing still runs.
         let original = self.family_shapes().then(|| self.snapshot());
@@ -1691,7 +1698,12 @@ impl Graph {
     }
 
     fn resolve_dictionaries(&mut self) -> Option<bool> {
-        self.resolve_text_slices();
+        self.resolve_text_indices();
+        // Opaque character results add structural edges after the
+        // first alignment. Publish those before solving more demands.
+        if !self.pending.is_empty() && !self.prepare_shapes(None)? {
+            return Some(false);
+        }
         let sent = self.operations.len();
         let mut divisions = divisions::Plan::new(self);
         loop {

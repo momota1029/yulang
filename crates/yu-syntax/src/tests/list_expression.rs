@@ -281,3 +281,28 @@ fn bracket_types_and_list_patterns_keep_their_owners() {
             .any(|node| node.kind() == SyntaxKind::ListExpression)
     );
 }
+
+#[test]
+fn only_an_index_can_start_with_an_omitted_lower_bound() {
+    for (s, op) in [
+        ("xs[..2]", ".."),
+        ("xs[..<end]", "..<"),
+        ("xs[ ..< 2 ]", "..<"),
+    ] {
+        let root = parse_file_clean(s);
+        let index = root
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::IndexItem)
+            .unwrap();
+        let chain = index.first_child().unwrap();
+        assert_eq!(chain.kind(), SyntaxKind::OperatorChain);
+        let prefix = chain.first_child().unwrap();
+        assert_eq!(prefix.kind(), SyntaxKind::PrefixOperatorUse);
+        assert_eq!(prefix.to_string().trim(), op);
+    }
+    let list = parse_file_clean("[..xs]");
+    assert!(
+        list.descendants()
+            .any(|n| n.kind() == SyntaxKind::ListExpressionSpreadItem)
+    );
+}

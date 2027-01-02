@@ -9,6 +9,21 @@ use super::*;
 use crate::recursive::branch::primitive::Op as Primitive;
 use product::Rendering;
 
+// §3.2. Only the index owner admits these leading markers. Keep the
+// endpoint in its original chain so ordinary binding powers still apply.
+pub(super) fn index_prefix(nodes: &[Node]) -> Option<(Infix, &[Node])> {
+    let (op, rest) = nodes.split_first()?;
+    if op.kind() != K::PrefixOperatorUse {
+        return None;
+    }
+    let range = match tokens(op).next()?.text() {
+        ".." => Infix::Inclusive,
+        "..<" => Infix::HalfOpen,
+        _ => return None,
+    };
+    (op.parent()?.parent()?.kind() == K::IndexItem).then_some((range, rest))
+}
+
 // Immutable syntax for one driver. Release the table borrow before
 // following a child, which can register a chain of its own.
 #[derive(Default)]
@@ -353,6 +368,11 @@ impl Driver<'_> {
         nodes: smallvec::SmallVec<[Node; 2]>,
         mut reusable: bool,
     ) -> Check<Data> {
+        if let Some((op, end)) = index_prefix(&nodes) {
+            let rhs = condition::parse_in(self.lib, self.link, end, n)?;
+            let value = self.group(env, &rhs, n)?;
+            return self.binary(Data::literal(Value::Num(0.into())), op, value, n, None);
+        }
         if let Some((operand, ty)) = ascription(&nodes)? {
             let group = condition::parse_in(self.lib, self.link, operand, n)?;
             let value = self.group(env, &group, n)?;
@@ -1457,6 +1477,7 @@ impl Driver<'_> {
             let index = self.expr(env, &key)?;
             if let Data::Columns(cols) = &value
                 && !matches!(index, Data::Range(_))
+                && !index.is_sequence()
                 && let Some((field, more)) = rest.split_first()
                 && field.kind() == K::FieldTail
                 && !receiver.is_some_and(|r| r.tail == rest.len())

@@ -53,6 +53,35 @@ theorem text_tail (head : String) (tail : List String) :
     readText (head :: tail) 1 none true = String.join tail := by
   simp [readText, read, clip, stop]
 
+/-- An omitted first position starts at zero for both list and text reads. -/
+theorem read_prefix (xs : List α) (last : Int) (inclusive : Bool) :
+    read xs 0 (some last) inclusive = xs.take (stop xs.length (some last) inclusive) := by
+  simp [read, clip]
+
+/-- A failed checked read denotes a fatal error. For text, α is one grapheme. -/
+def atPosition (xs : List α) (i : Int) : Option α :=
+  if i < 0 then none else xs[i.toNat]?
+
+def gather (xs : List α) (indices : List Int) : Option (List α) :=
+  indices.mapM (atPosition xs)
+
+def select (xs : List α) (mask : List Bool) : Option (List α) :=
+  if mask.length = xs.length then
+    some ((xs.zip mask).filterMap fun (x, keep) => if keep then some x else none)
+  else none
+
+theorem gather_empty (xs : List α) : gather xs [] = some [] := rfl
+
+theorem select_empty (x : α) (xs : List α) : select (x :: xs) [] = none := by
+  simp [select]
+
+theorem gather_cons (xs : List α) (i : Int) (is : List Int) :
+    gather xs (i :: is) = (do
+      let x ← atPosition xs i
+      let rest ← gather xs is
+      pure (x :: rest)) := by
+  simp [gather, List.mapM_cons]
+
 /-- Predicate replies have already been evaluated in traversal order. -/
 def filterResults (items : List (α × Bool)) : List α :=
   items.filterMap fun (x, keep) => if keep then some x else none

@@ -209,3 +209,23 @@ my b=box {value:42}
         ["(42, 42, false)"]
     );
 }
+
+#[test]
+fn recipe_index_results_follow_the_key() {
+    check(
+        r#"our pick(xs: list str, i: list int) = xs[i]
+our keep(xs: list int, b: list bool) = xs[b]
+our empty(xs: list int) = xs[[]]
+our letter(s: str) = s[0]
+our head_two(s: str) = s[..2]"#,
+        &[
+            ("pick", "list str -> list int -> list str"),
+            ("keep", "list int -> list bool -> list int"),
+            ("empty", "list int -> list int"),
+            ("letter", "str -> char"),
+            ("head_two", "str -> str"),
+        ],
+    );
+    assert_eq!(cause(r#"my bad: str = "abc"[0]"#), Cause::InconsistentTypes);
+    assert_eq!(cause(r#"my bad = [1,2][["x"]]"#), Cause::InconsistentTypes);
+}

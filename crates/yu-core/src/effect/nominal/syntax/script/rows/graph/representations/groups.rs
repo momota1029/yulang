@@ -161,7 +161,7 @@ pub(super) fn requests(g: &Graph, sites: &[(Occurrence, Node)]) -> Option<Box<Re
     }
     let fields: HashMap<_, _> = sites
         .iter()
-        .filter(|(_, n)| n.kind() == K::FieldTail)
+        .filter(|(_, n)| matches!(n.kind(), K::FieldTail | K::IndexTail))
         .filter_map(|(i, n)| {
             Some((
                 (i.port(), attached::MemberSite::read(n)?.range.start),

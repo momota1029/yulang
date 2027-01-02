@@ -376,7 +376,7 @@ pub(super) fn construct_closed(
     nominal(d, g, d.attached.layouts.get(name)?.id, true)
 }
 
-pub(super) fn opaque(g: &mut Graph, name: &'static str, provided: bool) -> Id {
+pub(in super::super) fn opaque(g: &mut Graph, name: &'static str, provided: bool) -> Id {
     let head = Head {
         owner: Nominal::Opaque(name),
         name: name.into(),
