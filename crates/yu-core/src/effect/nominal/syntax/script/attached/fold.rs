@@ -262,9 +262,14 @@ impl Catalog {
             }
             let args = call.collect::<Vec<_>>();
             let (previous, arg) = match args.as_slice() {
+                // Each stage can supply one argument by juxtaposition or
+                // by a single-argument call, as in f(f z p.x) p.y.
                 [a, b]
-                    if a.kind() == K::MlArgument
-                        && matches!(b.kind(), K::MlArgument | K::ColonApplicationTail) =>
+                    if matches!(a.kind(), K::MlArgument | K::CallTail)
+                        && matches!(
+                            b.kind(),
+                            K::MlArgument | K::CallTail | K::ColonApplicationTail
+                        ) =>
                 {
                     (single(a)?, single(b)?)
                 }
