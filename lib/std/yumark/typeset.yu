@@ -1533,7 +1533,7 @@ my math_gap(f: metrics, level: int, before, after) =
         else if before == "auto-pair" or before == "auto-call": "inner"
         else if before == "spaced-pair": "paired"
         else if before == "spaced-close": "close" else: before
-    my right = if after == "greek" or kanji_start after: "ord"
+    my right = if after == "greek" or after == "spaced" or kanji_start after: "ord"
         else if after == "auto-call": "open"
         else if after == "auto-pair": "inner" else: after
     // A matched (...) is reduced as one row. On its left it still
@@ -2658,6 +2658,9 @@ my add_atom(f: metrics, parent: frame, p: frame) =
         // which adds xkanjiskip only for a character-sized right brace.
         else if parent.mark == "{" and p.tag == "mrow" and kanji_end p.atom: "kanji-end"
         else if p.tag == "mtext" and parent.tag == "mrow": p.atom
+        // The null delimiters around a fraction interrupt pTeX's
+        // xkanjiskip on both sides. It still has ordinary math spacing.
+        else if p.tag == "mfrac" and parent.tag == "mrow" and japanese_math f: "spaced"
         else: "ord"
     // Finish the inner brace with the same code as an ordinary atom.
     // Its parent still needs the mark to place the note as a limit.

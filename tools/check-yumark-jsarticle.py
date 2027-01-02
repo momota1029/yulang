@@ -5111,6 +5111,26 @@ $$ A = cases(B & C, D & E) wide F $$
     compare_math_anchors(root, tool, yu, tex, list("ABCDEFLGHIJKLM"), .12)
 
 
+def check_japanese_fraction_edges(root, tool):
+    # The two text runs adjoining a fraction do not receive the
+    # inter-script space used next to an ordinary Latin character.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""前。
+\[
+A\text{甲}\frac{B}{C}\text{乙}D\qquad E\text{丙}F
+\]
+\[
+G\quad\frac{H}L\text{丁}\qquad I
+\]
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""前。
+
+$$ A"甲"frac(B,C)"乙"D wide E"丙"F $$
+
+$$ G quad frac(H,L)"丁" wide I $$
+"""
+    compare_math_anchors(root, tool, yu, tex, list("A甲BC乙DE丙FGHL丁I"), .12)
+
+
 def check_js_script_text(root, tool):
     # The Japanese gaps around a text fragment in a subscript keep the
     # surrounding text size. A preceding control space is independent.
@@ -6355,6 +6375,7 @@ def main():
         check_js_alignment_columns(Path(folder), str(Path(tool).resolve()))
         check_math_offsets_and_long_negation(Path(folder), str(Path(tool).resolve()))
         check_cases_skip_in_theorem(Path(folder), str(Path(tool).resolve()))
+        check_japanese_fraction_edges(Path(folder), str(Path(tool).resolve()))
         check_js_script_text(Path(folder), str(Path(tool).resolve()))
         check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
