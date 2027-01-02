@@ -197,11 +197,16 @@ my cm_extension(pt: int) =
 // current style. Use the extension scale only for OMX dimensions.
 my extension_em(f: metrics, size: int) =
     if f.alphabet == "ams-lmodern": physical f 10000 else: size
+// jsclasses magnify the page independently of the TeX design size.
+// Script rules and delimiter pieces still use cmex7 on a 12pt page.
+my tex_rules(f: metrics) =
+    cm_symbols f.alphabet or (f.tex and f.alphabet == "" and f.article_pitch == 0)
 my extension_design(f: metrics, size: int) =
-    if f.alphabet == "ams" or f.alphabet == "stock-sans": scaled size f.design else: 10000
-my extension_index(f: metrics, size: int) =
-    my pt = extension_design f size
+    if tex_rules f and not (f.alphabet == "ams-lmodern"): scaled size f.design else: 10000
+my extension_at(pt: int) =
     if pt < 7500: 0 else if pt < 8500: 1 else if pt < 9500: 2 else: 3
+my extension_index(f: metrics, size: int) =
+    extension_at: extension_design f size
 my extension_rule(f: metrics, size: int) =
     my (weight,_,_) = cm_extension: extension_design f size
     scaled (extension_em f size) weight
@@ -1029,37 +1034,58 @@ my math_arrow(f: metrics, size, mark, top: box, bottom: box) = {
 
 my struct root_style {gap:int, share:int, right:int}
 my roots = root_style {gap:0, share:500, right:50}
+// Each extra step adds 0.6 em, split between two runs for braces.
+// The layout rounds the complete height once. Retain a complete
+// OpenType drawing for hosts without this Computer Modern design.
+my extension_steps(size, need: int) =
+    std::int::div(1000 * maximum(1,need-1) + size*600-1, size*600)
+my vertical_glyph(f: metrics, fallback, slot, size, design, steps, width, up) =
+    if f.alphabet == "ams-lmodern" or steps > 4096: fallback
+    else: drawing::store: "vstack " + at fallback f.slot slot + " " + at size design steps + " " + xy width up
+// TeX's var_delimiter exhausts the ordinary family before trying
+// the extension family. A script may use a text-size parenthesis
+// or radical, but its math axis and its contents stay script-sized.
+my delimiter_em(f: metrics, size, need: int) =
+    if not (size < 1000) or not (need > size) or need > 1000: size
+    else:
+        my script = em_at f 2
+        if need > script: 1000 else: script
 // TeX first tries the one-em symbol root. The next four radicals
 // belong to the extension family. Their height is the actual thickness
 // of the joining bar. Align the outline with that bar at the top.
-my ams_root(f: metrics, level, size, need) =
+my ams_root(f: metrics, level, current, need) =
     my slot = find_slot "√"
+    my size = delimiter_em f current need
     if not (need > size):
-        my sign = style_slot f level slot
+        my style = if size == current: level else if size == 1000: 1 else: 2
+        my sign = style_slot f style slot
         my i = glyph_index f sign
         my width = metric f size i
         // A fallback MATH face may have only the narrower text design.
         // Keep its right edge against the rule without moving the radicand.
         my delta = width - metric f size (data[f.offset+18] + sign*4)
-        if level < 2 or delta == 0: draw_glyph f size sign i
+        if style < 2 or delta == 0: draw_glyph f size sign i
         else:
             my id = drawing::store: "sized " + f.slot.show + " " + xy sign size + " fallback " + delta.show
             box {id:id,width:width,up:glyph_height f size sign i,down:signed size data[f.offset+i+2],slot:sign}
     else:
         my em = extension_em f size
-        if need > scaled em 3001: stretch f em slot need
-        else:
-            my steps = if not (need > scaled em 1201): 0 else if not (need > scaled em 1801): 1 else if not (need > scaled em 2401): 2 else: 3
-            my total = scaled em (1200+600*steps)
-            my widths = [1123,1063,1028,1000]
-            my width = scaled em widths[extension_index f size]
-            my b = stretch f em slot (total - scaled em 12)
-            my id = if b.width == width: b.id else: drawing::store: "shift " + at b.id (width-b.width) 0
-            box {id:id,width:width,up:b.up,down:total-b.up,slot:(-1)}
+        my design = extension_index f size
+        my steps = maximum 2 (extension_steps em need)
+        my total = scaled em (600*steps)
+        // CMEX uses four single radicals, then a wider check,
+        // a repeating stem and a top whose baseline meets the rule.
+        my widths = if steps > 5: [1185,1122,1085,1056] else: [1123,1063,1028,1000]
+        my width = scaled em widths[design]
+        my up = extension_rule f size
+        my b = stretch f em slot (total - scaled em 12)
+        my fallback = drawing::store: "shift " + at b.id (width-b.width) (b.up-up)
+        my id = vertical_glyph f fallback slot em design steps width up
+        box {id:id,width:width,up:up,down:total-up,slot:(-1)}
 my radical(f: metrics, level, size, a: box) = {
     if roots.share < 0 or roots.share > 1000 or roots.gap < 0 or roots.right < 0:
         builtin::abort "invalid radical settings"
-    my ams = cm_symbols f.alphabet
+    my ams = tex_rules f
     my display = level == 0
     my rule = if ams: extension_rule f size else: metric f size 13
     my clearance = if ams: rule + (if display: scaled size 108 else: std::int::div(rule,4))
@@ -1068,9 +1094,8 @@ my radical(f: metrics, level, size, a: box) = {
     my need = a.up + a.down + gap + rule
     // The one-em sign is a symbol-font glyph. In scripts its width
     // and the thickness of its top bar both depend on the design.
-    my small = not (need > size) and (ams or (f.tex and level > 1 and f.alphabet == "" and f.article_pitch == 0))
-    my root = if ams or small: ams_root f level size need else: stretch(f, size, find_slot "√", need)
-    my weight = if small: root.up else: rule
+    my root = if ams: ams_root f level size need else: stretch(f, size, find_slot "√", need)
+    my weight = if ams: root.up else: rule
     my excess = maximum 0: root.up + root.down - weight - a.up - a.down - gap
     my top = a.up + gap + weight + scaled(excess, roots.share)
     my y = root.up - top
@@ -1088,7 +1113,7 @@ my frac(f: metrics, size, display, a: box, b: box) =
     my axis = metric f size 0
     // The fraction shifts belong to the symbol font. The extension
     // font controls rule thickness and minimum clearance independently.
-    my ams = cm_symbols f.alphabet
+    my ams = tex_rules f
     my design = scaled size f.design
     my (up,down) = if not ams: (metric f size base,metric f size (base+1))
         else:
@@ -1515,13 +1540,13 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
     my square = symbol == "[" or symbol == "]"
     my bar = symbol == "|" or symbol == "‖"
     my base = if bar: 0 else if round or brace or square: 3600 else: 1800
-    my steps = std::int::div(1000 * maximum(1,need-1) + size*600-1, size*600)
-    my total = scaled size (maximum base (600*steps))
+    my steps = maximum (std::int::div base 600) (extension_steps size need)
+    my total = scaled size (600*steps)
     my advances = if round: [1001,930,899,875] else if brace: [1016,944,914,889]
         else if symbol == "|": [401,354,343,333] else if symbol == "‖": [647,590,571,556]
         else: [770,708,685,667]
     my width = scaled size advances[design]
-    if bar:
+    my fallback = if bar:
         // CMEX vextendsingle and vextenddouble keep their stem weight
         // and centre spacing as the number of 0.6em pieces grows.
         my weight = scaled size [51,48,45,43][design]
@@ -1532,16 +1557,21 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
         my command = "bars " + at f.slot (find_slot "|") size + " " + at (total+2*cap) weight step
         my glyph = drawing::store command
         my id = drawing::store: "shift " + at glyph (half(width-step)) (0-axis)
-        box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
+        id
     else:
         my slot = find_slot symbol
         my b = recenter(axis, stretch(f,size,slot,total-scaled(size,12)))
-        place_fence b width total axis
+        my positioned = place_fence b width total axis
+        positioned.id
+    my up = half(total)+axis
+    my id = vertical_glyph f fallback (find_slot symbol) size design steps width up
+    box {id:id,width:width,up:up,down:half(total)-axis,slot:(-1)}
 my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     my em = extension_em f size
+    my ordinary = if not fixed and tex_rules f: delimiter_em f size need else: size
     // A tall CMEX fence can have an assembly, a finite series
     // (angles and slash), or only the ordinary glyph construction.
-    my large = f.tex and need > scaled size 1001
+    my large = f.tex and need > scaled ordinary 1001
     my tall = large and need > scaled em 3001
     my assembly = if not large: false
         else if symbol == "|" or symbol == "‖": true
@@ -1552,7 +1582,7 @@ my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     if assembly: tex_assembly f em symbol need axis (extension_index f size)
     else if large and (not tall or symbol == "⟨" or symbol == "⟩" or symbol == "/"):
         tex_fence f em symbol need axis (extension_index f size)
-    else: ordinary_fence f size symbol need axis fixed
+    else: ordinary_fence f ordinary symbol need axis fixed
 my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
     // Ordinary round and square fences belong to the operators family.
@@ -2514,9 +2544,15 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
             else: parent.atom + (if parent.atom == "": "" else: " ") + parent.rows.show + " " + p.mark
         tally(parent,p.cols,parent.rows+1,gaps)
     else if p.tag == "mtable" and not (rule_parent parent):
-        my body = matrix f p.level cells p.cols p.rows p.mark p.atom
+        my rows = matrix f p.level cells p.cols p.rows p.mark p.atom
+        // An array sets its cells in text style, but TeX centres its
+        // vcenter on the surrounding axis. In a 7pt script those axes
+        // differ by 0.75pt, enough to move a whole pair of delimiters.
+        my array = p.mark == "" or p.mark == "cases" or array_table p.mark
+        my level = if f.tex and array: next_level parent else: p.level
+        my size = em_at f level
+        my body = if level > 1 and p.level < 2: recenter(metric f size 0, rows) else: rows
         if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
-            my size = em_at f p.level
             my axis = metric f size 0
             my left = fence_box(f, size, "{", fence_need(f, axis, body), axis, false)
             // The right edge of a cases array is a null delimiter.

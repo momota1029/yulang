@@ -115,6 +115,8 @@ impl Edition {
                                         y + 0.25 * em,
                                         em * g.advance + cluster.step() * scale,
                                     )
+                                } else if let Cluster::Stack(stack) = cluster {
+                                    (x, y, stack.width as f32 * scale)
                                 } else if let Cluster::Brace(b) = cluster {
                                     (x, y, b.width as f32 * scale)
                                 } else {

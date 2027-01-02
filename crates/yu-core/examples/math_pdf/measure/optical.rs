@@ -3,7 +3,7 @@
 use super::{Face, Table, tex_metrics};
 
 pub struct Designs {
-    face: usize,
+    pub(in super::super) face: usize,
     magnification: f32,
     ids: Vec<[u16; 7]>,
     // CMEX10, 9, 8, 7 in native TeX encoding order.

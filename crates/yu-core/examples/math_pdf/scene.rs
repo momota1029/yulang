@@ -2,6 +2,7 @@
 mod advances;
 pub(super) mod array;
 mod article;
+mod assembly;
 pub(super) mod bookmarks;
 mod brace;
 mod destinations;
@@ -93,6 +94,7 @@ pub enum Cluster {
     Ellipsis(char, u16),
     /// Left edge of the box and vertical centre of its horizontal rules.
     Brace(brace::Brace),
+    Stack(assembly::Stack),
     /// The position is the centre of the first stem on the math axis.
     Bars {
         height: i32,
@@ -104,14 +106,20 @@ pub enum Cluster {
 impl Cluster {
     fn count(self) -> usize {
         match self {
-            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) | Self::Brace(_) => 1,
+            Self::Single
+            | Self::Extension { .. }
+            | Self::FallbackOffset(_)
+            | Self::Brace(_)
+            | Self::Stack(_) => 1,
             Self::Ellipsis(..) => 3,
             Self::Bars { step, .. } => 1 + usize::from(step != 0),
         }
     }
     pub fn symbol(self, original: char) -> char {
         match self {
-            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) => original,
+            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) | Self::Stack(_) => {
+                original
+            }
             Self::Brace(b) => b.symbol(),
             Self::Ellipsis(c, _) => c,
             Self::Bars { step: 0, .. } => '|',
@@ -120,7 +128,11 @@ impl Cluster {
     }
     pub fn step(self) -> f32 {
         match self {
-            Self::Single | Self::Extension { .. } | Self::FallbackOffset(_) | Self::Brace(_) => 0.,
+            Self::Single
+            | Self::Extension { .. }
+            | Self::FallbackOffset(_)
+            | Self::Brace(_)
+            | Self::Stack(_) => 0.,
             Self::Ellipsis(_, step) | Self::Bars { step, .. } => f32::from(step),
         }
     }
@@ -252,6 +264,7 @@ struct Node {
 
 #[derive(Default)]
 pub struct Scene {
+    stacks: Vec<assembly::Request>,
     pub(super) optical: Option<super::measure::optical::Designs>,
     symbols: Option<usize>,
     pub(super) math_samples: String,
@@ -387,6 +400,7 @@ impl Scene {
             };
             super::measure::optical::Designs::read(scene.symbols?, bodies, tables, magnification)
         });
+        scene.resolve_stacks(tables);
         Ok((scene, paragraphs, labels))
     }
 
@@ -2117,6 +2131,49 @@ impl Scene {
                         leaves: child.leaves,
                     }
                 }
+                "vstack" => {
+                    let fallback = index(number()?)?;
+                    let child = self.nodes.get(fallback).ok_or("box must already exist")?;
+                    let face = index(number()?)?;
+                    let slot = index(number()?)?;
+                    let size = u16::try_from(number()?).map_err(|_| "invalid stack size")?;
+                    let design = u8::try_from(number()?).map_err(|_| "invalid stack design")?;
+                    let steps = u16::try_from(number()?).map_err(|_| "invalid stack height")?;
+                    let width = u32::try_from(number()?).map_err(|_| "invalid stack advance")?;
+                    let up = number()?;
+                    if !slots.measured(face, slot)
+                        || size == 0
+                        || design > 3
+                        || !(2..=4096).contains(&steps)
+                        || width == 0
+                        || width > u32::from(size) * 2
+                        || up < 0
+                        || up > i32::from(steps) * i32::from(size)
+                    {
+                        return Err("invalid CMEX assembly");
+                    }
+                    if face == 0 {
+                        self.stacks.push(assembly::Request {
+                            node: self.nodes.len(),
+                            slot,
+                            size,
+                            design,
+                            steps,
+                            width,
+                            up,
+                        });
+                    }
+                    Node {
+                        item: Item::Shift(Placement {
+                            id: fallback,
+                            x: 0,
+                            y: 0,
+                        }),
+                        // A brace has up to two extender runs, all other
+                        // recipes use at most one piece per 0.6em step.
+                        leaves: child.leaves.max(2 * usize::from(steps)),
+                    }
+                }
                 "shift" => {
                     let p = placed()?;
                     Node {
@@ -2816,6 +2873,43 @@ mod tests {
                 Err("too many visible marks")
             );
         }
+    }
+
+    #[test]
+    fn a_vertical_recipe_charges_the_larger_drawing_and_keeps_the_fallback() {
+        for tail in [
+            "1 0 1 1000 3 7 875 2350",
+            "0 0 1 1000 3 65535 875 2350",
+            "0 0 1 1000 4 7 875 2350",
+            "0 0 2 1000 3 7 875 2350",
+            "0 0 1 0 3 7 875 2350",
+            "0 0 1 1000 3 7 875 -1",
+        ] {
+            let mut scene = Scene::default();
+            scene.push("blank", &TestGlyph, 100).unwrap();
+            assert!(
+                scene
+                    .push(&format!("vstack {tail}"), &TestGlyph, 100)
+                    .is_err()
+            );
+        }
+        let mut scene = Scene::default();
+        scene.push("glyph 0 1", &TestGlyph, 14).unwrap();
+        scene
+            .push("vstack 0 0 1 1000 3 7 875 2350", &TestGlyph, 14)
+            .unwrap();
+        scene.push("put 1 10 20", &TestGlyph, 14).unwrap();
+        scene.resolve_stacks(&[]);
+        let mut positions = Vec::new();
+        scene.visit(|x, y, mark, _| {
+            assert!(matches!(mark, Mark::Glyph(0, 1, 1000, Cluster::Single)));
+            positions.push((x, y));
+        });
+        assert_eq!(positions, [(10., 20.)]);
+        assert_eq!(
+            scene.push("put 1 10 20", &TestGlyph, 14),
+            Err("too many visible marks")
+        );
     }
 
     #[test]

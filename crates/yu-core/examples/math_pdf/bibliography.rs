@@ -148,7 +148,9 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, Entry>), Err
                     | "sized"
                     | "ldots"
                     | "cdots"
+                    | "bars"
                     | "brace"
+                    | "vstack"
                     | "mtext"
                     | "stroke"
             )
@@ -536,6 +538,20 @@ mod tests {
         .unwrap();
         assert_eq!(result.matches("work-anchor x").count(), 1);
         assert!(result.contains("citation x\tp. 3"));
+    }
+
+    #[test]
+    fn keep_the_fallback_for_an_assembled_bar_in_a_bibliography_entry() {
+        let boxes = concat!(
+            "bars 0 1 1000 3642 43 0\n",
+            "shift 0 167 -250\n",
+            "vstack 1 0 1 1000 3 6 333 2050\n",
+        );
+        let commands =
+            format!("citation a\ncatalogue\nwork-start a\t[1]\tA\n{boxes}inline 2\nend-work\n");
+        let s = resolve(commands, &mut ()).unwrap();
+        assert!(s.contains(&format!("{boxes}paragraph")));
+        assert!(s.contains("work-anchor a\nheading [1]\ntext  \ninline 2\n"));
     }
 
     #[test]

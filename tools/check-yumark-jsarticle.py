@@ -3245,6 +3245,16 @@ def check_cm_math_outlines(root, tool):
 \end{document}"""
     yu = HEAD_LIST_YU.split("上の結果")[0] + "例 $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y $ 終。\n"
     compare_math_anchors(root, tool, yu, tex, list("aXbY終"), .06)
+    # The small family reaches cmr10 for the fraction. The matrix
+    # restarts the extension family at cmex7, even on a magnified page.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""例 $x^{\left(\frac{a}{b}\right)}X\quad x^{\left(\begin{matrix}a\\b\\c\end{matrix}\right)+z}Y$ 終。
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "例 $ x^(lr((frac(a,b)))) X quad x^(lr((matrix(a;b;c)))+z) Y $ 終。\n"
+    compare_math_anchors(root, tool, yu, tex, list("Xc+zY終"), .06)
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""例 $x^{\sqrt{\frac{a}{b}}}X\quad x^{\sqrt{a^2}}Y$ 終。
+\end{document}"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "例 $ x^(sqrt(frac(a,b))) X quad x^(sqrt(a^2)) Y $ 終。\n"
+    compare_math_anchors(root, tool, yu, tex, list("XY終"), .06)
     if not os.environ.get("TEX_SYMBOLS"):
         return
 

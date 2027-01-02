@@ -29,10 +29,10 @@ impl Drawing {
             let mut fields = line.split(' ');
             let op = fields.next()?;
             match op {
-                "pair" | "shift" | "paint" | "mlink" | "mjump" => {
+                "pair" | "shift" | "paint" | "mlink" | "mjump" | "vstack" => {
                     let args = if op == "pair" {
                         6
-                    } else if op == "mjump" {
+                    } else if op == "mjump" || op == "vstack" {
                         8
                     } else if op == "mlink" {
                         5
@@ -96,6 +96,21 @@ impl Drawing {
         }
         Some((Cow::Owned(commands), answer.into()))
     }
+}
+
+#[test]
+fn a_vertical_recipe_rebases_only_the_fallback_drawing() {
+    let shape = Drawing {
+        first: 9,
+        commands: "sized 0 9 1000\nvstack 9 0 9 1000 3 10 875 3250\n".into(),
+        answer: "11\t10\t875\t3250\t2750\t2\t".into(),
+    };
+    let (commands, answer) = shape.at(17).unwrap();
+    assert_eq!(
+        commands,
+        "sized 0 9 1000\nvstack 17 0 9 1000 3 10 875 3250\n"
+    );
+    assert_eq!(&*answer, "19\t18\t875\t3250\t2750\t2\t");
 }
 
 #[test]

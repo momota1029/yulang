@@ -351,6 +351,20 @@ impl Page for Sheets<'_> {
                         ink,
                     );
                 }
+                Mark::Glyph(_, _, n, Cluster::Stack(stack)) => {
+                    let face = scaled_face(body_face(stack.face), expansion);
+                    let em = f32::from(n) * s;
+                    let top = y - stack.up as f32 * s;
+                    for (id, offset) in stack.pieces() {
+                        self.items.push(Item::Glyph(
+                            key(face, id.into()),
+                            x,
+                            top + offset * em,
+                            em,
+                            ink,
+                        ));
+                    }
+                }
                 Mark::Glyph(_, _, size, Cluster::Brace(b)) => {
                     let path = b.path(size, [0; 3]);
                     self.items.push(Item::Path(Box::new(Vector(

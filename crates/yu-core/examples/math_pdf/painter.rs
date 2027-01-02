@@ -156,7 +156,26 @@ impl Painter<'_> {
                 // ActualText span, so searching and copying keep … or ⋯.
                 let mut stem = None;
                 let mut paint = fill(ink);
+                let stack_glyphs;
                 let glyphs: &[KrillaGlyph] = match cluster {
+                    Cluster::Stack(stack) => {
+                        let top = stack.up as f32 / f32::from(size);
+                        stack_glyphs = stack
+                            .pieces()
+                            .map(|(id, y)| {
+                                KrillaGlyph::new(
+                                    GlyphId::new(id.into()),
+                                    0.,
+                                    0.,
+                                    top - y,
+                                    0.,
+                                    0..text.len(),
+                                    None,
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        &stack_glyphs
+                    }
                     Cluster::Single | Cluster::FallbackOffset(_) | Cluster::Extension { .. } => {
                         &[glyph(g.advance)]
                     }
@@ -225,16 +244,20 @@ impl Painter<'_> {
                 surface.draw_glyphs(
                     origin,
                     glyphs,
-                    optical
-                        .map_or_else(
-                            || {
-                                self.tables[f]
-                                    .script_at(i)
-                                    .map_or(&self.fonts[f], |s| &s.font)
-                            },
-                            |(face, _)| &self.bodies[face],
-                        )
-                        .clone(),
+                    if let Cluster::Stack(stack) = cluster {
+                        self.bodies[stack.face].clone()
+                    } else {
+                        optical
+                            .map_or_else(
+                                || {
+                                    self.tables[f]
+                                        .script_at(i)
+                                        .map_or(&self.fonts[f], |s| &s.font)
+                                },
+                                |(face, _)| &self.bodies[face],
+                            )
+                            .clone()
+                    },
                     text,
                     size as f32 * scale,
                     g.outline,

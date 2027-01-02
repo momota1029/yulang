@@ -1169,6 +1169,46 @@ Let $ x^(sqrt(a)) X quad x^(y^(sqrt(b))) Y quad sqrt(x)+1=Z. $
             raise ValueError((name, ref, actual))
 
 
+def check_assembled_radicals(root, yulang):
+    # Crossing from CMEX's four fixed sizes to an assembly changes
+    # both the check's width and the height available to its radicand.
+    tex = TEX[:TEX.index(r"\title")] + r"""\begin{document}
+One long radical and one nested expression.
+\[
+\sqrt{\begin{matrix}a\\b\\c\\d\end{matrix}}+
+\sqrt{1+\left(\begin{matrix}a\\b\\c\\d\end{matrix}\right)^2}=B.
+\]
+Now compare $\frac{x}{y}$ and $a^{\frac{1}{2}}$.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+One long radical and one nested expression.
+
+$$ sqrt(matrix(a;b;c;d))+sqrt(1+lr((matrix(a;b;c;d)))^2)=B. $$
+
+Now compare $ frac(x,y) $ and $ a^(frac(1,2)) $.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 36)
+    ref = sorted(segments(root, "ref.pdf"))
+    if len(ref) != 4:
+        raise ValueError(ref)
+    for name in ("article.pdf", "returned.pdf"):
+        actual = sorted(segments(root, name))
+        if len(actual) != len(ref) or any(
+                abs(a[4]-b[4]) > .005 or max(abs(x-y) for x, y in zip(a[:4], b[:4])) > .08
+                for a, b in zip(ref, actual)):
+            raise ValueError((name, ref, actual))
+    text = run(root, "mutool", "draw", "-q", "-F", "txt", "-o", "-", "article.pdf").decode()
+    if text.count("√") != 2 or any(0xf1000 <= ord(c) < 0xf1200 for c in text):
+        raise ValueError(("radical text extraction", text))
+
+
 def check_scripted_fences(root, yulang):
     # The closing parenthesis owns the outer exponent. A paragraph may
     # still break at the direct sum, but never at the minus in a power.
@@ -4677,7 +4717,7 @@ if __name__ == "__main__":
                      check_end_display_ink, check_ams_inked_citations,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_script_radicals, check_scripted_fences, check_power_fences, check_tall_pairs,
+                     check_script_radicals, check_assembled_radicals, check_scripted_fences, check_power_fences, check_tall_pairs,
                      check_scalable_norms, check_middle_bars, check_align_columns, check_long_arrow_limits,
                      check_variant_limits,
                      check_paragraph_table, check_narrow_table, check_table_row_alignment,
