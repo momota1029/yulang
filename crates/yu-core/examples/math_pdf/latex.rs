@@ -411,6 +411,7 @@ struct Index {
     class_front: bool,
     beamer: bool,
     labels: BTreeMap<String, (String, String)>,
+    named_claims: BTreeSet<String>,
     source_keys: Arc<labels::Keys>,
     names: super::scene::references::names::Names,
     clever: bool,
@@ -566,6 +567,16 @@ impl Index {
                     return Ok(format!(
                         r"\hyperref[{}]{{{}}}",
                         self.label_key(name),
+                        escape(title)?
+                    ));
+                }
+                if want.is_empty() && self.named_claims.contains(name) {
+                    // Several names can share the same claim counter.
+                    // Keep hyperref's tied space and terminating \null,
+                    // but take the name from this individual destination.
+                    let id = self.label_key(name);
+                    return Ok(format!(
+                        r"\hyperref[{id}]{{{}~\ref*{{{id}}}\null}}",
                         escape(title)?
                     ));
                 }
@@ -1844,6 +1855,9 @@ impl Paper {
                         claim.is_some() && page.as_ref().is_some_and(ArticlePage::is_native);
                     let env = structure.environment(part, info.family, claim.is_some())?;
                     let label = index.label(part.name, part.family, data)?;
+                    if named_claim && !part.name.is_empty() {
+                        index.named_claims.insert(part.name.into());
+                    }
                     let note = structured::note(&mut spans, index, &info.text, None)?;
                     if let Some(n) = claim {
                         structure.claim(n, &env, named_claim, body)?;

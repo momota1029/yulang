@@ -67,6 +67,7 @@ pub(crate) struct Label<'a> {
     pub(crate) family: &'a str,
     pub text: &'a str,
     description: &'a str,
+    pub(super) claim: bool,
     pub paragraph: usize,
     pub slide_page: Option<usize>,
     pub command: usize,
@@ -119,6 +120,7 @@ impl<'a> Index<'a> {
         let mut names = names::Names::default();
         let mut lines = commands.lines().enumerate().peekable();
         let mut description = None;
+        let mut claim_paragraph = None;
         let mut count = 0usize;
         let mut slide = None;
         let mut frame_number = 0usize;
@@ -144,6 +146,8 @@ impl<'a> Index<'a> {
                 && (spec.starts_with("ref-name ") || spec.starts_with("ref-style"))
             {
                 names.read(spec)?;
+            } else if command == "layout claim" {
+                claim_paragraph = Some(count);
             } else if command == "slide-start" {
                 frame_number += 1;
                 physical += 1;
@@ -160,6 +164,7 @@ impl<'a> Index<'a> {
                 }
                 let label = Label {
                     family: "slide",
+                    claim: false,
                     slide_page: Some(first),
                     text: number,
                     description: number,
@@ -196,6 +201,7 @@ impl<'a> Index<'a> {
                     name,
                     Label {
                         family: "",
+                        claim: false,
                         slide_page: None,
                         description: text,
                         text,
@@ -231,6 +237,7 @@ impl<'a> Index<'a> {
                 };
                 let label = Label {
                     description: description.take().unwrap_or(text),
+                    claim: claim_paragraph == Some(paragraph) && next.starts_with("heading "),
                     // Beamer writes the frame's first page to the aux file
                     // even for equations hidden until a later overlay.
                     // Links to such a label also open the first overlay.

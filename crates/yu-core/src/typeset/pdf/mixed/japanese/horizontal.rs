@@ -1375,6 +1375,15 @@ pub(in super::super) fn layout(
                 shrink,
             }
         } else if p.composition.js_text
+            && prev == Latin
+            && matches!(class, Ja | Dash)
+            && i > 0
+            && p.runs[owners[i - 1]].form == super::super::runs::TextForm::ClaimReference
+        {
+            // \autoref ends in \null, which stops pTeX from adding
+            // inter-script glue after the last digit of the number.
+            SpaceBox::default()
+        } else if p.composition.js_text
             && !p.composition.lua
             && prev == Ja
             && matches!(class, Latin | Object)

@@ -5217,6 +5217,18 @@ $$ focus(Q_i(z)) $$
 
 
 def check_claim_line(root, tool):
+    # A forward reference includes the name, a tied word space and
+    # hyperref's trailing empty box. A bare number keeps its normal glue.
+    source = r"""甲\ref:first;乙\number_ref:first;丙。
+
+\claim(3):
+    \lemma(ref="first"):
+        交点の個数
+"""
+    yu = ("use std::mark::ams::theorem::*\n" + YU).replace("@", "0").replace("BODY", source)
+    tex = TEX.replace("@", "0").replace("BODY", r"甲補題~3\null 乙3丙。")
+    compare_math_anchors(root, tool, yu, tex, list("甲乙丙"), .05)
+
     # The lemma used as a JS claim is a one-line heading with a right tab.
     # Its automatic separator must not move the body to a new line.
     yu = r"""use std::mark::format::*

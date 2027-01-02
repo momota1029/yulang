@@ -25,6 +25,7 @@ pub(super) enum TextForm {
     Typewriter,
     Emphasis,
     BoxedReference,
+    ClaimReference,
     CitationMark,
     /// Last box of an inline formula, distinct from an interior cut
     /// or an unrelated inline picture.
@@ -67,6 +68,11 @@ impl Paragraph {
     /// Keep the original text and link ranges for selection.
     pub fn boxed_reference_from(&mut self, start: usize) {
         self.form_from(start, TextForm::BoxedReference);
+    }
+
+    /// A named claim link ends with hyperref's empty box.
+    pub fn claim_reference_from(&mut self, start: usize) {
+        self.form_from(start, TextForm::ClaimReference);
     }
 
     /// Keep the marks of a bracketed manual citation distinct from

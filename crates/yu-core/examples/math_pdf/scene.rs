@@ -1574,6 +1574,18 @@ impl Scene {
                 };
                 for mut part in labels.parts(op, value).map_err(|e| fail(&e))? {
                     let target = part.target;
+                    let claim = op == "auto-ref" && target.is_some_and(|to| to.claim);
+                    if claim {
+                        // A claim heading joins its name and serial directly.
+                        // In prose \autoref uses a nonbreaking word space.
+                        let name = part.text.trim_end_matches(|c: char| c.is_ascii_digit());
+                        if !name.is_empty()
+                            && name.len() < part.text.len()
+                            && !name.ends_with(char::is_whitespace)
+                        {
+                            part.text.insert(name.len(), '\u{a0}');
+                        }
+                    }
                     if op == "ref" {
                         layout.contents_number(paragraph, &mut part.text);
                     }
@@ -1608,12 +1620,16 @@ impl Scene {
                             p.isolate_initial(start);
                         }
                     } else {
+                        let start = p.byte_len();
                         for (text, slot) in part.runs(ref_face) {
                             if let Some(to) = target {
                                 p.reference(text, slot, size, to.paragraph);
                             } else {
                                 p.styled_text(text, slot, size);
                             }
+                        }
+                        if claim {
+                            p.claim_reference_from(start);
                         }
                     }
                 }

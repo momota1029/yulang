@@ -263,7 +263,7 @@ jsarticle(size=11, parindent=0, custom=true, sub_before=7, sub_after=1, blueink=
     \lemma(ref="first"):
         交点の個数　\link_to("dest")[証明]\thinspace()\scriptsize[p.\page_number:dest;]
 
-続く段落。
+続く段落。\ref:next;と\ref:other;を参照。
 
 \lemma(ref="other"):
     通常の本文。
@@ -274,7 +274,7 @@ jsarticle(size=11, parindent=0, custom=true, sub_before=7, sub_after=1, blueink=
 
 #:dest 証明
 
-\ref:first;
+\ref:first;と\number_ref:first;
 "#;
     let output = render_latex(source);
     for part in [
@@ -286,6 +286,9 @@ jsarticle(size=11, parindent=0, custom=true, sub_before=7, sub_after=1, blueink=
         r"\begin{lemma}\label{first}交点の個数\hfill{}",
         r"\newtheorem{lemmaA}{補題}[section]",
         r"\begin{lemmaA}\label{other}",
+        r"\hyperref[next]{命題~\ref*{next}\null}",
+        r"補題\ref{other}",
+        r"\hyperref[first]{補題~\ref*{first}\null}と\ref{first}",
         r"\ref{first}",
         r"\newenvironment{proposition}",
         r"\refstepcounter{lemma}命題\thelemma\qquad",
