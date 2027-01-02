@@ -98,7 +98,11 @@ fn tall_content_and_attached_scripts_distinguish_ordinary_and_scalable_pairs() {
     for (tex, yu) in [
         (r"f(x)", "f(x)"),
         (r"f(\frac{1}{x})", "f fixed((frac(1,x)))"),
-        (r"f\left(\frac{1}{x}\right)", "f(frac(1,x))"),
+        (r"f\left(\frac{1}{x}\right)", "f lr((frac(1,x)))"),
+        (r"m_s\left(x\right)", "m_s lr((x))"),
+        (r"m_s(x)", "m_s(x)"),
+        (r"m_{i+1}\left(x\right)", "m_(i+1)lr((x))"),
+        (r"x+\left(y\right)", "x+(y)"),
         (r"(\binom{n}{k})", "fixed((binom(n,k)))"),
         (r"\left(\binom{n}{k}\right)", "(binom(n,k))"),
         (r"[\dbinom{n}{k}]", "fixed([dbinom(n,k)])"),

@@ -1668,6 +1668,8 @@ Compare these coefficients and round the sum.
 \[A\lceil x\rceil B,\qquad C\lfloor y\rfloor D.\]
 \[f\mathopen{}\left(\frac{x}{z}\right)Y,\qquad A\left[\frac{a}{b}\right]B.\]
 \[f_i\mathopen{}\left(\frac{x}{y}\right)A,\qquad 2\left(\frac{a}{b}\right)B.\]
+\[m_s\left(\frac{a}{b}\right)X,\qquad m_s\left(x\right)Y,\qquad m_s(x)Z.\]
+\[\sup_{x\in X}\lvert h\left(\frac{a}{b}\right)-x\rvert < D.\]
 \[X{\left(\frac{x}{z}\right)}^2Y,\qquad C{\left\lfloor\frac{a}{p}\right\rfloor}_k D.\]
 The last sum $\sum_i(\binom{a_in}{2}-\binom{b_in}{2})=T$ uses ordinary parentheses.
 
@@ -1699,6 +1701,10 @@ $$ A lr(ceil.l x ceil.r) B,wide C lr(floor.l y floor.r) D. $$
 $$ f(frac(x,z))Y,wide A[frac(a,b)]B. $$
 
 $$ f_i(frac(x,y))A,wide 2(frac(a,b))B. $$
+
+$$ m_s lr((frac(a,b)))X,wide m_s lr((x))Y,wide m_s(x)Z. $$
+
+$$ limits("sup")_(x in X) fixed(| h lr((frac(a,b)))-x |) < D. $$
 
 $$ X(frac(x,z))^2 Y,wide C lr(floor.l frac(a,p) floor.r)_k D. $$
 

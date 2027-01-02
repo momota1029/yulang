@@ -331,10 +331,17 @@ impl Formula<'_, '_> {
         // (e.g. a blackboard letter). The automatic height heuristic
         // cannot distinguish those from a sum of simple squares. Keep
         // the explicit counterpart of fixed() for such products.
-        let scripted_pair = prefix == Some("right")
+        // After an ordinary atom (including a subscripted variable)
+        // f(...) is a tight call. TeX's explicit \left(...) pair is
+        // Inner instead, with thin glue even when it stays short.
+        let preceding = self.out.text[..start].trim_end();
+        let explicit_pair = prefix == Some("right")
             && open == "("
             && self.s[..self.at].ends_with(')')
-            && (self.rest().trim_start().starts_with(['_', '^']) || grouped_powers(value));
+            && (self.rest().trim_start().starts_with(['_', '^'])
+                || grouped_powers(value)
+                || preceding.ends_with(char::is_alphanumeric)
+                || preceding.ends_with([')', ']', '′']));
         // Intervals may use a closing bracket different from the opener.
         if matches!(close, ")" | "]") {
             self.emit(if self.s[..self.at].ends_with(']') {
@@ -350,7 +357,7 @@ impl Formula<'_, '_> {
         // that need a wrapper for commas or nested bars stay short too.
         if fixed || prefix.is_none() && left == "lr(|| " {
             self.fix_pair(start, first_use, left);
-        } else if scripted_pair
+        } else if explicit_pair
             || parts.middle && !left.starts_with("lr(")
             || prefix == Some("right") && left == "abs(" && self.tall_operators != operators_before
         {

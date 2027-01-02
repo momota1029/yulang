@@ -2429,7 +2429,9 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
             // A \left ... \right group has thin glue before a comma
             // and between adjacent operands, unlike a pair of glyphs.
             else if f.tex and not plain: "auto-pair"
-            else if f.tex and (atom_class(left) == "open" or left == "‖"): "paired"
+            // fixed(| ... |) is \lvert ... \rvert. It opens
+            // immediately after an operator, just like \lVert.
+            else if f.tex and (atom_class(left) == "open" or left == "‖" or (left == "|" and p.atom == "plain-fence")): "paired"
             else: "close"
         first_child(start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
