@@ -4,7 +4,7 @@ use super::{PREVIEW_DEPTH, runtime_error};
 use serde::Serialize;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
-use yu_core::repl::{Error, Reply, Session};
+use yu_core::repl::{Error, Reply, Session, continuation_indent};
 
 #[derive(Default)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -31,7 +31,7 @@ impl Repl {
     pub fn submit(&mut self, source: &str, input: &str) -> String {
         let editor_error = self.load_editor(source);
         let reply = match self.session.submit(input, PREVIEW_DEPTH) {
-            Ok(Reply::More) => Response::More(String::new()),
+            Ok(Reply::More) => Response::More(continuation_indent(input)),
             Ok(Reply::Done { text, warnings }) => Response::Done(warnings + &text),
             Err(error) => Response::Error(describe(error)),
         };
@@ -153,15 +153,27 @@ mod tests {
     #[test]
     fn incomplete_input_can_be_replaced_and_the_matching_brace_submits() {
         let mut repl = Repl::new();
-        let more = json!({"kind": "more", "text": ""});
-        for input in [
-            "my f x =",
-            "my f x =\n    x + x",
-            "{",
-            "{\n    my s = \"}\"\n",
-            "{\n    { 1 }\n// }",
+        for (input, indent) in [
+            ("my f x =", "    "),
+            ("my f x = // body", "    "),
+            ("my f x =\n    x + x", "    "),
+            ("my f x =\n    if x > 0:", "        "),
+            ("my f x =\n    if x > 0:\n        x\n    else:", "        "),
+            ("say:", "    "),
+            ("for x in 1..2:", "    "),
+            ("{", ""),
+            ("{\n    my s = \"}\"\n", ""),
+            ("{\n    { 1 }\n// }", ""),
+            ("{\n    say \"a:\" // =", "    "),
+            ("{\n    my s = \"\"\"\n    text:", "    "),
+            ("{\n    x ==", "    "),
+            ("{\n    x !=", "    "),
         ] {
-            assert_eq!(submit(&mut repl, "", input), more, "{input}");
+            assert_eq!(
+                submit(&mut repl, "", input),
+                json!({"kind": "more", "text": indent}),
+                "{input}"
+            );
         }
         assert_eq!(submit(&mut repl, "", "my f x =\n    x + x\n"), done(""));
         assert_eq!(

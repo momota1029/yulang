@@ -122,6 +122,20 @@ pub struct Problem {
 }
 
 impl Prelude {
+    /// End of a trailing block introducer, excluding comments, recovery
+    /// markers and whitespace. An operator like `==` is a different token.
+    pub(crate) fn editor_block_opener(&self, text: Arc<str>) -> Option<usize> {
+        let header = Arc::new(scan_header(text.clone()));
+        let parsed = parse_file(text, header, self.syntax.clone());
+        let root = Node::new_root(parsed.green().clone());
+        let last = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| !t.text().is_empty() && !syntax::trivia(t))
+            .last()?;
+        matches!(last.kind(), K::Equals | K::Colon).then(|| last.text_range().end().into())
+    }
+
     /// Does the opening brace of this fragment still lack its own closing
     /// token? Nested braces and braces in lexical regions belong to other nodes.
     pub fn editor_open_brace(&self, text: Arc<str>) -> bool {

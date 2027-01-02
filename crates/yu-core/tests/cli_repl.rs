@@ -35,6 +35,19 @@ fn bindings_and_roots_survive_across_inputs_without_reprinting_output() {
 }
 
 #[test]
+fn continued_definitions_and_colon_calls_end_on_blank_lines() {
+    let out = repl(
+        "my double x = // body\n    x + x\n\nsay:\n    double 21\n    \nif true:\n    1\n:cancel\n1\n",
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"42\n1\n");
+}
+
+#[test]
 fn a_list_fallback_can_be_replayed_after_a_match_and_a_miss() {
     let out =
         repl("pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs,_->[]\nf []\nf [1,2]\nf []\n");

@@ -16,7 +16,7 @@ use std::{
     process::ExitCode,
 };
 use yu_core::effect::nominal::syntax::Prelude;
-use yu_core::repl::{Error, Reply, Session};
+use yu_core::repl::{Error, Reply, Session, continuation_indent};
 
 pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     let depth = match args {
@@ -46,7 +46,11 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     loop {
         let line = if let Some(editor) = &mut editor {
             let prompt = if pending.is_some() { "... " } else { "yu> " };
-            match editor.readline(prompt) {
+            let indent = pending
+                .as_deref()
+                .map(continuation_indent)
+                .unwrap_or_default();
+            match editor.readline_with_initial(prompt, (&indent, "")) {
                 Ok(line) => Some(line),
                 Err(ReadlineError::Interrupted) => {
                     pending = None;
@@ -198,7 +202,7 @@ const USAGE: &str = "usage: yuami repl [--depth N]";
 const HELP: &str = "\
 Enter a definition or expression. Try `my twice x = x + x`, then `twice 21`.
 Start with { and enter the matching } to run a block with local definitions.
-Finish an indented definition with a blank line.
+After = or : press Enter to indent. Finish the block with a blank line.
 
   :type EXPR   Show the inferred type without running EXPR (also :t)
   :{ and :}    Group entries in the session scope, each command on its own line

@@ -99,7 +99,7 @@ impl Session {
         let mut source = format!("{}{input}{ending}", self.source);
         let script = match self.checker.inspect_script(source.as_str().into()) {
             Ok((script, _)) => script,
-            Err(e) if !force && missing_at_end(&e, &source) => return Ok(Reply::More),
+            Err(e) if !force && missing_at_end(&e, &source, input) => return Ok(Reply::More),
             Err(e) => return Err(diagnostic(e, &source).into()),
         };
         let mut transcript = Transcript::default();
@@ -220,11 +220,34 @@ fn brace_is_open(text: &str) -> Result<bool, String> {
     Ok(lib.editor_open_brace(text.into()))
 }
 
-fn missing_at_end(e: &Diagnostic, text: &str) -> bool {
+/// Initial, editable whitespace for the next interactive line. Scripted
+/// input already contains its indentation and must not be rewritten.
+pub fn continuation_indent(input: &str) -> String {
+    let input = input.trim_start();
+    let line = input.rsplit('\n').next().unwrap_or_default();
+    let mut indent = line[..line.len() - line.trim_start_matches([' ', '\t']).len()].to_owned();
+    if line.contains(['=', ':'])
+        && block_opener(input).is_some_and(|end| end > input.len() - line.len())
+    {
+        indent.push_str("    ");
+    }
+    indent
+}
+
+fn block_opener(input: &str) -> Option<usize> {
+    Prelude::standard().ok()?.editor_block_opener(input.into())
+}
+
+fn missing_at_end(e: &Diagnostic, text: &str, input: &str) -> bool {
     e.source.is_none()
         && e.cause == Cause::Syntax
         && e.range.is_empty()
-        && e.range.start >= text.trim_end().len()
+        && (e.range.start >= text.trim_end().len()
+            // A trailing comment can put the missing token before the
+            // physical end of the line. Keep errors earlier in the line.
+            || block_opener(input).is_some_and(|end| {
+                e.range.start >= text.len() - 1 - input.len() + end
+            }))
 }
 
 fn diagnostic(e: Diagnostic, text: &str) -> String {

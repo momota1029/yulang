@@ -13,7 +13,7 @@ const labels = {
         stop: "停止",
         reset: "リセット",
         keys: "Enter 送信 · Shift+Enter 改行 · ↑ 履歴",
-        more: "続けて入力 · Esc 取り消し",
+        more: "続けて入力 · 字下げしたブロックは空行で確定 · Esc 取り消し",
         busy: "実行中… 停止するとセッションがリセットされます。",
         stopped: "実行を停止し、REPL をリセットしました。",
         failed: "REPL をリセットしました。",
@@ -28,7 +28,7 @@ const labels = {
             ":reset　エディタの状態に戻す",
             ":quit　REPL をリセットして実行結果に戻る",
             "",
-            "字下げした定義は空行で確定します。",
+            "= や : の後で Enter を押すと、自動で字下げします。空行で確定します。",
             "毎回先頭から実行し、新しい出力だけを表示します。",
         ],
     },
@@ -41,7 +41,7 @@ const labels = {
         stop: "Stop",
         reset: "Reset",
         keys: "Enter send · Shift+Enter newline · ↑ history",
-        more: "Continue typing · Esc to cancel",
+        more: "A blank line ends an indented block · Esc to cancel",
         busy: "Running… Stopping resets the session.",
         stopped: "Execution stopped and the REPL was reset.",
         failed: "The REPL was reset.",
@@ -56,7 +56,7 @@ const labels = {
             ":reset       Start again from the editor",
             ":quit        Reset the REPL and return to Eval",
             "",
-            "Finish an indented definition with a blank line.",
+            "Press Enter after = or : to indent. Finish the block with a blank line.",
             "Each entry reruns the script and shows only new output.",
         ],
     },
@@ -192,7 +192,7 @@ export function setupOutput(source: HTMLTextAreaElement) {
         }
         if (reply.kind === "more") {
             continuing = true;
-            replaceInput(input.value + "\n");
+            replaceInput(input.value + "\n" + reply.text);
             return;
         }
         const code = input.value;
