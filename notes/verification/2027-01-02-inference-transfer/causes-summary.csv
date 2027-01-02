@@ -1,0 +1,5 @@
+pass_id,reason,n,ns,low,high,cells,active_cells,casts,requests,chosen,local,local_count,cps,stored,capture,saved,weak,owners,roots,rows,shapes,leaves,tails,limits,repeated,demanded,heads,centers,constrained,numeric,plans,arguments,other,local_groups,float_cells,column_plans,keyed_plans,numbers,writes,active
+1,all,745,85610234,85326299,88069393,0,0,0,0,0,0,0,0,0,745,0,0,1819,1819,0,277,1822,0,0,0,277,0,140,0,9580,17,2071,1951,264,70,843,622,152,740,0
+1,capture,745,85610234,85326299,88069393,0,0,0,0,0,0,0,0,0,745,0,0,1819,1819,0,277,1822,0,0,0,277,0,140,0,9580,17,2071,1951,264,70,843,622,152,740,0
+2,all,745,90109799,84761979,93120147,0,0,0,0,0,0,0,0,0,745,0,0,1819,1819,0,277,1822,0,0,0,277,0,140,0,9580,17,2071,1951,264,70,843,622,152,740,0
+2,capture,745,90109799,84761979,93120147,0,0,0,0,0,0,0,0,0,745,0,0,1819,1819,0,277,1822,0,0,0,277,0,140,0,9580,17,2071,1951,264,70,843,622,152,740,0

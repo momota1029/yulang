@@ -1,0 +1,41 @@
+launch 276115
+first algebra 2 817786 693911
+checked algebra 2 450 0 [0, 0, 0, 0]
+first algebra 4 344597 252720
+checked algebra 4 929 0 [0, 0, 0, 0]
+first algebra 8 478772 346479
+checked algebra 8 1905 0 [0, 0, 0, 0]
+first algebra 16 243243 117788
+checked algebra 16 3857 0 [0, 0, 0, 0]
+first algebra 32 338952 252756
+checked algebra 32 7761 0 [0, 0, 0, 0]
+first branches 2 223280 105745
+checked branches 2 558 51 [0, 0, 0, 2]
+first branches 4 250831 152538
+checked branches 4 1142 102 [0, 0, 0, 4]
+first branches 8 176407 121829
+checked branches 8 2314 204 [0, 0, 0, 8]
+first branches 16 301652 209955
+checked branches 16 4658 408 [0, 0, 0, 16]
+first branches 32 615082 440875
+checked branches 32 9346 816 [0, 0, 0, 32]
+first long 2 321778 212336
+checked long 2 2410 0 [0, 0, 0, 0]
+first long 4 278493 185517
+checked long 4 4884 0 [0, 0, 0, 0]
+first long 8 454398 312432
+checked long 8 9832 0 [0, 0, 0, 0]
+first long 16 1359846 856578
+checked long 16 19728 0 [0, 0, 0, 0]
+first long 32 2050718 1708120
+checked long 32 39520 0 [0, 0, 0, 0]
+first tuples 2 317436 139773
+checked tuples 2 500 0 [0, 0, 0, 0]
+first tuples 4 269895 164227
+checked tuples 4 1026 0 [0, 0, 0, 0]
+first tuples 8 180987 105819
+checked tuples 8 2086 0 [0, 0, 0, 0]
+first tuples 16 265693 168219
+checked tuples 16 4206 0 [0, 0, 0, 0]
+first tuples 32 428506 307027
+checked tuples 32 8446 0 [0, 0, 0, 0]

@@ -1,0 +1,1491 @@
+index,module,start,end,refs,slots,details
+3009,stats/multivariate.yu,8879,9428,653,0.0.122,local_groups=1 float_cells=2 column_plans=11 keyed_plans=8 numbers=1
+3011,stats/multivariate.yu,1624,2346,653,0.0.107,local_groups=1 column_plans=6 keyed_plans=3 numbers=1
+3012,stats/multivariate.yu,1220,1439,653,0.0.33,local_groups=2 column_plans=3 keyed_plans=3 numbers=2
+3013,stats/design.yu,1648,2135,653,1.0.51,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+3014,stats/design.yu,1523,1551,653,1.0.5,column_plans=1
+3015,stats/design.yu,1461,1490,653,1.0.5,column_plans=1
+3016,stats/design.yu,1247,1281,653,1.0.5,column_plans=1
+3017,stats/design.yu,331,500,653,1.0.24,local_groups=1 column_plans=3
+3018,stats/design.yu,900,986,653,1.0.4,local_groups=1 column_plans=1
+3019,stats/anova.yu,6009,6596,653,1.0.31,local_groups=1 column_plans=1
+3020,stats/design.yu,778,867,653,1.0.10,local_groups=1 numbers=1
+3021,stats/anova.yu,3735,3923,653,1.0.14,
+3022,stats/design.yu,546,749,653,1.0.21,local_groups=1 numbers=1
+3023,stats/responses.yu,4524,4547,653,1.0.5,
+3024,stats/concentrated.yu,3501,3700,653,2.0.20 3.0.21,local_groups=1 keyed_plans=2 numbers=1
+3025,stats/concentrated.yu,3889,4225,653,2.0.43 3.0.44,float_cells=2
+3026,stats/concentrated.yu,5016,5459,653,2.0.18 3.0.19,float_cells=1 column_plans=1
+3027,stats/concentrated.yu,5915,6111,653,2.0.31 3.0.32,
+3028,stats/concentrated.yu,5545,5846,653,2.0.24 3.0.25,
+3029,stats/concentrated.yu,4261,4511,653,2.0.25 3.0.26,
+3030,stats/concentrated.yu,4689,4753,653,2.0.21 3.0.22,
+3031,stats/special.yu,4459,4922,653,2.0.49 3.0.50,
+3032,stats/dist.yu,6876,7028,653,2.0.30 3.0.31,
+3033,stats/dist.yu,7117,7150,653,2.0.15 3.0.16,
+3034,stats/effects.yu,3193,3429,653,2.0.33 3.0.34,column_plans=1
+3035,stats/dist.yu,7082,7099,653,2.0.7 3.0.8,
+3036,stats/origin.yu,3933,4325,653,2.0.38 3.0.39,
+3037,stats/anova.yu,604,859,653,2.0.17 3.0.18,
+3039,stats/anova.yu,2145,2582,653,2.0.18 3.0.19,local_groups=1 column_plans=2 keyed_plans=2
+3040,stats/infer.yu,2894,3076,653,2.0.27 3.0.28,
+3041,stats/infer.yu,9696,9885,653,2.0.11 3.0.12,local_groups=1 column_plans=6
+3042,stats/dist.yu,7182,7238,653,2.0.14 3.0.15,column_plans=1
+3043,stats/covariance.yu,6217,6392,653,2.0.15 3.0.16,
+3046,stats/dist.yu,7047,7064,653,2.0.7 3.0.8,
+3047,stats/laws.yu,3439,3478,653,2.0.27 3.0.28,
+3048,stats/infer.yu,2022,2308,653,2.0.29 3.0.30,column_plans=1
+3049,stats/dist.yu,6287,6310,653,2.0.7 3.0.8,
+3050,stats/dist.yu,6366,6384,653,2.0.7 3.0.8,
+3051,stats/dist.yu,6329,6347,653,2.0.7 3.0.8,
+3052,stats/normality.yu,2621,3043,653,2.0.65 3.0.66,column_plans=1 keyed_plans=8
+3053,stats/dist.yu,3852,4341,653,2.0.25 3.0.26,
+3055,stats/causal.yu,10012,10292,653,2.0.23 3.0.24,
+3056,stats/posthoc.yu,1139,1519,653,2.0.32 3.0.33,local_groups=1 keyed_plans=4 numbers=1
+3057,stats/infer.yu,1749,1995,653,2.0.38 3.0.39,column_plans=1
+3058,stats/infer.yu,11145,11174,653,2.0.5 3.0.6,column_plans=1
+3059,stats/infer.yu,1201,1342,653,2.0.15 3.0.16,
+3060,stats/infer.yu,621,748,653,2.0.27 3.0.28,column_plans=1
+3061,stats/infer.yu,352,599,653,2.0.44 3.0.45,column_plans=1
+3062,stats/infer.yu,207,279,653,2.0.9 3.0.10,
+3063,stats/infer.yu,302,331,653,2.0.5 3.0.6,column_plans=1
+3064,stats/dist.yu,9052,9079,653,2.0.7 3.0.8,
+3065,stats/dist.yu,4396,4452,653,2.0.13 3.0.14,
+3066,stats/splines.yu,12133,12617,653,2.0.13 3.0.14,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+3067,stats/splines.yu,12786,12815,653,2.0.7 3.0.8,
+3068,stats/splines.yu,12724,12753,653,2.0.7 3.0.8,
+3069,stats/splines.yu,12651,12680,653,2.0.7 3.0.8,
+3071,stats/origin.yu,4394,4890,653,2.0.12 3.0.13,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+3072,stats/origin.yu,4997,5020,653,2.0.7 3.0.8,
+3073,stats/origin.yu,4927,4950,653,2.0.7 3.0.8,
+3076,stats/bayes_lm.yu,6615,6816,653,2.0.11 3.0.12,column_plans=1
+3077,stats/bayes_lm.yu,7181,7258,653,2.0.8 3.0.9,
+3078,stats/bayes_lm.yu,7042,7120,653,2.0.8 3.0.9,
+3079,stats/bayes_lm.yu,6875,6986,653,2.0.20 3.0.21,column_plans=1
+3080,stats/report.yu,2734,3246,653,2.0.11 3.0.12,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+3081,stats/report.yu,2648,2676,653,2.0.7 3.0.8,
+3082,stats/report.yu,2578,2606,653,2.0.7 3.0.8,
+3084,stats/dist.yu,9129,9174,653,2.0.11 3.0.12,
+3085,stats/dist.yu,4373,4382,653,2.0.5 3.0.6,
+3086,stats/laws.yu,3313,3348,653,2.0.24 3.0.25,
+3087,stats/bayes_lm.yu,6409,6547,653,2.0.33 3.0.34,keyed_plans=1
+3088,stats/bayes_lm.yu,5738,5970,653,2.0.38 3.0.39,keyed_plans=2
+3089,stats/dist.yu,8999,9026,653,2.0.7 3.0.8,
+3090,stats/laws.yu,3997,4060,653,2.0.29 3.0.30,
+3091,stats/counts.yu,4032,4090,653,2.0.14 3.0.15,
+3092,stats/count_fitting.yu,7261,7666,653,2.0.60 3.0.61,
+3093,stats/counts.yu,3891,3978,653,2.0.13 3.0.14,
+3094,stats/counts.yu,4221,4263,653,2.0.15 3.0.16,
+3095,stats/counts.yu,4376,4391,653,2.0.5 3.0.6,
+3096,stats/counts.yu,4168,4197,653,2.0.7 3.0.8,
+3097,stats/counts.yu,4344,4359,653,2.0.5 3.0.6,
+3098,stats/counts.yu,4115,4144,653,2.0.7 3.0.8,
+3099,stats/laws.yu,4318,4375,653,2.0.27 3.0.28,
+3100,stats/counts.yu,4312,4327,653,2.0.5 3.0.6,
+3101,stats/laws.yu,4394,4435,653,2.0.24 3.0.25,
+3102,stats/count_fitting.yu,2156,2377,653,2.0.60 3.0.61,
+3103,stats/counts.yu,1404,1505,653,2.0.19 3.0.20,
+3104,stats/count_fitting.yu,2682,2737,653,2.0.23 3.0.24,
+3105,stats/count_fitting.yu,3333,3697,653,2.0.74 3.0.75,column_plans=1
+3106,stats/count_fitting.yu,3023,3286,653,2.0.56 3.0.57,
+3107,stats/counts.yu,1278,1346,653,2.0.10 3.0.11,
+3108,stats/counts.yu,1600,1630,653,2.0.15 3.0.16,
+3109,stats/bayes.yu,10048,10778,653,2.0.79 3.0.80,local_groups=2 float_cells=2 column_plans=8 keyed_plans=5 numbers=2
+3110,stats/counts.yu,1563,1580,653,2.0.7 3.0.8,
+3111,stats/counts.yu,1526,1543,653,2.0.7 3.0.8,
+3112,stats/laws.yu,4163,4216,653,2.0.27 3.0.28,
+3113,stats/laws.yu,5162,5174,653,2.0.3 3.0.4,
+3114,stats/infer.yu,4470,5237,653,2.0.92 3.0.93,float_cells=2
+3115,stats/infer.yu,10672,10796,653,2.0.19 3.0.20,
+3116,stats/infer.yu,10819,11054,653,2.0.37 3.0.38,local_groups=1 column_plans=2
+3117,stats/concentrated.yu,4569,4625,653,2.0.7 3.0.8,
+3118,stats/special.yu,2610,2848,653,2.0.28 3.0.29,
+3119,stats/noncentral.yu,2836,2890,653,2.0.11 3.0.12,
+3122,stats/dist.yu,5044,5178,653,2.0.12 3.0.13,
+3123,stats/dist.yu,5246,5268,653,2.0.7 3.0.8,
+3124,stats/dist.yu,13255,13303,653,2.0.7 3.0.8,
+3125,stats/dist.yu,5840,5861,653,2.0.5 3.0.6,
+3126,stats/model_tests.yu,755,970,653,2.0.16 3.0.17,
+3127,stats/forecast.yu,1712,2119,653,2.0.69 3.0.70,local_groups=1 column_plans=1 keyed_plans=1 numbers=1
+3128,stats/forecast.yu,1600,1636,653,2.0.7 3.0.8,
+3129,stats/forecast.yu,1528,1563,653,2.0.7 3.0.8,
+3130,stats/cox.yu,11051,11280,653,2.0.22 3.0.23,
+3131,stats/infer.yu,6638,6707,653,2.0.5 3.0.6,
+3132,stats/infer.yu,12724,13310,653,2.0.116 3.0.117,float_cells=2 column_plans=3 keyed_plans=3
+3133,stats/infer.yu,10469,10584,653,2.0.23 3.0.24,
+3134,stats/infer.yu,9928,10396,653,2.0.68 3.0.69,local_groups=1
+3135,stats/infer.yu,7304,7620,653,2.0.34 3.0.35,local_groups=2 column_plans=2 keyed_plans=2 numbers=2
+3136,stats/effects.yu,1249,1443,653,2.0.5 3.0.6,keyed_plans=1
+3137,stats/infer.yu,6140,6593,653,2.0.46 3.0.47,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+3138,stats/dist.yu,5201,5223,653,2.0.7 3.0.8,
+3139,stats/dist.yu,13334,13382,653,2.0.7 3.0.8,
+3140,stats/dist.yu,5784,5805,653,2.0.5 3.0.6,
+3141,stats/dist.yu,1756,1834,653,2.0.3 3.0.4,
+3142,stats/dist.yu,2003,2200,653,2.0.7 3.0.8,
+3143,stats/dist.yu,2294,2330,653,2.0.7 3.0.8,
+3144,stats/dist.yu,2229,2266,653,2.0.7 3.0.8,
+3145,stats/normality.yu,6257,6621,653,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=2 numbers=1
+3146,stats/categorical.yu,5475,5522,653,2.0.5 3.0.6,
+3147,stats/categorical.yu,5859,6256,653,2.0.11 3.0.12,column_plans=1
+3148,stats/categorical.yu,6293,6666,653,2.0.32 3.0.33,column_plans=1 keyed_plans=2
+3150,stats/categorical.yu,6727,6911,654,2.0.21 3.0.22,local_groups=1 column_plans=3 numbers=1
+3151,stats/categorical.yu,12862,12961,654,2.0.11 3.0.12,column_plans=1
+3152,stats/categorical.yu,13004,13167,654,2.0.16 3.0.17,
+3153,stats/categorical.yu,18418,18481,654,2.0.10 3.0.11,keyed_plans=1
+3154,stats/categorical.yu,18570,18641,654,2.0.9 3.0.10,local_groups=1 column_plans=2
+3155,stats/categorical.yu,18717,18995,654,2.0.32 3.0.33,local_groups=1 column_plans=2 keyed_plans=3 numbers=1
+3156,stats/categorical.yu,13351,13439,654,2.0.8 3.0.9,local_groups=1
+3157,stats/categorical.yu,17965,18353,654,2.0.36 3.0.37,local_groups=1 float_cells=1
+3158,stats/categorical.yu,16747,17870,654,2.0.70 3.0.71,local_groups=7 column_plans=6 keyed_plans=9 numbers=6
+3159,stats/categorical.yu,13251,13272,654,2.0.9 3.0.10,
+3160,stats/categorical.yu,13495,13666,654,2.0.21 3.0.22,column_plans=3 keyed_plans=3
+3161,stats/dist.yu,1212,1244,654,2.0.7 3.0.8,
+3162,stats/normality.yu,5280,5333,654,2.0.4 3.0.5,
+3163,stats/normality.yu,5410,5443,654,2.0.3 3.0.4,
+3164,stats/normality.yu,5353,5386,654,2.0.3 3.0.4,
+3165,stats/normality.yu,1954,2462,654,2.0.42 3.0.43,
+3166,stats/comparisons.yu,5943,6407,654,2.0.19 3.0.20,
+3167,stats/comparisons.yu,1213,1976,654,2.0.26 3.0.27,local_groups=3 column_plans=9 keyed_plans=6 numbers=3
+3168,stats/comparisons.yu,2385,3560,654,2.0.18 3.0.19,local_groups=3 column_plans=12 keyed_plans=4 numbers=3
+3169,stats/comparisons.yu,7382,7793,654,2.0.19 3.0.20,local_groups=1 column_plans=5
+3171,stats/comparisons.yu,7824,7841,654,2.0.5 3.0.6,
+3177,stats/survival.yu,1878,2848,654,2.0.201 3.0.202,float_cells=7 column_plans=1 keyed_plans=5
+3178,stats/posthoc.yu,2088,2388,654,2.0.19 3.0.20,local_groups=1 keyed_plans=4 numbers=1
+3179,stats/infer.yu,8385,8860,654,2.0.106 3.0.107,local_groups=1 column_plans=4 keyed_plans=2 numbers=1
+3180,stats/infer.yu,7996,8190,654,2.0.38 3.0.39,column_plans=1
+3181,stats/posthoc.yu,1647,1904,654,2.0.5 3.0.6,local_groups=1 keyed_plans=4
+3182,stats/infer.yu,4057,4290,654,2.0.49 3.0.50,
+3183,stats/dist.yu,8447,8534,654,2.0.15 3.0.16,
+3184,stats/dist.yu,1155,1188,654,2.0.7 3.0.8,
+3185,stats/stationarity.yu,508,1157,654,2.0.85 3.0.86,
+3187,stats/power.yu,2196,2269,654,2.0.7 3.0.8,
+3188,stats/normality.yu,6923,7228,654,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=1 numbers=1
+3189,stats/glm.yu,7206,7243,654,2.0.3 3.0.4,
+3190,stats/glm.yu,7174,7185,654,2.0.3 3.0.4,
+3191,stats/dist.yu,8312,8399,654,2.0.15 3.0.16,
+3192,stats/counts.yu,2887,3007,654,2.0.12 3.0.13,
+3193,stats/counts.yu,3102,3132,654,2.0.13 3.0.14,
+3194,stats/counts.yu,3065,3082,654,2.0.5 3.0.6,
+3195,stats/counts.yu,3028,3045,654,2.0.5 3.0.6,
+3196,stats/laws.yu,4236,4289,654,2.0.24 3.0.25,
+3197,stats/count_fitting.yu,1926,2121,654,2.0.50 3.0.51,
+3198,stats/special.yu,5635,6102,654,4.0.67 5.0.49 6.0.39 7.0.27,
+3199,stats/dist.yu,6402,6542,654,2.0.12 3.0.13 4.0.23 5.0.24 6.0.25 7.0.26,
+3201,stats/laws.yu,3591,3642,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3202,stats/fitting.yu,7509,8439,654,2.0.155 3.0.156 4.0.157 5.0.158 6.0.159 7.0.160,local_groups=1 column_plans=2
+3203,stats/infer.yu,3666,3948,654,2.0.24 3.0.25 4.0.26 5.0.27 6.0.28 7.0.29,
+3204,stats/dist.yu,5539,5692,654,2.0.11 3.0.12 4.0.26 5.0.27 6.0.28 7.0.29,column_plans=1
+3205,stats/dist.yu,5290,5436,654,2.0.9 3.0.10 4.0.24 5.0.25 6.0.26 7.0.27,
+3206,stats/effects.yu,3567,3853,654,2.0.21 3.0.22 4.0.23 5.0.24 6.0.25 7.0.26,
+3207,stats/bayes.yu,9102,9846,654,2.0.23 3.0.24 4.0.25 5.0.26 6.0.27 7.0.28,local_groups=2 column_plans=8 keyed_plans=4 numbers=2
+3208,stats/laws.yu,3503,3570,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3209,stats/fitting.yu,5052,5453,654,2.0.71 3.0.72 4.0.73 5.0.74 6.0.75 7.0.76,
+3210,stats/dist.yu,13412,13522,654,2.0.9 3.0.10 4.0.11 5.0.12 6.0.13 7.0.14,
+3211,stats/laws.yu,4955,5022,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3212,stats/fitting.yu,5494,6217,654,2.0.122 3.0.123 4.0.124 5.0.125 6.0.126 7.0.127,column_plans=2
+3213,stats/dist.yu,5896,5917,654,2.0.5 3.0.6 4.0.7 5.0.8 6.0.9 7.0.10,
+3214,stats/vectors.yu,4661,4803,654,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24,keyed_plans=1
+3215,stats/effects.yu,2852,3077,654,2.0.18 3.0.19 4.0.20 5.0.21 6.0.22 7.0.23,
+3216,stats/laws.yu,3370,3421,654,2.0.24 3.0.25 4.0.36 5.0.37 6.0.38 7.0.39,
+3218,stats/dist.yu,1291,1370,654,4.0.11 5.0.12 6.0.13 7.0.14,
+3219,stats/resampling.yu,2097,2783,654,4.0.101 5.0.102 6.0.103 7.0.104,local_groups=1 column_plans=4 numbers=1
+3220,stats/resampling.yu,2842,3237,654,2.0.35 3.0.36 4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+3221,stats/resampling.yu,1029,1211,654,4.0.18 5.0.19 6.0.20 7.0.21,
+3222,stats/power.yu,2635,2968,654,2.0.59 3.0.60 4.0.32 5.0.33 6.0.34 7.0.35,
+3223,stats/power.yu,3963,4001,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+3224,stats/power.yu,2306,2481,654,2.0.21 3.0.22 4.0.35 5.0.36 6.0.37 7.0.38,
+3225,stats/power.yu,3889,3926,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+3226,stats/normality.yu,1033,1263,654,4.0.5 5.0.6 6.0.7 7.0.8,local_groups=1 column_plans=3 numbers=1
+3227,stats/normality.yu,1437,1920,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+3228,stats/normality.yu,3371,3745,654,2.0.52 3.0.53 4.0.16 5.0.17 6.0.18 7.0.19,
+3229,stats/normality.yu,3079,3332,654,2.0.19 3.0.20 4.0.27 5.0.28 6.0.29 7.0.30,
+3230,stats/mixed.yu,10922,11251,654,4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+3231,stats/random_coefficients.yu,13650,13781,654,4.0.15 5.0.16 6.0.17 7.0.18,local_groups=1
+3232,stats/mixed.yu,11813,12407,654,4.0.78 5.0.79 6.0.80 7.0.81,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+3233,stats/mixed.yu,11621,11699,654,4.0.14 5.0.15 6.0.16 7.0.17,
+3234,stats/mixed.yu,11453,11579,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=1
+3235,stats/effects.yu,4385,4546,654,4.0.7 5.0.8 6.0.9 7.0.10,
+3236,stats/effects.yu,4794,5100,654,4.0.63 5.0.64 6.0.65 7.0.66,
+3237,stats/effects.yu,4591,4749,654,4.0.40 5.0.41 6.0.42 7.0.43,
+3238,stats/causal.yu,4556,4671,654,4.0.6 5.0.7 6.0.8 7.0.9,
+3239,stats/glm.yu,4163,4902,654,2.0.34 3.0.35 4.0.44 5.0.45 6.0.46 7.0.47,local_groups=1 column_plans=3 keyed_plans=4
+3240,stats/glm.yu,3944,3991,654,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12,
+3241,stats/categorical.yu,10373,10830,654,4.0.55 5.0.56 6.0.57 7.0.58,float_cells=3 column_plans=1 keyed_plans=1
+3242,stats/calculus.yu,3641,3983,654,4.0.40 5.0.41 6.0.42 7.0.43,column_plans=2
+3244,stats/laws.yu,3222,3293,655,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3245,stats/gof.yu,8305,8340,655,2.0.4 3.0.5 4.0.6 5.0.7 6.0.8 7.0.9,
+3246,stats/fitting.yu,2356,2518,655,2.0.38 3.0.39 4.0.40 5.0.41 6.0.42 7.0.43,
+3247,stats/survival.yu,5038,5170,655,4.0.13 5.0.14 6.0.15 7.0.16,
+3248,stats/cox.yu,10565,11009,655,2.0.61 3.0.62 4.0.42 5.0.43 6.0.44 7.0.45,
+3250,stats/survival.yu,7544,8181,655,4.0.7 5.0.8 6.0.9 7.0.10,local_groups=1 column_plans=2 keyed_plans=4 numbers=1
+3252,stats/infer.yu,11350,11731,659,4.0.25 5.0.26 6.0.27 7.0.28,local_groups=1 column_plans=1
+3253,stats/infer.yu,3306,3618,659,4.0.13 5.0.14 6.0.15 7.0.16,
+3254,stats/effects.yu,4053,4342,659,4.0.23 5.0.24 6.0.25 7.0.26,
+3255,stats/dist.yu,8559,8588,659,4.0.9 5.0.10 6.0.11 7.0.12,
+3256,stats/laws.yu,3818,3893,659,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3257,stats/fitting.yu,2555,2845,659,2.0.58 3.0.59 4.0.60 5.0.61 6.0.62 7.0.63,column_plans=1
+3258,stats/matrix.yu,3649,3794,659,8.0.26,local_groups=1 column_plans=2
+3259,stats/matrix.yu,1358,1529,659,8.0.34,local_groups=1 column_plans=4 keyed_plans=2
+3260,stats/model.yu,2350,3001,659,9.0.110,local_groups=1 float_cells=1 column_plans=6 keyed_plans=4
+3261,stats/model.yu,2121,2143,659,9.0.3,
+3262,stats/model.yu,1886,1956,659,9.0.11,column_plans=2
+3265,stats/model.yu,411,1313,663,9.0.25,local_groups=1 column_plans=6 keyed_plans=6 numbers=1
+3266,stats/model.yu,272,331,663,9.0.14,column_plans=2
+3267,stats/model_tests.yu,2907,3418,663,2.0.108 3.0.109 9.0.54,column_plans=2 keyed_plans=1
+3268,stats/model_tests.yu,3447,3467,663,2.0.5 3.0.6 9.0.7,
+3269,stats/forecast.yu,288,605,663,9.0.31,column_plans=4 keyed_plans=2
+3270,stats/panel.yu,10893,11189,663,2.0.70 3.0.71 9.0.15,
+3277,stats/cox.yu,6615,7091,665,10.0.87,local_groups=2 column_plans=9 keyed_plans=9
+3278,stats/cox.yu,2575,2678,665,10.0.16,local_groups=1 column_plans=4 keyed_plans=1
+3305,stats/arima.yu,4468,4700,668,11.0.43,local_groups=2 column_plans=6 numbers=1
+3306,stats/arima.yu,3768,4409,668,11.0.60,local_groups=3 column_plans=6 keyed_plans=6 numbers=3
+3312,stats/bayes_lm.yu,8508,8616,673,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24 12.0.25,
+3313,stats/bayes_lm.yu,8367,8469,673,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12 12.0.13,column_plans=2
+3314,stats/calculus.yu,1600,2157,673,13.0.51,local_groups=3 column_plans=6 keyed_plans=5 numbers=2
+3315,stats/calculus.yu,2181,2211,673,13.0.5,
+3316,stats/calculus.yu,4018,4199,673,13.0.14,column_plans=1
+3317,stats/optimize.yu,3466,3596,673,14.0.17,local_groups=2 column_plans=5 numbers=1
+3320,stats/origin.yu,2285,3395,676,9.0.97 15.0.107,local_groups=3 column_plans=7 keyed_plans=5 numbers=2
+3321,stats/origin.yu,3420,3465,676,9.0.5 15.0.6,column_plans=2
+3322,stats/panel.yu,11229,11389,676,16.0.24,local_groups=2 column_plans=2 keyed_plans=1 numbers=1
+3323,stats/panel.yu,11686,11928,676,16.0.4,local_groups=2 column_plans=4 keyed_plans=4
+3325,stats/panel.yu,12065,12092,676,16.0.10,
+3327,stats/covariance.yu,1108,1203,676,17.0.11,column_plans=2
+3328,stats/covariance.yu,416,510,676,17.0.18,local_groups=1 column_plans=3
+3331,stats/covariance.yu,2985,3424,676,17.0.40,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+3332,stats/covariance.yu,1635,1864,676,17.0.28,local_groups=1 keyed_plans=2 numbers=1
+3334,stats/discriminant.yu,4849,5381,676,18.0.18,local_groups=3 column_plans=8 keyed_plans=5 numbers=1
+3339,stats/frame.yu,3957,4028,676,19.0.11,column_plans=2 keyed_plans=1
+3340,stats/frame.yu,7074,7610,676,19.0.78,float_cells=2 column_plans=4 keyed_plans=5
+3341,stats/frame.yu,2914,3085,676,19.0.38,column_plans=3 keyed_plans=4
+3342,stats/frame.yu,2642,2847,676,19.0.37,column_plans=2 keyed_plans=3
+3344,stats/frame.yu,1688,1802,677,19.0.34,keyed_plans=1
+3345,stats/frame.yu,1569,1636,677,19.0.24,column_plans=1 keyed_plans=1
+3346,stats/frame.yu,1445,1513,677,19.0.24,column_plans=1 keyed_plans=1
+3347,stats/frame.yu,926,1385,677,19.0.75,local_groups=1 float_cells=2 column_plans=5 keyed_plans=7
+3348,stats/frame.yu,639,795,677,19.0.41,float_cells=1 column_plans=1 keyed_plans=1
+3349,stats/frame.yu,278,320,677,19.0.7,
+3375,stats/iv.yu,836,943,677,20.0.33,local_groups=1 column_plans=3 keyed_plans=2
+3377,stats/iv.yu,6611,6960,677,2.0.82 3.0.83 9.0.23 20.0.54,keyed_plans=2
+3378,stats/iv.yu,1094,2252,677,2.0.57 3.0.58 9.0.59 20.0.38,local_groups=1 column_plans=4 keyed_plans=1 numbers=1
+3379,stats/kalman.yu,7113,7221,677,21.0.15,column_plans=2
+3380,stats/kalman.yu,3248,3376,677,21.0.23,column_plans=3 keyed_plans=1
+3381,stats/kalman.yu,1664,1760,677,21.0.18,local_groups=1 column_plans=3
+3382,stats/kalman.yu,1791,1957,677,21.0.18,local_groups=1 column_plans=1 numbers=1
+3383,stats/kalman.yu,2877,3185,677,21.0.39,local_groups=2 column_plans=2 keyed_plans=6 numbers=2
+3384,stats/kalman.yu,2275,2473,677,21.0.43,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+3386,stats/kalman.yu,8350,8419,683,4.0.8 5.0.9 6.0.10 7.0.11 21.0.12,
+3387,stats/vectors.yu,5757,5807,683,22.0.12,column_plans=3 keyed_plans=1
+3388,stats/vectors.yu,4865,5248,683,2.0.16 3.0.17 4.0.18 5.0.19 6.0.20 7.0.21 22.0.45,local_groups=1 column_plans=4
+3389,stats/vectors.yu,4271,4493,683,22.0.25,column_plans=3
+3390,stats/mcmc.yu,6532,6799,683,4.0.21 5.0.22 6.0.23 7.0.24 23.0.63,local_groups=1 column_plans=4 keyed_plans=2 numbers=2
+3391,stats/mcmc.yu,7272,7576,683,4.0.51 5.0.52 6.0.53 7.0.54 23.0.55,local_groups=1 column_plans=2
+3393,stats/mcmc.yu,7595,7670,683,4.0.10 5.0.11 6.0.12 7.0.13 23.0.14,
+3398,stats/model_data.yu,5948,6153,687,24.0.8 25.0.36,
+3399,stats/responses.yu,5332,5524,687,24.0.25 25.0.26,
+3401,stats/model_data.yu,6196,6307,687,24.0.15 25.0.16,column_plans=1
+3402,stats/responses.yu,8592,8764,687,2.0.41 3.0.42 24.0.17 25.0.18,
+3403,stats/responses.yu,8319,8514,687,2.0.40 3.0.41 24.0.17 25.0.18,
+3404,stats/model_data.yu,6443,6543,687,24.0.8 25.0.9,
+3405,stats/model_tests.yu,5618,5718,687,9.0.69 26.0.34,local_groups=1 column_plans=3 keyed_plans=2
+3406,stats/model_tests.yu,6757,7243,687,2.0.111 3.0.112 9.0.30 26.0.31,column_plans=1
+3407,stats/model_tests.yu,5858,6612,687,2.0.176 3.0.177 9.0.34 26.0.65,local_groups=1 column_plans=4 keyed_plans=4
+3408,stats/model_tests.yu,3688,4264,687,2.0.156 3.0.157 9.0.30 26.0.90,column_plans=5 keyed_plans=2
+3413,stats/regularized.yu,6134,6947,691,27.0.120,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+3418,stats/robust_regression.yu,9400,10194,692,9.0.124 28.0.125,local_groups=2 column_plans=4 keyed_plans=17 numbers=2
+3421,stats/stationarity.yu,5966,6499,692,9.0.70 29.0.50,column_plans=3
+3422,stats/stationarity.yu,8601,8695,692,9.0.5 29.0.6,
+3423,stats/stationarity.yu,8760,8777,692,9.0.3 29.0.4,
+3424,stats/stationarity.yu,8716,8734,692,9.0.3 29.0.4,
+3425,stats/stationarity.yu,8526,8576,692,9.0.19 29.0.20,
+3426,stats/stationarity.yu,8449,8501,692,9.0.19 29.0.20,
+3427,stats/stationarity.yu,2673,3647,692,9.0.99 15.0.100 29.0.49,local_groups=1 column_plans=5 keyed_plans=7 numbers=1
+3432,stats/splines.yu,11073,11386,692,9.0.8,column_plans=1
+3438,stats/model_data.yu,7697,7862,692,25.0.8,
+3444,stats/mcmc.yu,5355,5641,700,23.0.33,local_groups=1 column_plans=2
+3445,stats/mcmc.yu,5864,5969,700,23.0.23,local_groups=1 keyed_plans=1
+3446,stats/mcmc.yu,4896,5287,700,23.0.48,local_groups=2 column_plans=4 keyed_plans=3
+3447,stats/mcmc.yu,5700,5799,700,23.0.19,local_groups=1 keyed_plans=1
+3450,stats/iv.yu,4079,5505,711,2.0.46 3.0.47 9.0.48 20.0.49,column_plans=1
+3451,stats/iv.yu,5567,5685,711,2.0.21 3.0.22 9.0.23 20.0.24,local_groups=1 column_plans=2
+3495,stats/learners.yu,4869,5384,712,30.0.20,local_groups=1 column_plans=4
+3496,stats/learners.yu,4739,4779,712,30.0.5,column_plans=1
+3497,stats/learners.yu,3843,3974,712,30.0.5,column_plans=1
+3617,stats/multivariate.yu,8879,9428,653,0.0.122,local_groups=1 float_cells=2 column_plans=11 keyed_plans=8 numbers=1
+3619,stats/multivariate.yu,1624,2346,653,0.0.107,local_groups=1 column_plans=6 keyed_plans=3 numbers=1
+3620,stats/multivariate.yu,1220,1439,653,0.0.33,local_groups=2 column_plans=3 keyed_plans=3 numbers=2
+3621,stats/design.yu,1648,2135,653,1.0.51,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+3622,stats/design.yu,1523,1551,653,1.0.5,column_plans=1
+3623,stats/design.yu,1461,1490,653,1.0.5,column_plans=1
+3624,stats/design.yu,1247,1281,653,1.0.5,column_plans=1
+3625,stats/design.yu,331,500,653,1.0.24,local_groups=1 column_plans=3
+3626,stats/design.yu,900,986,653,1.0.4,local_groups=1 column_plans=1
+3627,stats/anova.yu,6009,6596,653,1.0.31,local_groups=1 column_plans=1
+3628,stats/design.yu,778,867,653,1.0.10,local_groups=1 numbers=1
+3629,stats/anova.yu,3735,3923,653,1.0.14,
+3630,stats/design.yu,546,749,653,1.0.21,local_groups=1 numbers=1
+3631,stats/responses.yu,4524,4547,653,1.0.5,
+3632,stats/concentrated.yu,3501,3700,653,2.0.20 3.0.21,local_groups=1 keyed_plans=2 numbers=1
+3633,stats/concentrated.yu,3889,4225,653,2.0.43 3.0.44,float_cells=2
+3634,stats/concentrated.yu,5016,5459,653,2.0.18 3.0.19,float_cells=1 column_plans=1
+3635,stats/concentrated.yu,5915,6111,653,2.0.31 3.0.32,
+3636,stats/concentrated.yu,5545,5846,653,2.0.24 3.0.25,
+3637,stats/concentrated.yu,4261,4511,653,2.0.25 3.0.26,
+3638,stats/concentrated.yu,4689,4753,653,2.0.21 3.0.22,
+3639,stats/special.yu,4459,4922,653,2.0.49 3.0.50,
+3640,stats/dist.yu,6876,7028,653,2.0.30 3.0.31,
+3641,stats/dist.yu,7117,7150,653,2.0.15 3.0.16,
+3642,stats/effects.yu,3193,3429,653,2.0.33 3.0.34,column_plans=1
+3643,stats/dist.yu,7082,7099,653,2.0.7 3.0.8,
+3644,stats/origin.yu,3933,4325,653,2.0.38 3.0.39,
+3645,stats/anova.yu,604,859,653,2.0.17 3.0.18,
+3647,stats/anova.yu,2145,2582,653,2.0.18 3.0.19,local_groups=1 column_plans=2 keyed_plans=2
+3648,stats/infer.yu,2894,3076,653,2.0.27 3.0.28,
+3649,stats/infer.yu,9696,9885,653,2.0.11 3.0.12,local_groups=1 column_plans=6
+3650,stats/dist.yu,7182,7238,653,2.0.14 3.0.15,column_plans=1
+3651,stats/covariance.yu,6217,6392,653,2.0.15 3.0.16,
+3654,stats/dist.yu,7047,7064,653,2.0.7 3.0.8,
+3655,stats/laws.yu,3439,3478,653,2.0.27 3.0.28,
+3656,stats/infer.yu,2022,2308,653,2.0.29 3.0.30,column_plans=1
+3657,stats/dist.yu,6287,6310,653,2.0.7 3.0.8,
+3658,stats/dist.yu,6366,6384,653,2.0.7 3.0.8,
+3659,stats/dist.yu,6329,6347,653,2.0.7 3.0.8,
+3660,stats/normality.yu,2621,3043,653,2.0.65 3.0.66,column_plans=1 keyed_plans=8
+3661,stats/dist.yu,3852,4341,653,2.0.25 3.0.26,
+3663,stats/causal.yu,10012,10292,653,2.0.23 3.0.24,
+3664,stats/posthoc.yu,1139,1519,653,2.0.32 3.0.33,local_groups=1 keyed_plans=4 numbers=1
+3665,stats/infer.yu,1749,1995,653,2.0.38 3.0.39,column_plans=1
+3666,stats/infer.yu,11145,11174,653,2.0.5 3.0.6,column_plans=1
+3667,stats/infer.yu,1201,1342,653,2.0.15 3.0.16,
+3668,stats/infer.yu,621,748,653,2.0.27 3.0.28,column_plans=1
+3669,stats/infer.yu,352,599,653,2.0.44 3.0.45,column_plans=1
+3670,stats/infer.yu,207,279,653,2.0.9 3.0.10,
+3671,stats/infer.yu,302,331,653,2.0.5 3.0.6,column_plans=1
+3672,stats/dist.yu,9052,9079,653,2.0.7 3.0.8,
+3673,stats/dist.yu,4396,4452,653,2.0.13 3.0.14,
+3674,stats/splines.yu,12133,12617,653,2.0.13 3.0.14,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+3675,stats/splines.yu,12786,12815,653,2.0.7 3.0.8,
+3676,stats/splines.yu,12724,12753,653,2.0.7 3.0.8,
+3677,stats/splines.yu,12651,12680,653,2.0.7 3.0.8,
+3679,stats/origin.yu,4394,4890,653,2.0.12 3.0.13,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+3680,stats/origin.yu,4997,5020,653,2.0.7 3.0.8,
+3681,stats/origin.yu,4927,4950,653,2.0.7 3.0.8,
+3684,stats/bayes_lm.yu,6615,6816,653,2.0.11 3.0.12,column_plans=1
+3685,stats/bayes_lm.yu,7181,7258,653,2.0.8 3.0.9,
+3686,stats/bayes_lm.yu,7042,7120,653,2.0.8 3.0.9,
+3687,stats/bayes_lm.yu,6875,6986,653,2.0.20 3.0.21,column_plans=1
+3688,stats/report.yu,2734,3246,653,2.0.11 3.0.12,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+3689,stats/report.yu,2648,2676,653,2.0.7 3.0.8,
+3690,stats/report.yu,2578,2606,653,2.0.7 3.0.8,
+3692,stats/dist.yu,9129,9174,653,2.0.11 3.0.12,
+3693,stats/dist.yu,4373,4382,653,2.0.5 3.0.6,
+3694,stats/laws.yu,3313,3348,653,2.0.24 3.0.25,
+3695,stats/bayes_lm.yu,6409,6547,653,2.0.33 3.0.34,keyed_plans=1
+3696,stats/bayes_lm.yu,5738,5970,653,2.0.38 3.0.39,keyed_plans=2
+3697,stats/dist.yu,8999,9026,653,2.0.7 3.0.8,
+3698,stats/laws.yu,3997,4060,653,2.0.29 3.0.30,
+3699,stats/counts.yu,4032,4090,653,2.0.14 3.0.15,
+3700,stats/count_fitting.yu,7261,7666,653,2.0.60 3.0.61,
+3701,stats/counts.yu,3891,3978,653,2.0.13 3.0.14,
+3702,stats/counts.yu,4221,4263,653,2.0.15 3.0.16,
+3703,stats/counts.yu,4376,4391,653,2.0.5 3.0.6,
+3704,stats/counts.yu,4168,4197,653,2.0.7 3.0.8,
+3705,stats/counts.yu,4344,4359,653,2.0.5 3.0.6,
+3706,stats/counts.yu,4115,4144,653,2.0.7 3.0.8,
+3707,stats/laws.yu,4318,4375,653,2.0.27 3.0.28,
+3708,stats/counts.yu,4312,4327,653,2.0.5 3.0.6,
+3709,stats/laws.yu,4394,4435,653,2.0.24 3.0.25,
+3710,stats/count_fitting.yu,2156,2377,653,2.0.60 3.0.61,
+3711,stats/counts.yu,1404,1505,653,2.0.19 3.0.20,
+3712,stats/count_fitting.yu,2682,2737,653,2.0.23 3.0.24,
+3713,stats/count_fitting.yu,3333,3697,653,2.0.74 3.0.75,column_plans=1
+3714,stats/count_fitting.yu,3023,3286,653,2.0.56 3.0.57,
+3715,stats/counts.yu,1278,1346,653,2.0.10 3.0.11,
+3716,stats/counts.yu,1600,1630,653,2.0.15 3.0.16,
+3717,stats/bayes.yu,10048,10778,653,2.0.79 3.0.80,local_groups=2 float_cells=2 column_plans=8 keyed_plans=5 numbers=2
+3718,stats/counts.yu,1563,1580,653,2.0.7 3.0.8,
+3719,stats/counts.yu,1526,1543,653,2.0.7 3.0.8,
+3720,stats/laws.yu,4163,4216,653,2.0.27 3.0.28,
+3721,stats/laws.yu,5162,5174,653,2.0.3 3.0.4,
+3722,stats/infer.yu,4470,5237,653,2.0.92 3.0.93,float_cells=2
+3723,stats/infer.yu,10672,10796,653,2.0.19 3.0.20,
+3724,stats/infer.yu,10819,11054,653,2.0.37 3.0.38,local_groups=1 column_plans=2
+3725,stats/concentrated.yu,4569,4625,653,2.0.7 3.0.8,
+3726,stats/special.yu,2610,2848,653,2.0.28 3.0.29,
+3727,stats/noncentral.yu,2836,2890,653,2.0.11 3.0.12,
+3730,stats/dist.yu,5044,5178,653,2.0.12 3.0.13,
+3731,stats/dist.yu,5246,5268,653,2.0.7 3.0.8,
+3732,stats/dist.yu,13255,13303,653,2.0.7 3.0.8,
+3733,stats/dist.yu,5840,5861,653,2.0.5 3.0.6,
+3734,stats/model_tests.yu,755,970,653,2.0.16 3.0.17,
+3735,stats/forecast.yu,1712,2119,653,2.0.69 3.0.70,local_groups=1 column_plans=1 keyed_plans=1 numbers=1
+3736,stats/forecast.yu,1600,1636,653,2.0.7 3.0.8,
+3737,stats/forecast.yu,1528,1563,653,2.0.7 3.0.8,
+3738,stats/cox.yu,11051,11280,653,2.0.22 3.0.23,
+3739,stats/infer.yu,6638,6707,653,2.0.5 3.0.6,
+3740,stats/infer.yu,12724,13310,653,2.0.116 3.0.117,float_cells=2 column_plans=3 keyed_plans=3
+3741,stats/infer.yu,10469,10584,653,2.0.23 3.0.24,
+3742,stats/infer.yu,9928,10396,653,2.0.68 3.0.69,local_groups=1
+3743,stats/infer.yu,7304,7620,653,2.0.34 3.0.35,local_groups=2 column_plans=2 keyed_plans=2 numbers=2
+3744,stats/effects.yu,1249,1443,653,2.0.5 3.0.6,keyed_plans=1
+3745,stats/infer.yu,6140,6593,653,2.0.46 3.0.47,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+3746,stats/dist.yu,5201,5223,653,2.0.7 3.0.8,
+3747,stats/dist.yu,13334,13382,653,2.0.7 3.0.8,
+3748,stats/dist.yu,5784,5805,653,2.0.5 3.0.6,
+3749,stats/dist.yu,1756,1834,653,2.0.3 3.0.4,
+3750,stats/dist.yu,2003,2200,653,2.0.7 3.0.8,
+3751,stats/dist.yu,2294,2330,653,2.0.7 3.0.8,
+3752,stats/dist.yu,2229,2266,653,2.0.7 3.0.8,
+3753,stats/normality.yu,6257,6621,653,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=2 numbers=1
+3754,stats/categorical.yu,5475,5522,653,2.0.5 3.0.6,
+3755,stats/categorical.yu,5859,6256,653,2.0.11 3.0.12,column_plans=1
+3756,stats/categorical.yu,6293,6666,653,2.0.32 3.0.33,column_plans=1 keyed_plans=2
+3758,stats/categorical.yu,6727,6911,654,2.0.21 3.0.22,local_groups=1 column_plans=3 numbers=1
+3759,stats/categorical.yu,12862,12961,654,2.0.11 3.0.12,column_plans=1
+3760,stats/categorical.yu,13004,13167,654,2.0.16 3.0.17,
+3761,stats/categorical.yu,18418,18481,654,2.0.10 3.0.11,keyed_plans=1
+3762,stats/categorical.yu,18570,18641,654,2.0.9 3.0.10,local_groups=1 column_plans=2
+3763,stats/categorical.yu,18717,18995,654,2.0.32 3.0.33,local_groups=1 column_plans=2 keyed_plans=3 numbers=1
+3764,stats/categorical.yu,13351,13439,654,2.0.8 3.0.9,local_groups=1
+3765,stats/categorical.yu,17965,18353,654,2.0.36 3.0.37,local_groups=1 float_cells=1
+3766,stats/categorical.yu,16747,17870,654,2.0.70 3.0.71,local_groups=7 column_plans=6 keyed_plans=9 numbers=6
+3767,stats/categorical.yu,13251,13272,654,2.0.9 3.0.10,
+3768,stats/categorical.yu,13495,13666,654,2.0.21 3.0.22,column_plans=3 keyed_plans=3
+3769,stats/dist.yu,1212,1244,654,2.0.7 3.0.8,
+3770,stats/normality.yu,5280,5333,654,2.0.4 3.0.5,
+3771,stats/normality.yu,5410,5443,654,2.0.3 3.0.4,
+3772,stats/normality.yu,5353,5386,654,2.0.3 3.0.4,
+3773,stats/normality.yu,1954,2462,654,2.0.42 3.0.43,
+3774,stats/comparisons.yu,5943,6407,654,2.0.19 3.0.20,
+3775,stats/comparisons.yu,1213,1976,654,2.0.26 3.0.27,local_groups=3 column_plans=9 keyed_plans=6 numbers=3
+3776,stats/comparisons.yu,2385,3560,654,2.0.18 3.0.19,local_groups=3 column_plans=12 keyed_plans=4 numbers=3
+3777,stats/comparisons.yu,7382,7793,654,2.0.19 3.0.20,local_groups=1 column_plans=5
+3779,stats/comparisons.yu,7824,7841,654,2.0.5 3.0.6,
+3785,stats/survival.yu,1878,2848,654,2.0.201 3.0.202,float_cells=7 column_plans=1 keyed_plans=5
+3786,stats/posthoc.yu,2088,2388,654,2.0.19 3.0.20,local_groups=1 keyed_plans=4 numbers=1
+3787,stats/infer.yu,8385,8860,654,2.0.106 3.0.107,local_groups=1 column_plans=4 keyed_plans=2 numbers=1
+3788,stats/infer.yu,7996,8190,654,2.0.38 3.0.39,column_plans=1
+3789,stats/posthoc.yu,1647,1904,654,2.0.5 3.0.6,local_groups=1 keyed_plans=4
+3790,stats/infer.yu,4057,4290,654,2.0.49 3.0.50,
+3791,stats/dist.yu,8447,8534,654,2.0.15 3.0.16,
+3792,stats/dist.yu,1155,1188,654,2.0.7 3.0.8,
+3793,stats/stationarity.yu,508,1157,654,2.0.85 3.0.86,
+3795,stats/power.yu,2196,2269,654,2.0.7 3.0.8,
+3796,stats/normality.yu,6923,7228,654,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=1 numbers=1
+3797,stats/glm.yu,7206,7243,654,2.0.3 3.0.4,
+3798,stats/glm.yu,7174,7185,654,2.0.3 3.0.4,
+3799,stats/dist.yu,8312,8399,654,2.0.15 3.0.16,
+3800,stats/counts.yu,2887,3007,654,2.0.12 3.0.13,
+3801,stats/counts.yu,3102,3132,654,2.0.13 3.0.14,
+3802,stats/counts.yu,3065,3082,654,2.0.5 3.0.6,
+3803,stats/counts.yu,3028,3045,654,2.0.5 3.0.6,
+3804,stats/laws.yu,4236,4289,654,2.0.24 3.0.25,
+3805,stats/count_fitting.yu,1926,2121,654,2.0.50 3.0.51,
+3806,stats/special.yu,5635,6102,654,4.0.67 5.0.49 6.0.39 7.0.27,
+3807,stats/dist.yu,6402,6542,654,2.0.12 3.0.13 4.0.23 5.0.24 6.0.25 7.0.26,
+3809,stats/laws.yu,3591,3642,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3810,stats/fitting.yu,7509,8439,654,2.0.155 3.0.156 4.0.157 5.0.158 6.0.159 7.0.160,local_groups=1 column_plans=2
+3811,stats/infer.yu,3666,3948,654,2.0.24 3.0.25 4.0.26 5.0.27 6.0.28 7.0.29,
+3812,stats/dist.yu,5539,5692,654,2.0.11 3.0.12 4.0.26 5.0.27 6.0.28 7.0.29,column_plans=1
+3813,stats/dist.yu,5290,5436,654,2.0.9 3.0.10 4.0.24 5.0.25 6.0.26 7.0.27,
+3814,stats/effects.yu,3567,3853,654,2.0.21 3.0.22 4.0.23 5.0.24 6.0.25 7.0.26,
+3815,stats/bayes.yu,9102,9846,654,2.0.23 3.0.24 4.0.25 5.0.26 6.0.27 7.0.28,local_groups=2 column_plans=8 keyed_plans=4 numbers=2
+3816,stats/laws.yu,3503,3570,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3817,stats/fitting.yu,5052,5453,654,2.0.71 3.0.72 4.0.73 5.0.74 6.0.75 7.0.76,
+3818,stats/dist.yu,13412,13522,654,2.0.9 3.0.10 4.0.11 5.0.12 6.0.13 7.0.14,
+3819,stats/laws.yu,4955,5022,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3820,stats/fitting.yu,5494,6217,654,2.0.122 3.0.123 4.0.124 5.0.125 6.0.126 7.0.127,column_plans=2
+3821,stats/dist.yu,5896,5917,654,2.0.5 3.0.6 4.0.7 5.0.8 6.0.9 7.0.10,
+3822,stats/vectors.yu,4661,4803,654,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24,keyed_plans=1
+3823,stats/effects.yu,2852,3077,654,2.0.18 3.0.19 4.0.20 5.0.21 6.0.22 7.0.23,
+3824,stats/laws.yu,3370,3421,654,2.0.24 3.0.25 4.0.36 5.0.37 6.0.38 7.0.39,
+3826,stats/dist.yu,1291,1370,654,4.0.11 5.0.12 6.0.13 7.0.14,
+3827,stats/resampling.yu,2097,2783,654,4.0.101 5.0.102 6.0.103 7.0.104,local_groups=1 column_plans=4 numbers=1
+3828,stats/resampling.yu,2842,3237,654,2.0.35 3.0.36 4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+3829,stats/resampling.yu,1029,1211,654,4.0.18 5.0.19 6.0.20 7.0.21,
+3830,stats/power.yu,2635,2968,654,2.0.59 3.0.60 4.0.32 5.0.33 6.0.34 7.0.35,
+3831,stats/power.yu,3963,4001,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+3832,stats/power.yu,2306,2481,654,2.0.21 3.0.22 4.0.35 5.0.36 6.0.37 7.0.38,
+3833,stats/power.yu,3889,3926,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+3834,stats/normality.yu,1033,1263,654,4.0.5 5.0.6 6.0.7 7.0.8,local_groups=1 column_plans=3 numbers=1
+3835,stats/normality.yu,1437,1920,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+3836,stats/normality.yu,3371,3745,654,2.0.52 3.0.53 4.0.16 5.0.17 6.0.18 7.0.19,
+3837,stats/normality.yu,3079,3332,654,2.0.19 3.0.20 4.0.27 5.0.28 6.0.29 7.0.30,
+3838,stats/mixed.yu,10922,11251,654,4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+3839,stats/random_coefficients.yu,13650,13781,654,4.0.15 5.0.16 6.0.17 7.0.18,local_groups=1
+3840,stats/mixed.yu,11813,12407,654,4.0.78 5.0.79 6.0.80 7.0.81,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+3841,stats/mixed.yu,11621,11699,654,4.0.14 5.0.15 6.0.16 7.0.17,
+3842,stats/mixed.yu,11453,11579,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=1
+3843,stats/effects.yu,4385,4546,654,4.0.7 5.0.8 6.0.9 7.0.10,
+3844,stats/effects.yu,4794,5100,654,4.0.63 5.0.64 6.0.65 7.0.66,
+3845,stats/effects.yu,4591,4749,654,4.0.40 5.0.41 6.0.42 7.0.43,
+3846,stats/causal.yu,4556,4671,654,4.0.6 5.0.7 6.0.8 7.0.9,
+3847,stats/glm.yu,4163,4902,654,2.0.34 3.0.35 4.0.44 5.0.45 6.0.46 7.0.47,local_groups=1 column_plans=3 keyed_plans=4
+3848,stats/glm.yu,3944,3991,654,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12,
+3849,stats/categorical.yu,10373,10830,654,4.0.55 5.0.56 6.0.57 7.0.58,float_cells=3 column_plans=1 keyed_plans=1
+3850,stats/calculus.yu,3641,3983,654,4.0.40 5.0.41 6.0.42 7.0.43,column_plans=2
+3852,stats/laws.yu,3222,3293,655,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3853,stats/gof.yu,8305,8340,655,2.0.4 3.0.5 4.0.6 5.0.7 6.0.8 7.0.9,
+3854,stats/fitting.yu,2356,2518,655,2.0.38 3.0.39 4.0.40 5.0.41 6.0.42 7.0.43,
+3855,stats/survival.yu,5038,5170,655,4.0.13 5.0.14 6.0.15 7.0.16,
+3856,stats/cox.yu,10565,11009,655,2.0.61 3.0.62 4.0.42 5.0.43 6.0.44 7.0.45,
+3858,stats/survival.yu,7544,8181,655,4.0.7 5.0.8 6.0.9 7.0.10,local_groups=1 column_plans=2 keyed_plans=4 numbers=1
+3860,stats/infer.yu,11350,11731,659,4.0.25 5.0.26 6.0.27 7.0.28,local_groups=1 column_plans=1
+3861,stats/infer.yu,3306,3618,659,4.0.13 5.0.14 6.0.15 7.0.16,
+3862,stats/effects.yu,4053,4342,659,4.0.23 5.0.24 6.0.25 7.0.26,
+3863,stats/dist.yu,8559,8588,659,4.0.9 5.0.10 6.0.11 7.0.12,
+3864,stats/laws.yu,3818,3893,659,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+3865,stats/fitting.yu,2555,2845,659,2.0.58 3.0.59 4.0.60 5.0.61 6.0.62 7.0.63,column_plans=1
+3866,stats/matrix.yu,3649,3794,659,8.0.26,local_groups=1 column_plans=2
+3867,stats/matrix.yu,1358,1529,659,8.0.34,local_groups=1 column_plans=4 keyed_plans=2
+3868,stats/model.yu,2350,3001,659,9.0.110,local_groups=1 float_cells=1 column_plans=6 keyed_plans=4
+3869,stats/model.yu,2121,2143,659,9.0.3,
+3870,stats/model.yu,1886,1956,659,9.0.11,column_plans=2
+3873,stats/model.yu,411,1313,663,9.0.25,local_groups=1 column_plans=6 keyed_plans=6 numbers=1
+3874,stats/model.yu,272,331,663,9.0.14,column_plans=2
+3875,stats/model_tests.yu,2907,3418,663,2.0.108 3.0.109 9.0.54,column_plans=2 keyed_plans=1
+3876,stats/model_tests.yu,3447,3467,663,2.0.5 3.0.6 9.0.7,
+3877,stats/forecast.yu,288,605,663,9.0.31,column_plans=4 keyed_plans=2
+3878,stats/panel.yu,10893,11189,663,2.0.70 3.0.71 9.0.15,
+3885,stats/cox.yu,6615,7091,665,10.0.87,local_groups=2 column_plans=9 keyed_plans=9
+3886,stats/cox.yu,2575,2678,665,10.0.16,local_groups=1 column_plans=4 keyed_plans=1
+3913,stats/arima.yu,4468,4700,668,11.0.43,local_groups=2 column_plans=6 numbers=1
+3914,stats/arima.yu,3768,4409,668,11.0.60,local_groups=3 column_plans=6 keyed_plans=6 numbers=3
+3920,stats/bayes_lm.yu,8508,8616,673,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24 12.0.25,
+3921,stats/bayes_lm.yu,8367,8469,673,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12 12.0.13,column_plans=2
+3922,stats/calculus.yu,1600,2157,673,13.0.51,local_groups=3 column_plans=6 keyed_plans=5 numbers=2
+3923,stats/calculus.yu,2181,2211,673,13.0.5,
+3924,stats/calculus.yu,4018,4199,673,13.0.14,column_plans=1
+3925,stats/optimize.yu,3466,3596,673,14.0.17,local_groups=2 column_plans=5 numbers=1
+3928,stats/origin.yu,2285,3395,676,9.0.97 15.0.107,local_groups=3 column_plans=7 keyed_plans=5 numbers=2
+3929,stats/origin.yu,3420,3465,676,9.0.5 15.0.6,column_plans=2
+3930,stats/panel.yu,11229,11389,676,16.0.24,local_groups=2 column_plans=2 keyed_plans=1 numbers=1
+3931,stats/panel.yu,11686,11928,676,16.0.4,local_groups=2 column_plans=4 keyed_plans=4
+3933,stats/panel.yu,12065,12092,676,16.0.10,
+3935,stats/covariance.yu,1108,1203,676,17.0.11,column_plans=2
+3936,stats/covariance.yu,416,510,676,17.0.18,local_groups=1 column_plans=3
+3939,stats/covariance.yu,2985,3424,676,17.0.40,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+3940,stats/covariance.yu,1635,1864,676,17.0.28,local_groups=1 keyed_plans=2 numbers=1
+3942,stats/discriminant.yu,4849,5381,676,18.0.18,local_groups=3 column_plans=8 keyed_plans=5 numbers=1
+3947,stats/frame.yu,3957,4028,676,19.0.11,column_plans=2 keyed_plans=1
+3948,stats/frame.yu,7074,7610,676,19.0.78,float_cells=2 column_plans=4 keyed_plans=5
+3949,stats/frame.yu,2914,3085,676,19.0.38,column_plans=3 keyed_plans=4
+3950,stats/frame.yu,2642,2847,676,19.0.37,column_plans=2 keyed_plans=3
+3952,stats/frame.yu,1688,1802,677,19.0.34,keyed_plans=1
+3953,stats/frame.yu,1569,1636,677,19.0.24,column_plans=1 keyed_plans=1
+3954,stats/frame.yu,1445,1513,677,19.0.24,column_plans=1 keyed_plans=1
+3955,stats/frame.yu,926,1385,677,19.0.75,local_groups=1 float_cells=2 column_plans=5 keyed_plans=7
+3956,stats/frame.yu,639,795,677,19.0.41,float_cells=1 column_plans=1 keyed_plans=1
+3957,stats/frame.yu,278,320,677,19.0.7,
+3983,stats/iv.yu,836,943,677,20.0.33,local_groups=1 column_plans=3 keyed_plans=2
+3985,stats/iv.yu,6611,6960,677,2.0.82 3.0.83 9.0.23 20.0.54,keyed_plans=2
+3986,stats/iv.yu,1094,2252,677,2.0.57 3.0.58 9.0.59 20.0.38,local_groups=1 column_plans=4 keyed_plans=1 numbers=1
+3987,stats/kalman.yu,7113,7221,677,21.0.15,column_plans=2
+3988,stats/kalman.yu,3248,3376,677,21.0.23,column_plans=3 keyed_plans=1
+3989,stats/kalman.yu,1664,1760,677,21.0.18,local_groups=1 column_plans=3
+3990,stats/kalman.yu,1791,1957,677,21.0.18,local_groups=1 column_plans=1 numbers=1
+3991,stats/kalman.yu,2877,3185,677,21.0.39,local_groups=2 column_plans=2 keyed_plans=6 numbers=2
+3992,stats/kalman.yu,2275,2473,677,21.0.43,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+3994,stats/kalman.yu,8350,8419,683,4.0.8 5.0.9 6.0.10 7.0.11 21.0.12,
+3995,stats/vectors.yu,5757,5807,683,22.0.12,column_plans=3 keyed_plans=1
+3996,stats/vectors.yu,4865,5248,683,2.0.16 3.0.17 4.0.18 5.0.19 6.0.20 7.0.21 22.0.45,local_groups=1 column_plans=4
+3997,stats/vectors.yu,4271,4493,683,22.0.25,column_plans=3
+3998,stats/mcmc.yu,6532,6799,683,4.0.21 5.0.22 6.0.23 7.0.24 23.0.63,local_groups=1 column_plans=4 keyed_plans=2 numbers=2
+3999,stats/mcmc.yu,7272,7576,683,4.0.51 5.0.52 6.0.53 7.0.54 23.0.55,local_groups=1 column_plans=2
+4001,stats/mcmc.yu,7595,7670,683,4.0.10 5.0.11 6.0.12 7.0.13 23.0.14,
+4006,stats/model_data.yu,5948,6153,687,24.0.8 25.0.36,
+4007,stats/responses.yu,5332,5524,687,24.0.25 25.0.26,
+4009,stats/model_data.yu,6196,6307,687,24.0.15 25.0.16,column_plans=1
+4010,stats/responses.yu,8592,8764,687,2.0.41 3.0.42 24.0.17 25.0.18,
+4011,stats/responses.yu,8319,8514,687,2.0.40 3.0.41 24.0.17 25.0.18,
+4012,stats/model_data.yu,6443,6543,687,24.0.8 25.0.9,
+4013,stats/model_tests.yu,5618,5718,687,9.0.69 26.0.34,local_groups=1 column_plans=3 keyed_plans=2
+4014,stats/model_tests.yu,6757,7243,687,2.0.111 3.0.112 9.0.30 26.0.31,column_plans=1
+4015,stats/model_tests.yu,5858,6612,687,2.0.176 3.0.177 9.0.34 26.0.65,local_groups=1 column_plans=4 keyed_plans=4
+4016,stats/model_tests.yu,3688,4264,687,2.0.156 3.0.157 9.0.30 26.0.90,column_plans=5 keyed_plans=2
+4021,stats/regularized.yu,6134,6947,691,27.0.120,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+4026,stats/robust_regression.yu,9400,10194,692,9.0.124 28.0.125,local_groups=2 column_plans=4 keyed_plans=17 numbers=2
+4029,stats/stationarity.yu,5966,6499,692,9.0.70 29.0.50,column_plans=3
+4030,stats/stationarity.yu,8601,8695,692,9.0.5 29.0.6,
+4031,stats/stationarity.yu,8760,8777,692,9.0.3 29.0.4,
+4032,stats/stationarity.yu,8716,8734,692,9.0.3 29.0.4,
+4033,stats/stationarity.yu,8526,8576,692,9.0.19 29.0.20,
+4034,stats/stationarity.yu,8449,8501,692,9.0.19 29.0.20,
+4035,stats/stationarity.yu,2673,3647,692,9.0.99 15.0.100 29.0.49,local_groups=1 column_plans=5 keyed_plans=7 numbers=1
+4040,stats/splines.yu,11073,11386,692,9.0.8,column_plans=1
+4046,stats/model_data.yu,7697,7862,692,25.0.8,
+4052,stats/mcmc.yu,5355,5641,700,23.0.33,local_groups=1 column_plans=2
+4053,stats/mcmc.yu,5864,5969,700,23.0.23,local_groups=1 keyed_plans=1
+4054,stats/mcmc.yu,4896,5287,700,23.0.48,local_groups=2 column_plans=4 keyed_plans=3
+4055,stats/mcmc.yu,5700,5799,700,23.0.19,local_groups=1 keyed_plans=1
+4058,stats/iv.yu,4079,5505,711,2.0.46 3.0.47 9.0.48 20.0.49,column_plans=1
+4059,stats/iv.yu,5567,5685,711,2.0.21 3.0.22 9.0.23 20.0.24,local_groups=1 column_plans=2
+4103,stats/learners.yu,4869,5384,712,30.0.20,local_groups=1 column_plans=4
+4104,stats/learners.yu,4739,4779,712,30.0.5,column_plans=1
+4105,stats/learners.yu,3843,3974,712,30.0.5,column_plans=1
+5359,stats/frame.yu,3957,4028,257,0.0.11,column_plans=2 keyed_plans=1
+5360,stats/frame.yu,7074,7610,257,0.0.78,float_cells=2 column_plans=4 keyed_plans=5
+5361,stats/frame.yu,2914,3085,257,0.0.38,column_plans=3 keyed_plans=4
+5362,bioc.yu,5648,5803,257,0.0.13,column_plans=2 keyed_plans=1
+5363,stats/frame.yu,2642,2847,257,0.0.37,column_plans=2 keyed_plans=3
+5365,stats/frame.yu,1688,1802,258,0.0.34,keyed_plans=1
+5366,stats/frame.yu,1569,1636,258,0.0.24,column_plans=1 keyed_plans=1
+5367,bioc.yu,11720,11779,258,0.0.5,column_plans=1
+5370,bioc.yu,5540,5611,258,0.0.5,column_plans=1
+5373,bioc.yu,8060,8181,258,0.0.26,local_groups=1 column_plans=1
+5375,stats/frame.yu,1445,1513,258,0.0.24,column_plans=1 keyed_plans=1
+5376,stats/frame.yu,926,1385,258,0.0.75,local_groups=1 float_cells=2 column_plans=5 keyed_plans=7
+5377,stats/frame.yu,639,795,258,0.0.41,float_cells=1 column_plans=1 keyed_plans=1
+5378,stats/frame.yu,278,320,258,0.0.7,
+5379,bioc.yu,10118,10165,258,0.0.14,column_plans=1 keyed_plans=2
+5380,stats/multivariate.yu,8879,9428,258,1.0.122,local_groups=1 float_cells=2 column_plans=11 keyed_plans=8 numbers=1
+5382,stats/multivariate.yu,1624,2346,258,1.0.105,local_groups=1 column_plans=6 keyed_plans=3 numbers=1
+5383,stats/multivariate.yu,1220,1439,258,1.0.33,local_groups=2 column_plans=3 keyed_plans=3 numbers=2
+5384,stats/matrix.yu,3649,3794,258,2.0.26,local_groups=1 column_plans=2
+5385,stats/matrix.yu,1358,1529,258,2.0.34,local_groups=1 column_plans=4 keyed_plans=2
+5386,stats/concentrated.yu,3501,3700,258,3.0.20 4.0.21,local_groups=1 keyed_plans=2 numbers=1
+5387,stats/concentrated.yu,3889,4225,258,3.0.43 4.0.44,float_cells=2
+5388,stats/concentrated.yu,5016,5459,258,3.0.18 4.0.19,float_cells=1 column_plans=1
+5389,stats/concentrated.yu,5915,6111,258,3.0.31 4.0.32,
+5390,stats/concentrated.yu,5545,5846,258,3.0.24 4.0.25,
+5391,stats/concentrated.yu,4261,4511,258,3.0.25 4.0.26,
+5392,stats/concentrated.yu,4689,4753,258,3.0.21 4.0.22,
+5393,stats/special.yu,4459,4922,258,3.0.49 4.0.50,
+5394,stats/dist.yu,6876,7028,258,3.0.30 4.0.31,
+5395,stats/dist.yu,7117,7150,258,3.0.15 4.0.16,
+5396,stats/dist.yu,7082,7099,258,3.0.7 4.0.8,
+5397,stats/infer.yu,11921,12555,258,3.0.121 4.0.122,local_groups=2 keyed_plans=3 numbers=1
+5398,stats/infer.yu,2894,3076,258,3.0.27 4.0.28,
+5399,stats/infer.yu,9696,9885,258,3.0.11 4.0.12,local_groups=1 column_plans=6
+5400,stats/dist.yu,7182,7238,258,3.0.14 4.0.15,column_plans=1
+5401,stats/dist.yu,7047,7064,258,3.0.7 4.0.8,
+5402,stats/infer.yu,2022,2308,258,3.0.29 4.0.30,column_plans=1
+5403,stats/dist.yu,6287,6310,258,3.0.7 4.0.8,
+5404,stats/dist.yu,6366,6384,258,3.0.7 4.0.8,
+5405,stats/dist.yu,6329,6347,258,3.0.7 4.0.8,
+5406,stats/dist.yu,3852,4341,258,3.0.25 4.0.26,
+5407,stats/infer.yu,1749,1995,258,3.0.38 4.0.39,column_plans=1
+5408,stats/infer.yu,11145,11174,258,3.0.5 4.0.6,column_plans=1
+5409,stats/infer.yu,1201,1342,258,3.0.15 4.0.16,
+5410,stats/infer.yu,621,748,258,3.0.27 4.0.28,column_plans=1
+5411,stats/infer.yu,352,599,258,3.0.44 4.0.45,column_plans=1
+5412,stats/infer.yu,207,279,258,3.0.9 4.0.10,
+5413,stats/infer.yu,302,331,258,3.0.5 4.0.6,column_plans=1
+5414,stats/dist.yu,9052,9079,258,3.0.7 4.0.8,
+5415,stats/dist.yu,4396,4452,258,3.0.13 4.0.14,
+5417,stats/dist.yu,9129,9174,258,3.0.11 4.0.12,
+5418,stats/dist.yu,4373,4382,258,3.0.5 4.0.6,
+5419,stats/dist.yu,8999,9026,258,3.0.7 4.0.8,
+5420,stats/counts.yu,4032,4090,258,3.0.14 4.0.15,
+5421,stats/counts.yu,3891,3978,258,3.0.13 4.0.14,
+5422,stats/counts.yu,4221,4263,258,3.0.15 4.0.16,
+5423,stats/counts.yu,4376,4391,258,3.0.5 4.0.6,
+5424,stats/counts.yu,4168,4197,258,3.0.7 4.0.8,
+5425,stats/counts.yu,4344,4359,258,3.0.5 4.0.6,
+5426,stats/counts.yu,4115,4144,258,3.0.7 4.0.8,
+5427,stats/counts.yu,4312,4327,258,3.0.5 4.0.6,
+5428,stats/counts.yu,1404,1505,258,3.0.19 4.0.20,
+5429,stats/counts.yu,1278,1346,258,3.0.10 4.0.11,
+5430,stats/counts.yu,1600,1630,258,3.0.15 4.0.16,
+5431,stats/counts.yu,1563,1580,258,3.0.7 4.0.8,
+5432,stats/counts.yu,1526,1543,258,3.0.7 4.0.8,
+5433,stats/infer.yu,4470,5237,258,3.0.92 4.0.93,float_cells=2
+5434,stats/infer.yu,10672,10796,258,3.0.19 4.0.20,
+5435,stats/infer.yu,10819,11054,258,3.0.37 4.0.38,local_groups=1 column_plans=2
+5436,stats/concentrated.yu,4569,4625,258,3.0.7 4.0.8,
+5437,stats/special.yu,2610,2848,258,3.0.28 4.0.29,
+5438,stats/dist.yu,5044,5178,258,3.0.12 4.0.13,
+5439,stats/dist.yu,5246,5268,258,3.0.7 4.0.8,
+5440,stats/dist.yu,13255,13303,258,3.0.7 4.0.8,
+5441,stats/dist.yu,5840,5861,258,3.0.5 4.0.6,
+5442,stats/infer.yu,6638,6707,258,3.0.5 4.0.6,
+5443,stats/infer.yu,12724,13310,258,3.0.116 4.0.117,float_cells=2 column_plans=3 keyed_plans=3
+5444,stats/infer.yu,10469,10584,258,3.0.23 4.0.24,
+5445,stats/infer.yu,9928,10396,258,3.0.68 4.0.69,local_groups=1
+5446,stats/infer.yu,7304,7620,258,3.0.34 4.0.35,local_groups=2 column_plans=2 keyed_plans=2 numbers=2
+5447,stats/infer.yu,6140,6593,258,3.0.46 4.0.47,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+5448,stats/dist.yu,5201,5223,258,3.0.7 4.0.8,
+5449,stats/dist.yu,13334,13382,258,3.0.7 4.0.8,
+5450,stats/dist.yu,5784,5805,258,3.0.5 4.0.6,
+5451,stats/dist.yu,1756,1834,258,3.0.3 4.0.4,
+5452,stats/dist.yu,2003,2200,258,3.0.7 4.0.8,
+5453,stats/dist.yu,2294,2330,258,3.0.7 4.0.8,
+5454,stats/dist.yu,2229,2266,258,3.0.7 4.0.8,
+5455,stats/dist.yu,1212,1244,258,3.0.7 4.0.8,
+5456,stats/infer.yu,8385,8860,258,3.0.106 4.0.107,local_groups=1 column_plans=4 keyed_plans=2 numbers=1
+5457,stats/infer.yu,7996,8190,258,3.0.38 4.0.39,column_plans=1
+5458,stats/infer.yu,4057,4290,258,3.0.49 4.0.50,
+5459,stats/dist.yu,8447,8534,258,3.0.15 4.0.16,
+5460,stats/dist.yu,1155,1188,258,3.0.7 4.0.8,
+5461,stats/dist.yu,8312,8399,258,3.0.15 4.0.16,
+5462,stats/counts.yu,2887,3007,258,3.0.12 4.0.13,
+5463,stats/counts.yu,3102,3132,258,3.0.13 4.0.14,
+5464,stats/counts.yu,3065,3082,258,3.0.5 4.0.6,
+5465,stats/counts.yu,3028,3045,258,3.0.5 4.0.6,
+5466,stats/special.yu,5635,6102,258,5.0.67 6.0.49 7.0.39 8.0.27,
+5467,stats/dist.yu,6402,6542,258,3.0.12 4.0.13 5.0.23 6.0.24 7.0.25 8.0.26,
+5468,stats/infer.yu,3666,3948,258,3.0.24 4.0.25 5.0.26 6.0.27 7.0.28 8.0.29,
+5469,stats/dist.yu,5539,5692,258,3.0.11 4.0.12 5.0.26 6.0.27 7.0.28 8.0.29,column_plans=1
+5470,stats/dist.yu,5290,5436,258,3.0.9 4.0.10 5.0.24 6.0.25 7.0.26 8.0.27,
+5471,stats/dist.yu,13412,13522,258,3.0.9 4.0.10 5.0.11 6.0.12 7.0.13 8.0.14,
+5472,stats/dist.yu,5896,5917,258,3.0.5 4.0.6 5.0.7 6.0.8 7.0.9 8.0.10,
+5473,stats/dist.yu,1291,1370,258,5.0.11 6.0.12 7.0.13 8.0.14,
+5474,stats/infer.yu,11350,11731,258,5.0.25 6.0.26 7.0.27 8.0.28,local_groups=1 column_plans=1
+5475,stats/infer.yu,3306,3618,258,5.0.13 6.0.14 7.0.15 8.0.16,
+5476,stats/dist.yu,8559,8588,258,5.0.9 6.0.10 7.0.11 8.0.12,
+5477,bioc/pcatools.yu,7548,8024,258,0.0.39,column_plans=2
+5647,-,3849,4314,10,0.0.12,local_groups=2 column_plans=4 numbers=1
+5648,-,4336,4740,10,0.0.43,
+5649,-,4828,5075,10,0.0.8,local_groups=1 column_plans=1 numbers=1
+5660,-,402,477,0,0.0.7 1.0.8 2.0.9 3.0.10 4.0.11,column_plans=1 keyed_plans=1
+5713,-,215,334,0,0.0.9 1.0.12,column_plans=1 keyed_plans=2
+5715,-,198,321,0,0.0.9 1.0.12,column_plans=1 keyed_plans=2
+5718,-,493,577,0,0.0.8 1.0.11,keyed_plans=2
+5719,-,383,459,0,0.0.9 1.0.12,keyed_plans=2
+5722,-,501,628,0,0.0.13 1.0.16 2.0.19,keyed_plans=3
+5723,-,1108,1319,0,0.0.9 1.0.12 2.0.15 3.0.16 4.15.17,column_plans=1 keyed_plans=3
+6906,stats/multivariate.yu,8879,9428,653,0.0.122,local_groups=1 float_cells=2 column_plans=11 keyed_plans=8 numbers=1
+6908,stats/multivariate.yu,1624,2346,653,0.0.107,local_groups=1 column_plans=6 keyed_plans=3 numbers=1
+6909,stats/multivariate.yu,1220,1439,653,0.0.33,local_groups=2 column_plans=3 keyed_plans=3 numbers=2
+6910,stats/design.yu,1648,2135,653,1.0.51,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+6911,stats/design.yu,1523,1551,653,1.0.5,column_plans=1
+6912,stats/design.yu,1461,1490,653,1.0.5,column_plans=1
+6913,stats/design.yu,1247,1281,653,1.0.5,column_plans=1
+6914,stats/design.yu,331,500,653,1.0.24,local_groups=1 column_plans=3
+6915,stats/design.yu,900,986,653,1.0.4,local_groups=1 column_plans=1
+6916,stats/anova.yu,6009,6596,653,1.0.31,local_groups=1 column_plans=1
+6917,stats/design.yu,778,867,653,1.0.10,local_groups=1 numbers=1
+6918,stats/anova.yu,3735,3923,653,1.0.14,
+6919,stats/design.yu,546,749,653,1.0.21,local_groups=1 numbers=1
+6920,stats/responses.yu,4524,4547,653,1.0.5,
+6921,stats/concentrated.yu,3501,3700,653,2.0.20 3.0.21,local_groups=1 keyed_plans=2 numbers=1
+6922,stats/concentrated.yu,3889,4225,653,2.0.43 3.0.44,float_cells=2
+6923,stats/concentrated.yu,5016,5459,653,2.0.18 3.0.19,float_cells=1 column_plans=1
+6924,stats/concentrated.yu,5915,6111,653,2.0.31 3.0.32,
+6925,stats/concentrated.yu,5545,5846,653,2.0.24 3.0.25,
+6926,stats/concentrated.yu,4261,4511,653,2.0.25 3.0.26,
+6927,stats/concentrated.yu,4689,4753,653,2.0.21 3.0.22,
+6928,stats/special.yu,4459,4922,653,2.0.49 3.0.50,
+6929,stats/dist.yu,6876,7028,653,2.0.30 3.0.31,
+6930,stats/dist.yu,7117,7150,653,2.0.15 3.0.16,
+6931,stats/effects.yu,3193,3429,653,2.0.33 3.0.34,column_plans=1
+6932,stats/dist.yu,7082,7099,653,2.0.7 3.0.8,
+6933,stats/origin.yu,3933,4325,653,2.0.38 3.0.39,
+6934,stats/anova.yu,604,859,653,2.0.17 3.0.18,
+6936,stats/anova.yu,2145,2582,653,2.0.18 3.0.19,local_groups=1 column_plans=2 keyed_plans=2
+6937,stats/infer.yu,2894,3076,653,2.0.27 3.0.28,
+6938,stats/infer.yu,9696,9885,653,2.0.11 3.0.12,local_groups=1 column_plans=6
+6939,stats/dist.yu,7182,7238,653,2.0.14 3.0.15,column_plans=1
+6940,stats/covariance.yu,6217,6392,653,2.0.15 3.0.16,
+6943,stats/dist.yu,7047,7064,653,2.0.7 3.0.8,
+6944,stats/laws.yu,3439,3478,653,2.0.27 3.0.28,
+6945,stats/infer.yu,2022,2308,653,2.0.29 3.0.30,column_plans=1
+6946,stats/dist.yu,6287,6310,653,2.0.7 3.0.8,
+6947,stats/dist.yu,6366,6384,653,2.0.7 3.0.8,
+6948,stats/dist.yu,6329,6347,653,2.0.7 3.0.8,
+6949,stats/normality.yu,2621,3043,653,2.0.65 3.0.66,column_plans=1 keyed_plans=8
+6950,stats/dist.yu,3852,4341,653,2.0.25 3.0.26,
+6952,stats/causal.yu,10012,10292,653,2.0.23 3.0.24,
+6953,stats/posthoc.yu,1139,1519,653,2.0.32 3.0.33,local_groups=1 keyed_plans=4 numbers=1
+6954,stats/infer.yu,1749,1995,653,2.0.38 3.0.39,column_plans=1
+6955,stats/infer.yu,11145,11174,653,2.0.5 3.0.6,column_plans=1
+6956,stats/infer.yu,1201,1342,653,2.0.15 3.0.16,
+6957,stats/infer.yu,621,748,653,2.0.27 3.0.28,column_plans=1
+6958,stats/infer.yu,352,599,653,2.0.44 3.0.45,column_plans=1
+6959,stats/infer.yu,207,279,653,2.0.9 3.0.10,
+6960,stats/infer.yu,302,331,653,2.0.5 3.0.6,column_plans=1
+6961,stats/dist.yu,9052,9079,653,2.0.7 3.0.8,
+6962,stats/dist.yu,4396,4452,653,2.0.13 3.0.14,
+6963,stats/splines.yu,12133,12617,653,2.0.13 3.0.14,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+6964,stats/splines.yu,12786,12815,653,2.0.7 3.0.8,
+6965,stats/splines.yu,12724,12753,653,2.0.7 3.0.8,
+6966,stats/splines.yu,12651,12680,653,2.0.7 3.0.8,
+6968,stats/origin.yu,4394,4890,653,2.0.12 3.0.13,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+6969,stats/origin.yu,4997,5020,653,2.0.7 3.0.8,
+6970,stats/origin.yu,4927,4950,653,2.0.7 3.0.8,
+6973,stats/bayes_lm.yu,6615,6816,653,2.0.11 3.0.12,column_plans=1
+6974,stats/bayes_lm.yu,7181,7258,653,2.0.8 3.0.9,
+6975,stats/bayes_lm.yu,7042,7120,653,2.0.8 3.0.9,
+6976,stats/bayes_lm.yu,6875,6986,653,2.0.20 3.0.21,column_plans=1
+6977,stats/report.yu,2734,3246,653,2.0.11 3.0.12,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+6978,stats/report.yu,2648,2676,653,2.0.7 3.0.8,
+6979,stats/report.yu,2578,2606,653,2.0.7 3.0.8,
+6981,stats/dist.yu,9129,9174,653,2.0.11 3.0.12,
+6982,stats/dist.yu,4373,4382,653,2.0.5 3.0.6,
+6983,stats/laws.yu,3313,3348,653,2.0.24 3.0.25,
+6984,stats/bayes_lm.yu,6409,6547,653,2.0.33 3.0.34,keyed_plans=1
+6985,stats/bayes_lm.yu,5738,5970,653,2.0.38 3.0.39,keyed_plans=2
+6986,stats/dist.yu,8999,9026,653,2.0.7 3.0.8,
+6987,stats/laws.yu,3997,4060,653,2.0.29 3.0.30,
+6988,stats/counts.yu,4032,4090,653,2.0.14 3.0.15,
+6989,stats/count_fitting.yu,7261,7666,653,2.0.60 3.0.61,
+6990,stats/counts.yu,3891,3978,653,2.0.13 3.0.14,
+6991,stats/counts.yu,4221,4263,653,2.0.15 3.0.16,
+6992,stats/counts.yu,4376,4391,653,2.0.5 3.0.6,
+6993,stats/counts.yu,4168,4197,653,2.0.7 3.0.8,
+6994,stats/counts.yu,4344,4359,653,2.0.5 3.0.6,
+6995,stats/counts.yu,4115,4144,653,2.0.7 3.0.8,
+6996,stats/laws.yu,4318,4375,653,2.0.27 3.0.28,
+6997,stats/counts.yu,4312,4327,653,2.0.5 3.0.6,
+6998,stats/laws.yu,4394,4435,653,2.0.24 3.0.25,
+6999,stats/count_fitting.yu,2156,2377,653,2.0.60 3.0.61,
+7000,stats/counts.yu,1404,1505,653,2.0.19 3.0.20,
+7001,stats/count_fitting.yu,2682,2737,653,2.0.23 3.0.24,
+7002,stats/count_fitting.yu,3333,3697,653,2.0.74 3.0.75,column_plans=1
+7003,stats/count_fitting.yu,3023,3286,653,2.0.56 3.0.57,
+7004,stats/counts.yu,1278,1346,653,2.0.10 3.0.11,
+7005,stats/counts.yu,1600,1630,653,2.0.15 3.0.16,
+7006,stats/bayes.yu,10048,10778,653,2.0.79 3.0.80,local_groups=2 float_cells=2 column_plans=8 keyed_plans=5 numbers=2
+7007,stats/counts.yu,1563,1580,653,2.0.7 3.0.8,
+7008,stats/counts.yu,1526,1543,653,2.0.7 3.0.8,
+7009,stats/laws.yu,4163,4216,653,2.0.27 3.0.28,
+7010,stats/laws.yu,5162,5174,653,2.0.3 3.0.4,
+7011,stats/infer.yu,4470,5237,653,2.0.92 3.0.93,float_cells=2
+7012,stats/infer.yu,10672,10796,653,2.0.19 3.0.20,
+7013,stats/infer.yu,10819,11054,653,2.0.37 3.0.38,local_groups=1 column_plans=2
+7014,stats/concentrated.yu,4569,4625,653,2.0.7 3.0.8,
+7015,stats/special.yu,2610,2848,653,2.0.28 3.0.29,
+7016,stats/noncentral.yu,2836,2890,653,2.0.11 3.0.12,
+7019,stats/dist.yu,5044,5178,653,2.0.12 3.0.13,
+7020,stats/dist.yu,5246,5268,653,2.0.7 3.0.8,
+7021,stats/dist.yu,13255,13303,653,2.0.7 3.0.8,
+7022,stats/dist.yu,5840,5861,653,2.0.5 3.0.6,
+7023,stats/model_tests.yu,755,970,653,2.0.16 3.0.17,
+7024,stats/forecast.yu,1712,2119,653,2.0.69 3.0.70,local_groups=1 column_plans=1 keyed_plans=1 numbers=1
+7025,stats/forecast.yu,1600,1636,653,2.0.7 3.0.8,
+7026,stats/forecast.yu,1528,1563,653,2.0.7 3.0.8,
+7027,stats/cox.yu,11051,11280,653,2.0.22 3.0.23,
+7028,stats/infer.yu,6638,6707,653,2.0.5 3.0.6,
+7029,stats/infer.yu,12724,13310,653,2.0.116 3.0.117,float_cells=2 column_plans=3 keyed_plans=3
+7030,stats/infer.yu,10469,10584,653,2.0.23 3.0.24,
+7031,stats/infer.yu,9928,10396,653,2.0.68 3.0.69,local_groups=1
+7032,stats/infer.yu,7304,7620,653,2.0.34 3.0.35,local_groups=2 column_plans=2 keyed_plans=2 numbers=2
+7033,stats/effects.yu,1249,1443,653,2.0.5 3.0.6,keyed_plans=1
+7034,stats/infer.yu,6140,6593,653,2.0.46 3.0.47,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+7035,stats/dist.yu,5201,5223,653,2.0.7 3.0.8,
+7036,stats/dist.yu,13334,13382,653,2.0.7 3.0.8,
+7037,stats/dist.yu,5784,5805,653,2.0.5 3.0.6,
+7038,stats/dist.yu,1756,1834,653,2.0.3 3.0.4,
+7039,stats/dist.yu,2003,2200,653,2.0.7 3.0.8,
+7040,stats/dist.yu,2294,2330,653,2.0.7 3.0.8,
+7041,stats/dist.yu,2229,2266,653,2.0.7 3.0.8,
+7042,stats/normality.yu,6257,6621,653,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=2 numbers=1
+7043,stats/categorical.yu,5475,5522,653,2.0.5 3.0.6,
+7044,stats/categorical.yu,5859,6256,653,2.0.11 3.0.12,column_plans=1
+7045,stats/categorical.yu,6293,6666,653,2.0.32 3.0.33,column_plans=1 keyed_plans=2
+7047,stats/categorical.yu,6727,6911,654,2.0.21 3.0.22,local_groups=1 column_plans=3 numbers=1
+7048,stats/categorical.yu,12862,12961,654,2.0.11 3.0.12,column_plans=1
+7049,stats/categorical.yu,13004,13167,654,2.0.16 3.0.17,
+7050,stats/categorical.yu,18418,18481,654,2.0.10 3.0.11,keyed_plans=1
+7051,stats/categorical.yu,18570,18641,654,2.0.9 3.0.10,local_groups=1 column_plans=2
+7052,stats/categorical.yu,18717,18995,654,2.0.32 3.0.33,local_groups=1 column_plans=2 keyed_plans=3 numbers=1
+7053,stats/categorical.yu,13351,13439,654,2.0.8 3.0.9,local_groups=1
+7054,stats/categorical.yu,17965,18353,654,2.0.36 3.0.37,local_groups=1 float_cells=1
+7055,stats/categorical.yu,16747,17870,654,2.0.70 3.0.71,local_groups=7 column_plans=6 keyed_plans=9 numbers=6
+7056,stats/categorical.yu,13251,13272,654,2.0.9 3.0.10,
+7057,stats/categorical.yu,13495,13666,654,2.0.21 3.0.22,column_plans=3 keyed_plans=3
+7058,stats/dist.yu,1212,1244,654,2.0.7 3.0.8,
+7059,stats/normality.yu,5280,5333,654,2.0.4 3.0.5,
+7060,stats/normality.yu,5410,5443,654,2.0.3 3.0.4,
+7061,stats/normality.yu,5353,5386,654,2.0.3 3.0.4,
+7062,stats/normality.yu,1954,2462,654,2.0.42 3.0.43,
+7063,stats/comparisons.yu,5943,6407,654,2.0.19 3.0.20,
+7064,stats/comparisons.yu,1213,1976,654,2.0.26 3.0.27,local_groups=3 column_plans=9 keyed_plans=6 numbers=3
+7065,stats/comparisons.yu,2385,3560,654,2.0.18 3.0.19,local_groups=3 column_plans=12 keyed_plans=4 numbers=3
+7066,stats/comparisons.yu,7382,7793,654,2.0.19 3.0.20,local_groups=1 column_plans=5
+7068,stats/comparisons.yu,7824,7841,654,2.0.5 3.0.6,
+7074,stats/survival.yu,1878,2848,654,2.0.201 3.0.202,float_cells=7 column_plans=1 keyed_plans=5
+7075,stats/posthoc.yu,2088,2388,654,2.0.19 3.0.20,local_groups=1 keyed_plans=4 numbers=1
+7076,stats/infer.yu,8385,8860,654,2.0.106 3.0.107,local_groups=1 column_plans=4 keyed_plans=2 numbers=1
+7077,stats/infer.yu,7996,8190,654,2.0.38 3.0.39,column_plans=1
+7078,stats/posthoc.yu,1647,1904,654,2.0.5 3.0.6,local_groups=1 keyed_plans=4
+7079,stats/infer.yu,4057,4290,654,2.0.49 3.0.50,
+7080,stats/dist.yu,8447,8534,654,2.0.15 3.0.16,
+7081,stats/dist.yu,1155,1188,654,2.0.7 3.0.8,
+7082,stats/stationarity.yu,508,1157,654,2.0.85 3.0.86,
+7084,stats/power.yu,2196,2269,654,2.0.7 3.0.8,
+7085,stats/normality.yu,6923,7228,654,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=1 numbers=1
+7086,stats/glm.yu,7206,7243,654,2.0.3 3.0.4,
+7087,stats/glm.yu,7174,7185,654,2.0.3 3.0.4,
+7088,stats/dist.yu,8312,8399,654,2.0.15 3.0.16,
+7089,stats/counts.yu,2887,3007,654,2.0.12 3.0.13,
+7090,stats/counts.yu,3102,3132,654,2.0.13 3.0.14,
+7091,stats/counts.yu,3065,3082,654,2.0.5 3.0.6,
+7092,stats/counts.yu,3028,3045,654,2.0.5 3.0.6,
+7093,stats/laws.yu,4236,4289,654,2.0.24 3.0.25,
+7094,stats/count_fitting.yu,1926,2121,654,2.0.50 3.0.51,
+7095,stats/special.yu,5635,6102,654,4.0.67 5.0.49 6.0.39 7.0.27,
+7096,stats/dist.yu,6402,6542,654,2.0.12 3.0.13 4.0.23 5.0.24 6.0.25 7.0.26,
+7098,stats/laws.yu,3591,3642,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7099,stats/fitting.yu,7509,8439,654,2.0.155 3.0.156 4.0.157 5.0.158 6.0.159 7.0.160,local_groups=1 column_plans=2
+7100,stats/infer.yu,3666,3948,654,2.0.24 3.0.25 4.0.26 5.0.27 6.0.28 7.0.29,
+7101,stats/dist.yu,5539,5692,654,2.0.11 3.0.12 4.0.26 5.0.27 6.0.28 7.0.29,column_plans=1
+7102,stats/dist.yu,5290,5436,654,2.0.9 3.0.10 4.0.24 5.0.25 6.0.26 7.0.27,
+7103,stats/effects.yu,3567,3853,654,2.0.21 3.0.22 4.0.23 5.0.24 6.0.25 7.0.26,
+7104,stats/bayes.yu,9102,9846,654,2.0.23 3.0.24 4.0.25 5.0.26 6.0.27 7.0.28,local_groups=2 column_plans=8 keyed_plans=4 numbers=2
+7105,stats/laws.yu,3503,3570,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7106,stats/fitting.yu,5052,5453,654,2.0.71 3.0.72 4.0.73 5.0.74 6.0.75 7.0.76,
+7107,stats/dist.yu,13412,13522,654,2.0.9 3.0.10 4.0.11 5.0.12 6.0.13 7.0.14,
+7108,stats/laws.yu,4955,5022,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7109,stats/fitting.yu,5494,6217,654,2.0.122 3.0.123 4.0.124 5.0.125 6.0.126 7.0.127,column_plans=2
+7110,stats/dist.yu,5896,5917,654,2.0.5 3.0.6 4.0.7 5.0.8 6.0.9 7.0.10,
+7111,stats/vectors.yu,4661,4803,654,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24,keyed_plans=1
+7112,stats/effects.yu,2852,3077,654,2.0.18 3.0.19 4.0.20 5.0.21 6.0.22 7.0.23,
+7113,stats/laws.yu,3370,3421,654,2.0.24 3.0.25 4.0.36 5.0.37 6.0.38 7.0.39,
+7115,stats/dist.yu,1291,1370,654,4.0.11 5.0.12 6.0.13 7.0.14,
+7116,stats/resampling.yu,2097,2783,654,4.0.101 5.0.102 6.0.103 7.0.104,local_groups=1 column_plans=4 numbers=1
+7117,stats/resampling.yu,2842,3237,654,2.0.35 3.0.36 4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+7118,stats/resampling.yu,1029,1211,654,4.0.18 5.0.19 6.0.20 7.0.21,
+7119,stats/power.yu,2635,2968,654,2.0.59 3.0.60 4.0.32 5.0.33 6.0.34 7.0.35,
+7120,stats/power.yu,3963,4001,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+7121,stats/power.yu,2306,2481,654,2.0.21 3.0.22 4.0.35 5.0.36 6.0.37 7.0.38,
+7122,stats/power.yu,3889,3926,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+7123,stats/normality.yu,1033,1263,654,4.0.5 5.0.6 6.0.7 7.0.8,local_groups=1 column_plans=3 numbers=1
+7124,stats/normality.yu,1437,1920,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+7125,stats/normality.yu,3371,3745,654,2.0.52 3.0.53 4.0.16 5.0.17 6.0.18 7.0.19,
+7126,stats/normality.yu,3079,3332,654,2.0.19 3.0.20 4.0.27 5.0.28 6.0.29 7.0.30,
+7127,stats/mixed.yu,10922,11251,654,4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+7128,stats/random_coefficients.yu,13650,13781,654,4.0.15 5.0.16 6.0.17 7.0.18,local_groups=1
+7129,stats/mixed.yu,11813,12407,654,4.0.78 5.0.79 6.0.80 7.0.81,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+7130,stats/mixed.yu,11621,11699,654,4.0.14 5.0.15 6.0.16 7.0.17,
+7131,stats/mixed.yu,11453,11579,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=1
+7132,stats/effects.yu,4385,4546,654,4.0.7 5.0.8 6.0.9 7.0.10,
+7133,stats/effects.yu,4794,5100,654,4.0.63 5.0.64 6.0.65 7.0.66,
+7134,stats/effects.yu,4591,4749,654,4.0.40 5.0.41 6.0.42 7.0.43,
+7135,stats/causal.yu,4556,4671,654,4.0.6 5.0.7 6.0.8 7.0.9,
+7136,stats/glm.yu,4163,4902,654,2.0.34 3.0.35 4.0.44 5.0.45 6.0.46 7.0.47,local_groups=1 column_plans=3 keyed_plans=4
+7137,stats/glm.yu,3944,3991,654,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12,
+7138,stats/categorical.yu,10373,10830,654,4.0.55 5.0.56 6.0.57 7.0.58,float_cells=3 column_plans=1 keyed_plans=1
+7139,stats/calculus.yu,3641,3983,654,4.0.40 5.0.41 6.0.42 7.0.43,column_plans=2
+7141,stats/laws.yu,3222,3293,655,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7142,stats/gof.yu,8305,8340,655,2.0.4 3.0.5 4.0.6 5.0.7 6.0.8 7.0.9,
+7143,stats/fitting.yu,2356,2518,655,2.0.38 3.0.39 4.0.40 5.0.41 6.0.42 7.0.43,
+7144,stats/survival.yu,5038,5170,655,4.0.13 5.0.14 6.0.15 7.0.16,
+7145,stats/cox.yu,10565,11009,655,2.0.61 3.0.62 4.0.42 5.0.43 6.0.44 7.0.45,
+7147,stats/survival.yu,7544,8181,655,4.0.7 5.0.8 6.0.9 7.0.10,local_groups=1 column_plans=2 keyed_plans=4 numbers=1
+7149,stats/infer.yu,11350,11731,659,4.0.25 5.0.26 6.0.27 7.0.28,local_groups=1 column_plans=1
+7150,stats/infer.yu,3306,3618,659,4.0.13 5.0.14 6.0.15 7.0.16,
+7151,stats/effects.yu,4053,4342,659,4.0.23 5.0.24 6.0.25 7.0.26,
+7152,stats/dist.yu,8559,8588,659,4.0.9 5.0.10 6.0.11 7.0.12,
+7153,stats/laws.yu,3818,3893,659,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7154,stats/fitting.yu,2555,2845,659,2.0.58 3.0.59 4.0.60 5.0.61 6.0.62 7.0.63,column_plans=1
+7155,stats/matrix.yu,3649,3794,659,8.0.26,local_groups=1 column_plans=2
+7156,stats/matrix.yu,1358,1529,659,8.0.34,local_groups=1 column_plans=4 keyed_plans=2
+7157,stats/model.yu,2350,3001,659,9.0.110,local_groups=1 float_cells=1 column_plans=6 keyed_plans=4
+7158,stats/model.yu,2121,2143,659,9.0.3,
+7159,stats/model.yu,1886,1956,659,9.0.11,column_plans=2
+7162,stats/model.yu,411,1313,663,9.0.25,local_groups=1 column_plans=6 keyed_plans=6 numbers=1
+7163,stats/model.yu,272,331,663,9.0.14,column_plans=2
+7164,stats/model_tests.yu,2907,3418,663,2.0.108 3.0.109 9.0.54,column_plans=2 keyed_plans=1
+7165,stats/model_tests.yu,3447,3467,663,2.0.5 3.0.6 9.0.7,
+7166,stats/forecast.yu,288,605,663,9.0.31,column_plans=4 keyed_plans=2
+7167,stats/panel.yu,10893,11189,663,2.0.70 3.0.71 9.0.15,
+7174,stats/cox.yu,6615,7091,665,10.0.87,local_groups=2 column_plans=9 keyed_plans=9
+7175,stats/cox.yu,2575,2678,665,10.0.16,local_groups=1 column_plans=4 keyed_plans=1
+7202,stats/arima.yu,4468,4700,668,11.0.43,local_groups=2 column_plans=6 numbers=1
+7203,stats/arima.yu,3768,4409,668,11.0.60,local_groups=3 column_plans=6 keyed_plans=6 numbers=3
+7209,stats/bayes_lm.yu,8508,8616,673,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24 12.0.25,
+7210,stats/bayes_lm.yu,8367,8469,673,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12 12.0.13,column_plans=2
+7211,stats/calculus.yu,1600,2157,673,13.0.51,local_groups=3 column_plans=6 keyed_plans=5 numbers=2
+7212,stats/calculus.yu,2181,2211,673,13.0.5,
+7213,stats/calculus.yu,4018,4199,673,13.0.14,column_plans=1
+7214,stats/optimize.yu,3466,3596,673,14.0.17,local_groups=2 column_plans=5 numbers=1
+7217,stats/origin.yu,2285,3395,676,9.0.97 15.0.107,local_groups=3 column_plans=7 keyed_plans=5 numbers=2
+7218,stats/origin.yu,3420,3465,676,9.0.5 15.0.6,column_plans=2
+7219,stats/panel.yu,11229,11389,676,16.0.24,local_groups=2 column_plans=2 keyed_plans=1 numbers=1
+7220,stats/panel.yu,11686,11928,676,16.0.4,local_groups=2 column_plans=4 keyed_plans=4
+7222,stats/panel.yu,12065,12092,676,16.0.10,
+7224,stats/covariance.yu,1108,1203,676,17.0.11,column_plans=2
+7225,stats/covariance.yu,416,510,676,17.0.18,local_groups=1 column_plans=3
+7228,stats/covariance.yu,2985,3424,676,17.0.40,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+7229,stats/covariance.yu,1635,1864,676,17.0.28,local_groups=1 keyed_plans=2 numbers=1
+7231,stats/discriminant.yu,4849,5381,676,18.0.18,local_groups=3 column_plans=8 keyed_plans=5 numbers=1
+7236,stats/frame.yu,3957,4028,676,19.0.11,column_plans=2 keyed_plans=1
+7237,stats/frame.yu,7074,7610,676,19.0.78,float_cells=2 column_plans=4 keyed_plans=5
+7238,stats/frame.yu,2914,3085,676,19.0.38,column_plans=3 keyed_plans=4
+7239,stats/frame.yu,2642,2847,676,19.0.37,column_plans=2 keyed_plans=3
+7241,stats/frame.yu,1688,1802,677,19.0.34,keyed_plans=1
+7242,stats/frame.yu,1569,1636,677,19.0.24,column_plans=1 keyed_plans=1
+7243,stats/frame.yu,1445,1513,677,19.0.24,column_plans=1 keyed_plans=1
+7244,stats/frame.yu,926,1385,677,19.0.75,local_groups=1 float_cells=2 column_plans=5 keyed_plans=7
+7245,stats/frame.yu,639,795,677,19.0.41,float_cells=1 column_plans=1 keyed_plans=1
+7246,stats/frame.yu,278,320,677,19.0.7,
+7272,stats/iv.yu,836,943,677,20.0.33,local_groups=1 column_plans=3 keyed_plans=2
+7274,stats/iv.yu,6611,6960,677,2.0.82 3.0.83 9.0.23 20.0.54,keyed_plans=2
+7275,stats/iv.yu,1094,2252,677,2.0.57 3.0.58 9.0.59 20.0.38,local_groups=1 column_plans=4 keyed_plans=1 numbers=1
+7276,stats/kalman.yu,7113,7221,677,21.0.15,column_plans=2
+7277,stats/kalman.yu,3248,3376,677,21.0.23,column_plans=3 keyed_plans=1
+7278,stats/kalman.yu,1664,1760,677,21.0.18,local_groups=1 column_plans=3
+7279,stats/kalman.yu,1791,1957,677,21.0.18,local_groups=1 column_plans=1 numbers=1
+7280,stats/kalman.yu,2877,3185,677,21.0.39,local_groups=2 column_plans=2 keyed_plans=6 numbers=2
+7281,stats/kalman.yu,2275,2473,677,21.0.43,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+7283,stats/kalman.yu,8350,8419,683,4.0.8 5.0.9 6.0.10 7.0.11 21.0.12,
+7284,stats/vectors.yu,5757,5807,683,22.0.12,column_plans=3 keyed_plans=1
+7285,stats/vectors.yu,4865,5248,683,2.0.16 3.0.17 4.0.18 5.0.19 6.0.20 7.0.21 22.0.45,local_groups=1 column_plans=4
+7286,stats/vectors.yu,4271,4493,683,22.0.25,column_plans=3
+7287,stats/mcmc.yu,6532,6799,683,4.0.21 5.0.22 6.0.23 7.0.24 23.0.63,local_groups=1 column_plans=4 keyed_plans=2 numbers=2
+7288,stats/mcmc.yu,7272,7576,683,4.0.51 5.0.52 6.0.53 7.0.54 23.0.55,local_groups=1 column_plans=2
+7290,stats/mcmc.yu,7595,7670,683,4.0.10 5.0.11 6.0.12 7.0.13 23.0.14,
+7295,stats/model_data.yu,5948,6153,687,24.0.8 25.0.36,
+7296,stats/responses.yu,5332,5524,687,24.0.25 25.0.26,
+7298,stats/model_data.yu,6196,6307,687,24.0.15 25.0.16,column_plans=1
+7299,stats/responses.yu,8592,8764,687,2.0.41 3.0.42 24.0.17 25.0.18,
+7300,stats/responses.yu,8319,8514,687,2.0.40 3.0.41 24.0.17 25.0.18,
+7301,stats/model_data.yu,6443,6543,687,24.0.8 25.0.9,
+7302,stats/model_tests.yu,5618,5718,687,9.0.69 26.0.34,local_groups=1 column_plans=3 keyed_plans=2
+7303,stats/model_tests.yu,6757,7243,687,2.0.111 3.0.112 9.0.30 26.0.31,column_plans=1
+7304,stats/model_tests.yu,5858,6612,687,2.0.176 3.0.177 9.0.34 26.0.65,local_groups=1 column_plans=4 keyed_plans=4
+7305,stats/model_tests.yu,3688,4264,687,2.0.156 3.0.157 9.0.30 26.0.90,column_plans=5 keyed_plans=2
+7310,stats/regularized.yu,6134,6947,691,27.0.120,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+7315,stats/robust_regression.yu,9400,10194,692,9.0.124 28.0.125,local_groups=2 column_plans=4 keyed_plans=17 numbers=2
+7318,stats/stationarity.yu,5966,6499,692,9.0.70 29.0.50,column_plans=3
+7319,stats/stationarity.yu,8601,8695,692,9.0.5 29.0.6,
+7320,stats/stationarity.yu,8760,8777,692,9.0.3 29.0.4,
+7321,stats/stationarity.yu,8716,8734,692,9.0.3 29.0.4,
+7322,stats/stationarity.yu,8526,8576,692,9.0.19 29.0.20,
+7323,stats/stationarity.yu,8449,8501,692,9.0.19 29.0.20,
+7324,stats/stationarity.yu,2673,3647,692,9.0.99 15.0.100 29.0.49,local_groups=1 column_plans=5 keyed_plans=7 numbers=1
+7329,stats/splines.yu,11073,11386,692,9.0.8,column_plans=1
+7335,stats/model_data.yu,7697,7862,692,25.0.8,
+7341,stats/mcmc.yu,5355,5641,700,23.0.33,local_groups=1 column_plans=2
+7342,stats/mcmc.yu,5864,5969,700,23.0.23,local_groups=1 keyed_plans=1
+7343,stats/mcmc.yu,4896,5287,700,23.0.48,local_groups=2 column_plans=4 keyed_plans=3
+7344,stats/mcmc.yu,5700,5799,700,23.0.19,local_groups=1 keyed_plans=1
+7347,stats/iv.yu,4079,5505,711,2.0.46 3.0.47 9.0.48 20.0.49,column_plans=1
+7348,stats/iv.yu,5567,5685,711,2.0.21 3.0.22 9.0.23 20.0.24,local_groups=1 column_plans=2
+7392,stats/learners.yu,4869,5384,712,30.0.20,local_groups=1 column_plans=4
+7393,stats/learners.yu,4739,4779,712,30.0.5,column_plans=1
+7394,stats/learners.yu,3843,3974,712,30.0.5,column_plans=1
+7514,stats/multivariate.yu,8879,9428,653,0.0.122,local_groups=1 float_cells=2 column_plans=11 keyed_plans=8 numbers=1
+7516,stats/multivariate.yu,1624,2346,653,0.0.107,local_groups=1 column_plans=6 keyed_plans=3 numbers=1
+7517,stats/multivariate.yu,1220,1439,653,0.0.33,local_groups=2 column_plans=3 keyed_plans=3 numbers=2
+7518,stats/design.yu,1648,2135,653,1.0.51,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+7519,stats/design.yu,1523,1551,653,1.0.5,column_plans=1
+7520,stats/design.yu,1461,1490,653,1.0.5,column_plans=1
+7521,stats/design.yu,1247,1281,653,1.0.5,column_plans=1
+7522,stats/design.yu,331,500,653,1.0.24,local_groups=1 column_plans=3
+7523,stats/design.yu,900,986,653,1.0.4,local_groups=1 column_plans=1
+7524,stats/anova.yu,6009,6596,653,1.0.31,local_groups=1 column_plans=1
+7525,stats/design.yu,778,867,653,1.0.10,local_groups=1 numbers=1
+7526,stats/anova.yu,3735,3923,653,1.0.14,
+7527,stats/design.yu,546,749,653,1.0.21,local_groups=1 numbers=1
+7528,stats/responses.yu,4524,4547,653,1.0.5,
+7529,stats/concentrated.yu,3501,3700,653,2.0.20 3.0.21,local_groups=1 keyed_plans=2 numbers=1
+7530,stats/concentrated.yu,3889,4225,653,2.0.43 3.0.44,float_cells=2
+7531,stats/concentrated.yu,5016,5459,653,2.0.18 3.0.19,float_cells=1 column_plans=1
+7532,stats/concentrated.yu,5915,6111,653,2.0.31 3.0.32,
+7533,stats/concentrated.yu,5545,5846,653,2.0.24 3.0.25,
+7534,stats/concentrated.yu,4261,4511,653,2.0.25 3.0.26,
+7535,stats/concentrated.yu,4689,4753,653,2.0.21 3.0.22,
+7536,stats/special.yu,4459,4922,653,2.0.49 3.0.50,
+7537,stats/dist.yu,6876,7028,653,2.0.30 3.0.31,
+7538,stats/dist.yu,7117,7150,653,2.0.15 3.0.16,
+7539,stats/effects.yu,3193,3429,653,2.0.33 3.0.34,column_plans=1
+7540,stats/dist.yu,7082,7099,653,2.0.7 3.0.8,
+7541,stats/origin.yu,3933,4325,653,2.0.38 3.0.39,
+7542,stats/anova.yu,604,859,653,2.0.17 3.0.18,
+7544,stats/anova.yu,2145,2582,653,2.0.18 3.0.19,local_groups=1 column_plans=2 keyed_plans=2
+7545,stats/infer.yu,2894,3076,653,2.0.27 3.0.28,
+7546,stats/infer.yu,9696,9885,653,2.0.11 3.0.12,local_groups=1 column_plans=6
+7547,stats/dist.yu,7182,7238,653,2.0.14 3.0.15,column_plans=1
+7548,stats/covariance.yu,6217,6392,653,2.0.15 3.0.16,
+7551,stats/dist.yu,7047,7064,653,2.0.7 3.0.8,
+7552,stats/laws.yu,3439,3478,653,2.0.27 3.0.28,
+7553,stats/infer.yu,2022,2308,653,2.0.29 3.0.30,column_plans=1
+7554,stats/dist.yu,6287,6310,653,2.0.7 3.0.8,
+7555,stats/dist.yu,6366,6384,653,2.0.7 3.0.8,
+7556,stats/dist.yu,6329,6347,653,2.0.7 3.0.8,
+7557,stats/normality.yu,2621,3043,653,2.0.65 3.0.66,column_plans=1 keyed_plans=8
+7558,stats/dist.yu,3852,4341,653,2.0.25 3.0.26,
+7560,stats/causal.yu,10012,10292,653,2.0.23 3.0.24,
+7561,stats/posthoc.yu,1139,1519,653,2.0.32 3.0.33,local_groups=1 keyed_plans=4 numbers=1
+7562,stats/infer.yu,1749,1995,653,2.0.38 3.0.39,column_plans=1
+7563,stats/infer.yu,11145,11174,653,2.0.5 3.0.6,column_plans=1
+7564,stats/infer.yu,1201,1342,653,2.0.15 3.0.16,
+7565,stats/infer.yu,621,748,653,2.0.27 3.0.28,column_plans=1
+7566,stats/infer.yu,352,599,653,2.0.44 3.0.45,column_plans=1
+7567,stats/infer.yu,207,279,653,2.0.9 3.0.10,
+7568,stats/infer.yu,302,331,653,2.0.5 3.0.6,column_plans=1
+7569,stats/dist.yu,9052,9079,653,2.0.7 3.0.8,
+7570,stats/dist.yu,4396,4452,653,2.0.13 3.0.14,
+7571,stats/splines.yu,12133,12617,653,2.0.13 3.0.14,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+7572,stats/splines.yu,12786,12815,653,2.0.7 3.0.8,
+7573,stats/splines.yu,12724,12753,653,2.0.7 3.0.8,
+7574,stats/splines.yu,12651,12680,653,2.0.7 3.0.8,
+7576,stats/origin.yu,4394,4890,653,2.0.12 3.0.13,local_groups=1 column_plans=3 keyed_plans=1 numbers=1
+7577,stats/origin.yu,4997,5020,653,2.0.7 3.0.8,
+7578,stats/origin.yu,4927,4950,653,2.0.7 3.0.8,
+7581,stats/bayes_lm.yu,6615,6816,653,2.0.11 3.0.12,column_plans=1
+7582,stats/bayes_lm.yu,7181,7258,653,2.0.8 3.0.9,
+7583,stats/bayes_lm.yu,7042,7120,653,2.0.8 3.0.9,
+7584,stats/bayes_lm.yu,6875,6986,653,2.0.20 3.0.21,column_plans=1
+7585,stats/report.yu,2734,3246,653,2.0.11 3.0.12,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+7586,stats/report.yu,2648,2676,653,2.0.7 3.0.8,
+7587,stats/report.yu,2578,2606,653,2.0.7 3.0.8,
+7589,stats/dist.yu,9129,9174,653,2.0.11 3.0.12,
+7590,stats/dist.yu,4373,4382,653,2.0.5 3.0.6,
+7591,stats/laws.yu,3313,3348,653,2.0.24 3.0.25,
+7592,stats/bayes_lm.yu,6409,6547,653,2.0.33 3.0.34,keyed_plans=1
+7593,stats/bayes_lm.yu,5738,5970,653,2.0.38 3.0.39,keyed_plans=2
+7594,stats/dist.yu,8999,9026,653,2.0.7 3.0.8,
+7595,stats/laws.yu,3997,4060,653,2.0.29 3.0.30,
+7596,stats/counts.yu,4032,4090,653,2.0.14 3.0.15,
+7597,stats/count_fitting.yu,7261,7666,653,2.0.60 3.0.61,
+7598,stats/counts.yu,3891,3978,653,2.0.13 3.0.14,
+7599,stats/counts.yu,4221,4263,653,2.0.15 3.0.16,
+7600,stats/counts.yu,4376,4391,653,2.0.5 3.0.6,
+7601,stats/counts.yu,4168,4197,653,2.0.7 3.0.8,
+7602,stats/counts.yu,4344,4359,653,2.0.5 3.0.6,
+7603,stats/counts.yu,4115,4144,653,2.0.7 3.0.8,
+7604,stats/laws.yu,4318,4375,653,2.0.27 3.0.28,
+7605,stats/counts.yu,4312,4327,653,2.0.5 3.0.6,
+7606,stats/laws.yu,4394,4435,653,2.0.24 3.0.25,
+7607,stats/count_fitting.yu,2156,2377,653,2.0.60 3.0.61,
+7608,stats/counts.yu,1404,1505,653,2.0.19 3.0.20,
+7609,stats/count_fitting.yu,2682,2737,653,2.0.23 3.0.24,
+7610,stats/count_fitting.yu,3333,3697,653,2.0.74 3.0.75,column_plans=1
+7611,stats/count_fitting.yu,3023,3286,653,2.0.56 3.0.57,
+7612,stats/counts.yu,1278,1346,653,2.0.10 3.0.11,
+7613,stats/counts.yu,1600,1630,653,2.0.15 3.0.16,
+7614,stats/bayes.yu,10048,10778,653,2.0.79 3.0.80,local_groups=2 float_cells=2 column_plans=8 keyed_plans=5 numbers=2
+7615,stats/counts.yu,1563,1580,653,2.0.7 3.0.8,
+7616,stats/counts.yu,1526,1543,653,2.0.7 3.0.8,
+7617,stats/laws.yu,4163,4216,653,2.0.27 3.0.28,
+7618,stats/laws.yu,5162,5174,653,2.0.3 3.0.4,
+7619,stats/infer.yu,4470,5237,653,2.0.92 3.0.93,float_cells=2
+7620,stats/infer.yu,10672,10796,653,2.0.19 3.0.20,
+7621,stats/infer.yu,10819,11054,653,2.0.37 3.0.38,local_groups=1 column_plans=2
+7622,stats/concentrated.yu,4569,4625,653,2.0.7 3.0.8,
+7623,stats/special.yu,2610,2848,653,2.0.28 3.0.29,
+7624,stats/noncentral.yu,2836,2890,653,2.0.11 3.0.12,
+7627,stats/dist.yu,5044,5178,653,2.0.12 3.0.13,
+7628,stats/dist.yu,5246,5268,653,2.0.7 3.0.8,
+7629,stats/dist.yu,13255,13303,653,2.0.7 3.0.8,
+7630,stats/dist.yu,5840,5861,653,2.0.5 3.0.6,
+7631,stats/model_tests.yu,755,970,653,2.0.16 3.0.17,
+7632,stats/forecast.yu,1712,2119,653,2.0.69 3.0.70,local_groups=1 column_plans=1 keyed_plans=1 numbers=1
+7633,stats/forecast.yu,1600,1636,653,2.0.7 3.0.8,
+7634,stats/forecast.yu,1528,1563,653,2.0.7 3.0.8,
+7635,stats/cox.yu,11051,11280,653,2.0.22 3.0.23,
+7636,stats/infer.yu,6638,6707,653,2.0.5 3.0.6,
+7637,stats/infer.yu,12724,13310,653,2.0.116 3.0.117,float_cells=2 column_plans=3 keyed_plans=3
+7638,stats/infer.yu,10469,10584,653,2.0.23 3.0.24,
+7639,stats/infer.yu,9928,10396,653,2.0.68 3.0.69,local_groups=1
+7640,stats/infer.yu,7304,7620,653,2.0.34 3.0.35,local_groups=2 column_plans=2 keyed_plans=2 numbers=2
+7641,stats/effects.yu,1249,1443,653,2.0.5 3.0.6,keyed_plans=1
+7642,stats/infer.yu,6140,6593,653,2.0.46 3.0.47,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+7643,stats/dist.yu,5201,5223,653,2.0.7 3.0.8,
+7644,stats/dist.yu,13334,13382,653,2.0.7 3.0.8,
+7645,stats/dist.yu,5784,5805,653,2.0.5 3.0.6,
+7646,stats/dist.yu,1756,1834,653,2.0.3 3.0.4,
+7647,stats/dist.yu,2003,2200,653,2.0.7 3.0.8,
+7648,stats/dist.yu,2294,2330,653,2.0.7 3.0.8,
+7649,stats/dist.yu,2229,2266,653,2.0.7 3.0.8,
+7650,stats/normality.yu,6257,6621,653,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=2 numbers=1
+7651,stats/categorical.yu,5475,5522,653,2.0.5 3.0.6,
+7652,stats/categorical.yu,5859,6256,653,2.0.11 3.0.12,column_plans=1
+7653,stats/categorical.yu,6293,6666,653,2.0.32 3.0.33,column_plans=1 keyed_plans=2
+7655,stats/categorical.yu,6727,6911,654,2.0.21 3.0.22,local_groups=1 column_plans=3 numbers=1
+7656,stats/categorical.yu,12862,12961,654,2.0.11 3.0.12,column_plans=1
+7657,stats/categorical.yu,13004,13167,654,2.0.16 3.0.17,
+7658,stats/categorical.yu,18418,18481,654,2.0.10 3.0.11,keyed_plans=1
+7659,stats/categorical.yu,18570,18641,654,2.0.9 3.0.10,local_groups=1 column_plans=2
+7660,stats/categorical.yu,18717,18995,654,2.0.32 3.0.33,local_groups=1 column_plans=2 keyed_plans=3 numbers=1
+7661,stats/categorical.yu,13351,13439,654,2.0.8 3.0.9,local_groups=1
+7662,stats/categorical.yu,17965,18353,654,2.0.36 3.0.37,local_groups=1 float_cells=1
+7663,stats/categorical.yu,16747,17870,654,2.0.70 3.0.71,local_groups=7 column_plans=6 keyed_plans=9 numbers=6
+7664,stats/categorical.yu,13251,13272,654,2.0.9 3.0.10,
+7665,stats/categorical.yu,13495,13666,654,2.0.21 3.0.22,column_plans=3 keyed_plans=3
+7666,stats/dist.yu,1212,1244,654,2.0.7 3.0.8,
+7667,stats/normality.yu,5280,5333,654,2.0.4 3.0.5,
+7668,stats/normality.yu,5410,5443,654,2.0.3 3.0.4,
+7669,stats/normality.yu,5353,5386,654,2.0.3 3.0.4,
+7670,stats/normality.yu,1954,2462,654,2.0.42 3.0.43,
+7671,stats/comparisons.yu,5943,6407,654,2.0.19 3.0.20,
+7672,stats/comparisons.yu,1213,1976,654,2.0.26 3.0.27,local_groups=3 column_plans=9 keyed_plans=6 numbers=3
+7673,stats/comparisons.yu,2385,3560,654,2.0.18 3.0.19,local_groups=3 column_plans=12 keyed_plans=4 numbers=3
+7674,stats/comparisons.yu,7382,7793,654,2.0.19 3.0.20,local_groups=1 column_plans=5
+7676,stats/comparisons.yu,7824,7841,654,2.0.5 3.0.6,
+7682,stats/survival.yu,1878,2848,654,2.0.201 3.0.202,float_cells=7 column_plans=1 keyed_plans=5
+7683,stats/posthoc.yu,2088,2388,654,2.0.19 3.0.20,local_groups=1 keyed_plans=4 numbers=1
+7684,stats/infer.yu,8385,8860,654,2.0.106 3.0.107,local_groups=1 column_plans=4 keyed_plans=2 numbers=1
+7685,stats/infer.yu,7996,8190,654,2.0.38 3.0.39,column_plans=1
+7686,stats/posthoc.yu,1647,1904,654,2.0.5 3.0.6,local_groups=1 keyed_plans=4
+7687,stats/infer.yu,4057,4290,654,2.0.49 3.0.50,
+7688,stats/dist.yu,8447,8534,654,2.0.15 3.0.16,
+7689,stats/dist.yu,1155,1188,654,2.0.7 3.0.8,
+7690,stats/stationarity.yu,508,1157,654,2.0.85 3.0.86,
+7692,stats/power.yu,2196,2269,654,2.0.7 3.0.8,
+7693,stats/normality.yu,6923,7228,654,2.0.12 3.0.13,local_groups=1 column_plans=2 keyed_plans=1 numbers=1
+7694,stats/glm.yu,7206,7243,654,2.0.3 3.0.4,
+7695,stats/glm.yu,7174,7185,654,2.0.3 3.0.4,
+7696,stats/dist.yu,8312,8399,654,2.0.15 3.0.16,
+7697,stats/counts.yu,2887,3007,654,2.0.12 3.0.13,
+7698,stats/counts.yu,3102,3132,654,2.0.13 3.0.14,
+7699,stats/counts.yu,3065,3082,654,2.0.5 3.0.6,
+7700,stats/counts.yu,3028,3045,654,2.0.5 3.0.6,
+7701,stats/laws.yu,4236,4289,654,2.0.24 3.0.25,
+7702,stats/count_fitting.yu,1926,2121,654,2.0.50 3.0.51,
+7703,stats/special.yu,5635,6102,654,4.0.67 5.0.49 6.0.39 7.0.27,
+7704,stats/dist.yu,6402,6542,654,2.0.12 3.0.13 4.0.23 5.0.24 6.0.25 7.0.26,
+7706,stats/laws.yu,3591,3642,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7707,stats/fitting.yu,7509,8439,654,2.0.155 3.0.156 4.0.157 5.0.158 6.0.159 7.0.160,local_groups=1 column_plans=2
+7708,stats/infer.yu,3666,3948,654,2.0.24 3.0.25 4.0.26 5.0.27 6.0.28 7.0.29,
+7709,stats/dist.yu,5539,5692,654,2.0.11 3.0.12 4.0.26 5.0.27 6.0.28 7.0.29,column_plans=1
+7710,stats/dist.yu,5290,5436,654,2.0.9 3.0.10 4.0.24 5.0.25 6.0.26 7.0.27,
+7711,stats/effects.yu,3567,3853,654,2.0.21 3.0.22 4.0.23 5.0.24 6.0.25 7.0.26,
+7712,stats/bayes.yu,9102,9846,654,2.0.23 3.0.24 4.0.25 5.0.26 6.0.27 7.0.28,local_groups=2 column_plans=8 keyed_plans=4 numbers=2
+7713,stats/laws.yu,3503,3570,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7714,stats/fitting.yu,5052,5453,654,2.0.71 3.0.72 4.0.73 5.0.74 6.0.75 7.0.76,
+7715,stats/dist.yu,13412,13522,654,2.0.9 3.0.10 4.0.11 5.0.12 6.0.13 7.0.14,
+7716,stats/laws.yu,4955,5022,654,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7717,stats/fitting.yu,5494,6217,654,2.0.122 3.0.123 4.0.124 5.0.125 6.0.126 7.0.127,column_plans=2
+7718,stats/dist.yu,5896,5917,654,2.0.5 3.0.6 4.0.7 5.0.8 6.0.9 7.0.10,
+7719,stats/vectors.yu,4661,4803,654,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24,keyed_plans=1
+7720,stats/effects.yu,2852,3077,654,2.0.18 3.0.19 4.0.20 5.0.21 6.0.22 7.0.23,
+7721,stats/laws.yu,3370,3421,654,2.0.24 3.0.25 4.0.36 5.0.37 6.0.38 7.0.39,
+7723,stats/dist.yu,1291,1370,654,4.0.11 5.0.12 6.0.13 7.0.14,
+7724,stats/resampling.yu,2097,2783,654,4.0.101 5.0.102 6.0.103 7.0.104,local_groups=1 column_plans=4 numbers=1
+7725,stats/resampling.yu,2842,3237,654,2.0.35 3.0.36 4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+7726,stats/resampling.yu,1029,1211,654,4.0.18 5.0.19 6.0.20 7.0.21,
+7727,stats/power.yu,2635,2968,654,2.0.59 3.0.60 4.0.32 5.0.33 6.0.34 7.0.35,
+7728,stats/power.yu,3963,4001,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+7729,stats/power.yu,2306,2481,654,2.0.21 3.0.22 4.0.35 5.0.36 6.0.37 7.0.38,
+7730,stats/power.yu,3889,3926,654,2.0.14 3.0.15 4.0.16 5.0.17 6.0.18 7.0.19,
+7731,stats/normality.yu,1033,1263,654,4.0.5 5.0.6 6.0.7 7.0.8,local_groups=1 column_plans=3 numbers=1
+7732,stats/normality.yu,1437,1920,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+7733,stats/normality.yu,3371,3745,654,2.0.52 3.0.53 4.0.16 5.0.17 6.0.18 7.0.19,
+7734,stats/normality.yu,3079,3332,654,2.0.19 3.0.20 4.0.27 5.0.28 6.0.29 7.0.30,
+7735,stats/mixed.yu,10922,11251,654,4.0.9 5.0.10 6.0.11 7.0.12,local_groups=1 column_plans=1 keyed_plans=2 numbers=1
+7736,stats/random_coefficients.yu,13650,13781,654,4.0.15 5.0.16 6.0.17 7.0.18,local_groups=1
+7737,stats/mixed.yu,11813,12407,654,4.0.78 5.0.79 6.0.80 7.0.81,local_groups=2 column_plans=4 keyed_plans=7 numbers=1
+7738,stats/mixed.yu,11621,11699,654,4.0.14 5.0.15 6.0.16 7.0.17,
+7739,stats/mixed.yu,11453,11579,654,4.0.17 5.0.18 6.0.19 7.0.20,local_groups=1
+7740,stats/effects.yu,4385,4546,654,4.0.7 5.0.8 6.0.9 7.0.10,
+7741,stats/effects.yu,4794,5100,654,4.0.63 5.0.64 6.0.65 7.0.66,
+7742,stats/effects.yu,4591,4749,654,4.0.40 5.0.41 6.0.42 7.0.43,
+7743,stats/causal.yu,4556,4671,654,4.0.6 5.0.7 6.0.8 7.0.9,
+7744,stats/glm.yu,4163,4902,654,2.0.34 3.0.35 4.0.44 5.0.45 6.0.46 7.0.47,local_groups=1 column_plans=3 keyed_plans=4
+7745,stats/glm.yu,3944,3991,654,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12,
+7746,stats/categorical.yu,10373,10830,654,4.0.55 5.0.56 6.0.57 7.0.58,float_cells=3 column_plans=1 keyed_plans=1
+7747,stats/calculus.yu,3641,3983,654,4.0.40 5.0.41 6.0.42 7.0.43,column_plans=2
+7749,stats/laws.yu,3222,3293,655,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7750,stats/gof.yu,8305,8340,655,2.0.4 3.0.5 4.0.6 5.0.7 6.0.8 7.0.9,
+7751,stats/fitting.yu,2356,2518,655,2.0.38 3.0.39 4.0.40 5.0.41 6.0.42 7.0.43,
+7752,stats/survival.yu,5038,5170,655,4.0.13 5.0.14 6.0.15 7.0.16,
+7753,stats/cox.yu,10565,11009,655,2.0.61 3.0.62 4.0.42 5.0.43 6.0.44 7.0.45,
+7755,stats/survival.yu,7544,8181,655,4.0.7 5.0.8 6.0.9 7.0.10,local_groups=1 column_plans=2 keyed_plans=4 numbers=1
+7757,stats/infer.yu,11350,11731,659,4.0.25 5.0.26 6.0.27 7.0.28,local_groups=1 column_plans=1
+7758,stats/infer.yu,3306,3618,659,4.0.13 5.0.14 6.0.15 7.0.16,
+7759,stats/effects.yu,4053,4342,659,4.0.23 5.0.24 6.0.25 7.0.26,
+7760,stats/dist.yu,8559,8588,659,4.0.9 5.0.10 6.0.11 7.0.12,
+7761,stats/laws.yu,3818,3893,659,2.0.27 3.0.28 4.0.43 5.0.44 6.0.45 7.0.46,
+7762,stats/fitting.yu,2555,2845,659,2.0.58 3.0.59 4.0.60 5.0.61 6.0.62 7.0.63,column_plans=1
+7763,stats/matrix.yu,3649,3794,659,8.0.26,local_groups=1 column_plans=2
+7764,stats/matrix.yu,1358,1529,659,8.0.34,local_groups=1 column_plans=4 keyed_plans=2
+7765,stats/model.yu,2350,3001,659,9.0.110,local_groups=1 float_cells=1 column_plans=6 keyed_plans=4
+7766,stats/model.yu,2121,2143,659,9.0.3,
+7767,stats/model.yu,1886,1956,659,9.0.11,column_plans=2
+7770,stats/model.yu,411,1313,663,9.0.25,local_groups=1 column_plans=6 keyed_plans=6 numbers=1
+7771,stats/model.yu,272,331,663,9.0.14,column_plans=2
+7772,stats/model_tests.yu,2907,3418,663,2.0.108 3.0.109 9.0.54,column_plans=2 keyed_plans=1
+7773,stats/model_tests.yu,3447,3467,663,2.0.5 3.0.6 9.0.7,
+7774,stats/forecast.yu,288,605,663,9.0.31,column_plans=4 keyed_plans=2
+7775,stats/panel.yu,10893,11189,663,2.0.70 3.0.71 9.0.15,
+7782,stats/cox.yu,6615,7091,665,10.0.87,local_groups=2 column_plans=9 keyed_plans=9
+7783,stats/cox.yu,2575,2678,665,10.0.16,local_groups=1 column_plans=4 keyed_plans=1
+7810,stats/arima.yu,4468,4700,668,11.0.43,local_groups=2 column_plans=6 numbers=1
+7811,stats/arima.yu,3768,4409,668,11.0.60,local_groups=3 column_plans=6 keyed_plans=6 numbers=3
+7817,stats/bayes_lm.yu,8508,8616,673,2.0.19 3.0.20 4.0.21 5.0.22 6.0.23 7.0.24 12.0.25,
+7818,stats/bayes_lm.yu,8367,8469,673,2.0.7 3.0.8 4.0.9 5.0.10 6.0.11 7.0.12 12.0.13,column_plans=2
+7819,stats/calculus.yu,1600,2157,673,13.0.51,local_groups=3 column_plans=6 keyed_plans=5 numbers=2
+7820,stats/calculus.yu,2181,2211,673,13.0.5,
+7821,stats/calculus.yu,4018,4199,673,13.0.14,column_plans=1
+7822,stats/optimize.yu,3466,3596,673,14.0.17,local_groups=2 column_plans=5 numbers=1
+7825,stats/origin.yu,2285,3395,676,9.0.97 15.0.107,local_groups=3 column_plans=7 keyed_plans=5 numbers=2
+7826,stats/origin.yu,3420,3465,676,9.0.5 15.0.6,column_plans=2
+7827,stats/panel.yu,11229,11389,676,16.0.24,local_groups=2 column_plans=2 keyed_plans=1 numbers=1
+7828,stats/panel.yu,11686,11928,676,16.0.4,local_groups=2 column_plans=4 keyed_plans=4
+7830,stats/panel.yu,12065,12092,676,16.0.10,
+7832,stats/covariance.yu,1108,1203,676,17.0.11,column_plans=2
+7833,stats/covariance.yu,416,510,676,17.0.18,local_groups=1 column_plans=3
+7836,stats/covariance.yu,2985,3424,676,17.0.40,local_groups=1 column_plans=3 keyed_plans=4 numbers=1
+7837,stats/covariance.yu,1635,1864,676,17.0.28,local_groups=1 keyed_plans=2 numbers=1
+7839,stats/discriminant.yu,4849,5381,676,18.0.18,local_groups=3 column_plans=8 keyed_plans=5 numbers=1
+7844,stats/frame.yu,3957,4028,676,19.0.11,column_plans=2 keyed_plans=1
+7845,stats/frame.yu,7074,7610,676,19.0.78,float_cells=2 column_plans=4 keyed_plans=5
+7846,stats/frame.yu,2914,3085,676,19.0.38,column_plans=3 keyed_plans=4
+7847,stats/frame.yu,2642,2847,676,19.0.37,column_plans=2 keyed_plans=3
+7849,stats/frame.yu,1688,1802,677,19.0.34,keyed_plans=1
+7850,stats/frame.yu,1569,1636,677,19.0.24,column_plans=1 keyed_plans=1
+7851,stats/frame.yu,1445,1513,677,19.0.24,column_plans=1 keyed_plans=1
+7852,stats/frame.yu,926,1385,677,19.0.75,local_groups=1 float_cells=2 column_plans=5 keyed_plans=7
+7853,stats/frame.yu,639,795,677,19.0.41,float_cells=1 column_plans=1 keyed_plans=1
+7854,stats/frame.yu,278,320,677,19.0.7,
+7880,stats/iv.yu,836,943,677,20.0.33,local_groups=1 column_plans=3 keyed_plans=2
+7882,stats/iv.yu,6611,6960,677,2.0.82 3.0.83 9.0.23 20.0.54,keyed_plans=2
+7883,stats/iv.yu,1094,2252,677,2.0.57 3.0.58 9.0.59 20.0.38,local_groups=1 column_plans=4 keyed_plans=1 numbers=1
+7884,stats/kalman.yu,7113,7221,677,21.0.15,column_plans=2
+7885,stats/kalman.yu,3248,3376,677,21.0.23,column_plans=3 keyed_plans=1
+7886,stats/kalman.yu,1664,1760,677,21.0.18,local_groups=1 column_plans=3
+7887,stats/kalman.yu,1791,1957,677,21.0.18,local_groups=1 column_plans=1 numbers=1
+7888,stats/kalman.yu,2877,3185,677,21.0.39,local_groups=2 column_plans=2 keyed_plans=6 numbers=2
+7889,stats/kalman.yu,2275,2473,677,21.0.43,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+7891,stats/kalman.yu,8350,8419,683,4.0.8 5.0.9 6.0.10 7.0.11 21.0.12,
+7892,stats/vectors.yu,5757,5807,683,22.0.12,column_plans=3 keyed_plans=1
+7893,stats/vectors.yu,4865,5248,683,2.0.16 3.0.17 4.0.18 5.0.19 6.0.20 7.0.21 22.0.45,local_groups=1 column_plans=4
+7894,stats/vectors.yu,4271,4493,683,22.0.25,column_plans=3
+7895,stats/mcmc.yu,6532,6799,683,4.0.21 5.0.22 6.0.23 7.0.24 23.0.63,local_groups=1 column_plans=4 keyed_plans=2 numbers=2
+7896,stats/mcmc.yu,7272,7576,683,4.0.51 5.0.52 6.0.53 7.0.54 23.0.55,local_groups=1 column_plans=2
+7898,stats/mcmc.yu,7595,7670,683,4.0.10 5.0.11 6.0.12 7.0.13 23.0.14,
+7903,stats/model_data.yu,5948,6153,687,24.0.8 25.0.36,
+7904,stats/responses.yu,5332,5524,687,24.0.25 25.0.26,
+7906,stats/model_data.yu,6196,6307,687,24.0.15 25.0.16,column_plans=1
+7907,stats/responses.yu,8592,8764,687,2.0.41 3.0.42 24.0.17 25.0.18,
+7908,stats/responses.yu,8319,8514,687,2.0.40 3.0.41 24.0.17 25.0.18,
+7909,stats/model_data.yu,6443,6543,687,24.0.8 25.0.9,
+7910,stats/model_tests.yu,5618,5718,687,9.0.69 26.0.34,local_groups=1 column_plans=3 keyed_plans=2
+7911,stats/model_tests.yu,6757,7243,687,2.0.111 3.0.112 9.0.30 26.0.31,column_plans=1
+7912,stats/model_tests.yu,5858,6612,687,2.0.176 3.0.177 9.0.34 26.0.65,local_groups=1 column_plans=4 keyed_plans=4
+7913,stats/model_tests.yu,3688,4264,687,2.0.156 3.0.157 9.0.30 26.0.90,column_plans=5 keyed_plans=2
+7918,stats/regularized.yu,6134,6947,691,27.0.120,local_groups=2 column_plans=6 keyed_plans=2 numbers=1
+7923,stats/robust_regression.yu,9400,10194,692,9.0.124 28.0.125,local_groups=2 column_plans=4 keyed_plans=17 numbers=2
+7926,stats/stationarity.yu,5966,6499,692,9.0.70 29.0.50,column_plans=3
+7927,stats/stationarity.yu,8601,8695,692,9.0.5 29.0.6,
+7928,stats/stationarity.yu,8760,8777,692,9.0.3 29.0.4,
+7929,stats/stationarity.yu,8716,8734,692,9.0.3 29.0.4,
+7930,stats/stationarity.yu,8526,8576,692,9.0.19 29.0.20,
+7931,stats/stationarity.yu,8449,8501,692,9.0.19 29.0.20,
+7932,stats/stationarity.yu,2673,3647,692,9.0.99 15.0.100 29.0.49,local_groups=1 column_plans=5 keyed_plans=7 numbers=1
+7937,stats/splines.yu,11073,11386,692,9.0.8,column_plans=1
+7943,stats/model_data.yu,7697,7862,692,25.0.8,
+7949,stats/mcmc.yu,5355,5641,700,23.0.33,local_groups=1 column_plans=2
+7950,stats/mcmc.yu,5864,5969,700,23.0.23,local_groups=1 keyed_plans=1
+7951,stats/mcmc.yu,4896,5287,700,23.0.48,local_groups=2 column_plans=4 keyed_plans=3
+7952,stats/mcmc.yu,5700,5799,700,23.0.19,local_groups=1 keyed_plans=1
+7955,stats/iv.yu,4079,5505,711,2.0.46 3.0.47 9.0.48 20.0.49,column_plans=1
+7956,stats/iv.yu,5567,5685,711,2.0.21 3.0.22 9.0.23 20.0.24,local_groups=1 column_plans=2
+8000,stats/learners.yu,4869,5384,712,30.0.20,local_groups=1 column_plans=4
+8001,stats/learners.yu,4739,4779,712,30.0.5,column_plans=1
+8002,stats/learners.yu,3843,3974,712,30.0.5,column_plans=1
+8122,stats/frame.yu,3957,4028,257,0.0.11,column_plans=2 keyed_plans=1
+8123,stats/frame.yu,7074,7610,257,0.0.78,float_cells=2 column_plans=4 keyed_plans=5
+8124,stats/frame.yu,2914,3085,257,0.0.38,column_plans=3 keyed_plans=4
+8125,bioc.yu,5648,5803,257,0.0.13,column_plans=2 keyed_plans=1
+8126,stats/frame.yu,2642,2847,257,0.0.37,column_plans=2 keyed_plans=3
+8128,stats/frame.yu,1688,1802,258,0.0.34,keyed_plans=1
+8129,stats/frame.yu,1569,1636,258,0.0.24,column_plans=1 keyed_plans=1
+8130,bioc.yu,11720,11779,258,0.0.5,column_plans=1
+8133,bioc.yu,5540,5611,258,0.0.5,column_plans=1
+8136,bioc.yu,8060,8181,258,0.0.26,local_groups=1 column_plans=1
+8138,stats/frame.yu,1445,1513,258,0.0.24,column_plans=1 keyed_plans=1
+8139,stats/frame.yu,926,1385,258,0.0.75,local_groups=1 float_cells=2 column_plans=5 keyed_plans=7
+8140,stats/frame.yu,639,795,258,0.0.41,float_cells=1 column_plans=1 keyed_plans=1
+8141,stats/frame.yu,278,320,258,0.0.7,
+8142,bioc.yu,10118,10165,258,0.0.14,column_plans=1 keyed_plans=2
+8143,stats/multivariate.yu,8879,9428,258,1.0.122,local_groups=1 float_cells=2 column_plans=11 keyed_plans=8 numbers=1
+8145,stats/multivariate.yu,1624,2346,258,1.0.105,local_groups=1 column_plans=6 keyed_plans=3 numbers=1
+8146,stats/multivariate.yu,1220,1439,258,1.0.33,local_groups=2 column_plans=3 keyed_plans=3 numbers=2
+8147,stats/matrix.yu,3649,3794,258,2.0.26,local_groups=1 column_plans=2
+8148,stats/matrix.yu,1358,1529,258,2.0.34,local_groups=1 column_plans=4 keyed_plans=2
+8149,stats/concentrated.yu,3501,3700,258,3.0.20 4.0.21,local_groups=1 keyed_plans=2 numbers=1
+8150,stats/concentrated.yu,3889,4225,258,3.0.43 4.0.44,float_cells=2
+8151,stats/concentrated.yu,5016,5459,258,3.0.18 4.0.19,float_cells=1 column_plans=1
+8152,stats/concentrated.yu,5915,6111,258,3.0.31 4.0.32,
+8153,stats/concentrated.yu,5545,5846,258,3.0.24 4.0.25,
+8154,stats/concentrated.yu,4261,4511,258,3.0.25 4.0.26,
+8155,stats/concentrated.yu,4689,4753,258,3.0.21 4.0.22,
+8156,stats/special.yu,4459,4922,258,3.0.49 4.0.50,
+8157,stats/dist.yu,6876,7028,258,3.0.30 4.0.31,
+8158,stats/dist.yu,7117,7150,258,3.0.15 4.0.16,
+8159,stats/dist.yu,7082,7099,258,3.0.7 4.0.8,
+8160,stats/infer.yu,11921,12555,258,3.0.121 4.0.122,local_groups=2 keyed_plans=3 numbers=1
+8161,stats/infer.yu,2894,3076,258,3.0.27 4.0.28,
+8162,stats/infer.yu,9696,9885,258,3.0.11 4.0.12,local_groups=1 column_plans=6
+8163,stats/dist.yu,7182,7238,258,3.0.14 4.0.15,column_plans=1
+8164,stats/dist.yu,7047,7064,258,3.0.7 4.0.8,
+8165,stats/infer.yu,2022,2308,258,3.0.29 4.0.30,column_plans=1
+8166,stats/dist.yu,6287,6310,258,3.0.7 4.0.8,
+8167,stats/dist.yu,6366,6384,258,3.0.7 4.0.8,
+8168,stats/dist.yu,6329,6347,258,3.0.7 4.0.8,
+8169,stats/dist.yu,3852,4341,258,3.0.25 4.0.26,
+8170,stats/infer.yu,1749,1995,258,3.0.38 4.0.39,column_plans=1
+8171,stats/infer.yu,11145,11174,258,3.0.5 4.0.6,column_plans=1
+8172,stats/infer.yu,1201,1342,258,3.0.15 4.0.16,
+8173,stats/infer.yu,621,748,258,3.0.27 4.0.28,column_plans=1
+8174,stats/infer.yu,352,599,258,3.0.44 4.0.45,column_plans=1
+8175,stats/infer.yu,207,279,258,3.0.9 4.0.10,
+8176,stats/infer.yu,302,331,258,3.0.5 4.0.6,column_plans=1
+8177,stats/dist.yu,9052,9079,258,3.0.7 4.0.8,
+8178,stats/dist.yu,4396,4452,258,3.0.13 4.0.14,
+8180,stats/dist.yu,9129,9174,258,3.0.11 4.0.12,
+8181,stats/dist.yu,4373,4382,258,3.0.5 4.0.6,
+8182,stats/dist.yu,8999,9026,258,3.0.7 4.0.8,
+8183,stats/counts.yu,4032,4090,258,3.0.14 4.0.15,
+8184,stats/counts.yu,3891,3978,258,3.0.13 4.0.14,
+8185,stats/counts.yu,4221,4263,258,3.0.15 4.0.16,
+8186,stats/counts.yu,4376,4391,258,3.0.5 4.0.6,
+8187,stats/counts.yu,4168,4197,258,3.0.7 4.0.8,
+8188,stats/counts.yu,4344,4359,258,3.0.5 4.0.6,
+8189,stats/counts.yu,4115,4144,258,3.0.7 4.0.8,
+8190,stats/counts.yu,4312,4327,258,3.0.5 4.0.6,
+8191,stats/counts.yu,1404,1505,258,3.0.19 4.0.20,
+8192,stats/counts.yu,1278,1346,258,3.0.10 4.0.11,
+8193,stats/counts.yu,1600,1630,258,3.0.15 4.0.16,
+8194,stats/counts.yu,1563,1580,258,3.0.7 4.0.8,
+8195,stats/counts.yu,1526,1543,258,3.0.7 4.0.8,
+8196,stats/infer.yu,4470,5237,258,3.0.92 4.0.93,float_cells=2
+8197,stats/infer.yu,10672,10796,258,3.0.19 4.0.20,
+8198,stats/infer.yu,10819,11054,258,3.0.37 4.0.38,local_groups=1 column_plans=2
+8199,stats/concentrated.yu,4569,4625,258,3.0.7 4.0.8,
+8200,stats/special.yu,2610,2848,258,3.0.28 4.0.29,
+8201,stats/dist.yu,5044,5178,258,3.0.12 4.0.13,
+8202,stats/dist.yu,5246,5268,258,3.0.7 4.0.8,
+8203,stats/dist.yu,13255,13303,258,3.0.7 4.0.8,
+8204,stats/dist.yu,5840,5861,258,3.0.5 4.0.6,
+8205,stats/infer.yu,6638,6707,258,3.0.5 4.0.6,
+8206,stats/infer.yu,12724,13310,258,3.0.116 4.0.117,float_cells=2 column_plans=3 keyed_plans=3
+8207,stats/infer.yu,10469,10584,258,3.0.23 4.0.24,
+8208,stats/infer.yu,9928,10396,258,3.0.68 4.0.69,local_groups=1
+8209,stats/infer.yu,7304,7620,258,3.0.34 4.0.35,local_groups=2 column_plans=2 keyed_plans=2 numbers=2
+8210,stats/infer.yu,6140,6593,258,3.0.46 4.0.47,local_groups=1 column_plans=1 keyed_plans=4 numbers=1
+8211,stats/dist.yu,5201,5223,258,3.0.7 4.0.8,
+8212,stats/dist.yu,13334,13382,258,3.0.7 4.0.8,
+8213,stats/dist.yu,5784,5805,258,3.0.5 4.0.6,
+8214,stats/dist.yu,1756,1834,258,3.0.3 4.0.4,
+8215,stats/dist.yu,2003,2200,258,3.0.7 4.0.8,
+8216,stats/dist.yu,2294,2330,258,3.0.7 4.0.8,
+8217,stats/dist.yu,2229,2266,258,3.0.7 4.0.8,
+8218,stats/dist.yu,1212,1244,258,3.0.7 4.0.8,
+8219,stats/infer.yu,8385,8860,258,3.0.106 4.0.107,local_groups=1 column_plans=4 keyed_plans=2 numbers=1
+8220,stats/infer.yu,7996,8190,258,3.0.38 4.0.39,column_plans=1
+8221,stats/infer.yu,4057,4290,258,3.0.49 4.0.50,
+8222,stats/dist.yu,8447,8534,258,3.0.15 4.0.16,
+8223,stats/dist.yu,1155,1188,258,3.0.7 4.0.8,
+8224,stats/dist.yu,8312,8399,258,3.0.15 4.0.16,
+8225,stats/counts.yu,2887,3007,258,3.0.12 4.0.13,
+8226,stats/counts.yu,3102,3132,258,3.0.13 4.0.14,
+8227,stats/counts.yu,3065,3082,258,3.0.5 4.0.6,
+8228,stats/counts.yu,3028,3045,258,3.0.5 4.0.6,
+8229,stats/special.yu,5635,6102,258,5.0.67 6.0.49 7.0.39 8.0.27,
+8230,stats/dist.yu,6402,6542,258,3.0.12 4.0.13 5.0.23 6.0.24 7.0.25 8.0.26,
+8231,stats/infer.yu,3666,3948,258,3.0.24 4.0.25 5.0.26 6.0.27 7.0.28 8.0.29,
+8232,stats/dist.yu,5539,5692,258,3.0.11 4.0.12 5.0.26 6.0.27 7.0.28 8.0.29,column_plans=1
+8233,stats/dist.yu,5290,5436,258,3.0.9 4.0.10 5.0.24 6.0.25 7.0.26 8.0.27,
+8234,stats/dist.yu,13412,13522,258,3.0.9 4.0.10 5.0.11 6.0.12 7.0.13 8.0.14,
+8235,stats/dist.yu,5896,5917,258,3.0.5 4.0.6 5.0.7 6.0.8 7.0.9 8.0.10,
+8236,stats/dist.yu,1291,1370,258,5.0.11 6.0.12 7.0.13 8.0.14,
+8237,stats/infer.yu,11350,11731,258,5.0.25 6.0.26 7.0.27 8.0.28,local_groups=1 column_plans=1
+8238,stats/infer.yu,3306,3618,258,5.0.13 6.0.14 7.0.15 8.0.16,
+8239,stats/dist.yu,8559,8588,258,5.0.9 6.0.10 7.0.11 8.0.12,
+8240,bioc/pcatools.yu,7548,8024,258,0.0.39,column_plans=2
+8410,-,3849,4314,10,0.0.12,local_groups=2 column_plans=4 numbers=1
+8411,-,4336,4740,10,0.0.43,
+8412,-,4828,5075,10,0.0.8,local_groups=1 column_plans=1 numbers=1
+8423,-,402,477,0,0.0.7 1.0.8 2.0.9 3.0.10 4.0.11,column_plans=1 keyed_plans=1
+8433,-,215,334,0,0.0.9 1.0.12,column_plans=1 keyed_plans=2
+8435,-,198,321,0,0.0.9 1.0.12,column_plans=1 keyed_plans=2
+8438,-,493,577,0,0.0.8 1.0.11,keyed_plans=2
+8439,-,383,459,0,0.0.9 1.0.12,keyed_plans=2
+8442,-,501,628,0,0.0.13 1.0.16 2.0.19,keyed_plans=3
+8443,-,1108,1319,0,0.0.9 1.0.12 2.0.15 3.0.16 4.15.17,column_plans=1 keyed_plans=3

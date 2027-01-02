@@ -1,0 +1,17 @@
+launch 139037
+first algebra 1 304941 198315
+checked algebra 1 225 0 [0, 0, 0, 0]
+first algebra 64 551319 385768
+checked algebra 64 15569 0 [0, 0, 0, 0]
+first branches 1 261682 100774
+checked branches 1 272 51 [0, 0, 0, 1]
+first branches 64 751429 592924
+checked branches 64 18722 1632 [0, 0, 0, 64]
+first long 1 271327 178428
+checked long 1 1173 0 [0, 0, 0, 0]
+first long 64 2132843 1701951
+checked long 64 81330 0 [0, 0, 0, 0]
+first tuples 1 163439 64849
+checked tuples 1 250 0 [0, 0, 0, 0]
+first tuples 64 614416 404964
+checked tuples 64 16926 0 [0, 0, 0, 0]
