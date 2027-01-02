@@ -2,3 +2,4 @@
 /dist-docs/
 /docs/node_modules/
 /docs/.vitepress/cache/
+/docs/.generated/

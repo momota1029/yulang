@@ -1,13 +1,19 @@
+use std::mark::format::*
+use realm/edition::*
+
+say: (page.render manuscript::get()).body
+
+...
+
 # Getting started
 
 Yuami is a functional language in which control mechanisms are written as libraries.
 Early return, nondeterministic search, mutable bindings, and raising errors all sit on one mechanism: algebraic effects.
 Types are inferred, so annotations are rarely needed.
 
-::: warning Preview
-This is a preview of Yuami 0.2.0. The implementation is being rebuilt, and parts of the language do not work yet.
-Every example in this guide was run on the current implementation, and its output was checked.
-:::
+\warning("Preview"):
+    This is a preview of Yuami 0.2.0. The implementation is being rebuilt, and parts of the language do not work yet.
+    Every example in this guide was run on the current implementation, and its output was checked.
 
 ```yuami
 say: if all [1, 2, 3] < any [4, 5, 6]:
@@ -45,7 +51,7 @@ The code reads straight from top to bottom, while branching and backtracking run
 
 ## Trying it out
 
-The easiest way is the <a href="/" target="_self">Playground</a>, which runs the implementation in your browser.
+The easiest way is the \playground(), which runs the implementation in your browser.
 
 To run it locally, install the `yuami` command.
 
@@ -121,6 +127,6 @@ double: 'a -> 'a where 'a: Add
 
 ## Where to go next
 
-- [Values and functions](./values): data shapes, patterns, functions, mutable bindings
-- [Effects](./effects): `act` and `catch`, nondeterminism, errors
-- [Roles](./roles): declaring and implementing behavior per type
+- [Values and functions](./values.yu): data shapes, patterns, functions, mutable bindings
+- [Effects](./effects.yu): `act` and `catch`, nondeterminism, errors
+- [Roles](./roles.yu): declaring and implementing behavior per type

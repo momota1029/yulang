@@ -29,7 +29,7 @@ Playgroundを含むサイト全体の手順は[ガイドのREADME](../docs/READM
 cargo run --locked -q -p yu-core --features syntax --bin yuami -- run web/reference/ja/reference/cli.yu
 ```
 
-各章は`...`以降の原稿を[共通の描画処理](./edition.yu)に渡す。
+各章は`...`以降の原稿を[共通の描画処理](../edition.yu)に渡す。
 章のプログラムはビルド時に実行する。コードフェンス内の例は文字列として渡す。
 サイトのビルドでは、描画した章を`.generated/ja/`と`.generated/en/`に置く。
 VitePressがこの出力からページと目次を作る。検索索引とダウンロード用の作例も同じ出力を使う。

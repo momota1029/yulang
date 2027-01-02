@@ -1,6 +1,7 @@
 // Verify the final Pages artifact, including generated IDs and clean URLs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fence, listings } from "../scripts/yumark.mjs";
 import { projects } from "./projects.mjs";
 import { lookup, prepareIndex } from "./lookup.mjs";
 
@@ -10,8 +11,6 @@ const chapterText = (lang, name) => read(new URL("./.generated/" + lang + "/" + 
 
 // Every example, including expected output and embedded Yumark, must reach
 // the highlighter verbatim. The article program itself precedes the fences.
-const fence = /^```[^\n]*\n[\s\S]*?^```$/gm;
-const listings = text => text.replaceAll("\r\n", "\n").match(fence) || [];
 function checkManuscript(lang, name, html) {
   const source = new URL("./" + lang + "/reference/" + name + ".yu", import.meta.url);
   const program = read(source);

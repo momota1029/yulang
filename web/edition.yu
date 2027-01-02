@@ -1,34 +1,34 @@
-// Render the trusted reference manuscripts to VitePress Markdown.
+// Render the guide and reference manuscripts to VitePress Markdown.
 // Code in an example is literal data, even when it contains Yumark commands.
 use std::mark::format::*
 
-pub struct reference {tag:int}
-pub page = reference {tag:0,}
+pub struct manual {tag:int}
+pub page = manual {tag:0,}
 
 // List items stay together. Other blocks start a fresh paragraph.
 pub struct piece {body:str, compact:bool}
 
-impl Format reference:
+impl Format manual:
     type inline = str
     type block = piece
 
-impl RenderInline reference str:
+impl RenderInline manual str:
     type effects = []
     pub f.render_inline s = s
 
-impl JoinInline reference:
+impl JoinInline manual:
     type effects = []
     pub f.join_inline a b = a + b
 
-impl RenderBlock reference str:
+impl RenderBlock manual str:
     type effects = []
     pub f.render_block s = piece {body:s, compact:false}
 
-impl RenderBlock reference piece:
+impl RenderBlock manual piece:
     type effects = []
     pub f.render_block part = part
 
-impl RenderBlock reference (blocks piece):
+impl RenderBlock manual (blocks piece):
     type effects = []
     pub f.render_block all =
         my $out = ""
@@ -37,11 +37,11 @@ impl RenderBlock reference (blocks piece):
             &out = $out + gap + part.body
         piece {body:$out, compact:false}
 
-impl RenderInline reference inline_code:
+impl RenderInline manual inline_code:
     type effects = []
     pub f.render_inline c = "`" + c.0 + "`"
 
-impl RenderBlock reference inline_code:
+impl RenderBlock manual inline_code:
     type effects = []
     pub f.render_block c = f.render_block: f.render_inline c
 
@@ -94,3 +94,10 @@ pub example_links root source example =
     my download = '[<a href="\path;main.yu" download="main.yu">\source;</a>]
     my open = '[<a href="\path;api.html" target="_blank" rel="noopener">\example;</a>]
     download page + " ·\n" + open page
+
+pub warning title content =
+    "::: warning " + title + "\n" + (content page).body.trim + "\n:::"
+
+pub playground() =
+    my link = '[<a href="/" target="_self">Playground</a>]
+    link page

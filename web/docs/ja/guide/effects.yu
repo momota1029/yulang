@@ -1,3 +1,10 @@
+use std::mark::format::*
+use realm/edition::*
+
+say: (page.render manuscript::get()).body
+
+...
+
 # エフェクト
 
 Yuami の制御の仕組みは、algebraic effect の上に組み立てられています。
@@ -228,10 +235,10 @@ failed: not_found "/missing"
 
 ## 他の仕組みもエフェクト
 
-[値と関数](./values) で見た `return` や可変な束縛も、同じ仕組みの上にあります。
+[値と関数](./values.yu) で見た `return` や可変な束縛も、同じ仕組みの上にあります。
 `sub:` は `return` という操作を受け取る handler で、`my $x` は `var` という操作を受け取る handler を置きます。
 自分で書く handler と、標準ライブラリの制御の仕組みに区別はありません。
 
 ## 次に読むもの
 
-- [role](./roles)：型ごとの振る舞いを宣言して実装する
+- [role](./roles.yu)：型ごとの振る舞いを宣言して実装する

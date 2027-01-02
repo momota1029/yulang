@@ -29,7 +29,7 @@ Run the [CLI chapter](./en/reference/cli.yu) to print the Markdown that VitePres
 cargo run --locked -q -p yu-core --features syntax --bin yuami -- run web/reference/en/reference/cli.yu
 ```
 
-Each chapter passes the manuscript after `...` to the [shared renderer](./edition.yu).
+Each chapter passes the manuscript after `...` to the [shared renderer](../edition.yu).
 The build runs the chapter program. Examples in fenced blocks remain literal text.
 The site build writes the rendered chapters to `.generated/en/` and `.generated/ja/`.
 VitePress builds the pages and navigation from that output. The search index and example downloads use it too.

@@ -3,6 +3,31 @@
 0.2.0-preview の公開サイト用のガイド。2026-12-15 に Claude が書き始めた。
 サイトの設定は `.vitepress/` にある（Yulang2 の設定を元にした）。
 
+## ガイドの原稿
+
+[日本語版](./ja/guide/index.yu)と[英語版](./guide/index.yu)の各章は、Yuamiで実行できるYumark原稿である。
+章の冒頭で`...`以降の本文を[リファレンスと共通の描画処理](../edition.yu)に渡す。
+次のコマンドをリポジトリのルートで実行すると、最初の章をMarkdownで読める。
+
+```sh
+cargo run --locked -q -p yu-core --features syntax --bin yuami -- run web/docs/ja/guide/index.yu
+```
+
+章を追加するときは、日英の原稿に同じファイル名を付け、[目次](./.vitepress/config.ts)の両言語に登録する。
+章へのリンクは`[値と関数](./values.yu)`のように原稿を指す。
+ビルド時に章のプログラムを実行し、`.generated/`に出力したMarkdownをVitePressでHTMLに変換する。
+コードブロックに書いた例は文字列として扱い、原稿と描画結果の一致を検査する。
+
+手元でガイドを読みながら編集するには、RustとNode.jsを用意し、次のコマンドを実行する。
+
+```sh
+npm ci --prefix web/docs
+npm --prefix web/docs run dev
+```
+
+表示されたURLの`/ja/guide/`か`/guide/`を開く。
+章の原稿か`web/edition.yu`を保存すると、プレビューが更新される。
+
 ## サイトのビルド
 
 playground（`web/playground`）を土台に、このガイドを同じ `web/dist` に重ねる。
@@ -13,8 +38,9 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
 npm ci --prefix web/playground
 npm ci --prefix web/docs
-npm --prefix web run build        # wasm・playground・ガイドをすべて作る
-npm --prefix web run build:site   # playground がビルド済みなら、ガイドだけ作り直して重ねる
+npm --prefix web run build        # Playground、ガイド、リファレンスをビルドする
+npm --prefix web run build:site   # ビルド済みのPlaygroundにガイドとリファレンスを重ねる
+npm --prefix web run build:docs   # ガイドとリファレンスをビルドして検査する
 ```
 
 公開は `.github/workflows/pages.yml`。main に `web/`・`apps/`・`crates/` などの変更が入ると公開し、手動でも実行できる。2026-12-16 に Yulang2 のサイトから差し替えた。
@@ -24,10 +50,10 @@ npm --prefix web run build:site   # playground がビルド済みなら、ガイ
 
 | 日本語 | 英語 | 内容 |
 |---|---|---|
-| `ja/guide/index.md` | `guide/index.md` | はじめに：概要、試し方、最初のプログラム、束縛と公開 |
-| `ja/guide/values.md` | `guide/values.md` | 値と関数：数・文字列、list・tuple・record、関数、case、struct、可変な束縛、早期 return |
-| `ja/guide/effects.md` | `guide/effects.md` | エフェクト：`act` と `catch`、継続、型の中の行、非決定性、エラー |
-| `ja/guide/roles.md` | `guide/roles.md` | role：宣言と実装、制約、derives、関連型 |
+| [`ja/guide/index.yu`](./ja/guide/index.yu) | [`guide/index.yu`](./guide/index.yu) | はじめに：概要、試し方、最初のプログラム、束縛と公開 |
+| [`ja/guide/values.yu`](./ja/guide/values.yu) | [`guide/values.yu`](./guide/values.yu) | 値と関数：数・文字列、list・tuple・record、関数、case、struct、可変な束縛、早期 return |
+| [`ja/guide/effects.yu`](./ja/guide/effects.yu) | [`guide/effects.yu`](./guide/effects.yu) | エフェクト：`act` と `catch`、継続、型の中の行、非決定性、エラー |
+| [`ja/guide/roles.yu`](./ja/guide/roles.yu) | [`guide/roles.yu`](./guide/roles.yu) | role：宣言と実装、制約、derives、関連型 |
 
 ## 例の検査
 
@@ -35,7 +61,7 @@ npm --prefix web run build:site   # playground がビルド済みなら、ガイ
 
 ```sh
 cargo build --release -p yu-core --features syntax --bin yuami
-python3 web/docs/tools/check_examples.py --bin target/release/yuami web/docs/guide/*.md web/docs/ja/guide/*.md
+python3 web/docs/tools/check_examples.py --bin target/release/yuami web/docs/guide/*.yu web/docs/ja/guide/*.yu
 ```
 
 `--fill` を付けると、` ```text ` ブロックを実際の出力で書き直す。

@@ -1,3 +1,10 @@
+use std::mark::format::*
+use realm/edition::*
+
+say: (page.render manuscript::get()).body
+
+...
+
 # Roles
 
 A role gives a name to behavior that differs from type to type.
@@ -210,6 +217,6 @@ seven
 
 ## Where to go next
 
-- [Getting started](./): overview and how to try it
-- [Values and functions](./values)
-- [Effects](./effects)
+- [Getting started](./index.yu): overview and how to try it
+- [Values and functions](./values.yu)
+- [Effects](./effects.yu)

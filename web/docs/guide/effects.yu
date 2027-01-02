@@ -1,3 +1,10 @@
+use std::mark::format::*
+use realm/edition::*
+
+say: (page.render manuscript::get()).body
+
+...
+
 # Effects
 
 Yuami's control mechanisms are built on algebraic effects.
@@ -228,10 +235,10 @@ failed: not_found "/missing"
 
 ## Other mechanisms are effects too
 
-The `return` and mutable bindings from [Values and functions](./values) sit on the same mechanism.
+The `return` and mutable bindings from [Values and functions](./values.yu) sit on the same mechanism.
 `sub:` is a handler that receives the `return` operation, and `my $x` installs a handler for the `var` operations.
 There is no difference between the handlers you write and the control mechanisms of the standard library.
 
 ## Where to go next
 
-- [Roles](./roles): declaring and implementing behavior per type
+- [Roles](./roles.yu): declaring and implementing behavior per type

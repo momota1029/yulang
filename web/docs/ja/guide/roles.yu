@@ -1,3 +1,10 @@
+use std::mark::format::*
+use realm/edition::*
+
+say: (page.render manuscript::get()).body
+
+...
+
 # role
 
 role は、型ごとに違う振る舞いに名前を付ける仕組みです。
@@ -210,6 +217,6 @@ seven
 
 ## 次に読むもの
 
-- [はじめに](./)：概要と試し方
-- [値と関数](./values)
-- [エフェクト](./effects)
+- [はじめに](./index.yu)：概要と試し方
+- [値と関数](./values.yu)
+- [エフェクト](./effects.yu)

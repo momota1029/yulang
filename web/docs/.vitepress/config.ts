@@ -1,4 +1,7 @@
-import { defineConfig } from "vitepress";
+import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type DefaultTheme, type UserConfigFn } from "vitepress";
+import { buildCompiler, renderChapter, renderChapters } from "../../scripts/yumark.mjs";
 import yuamiGrammar from "./yulang-grammar";
 
 const description =
@@ -34,7 +37,19 @@ const japaneseSidebar = {
   ],
 };
 
-export default defineConfig({
+const docs = new URL("../", import.meta.url);
+const editions = ["guide/", "ja/guide/"].map(path => ({
+  dir: resolve(fileURLToPath(new URL(path, docs))),
+  input: new URL(path, docs),
+  output: new URL(".generated/" + path, docs),
+}));
+const renderer = fileURLToPath(new URL("../edition.yu", docs));
+
+function renderGuides(compiler: string) {
+  for (const { input, output } of editions) renderChapters(compiler, input, output);
+}
+
+const config = defineConfig({
   title: "Yuami",
   description,
   lang: "en",
@@ -42,10 +57,31 @@ export default defineConfig({
   base: "/",
   outDir: "../dist-docs",
   appearance: true,
-  srcExclude: ["README.md", "tools/**"],
+  srcDir: ".generated",
 
   markdown: {
     languages: [yuamiGrammar],
+    config(md) {
+      // Links must also work at /guide/values/ before the client normalizes the URL.
+      const open = md.renderer.rules.link_open!;
+      md.renderer.rules.link_open = (tokens, i, options, env, self) => {
+        const href = tokens[i].attrGet("href");
+        if (href?.startsWith("./") && env.relativePath) {
+          tokens[i].attrSet("href", "/" + env.relativePath.replace(/[^/]+$/, "") + href.slice(2));
+        }
+        return open(tokens, i, options, env, self);
+      };
+    },
+  },
+
+  buildEnd({ pages }) {
+    const sidebars = { ...englishSidebar, ...japaneseSidebar };
+    const expected = Object.values(sidebars).flatMap(groups =>
+      groups.flatMap(group => group.items.map(({ link }) => link.slice(1).replace(/\/$/, "/index") + ".md"))
+    );
+    if (expected.sort().join() !== [...pages].sort().join()) {
+      throw new Error("Guide sidebar and manuscripts differ");
+    }
   },
 
   locales: {
@@ -82,3 +118,37 @@ export default defineConfig({
     footer: { message: "Yuami" },
   },
 });
+
+// VitePress discovers pages before creating the Vite server. Prepare the sources
+// first, then let Vite watch the rendered Markdown for hot updates.
+const guide: UserConfigFn<DefaultTheme.Config> = ({ command, mode }) => {
+  if (command === "serve" && mode === "production") return config; // vitepress preview
+  const compiler = buildCompiler();
+  renderGuides(compiler);
+  return {
+    ...config,
+    vite: {
+      plugins: [{
+        name: "yumark-guide",
+        configureServer(server) {
+          server.watcher.add([...editions.map(({ dir }) => dir), renderer]);
+          server.watcher.on("all", (event, file) => {
+            const edition = editions.find(({ dir }) => dir === dirname(file));
+            try {
+              if (file === renderer) renderGuides(compiler);
+              else if (edition && file.endsWith(".yu")) {
+                const { input, output } = edition;
+                if (event === "change") renderChapter(compiler, input, output, basename(file));
+                else renderChapters(compiler, input, output);
+              }
+            } catch (error) {
+              server.config.logger.error(String(error));
+              server.ws.send({ type: "error", err: { message: String(error), stack: "" } });
+            }
+          });
+        },
+      }],
+    },
+  };
+};
+export default guide;
