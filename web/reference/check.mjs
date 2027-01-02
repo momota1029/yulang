@@ -31,6 +31,14 @@ function checkManuscript(lang, name, html) {
   const program = read(source);
   const rendered = chapterText(lang, name);
   assert.deepEqual(listings(rendered), listings(program), source.pathname);
+  // Shiki must paint all three dots in a standalone marker as one token.
+  const markers = listings(program).filter(s => /^```yuami(?:-fragment)?\n/.test(s))
+    .flatMap(s => s.match(/^\.\.\.$/gm) ?? []);
+  if (markers.length) {
+    const blocks = html.match(/<div class="language-yuami(?:-fragment)? [^>]*>[\s\S]*?<\/pre>/g) ?? [];
+    const painted = blocks.join("").match(/<span class="line"><span [^>]+>\.\.\.<\/span><\/span>/g);
+    assert.equal(painted?.length, markers.length, source.pathname);
+  }
   // A reshaped dash in a table separator turns the whole table into prose.
   const tables = [...program.replace(fence, "").matchAll(/^\\columns\((\d+)\)$/gm)];
   const heads = [...html.matchAll(/<thead>([\s\S]*?)<\/thead>/g)];

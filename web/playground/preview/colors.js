@@ -7,7 +7,7 @@
 /** @param {string} source @param {Snapshot} [previous] @returns {Span[]} */
 export function draft(source, previous) {
     if (previous?.source === source) return previous.spans;
-    return codeSpans(source, previous, false);
+    return codeSpans(source, previous);
 }
 
 const keywords = new Set((
@@ -82,7 +82,7 @@ function manuscript(source, start, spans) {
             const close = fence.exec(source);
             const end = close?.index ?? source.length;
             if (/^```\s*(yu|yuami|yulang)(?:\s|$)/.test(text)) {
-                for (const [a,b,kind] of codeSpans(source.slice(body,end), undefined, true)) {
+                for (const [a,b,kind] of codeSpans(source.slice(body,end), undefined)) {
                     spans.push([body+a,body+b,kind]);
                 }
             } else if (end > body) {
@@ -101,8 +101,8 @@ function manuscript(source, start, spans) {
     }
 }
 
-/** @param {string} source @param {Snapshot|undefined} previous @param {boolean} example @returns {Span[]} */
-function codeSpans(source, previous, example) {
+/** @param {string} source @param {Snapshot|undefined} previous @returns {Span[]} */
+function codeSpans(source, previous) {
     const prior = previous && previousPaint(source, previous);
     /** @type {Span[]} */
     const spans = [];
@@ -192,7 +192,7 @@ function codeSpans(source, previous, example) {
             }
             continue;
         }
-        if (!example && text === "...") {
+        if (text === "...") {
             spans.push([start, pos, "keyword"]);
             if (!prior?.prose(pos, spans)) manuscript(source, pos, spans);
             break;

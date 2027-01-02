@@ -12,6 +12,8 @@ const grammar: LanguageRegistration = {
     { include: "#keyword" },
     { include: "#type-var" },
     { include: "#role" },
+    // A column-zero manuscript marker takes precedence over a range.
+    { name: "keyword.control.yulang", match: "^\\.\\.\\.(?=[ \\t]*\\r?$)" },
     { include: "#operator" },
     { include: "#tag" },
     { include: "#identifier" },

@@ -113,6 +113,26 @@ say (f 42)"#,
 }
 
 #[test]
+fn manuscript_markers_cover_all_three_dots_including_in_examples() {
+    let a = analyze("say \"...\"\r\n... \t\r\n```yuami\nsay xs[1..]\n...\n# Title\n```\n...\n");
+    let file = &a.files[0];
+    let markers: Vec<_> = file
+        .tokens
+        .iter()
+        .flat_map(|t| t.paint())
+        .filter(|t| t.kind == "keyword" && &file.text[t.range.clone()] == "...")
+        .map(|t| t.range.start)
+        .collect();
+    assert_eq!(
+        markers,
+        [
+            file.text.find("... ").unwrap(),
+            file.text.find("...\n#").unwrap()
+        ]
+    );
+}
+
+#[test]
 fn reference_prefixes_split_only_when_painted() {
     let a = analyze(
         r#"struct box 'a {value: 'a}

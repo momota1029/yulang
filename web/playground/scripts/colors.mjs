@@ -58,3 +58,11 @@ assert.deepEqual(paint("my x = 1\nmy g x = x\nsay x")("parameter"), ["x","x"]);
 const docs = paint("-- \\say($total)\n---\n\\say(&value)\n---\nmy $actual = 1");
 assert.deepEqual(docs("comment"), ["-- \\say($total)", "---\n\\say(&value)\n---"]);
 assert.deepEqual(docs("sigil"), ["$"]);
+
+// A fenced Yuami program has its own manuscript boundary. Ranges and
+// dots inside strings must not start the surrounding document.
+const chapter = paint('say "..."\r\n... \t\r\n```yuami\nsay xs[1..]\n...\n# Title\n```\n...');
+assert.deepEqual(chapter("keyword"), ["...", "```", "...", "#", "```"]);
+assert.deepEqual(chapter("operator"), [".."]);
+assert.deepEqual(paint("  ...\n...suffix\n....")("keyword"), []);
+assert.deepEqual(paint("say 1\n...")("keyword"), ["..."]);
