@@ -6227,7 +6227,12 @@ def main():
         check_display_after_float(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_list_before_proof_box(Path(folder), str(Path(tool).resolve()))
-    for placement, height in (("htbp", 70), ("htbp", 71), ("htbp", 72), ("t", 70)):
+    # At 67 and 68 mm the next line only fits by counting the shrink
+    # of textfloatsep. LaTeX attaches a top float after choosing the cut.
+    for placement, height in (
+        ("htbp", 70), ("htbp", 71), ("htbp", 72),
+        ("t", 67), ("t", 68), ("t", 69), ("t", 70),
+    ):
         with TemporaryDirectory() as folder:
             check_top_float(Path(folder), str(Path(tool).resolve()), placement, height)
     for page_break in ("newpage", "clearpage"):

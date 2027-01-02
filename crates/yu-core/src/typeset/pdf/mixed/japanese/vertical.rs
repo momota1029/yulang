@@ -2122,6 +2122,7 @@ impl PageStyle {
                     let capacity = goals.sheet(capacity, start, end).0;
                     let at = end - 1;
                     let mut skip = 0;
+                    let mut packing_shrink = 0;
                     if at == start && a.glyphs.start == 0 && self.xe == 0 && !self.custom {
                         let p = &ps[a.paragraph];
                         let b = &p.composition;
@@ -2421,8 +2422,19 @@ impl PageStyle {
                             let after = &ps[r.paragraph].composition;
                             // \intextsep is 12pt plus/minus 2pt. listings
                             // uses \medskipamount outside the code itself.
-                            let float =
-                                usize::from(after.float_start) + usize::from(before.float_end);
+                            // LaTeX subtracts the natural height of a top
+                            // float from the column goal. Only after the
+                            // break has been selected does \@cflt attach
+                            // its box and flexible \textfloatsep.
+                            let from_top = super::floats::resumes(&rows[..at], ps);
+                            let float = if from_top {
+                                // chain() replaces the entire gap, including
+                                // the leading skip of an adjacent in-text float.
+                                0
+                            } else {
+                                usize::from(after.float_start && !r.top_float)
+                                    + usize::from(before.float_end)
+                            };
                             // Each side contributes its own skip. A listing
                             // inside a minipage has already been boxed, but a
                             // listing outside it can still stretch and shrink.
@@ -2449,21 +2461,19 @@ impl PageStyle {
                                 + usize::from(caption);
                             let extra =
                                 mp(float as f32 * self.table_skip / 6. + listing as f32 * PT);
-                            if extra != 0 {
+                            if extra != 0 || from_top {
                                 let available = (r.baseline - prev.baseline).saturating_sub(extent);
                                 stretch += extra;
-                                // A top float uses \textfloatsep (20pt
-                                // plus 2pt minus 4pt) in place of \intextsep.
-                                let shrink = if super::floats::resumes(&rows[..at], ps) {
-                                    extra + mp(self.table_skip / 6.)
-                                } else {
-                                    extra
-                                };
-                                skip = (skip + shrink).min(available);
+                                skip = (skip + extra).min(available);
+                                if from_top {
+                                    // Two top floats have \floatsep between them.
+                                    let minus = if r.top_float { 0.2 } else { 0.4 };
+                                    packing_shrink = mp(minus * em).min(available - skip);
+                                }
                             }
                         }
                     }
-                    spare.push(skip);
+                    spare.push(skip + packing_shrink);
                     elastic += skip;
                     if has_notes(end) && (at == start || !has_notes(at)) {
                         stretch += mp(0.5 * em);
