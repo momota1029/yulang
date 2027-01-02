@@ -12,6 +12,16 @@ fn end_command(out: &mut String, tail: &str) {
     }
 }
 
+// A display introduces its own paragraph breaks even when TeX has no
+// intervening blank line. A comment absorbs the rest of its source line.
+fn ends_paragraph(tail: &str) -> bool {
+    let mut next = tail.trim_start();
+    while let Some(comment) = next.strip_prefix('%') {
+        next = comment.split_once('\n').map_or("", |(_, s)| s.trim_start());
+    }
+    next.is_empty() || delimited(next).is_some_and(|f| f.kind != "inline")
+}
+
 pub(super) fn plain(s: &str) -> bool {
     let start = s.trim_start();
     let marker = start.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -296,7 +306,21 @@ impl Renderer<'_> {
                 if separate {
                     out.push_str("\n\n");
                 }
+                // A bare formula at block level uses display math even
+                // with single dollar signs. Supply inline context outside
+                // the mapped range, so it still points to just $ ... $.
+                let standalone = f.kind == "inline"
+                    && result.is_ok()
+                    && depth == 0
+                    && (out.is_empty() || out.ends_with('\n'))
+                    && ends_paragraph(s);
+                if standalone {
+                    out.push_str(r"\in_text[");
+                }
                 self.write_formula(out, f, result, &id);
+                if standalone {
+                    out.push(']');
+                }
                 if separate {
                     out.push_str("\n\n");
                 }
@@ -506,4 +530,49 @@ impl Renderer<'_> {
             s = tail;
         }
     }
+}
+
+#[test]
+fn standalone_inline_formulas_keep_their_paragraph_and_map() {
+    use crate::yumark::tex_map;
+    let tex = r"\newcommand{\A}{a}
+\begin{document}
+$x$ % comment
+
+\(\A\)
+
+Before $b$.
+
+$c$ and $d$.
+
+$p$\[q\]$r$
+
+\[y\]
+
+$$z$$
+\end{document}";
+    let result = tex_map::Request {
+        source: tex.into(),
+        path: None,
+        draft_path: None,
+        section: None,
+    }
+    .convert_document()
+    .unwrap();
+    let yu = result["source"].as_str().unwrap();
+    assert_eq!(yu.matches(r"\in_text[").count(), 4, "{yu}");
+    for part in [
+        r"\in_text[$ x $]",
+        r"\in_text[$ \A; $]",
+        "Before $ b $.",
+        "$ c $ and $ d $.",
+        r"\in_text[$ p $]",
+        "$$ q $$",
+        r"\in_text[$ r $]",
+        "$$ y $$",
+        "$$ z $$",
+    ] {
+        assert!(yu.contains(part), "{yu}");
+    }
+    assert_eq!(tex_map::verify(&result["map"], tex, yu), Ok(7));
 }
