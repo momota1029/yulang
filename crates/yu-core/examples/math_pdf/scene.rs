@@ -1380,7 +1380,13 @@ impl Scene {
                         size,
                     );
                 } else {
-                    p.glue(glue(spec).ok_or_else(|| fail("invalid glue"))?, size);
+                    let space = glue(spec).ok_or_else(|| fail("invalid glue"))?;
+                    if layout.active() && space.keep && space.stretch.limit.is_none() {
+                        // The colour can end at the fill before a proof box,
+                        // even when no further text follows on that line.
+                        p.set_ink(ink);
+                    }
+                    p.glue(space, size);
                 }
             } else if let Some(spec) = line.strip_prefix("defer ") {
                 let (id, sample) = spec

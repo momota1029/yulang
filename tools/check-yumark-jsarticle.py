@@ -4570,6 +4570,26 @@ def check_js_hyphen_before_kanji(root, tool):
     check_export_rows(root, original)
 
 
+def check_js_font_and_color_breaks(root, tool):
+    # A zero italic correction at the end of Japanese emphasis
+    # prevents a cut. A colour special after a full stop can instead
+    # introduce a cut before the penalty that protects the proof mark.
+    prefix = "有限集合の上で定義された関数の値を小さい順に並べて最初と最後の項の差を求めると次の"
+    proof = "実際に同じ手順を有限回繰り返すことで最初に与えられた条件が保たれるので結論を得る。"
+    tex = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "xcolor,amsmath,")
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace(
+        "jsarticle(", 'my proof = newproof "Proof"\nmy blue = textcolor(0, 0, 255)\njsarticle(')
+    for a, b in [(r"\emph{評価}", r"\emph[評価]"), ("評価", "評価")]:
+        tex += prefix + a + "が得られる。\n\n"
+        yu += prefix + b + "が得られる。\n\n"
+    for a, b in [(proof, proof), (r"\textcolor{blue}{" + proof + "}", r"\blue[" + proof + "]")]:
+        tex += r"\begin{proof}" + a + "\\end{proof}\n"
+        yu += "\\proof:\n    " + b + "\n\n"
+    original, _, _ = typeset(root, tool, yu, tex + "\\end{document}\n")
+    if [s[-2:] for _, _, s in original] != ["の評", "る。", "評価", "る。", "を得", "る。", "る。"]:
+        raise ValueError(original)
+
+
 def check_js_section_break(root, tool):
     # Literal § occupies a full Japanese cell. Only its xkanjiskip
     # before the number is breakable. The Latin \S stays with 2.1.
@@ -5179,6 +5199,7 @@ def main():
         check_js_dash_breaks(Path(folder), str(Path(tool).resolve()))
         check_js_slash_breaks(Path(folder), str(Path(tool).resolve()))
         check_js_hyphen_before_kanji(Path(folder), str(Path(tool).resolve()))
+        check_js_font_and_color_breaks(Path(folder), str(Path(tool).resolve()))
         check_js_section_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))

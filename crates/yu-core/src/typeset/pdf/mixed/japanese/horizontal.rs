@@ -1257,7 +1257,21 @@ pub(in super::super) fn layout(
             0.
         };
         let after_label = class == Open && item_start == Some(item.text_range.start);
-        let mut before = if after_label && p.composition.xe {
+        let mut before = if prev == Ja
+            && class == Ja
+            && p.composition.js_text
+            && !p.composition.lua
+            && p.composition
+                .italic_ends
+                .binary_search(&item.text_range.start)
+                .is_ok()
+        {
+            // LaTeX's \check@icr inserts \/ at the end of \emph or
+            // \textit. Even a zero kern blocks pTeX's implicit
+            // kanjiskip and the line break between two ideographs.
+            penalty = f64::INFINITY;
+            SpaceBox::default()
+        } else if after_label && p.composition.xe {
             // xeCJK removes the opening mark's actual left bearing at a
             // paragraph boundary. IPAex's corner and round brackets have
             // different bearings, even though both are full-width.
@@ -1453,7 +1467,22 @@ pub(in super::super) fn layout(
             // The preceding punctuation is at the end of that text run,
             // with no extra JFM half-space before the fill.
             let before_skip = match run.content {
-                Content::Glue(k) => !(p.glues[k].keep && p.glues[k].stretch.limit.is_none()),
+                Content::Glue(k) if p.glues[k].keep && p.glues[k].stretch.limit.is_none() => {
+                    // When a colour group ends here, pTeX inserts JFM
+                    // glue *before* the colour special. A break at that
+                    // glue precedes amsthm's penalty and drops the bearing.
+                    let bearing = p.composition.js_text
+                        && !p.composition.lua
+                        && matches!(left, Dot | Close | Mid)
+                        && p.colors
+                            .binary_search_by_key(&item.text_range.start, |c| c.0)
+                            .is_ok();
+                    if bearing {
+                        penalty = 0.;
+                    }
+                    bearing
+                }
+                Content::Glue(_) => true,
                 _ => right == Space || runin_gap,
             };
             let after_skip = i > 0
