@@ -973,6 +973,23 @@ say: choose: run: pick::get()"#,
 }
 
 #[test]
+fn inequality_negates_resolved_equality_once_in_operand_order() {
+    check(
+        r#"my tick x = {say x; x}
+say: (tick 1) != (tick 2)
+say: (1!=1, 1 + 1 != 2, "a" != "b", [1, 2] != [1, 2])
+my nan = 0.0/0.0
+say: (nan != nan, -0.0 != 0.0)
+struct P {x:int} with:
+    pub p.eq q = p.x == q.x
+my a = P {x:4}
+my b = P {x:5}
+say: (a != b, a != a)"#,
+        "1\n2\ntrue\n(false, false, true, false)\n(true, false)\n(true, false)\n",
+    );
+}
+
+#[test]
 fn inclusive_comparisons_bind_each_operand_once_in_source_order() {
     check(
         "my tick x = {say x; x}

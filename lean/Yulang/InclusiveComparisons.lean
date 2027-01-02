@@ -12,6 +12,13 @@ namespace Yulang.InclusiveComparisons
 
 open Binary64
 
+/-- §3.1. Negate the resolved equality on the two evaluated operands. -/
+def unequal (equal : α → β → Bool) (x : α) (y : β) := !(equal x y)
+
+theorem unequal_iff (equal : α → β → Bool) (x : α) (y : β) :
+    unequal equal x y = true ↔ equal x y = false := by
+  simp [unequal]
+
 def inclusive (strict equal : α → α → Bool) (x y : α) : Bool :=
   if strict x y then true else equal x y
 

@@ -18,6 +18,7 @@ pub infix (/) 6.0.0 6.0.1 = \x -> \y -> x.div y
 pub infix (+) 5.0.0 5.0.1 = \x -> \y -> x.add y
 pub infix (-) 5.0.0 5.0.1 = \x -> \y -> x.sub y
 pub infix (==) 3.0.0 3.0.1 = \x -> \y -> x.eq y
+pub infix (!=) 3.0.0 3.0.1 = \x -> \y -> not (x == y)
 
 pub lazy infix(and) 2.0.0 2.0.1 = \a -> \b -> if a(): (if b(): true else: false) else: false
 pub lazy infix(or) 1.0.0 1.0.1 = \a -> \b -> if a(): true else: (if b(): true else: false)

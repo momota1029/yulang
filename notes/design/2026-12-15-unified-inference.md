@@ -2215,6 +2215,9 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 `once` は左右の計算を状態遷移として順に実行し、束縛した値を比較する核を扱う。
 ソースからの変換、利用者定義のメソッドの選択、実行機の命令との対応は仮定する。
 
+[`unequal_iff`](../../lean/Yulang/InclusiveComparisons.lean) は、等値比較が返した真偽値を
+
+
 [`WeakProducts.check_iff`](../../lean/Yulang/WeakProducts.lean) は、
 文をまたぐ可変の束縛で、タプルの値を下限として開き直す位置を扱う。
 共有された根から到達するタプルのうち、幅を要求されておらず、

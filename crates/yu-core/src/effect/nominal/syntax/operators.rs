@@ -252,9 +252,22 @@ pub(super) fn load(
             }
             // Standard comparisons compose existing operators. Retain
             // the original binders and call their body on values.
+            let comparison = if let Ok([prefix, group]) =
+                children(&body, [K::PrefixOperatorUse, K::ParenthesizedExpression])
+                && tokens(&prefix)
+                    .next()
+                    .is_some_and(|t| not.contains(t.text()))
+                && tokens(&group).map(|t| t.kind()).eq([K::LParen, K::RParen])
+            {
+                one(&group, K::OperatorChain)?
+            } else {
+                body.clone()
+            };
             if x != y
-                && body.children().any(|n| n.kind() == K::InfixOperatorUse)
-                && body.children().all(|n| match n.kind() {
+                && comparison
+                    .children()
+                    .any(|n| n.kind() == K::InfixOperatorUse)
+                && comparison.children().all(|n| match n.kind() {
                     K::IdentifierExpression => identifier(&n).is_ok_and(|v| v == x || v == y),
                     K::InfixOperatorUse => tokens(&n)
                         .next()
