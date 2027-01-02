@@ -2450,6 +2450,42 @@ Compare $(n^{-1/2}h^{-d/2-1})$ and $f(x^2+y^2)$.",
 }
 
 #[test]
+fn plain_parentheses_survive_a_scalable_set_macro_in_an_inverse_image() {
+    let tex = r"\newcommand{\set}[1]{\left\{#1\right\}}
+\section{Test}
+\[\mu(\set{i})=\mu(p^{-1}(\set{i}))\]
+Compare $\mu\left(\set{i}\right)$ and $f(i)$.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains(r"my set arg = '$lr(brace.l \arg; brace.r)$"),
+        "{yu}"
+    );
+    let formula = &d["map"]["math"]["formulas"][0];
+    assert_eq!(
+        part(yu, formula, "yu_").matches("fixed((").count(),
+        3,
+        "{yu}"
+    );
+    let uses = formula["uses"].as_array().unwrap();
+    assert_eq!(uses.len(), 2);
+    for site in uses {
+        assert_eq!(part(tex, site, ""), r"\set");
+        assert_eq!(part(yu, site, "yu_"), "set");
+    }
+    let output = render_latex(yu);
+    assert_eq!(output.matches(r"\left(").count(), 1, "{output}");
+    assert_eq!(output.matches(r"\left\{").count(), 3, "{output}");
+    assert!(
+        output
+            .replace(' ', "")
+            .contains(r"(p^{-1}(\left\{i\right\}))"),
+        "{output}"
+    );
+    assert!(output.contains("f(i)"), "{output}");
+}
+
+#[test]
 fn ordinary_fence_size_and_scripts_survive_article_export() {
     let tex = render_latex(
         r#"use std::mark::format::*

@@ -21,6 +21,7 @@ pub(super) struct Translation {
     pub grouped_alignment: bool,
     pub needs_single_token: bool,
     pub constant_powers: Powers,
+    pub has_tall_atoms: bool,
 }
 
 // Ordinary TeX fences may need fixed() around two powers, one grouped.
@@ -55,6 +56,7 @@ pub(super) enum Target {
     Highlight,
     Value,
     PoweredValue(Powers),
+    Tall { arity: u8, powers: Powers },
     Unary,
     Inner([usize; 2]),
     Alphabet([usize; 2], String),
@@ -118,6 +120,7 @@ pub(super) fn translate_in(
         out: Translation::default(),
     };
     p.row(End::Formula, 0)?;
+    p.out.has_tall_atoms = p.tall_operators != 0;
     Ok(p.out)
 }
 
@@ -702,6 +705,14 @@ impl<'s> Formula<'s, '_> {
                         powers = summary;
                     }
                     (super::macro_name(name, 0), 0, None)
+                }
+                Target::Tall {
+                    arity,
+                    powers: summary,
+                } => {
+                    self.tall_operators += 1;
+                    powers = summary;
+                    (super::macro_name(name, arity), usize::from(arity), None)
                 }
                 Target::Unary | Target::Highlight => (super::macro_name(name, 1), 1, None),
                 Target::Inner(span) => ("inner".into(), 2, Some(span)),

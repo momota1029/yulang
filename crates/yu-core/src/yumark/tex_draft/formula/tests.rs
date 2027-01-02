@@ -225,6 +225,37 @@ fn ordinary_fences_count_powers_in_constants_without_expanding_their_uses() {
 }
 
 #[test]
+fn only_stretchy_descendants_force_plain_fences_to_stay_fixed() {
+    let mut macros = super::super::macros::Catalog::read(
+        r"\newcommand{\set}[1]{\left\{#1\right\}}
+\newcommand{\Alias}[1]{\set{#1}}
+\newcommand{\Point}{\Alias{i}}
+\newcommand{\Plain}[1]{\{#1\}}
+\newcommand{\abs}[1]{\left|#1\right|}",
+    );
+    for (tex, expected) in [
+        (r"(\left\{x\right\})", "fixed((lr(brace.l x brace.r)))"),
+        (r"[\set{x}]", "fixed([set(x)])"),
+        (r"(\Alias{i})", "fixed((Alias(i)))"),
+        (r"(\Point)", r"fixed((\Point;))"),
+        (r"(\abs{x})", "fixed((lr(| x |)))"),
+        (r"(\left\|x\right\|)", "fixed((lr(|| x ||)))"),
+        (r"(\{x\})", "(fixed(brace.l x brace.r))"),
+        (r"(\Plain{x})", "(Plain(x))"),
+        (r"\set{x}+f(y)", "set(x)+f(y)"),
+        (r"f\left(\set{i}\right)", "f lr((set(i)))"),
+    ] {
+        let out = macros.translate(tex, &super::super::Labels::new()).unwrap();
+        assert_eq!(out.text, expected, "{tex}");
+        for site in out.uses {
+            assert_eq!(&tex[site.start + 1..site.end], site.name, "{tex}");
+            let name = if site.name == "abs" { "lr" } else { &site.name };
+            assert_eq!(&out.text[site.yu_start..site.yu_end], name, "{tex}");
+        }
+    }
+}
+
+#[test]
 fn a_group_around_literal_parentheses_keeps_their_size_and_spacing() {
     for (tex, yu) in [
         (r"{(x)}y", "fixed((x))y"),
@@ -662,7 +693,12 @@ fn middle_separators_stay_in_their_own_scalable_pair() {
             "lr((a middle(bar) b middle(bar) c))_i",
         ),
         (r"\left|a\middle|b\right|", "lr(| a middle(bar) b |)"),
-        (r"(b+\left[x\middle|y\right])", "(b+lr([x middle(bar) y]))"),
+        // A scalable inner group also triggers automatic sizing on
+        // export. Preserve the ordinary outer parentheses explicitly.
+        (
+            r"(b+\left[x\middle|y\right])",
+            "fixed((b+lr([x middle(bar) y])))",
+        ),
         (r"\left\{x\mid y\right\}", "lr(brace.l x mid y brace.r)"),
     ] {
         let out = translate(tex, false, &mut |_| Ok(None)).unwrap();

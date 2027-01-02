@@ -146,6 +146,7 @@ impl Formula<'_, '_> {
                     return Err("middle delimiter needs a visible pair".into());
                 }
                 self.emit(" |)");
+                self.tall_operators += 1;
                 return Ok(());
             }
             self.space();
@@ -358,6 +359,11 @@ impl Formula<'_, '_> {
             || prefix == Some("right") && left == "abs("
         {
             self.wrap_pair(start, first_use, left, "lr");
+        } else if matches!(left, "lr(brace.l " | "lr(|| ") || parts.middle {
+            // Explicitly stretchy descendants also trigger automatic
+            // sizing in an enclosing pair. Count them only after
+            // deciding whether the inner delimiters are themselves fixed.
+            self.tall_operators += 1;
         }
         Ok(())
     }
@@ -405,6 +411,9 @@ impl Formula<'_, '_> {
     }
 
     pub(super) fn wrap_pair(&mut self, start: usize, first_use: usize, left: &str, name: &str) {
+        if name == "lr" {
+            self.tall_operators += 1;
+        }
         let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
         let (skip, prefix, suffix) = if left == "abs(" {
             (4, format!("{name}(| "), " |)")

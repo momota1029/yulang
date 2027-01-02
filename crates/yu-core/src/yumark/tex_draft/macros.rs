@@ -202,6 +202,13 @@ impl<'a> Catalog<'a> {
                     }
                 } else if t.highlight {
                     Target::Highlight
+                } else if t.has_tall_atoms {
+                    // Preserve the effect on surrounding fences across
+                    // aliases without inlining the body at each call.
+                    Target::Tall {
+                        arity: decl.arity,
+                        powers: t.constant_powers,
+                    }
                 } else if decl.arity == 0 {
                     t.constant_target()
                 } else {
