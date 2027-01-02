@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="496" viewBox="0 0 1000 496" role="img">
+<title>Yuami の初回と再実行でのユーザー CPU 標本の割合</title>
+<rect width="1000" height="496" fill="#fbfcfe" rx="14"/>
+<g font-family="system-ui, sans-serif" fill="#14273a" style="font-variant-numeric:tabular-nums">
+<text x="30" y="39" text-anchor="start" font-size="23" fill="#14273a" font-weight="700">Yuami  /  組版の CPU プロファイル</text>
+<text x="970" y="38" text-anchor="end" font-size="14" fill="#455c73" font-weight="500">73b18eea7c    ·    i7-12700    ·    release</text>
+<text x="30" y="86" text-anchor="start" font-size="19" fill="#14273a" font-weight="650">初回保存</text>
+<rect x="234" y="75" width="12" height="12" rx="2" fill="#23538a"/>
+<text x="253" y="86" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">型推論</text>
+<rect x="321" y="75" width="12" height="12" rx="2" fill="#167974"/>
+<text x="340" y="86" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">呼び出し展開</text>
+<rect x="450" y="75" width="12" height="12" rx="2" fill="#f5b741"/>
+<text x="469" y="86" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">保存用データ作成</text>
+<rect x="607" y="75" width="12" height="12" rx="2" fill="#7b6bb4"/>
+<text x="626" y="86" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">他のコンパイル</text>
+<rect x="750" y="75" width="12" height="12" rx="2" fill="#bb4d32"/>
+<text x="769" y="86" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">文書生成</text>
+<rect x="851" y="75" width="12" height="12" rx="2" fill="#dce3eb"/>
+<text x="870" y="86" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">その他</text>
+<text x="30" y="130" text-anchor="start" font-size="16" fill="#14273a" font-weight="500">32 式</text>
+<rect x="161.00" y="103" width="241.35" height="42" fill="#23538a"><title>型推論 34.98%</title></rect>
+<text x="282" y="129" text-anchor="middle" font-size="16" fill="white" font-weight="650">35.0%</text>
+<rect x="402.35" y="103" width="233.70" height="42" fill="#167974"><title>呼び出し展開 33.87%</title></rect>
+<text x="519" y="129" text-anchor="middle" font-size="16" fill="white" font-weight="650">33.9%</text>
+<rect x="636.04" y="103" width="54.70" height="42" fill="#f5b741"><title>保存用データ作成 7.93%</title></rect>
+<text x="663" y="129" text-anchor="middle" font-size="13" fill="#14273a" font-weight="650">7.9%</text>
+<rect x="690.74" y="103" width="58.01" height="42" fill="#7b6bb4"><title>他のコンパイル 8.41%</title></rect>
+<text x="720" y="129" text-anchor="middle" font-size="13" fill="white" font-weight="650">8.4%</text>
+<rect x="748.75" y="103" width="67.70" height="42" fill="#bb4d32"><title>文書生成 9.81%</title></rect>
+<text x="783" y="129" text-anchor="middle" font-size="13" fill="white" font-weight="650">9.8%</text>
+<rect x="816.45" y="103" width="34.55" height="42" fill="#dce3eb"><title>その他 5.01%</title></rect>
+<text x="970" y="130" text-anchor="end" font-size="17" fill="#14273a" font-weight="650">455.3 ms</text>
+<text x="30" y="186" text-anchor="start" font-size="16" fill="#14273a" font-weight="500">本文 163 段落</text>
+<rect x="161.00" y="159" width="272.34" height="42" fill="#23538a"><title>型推論 39.47%</title></rect>
+<text x="297" y="185" text-anchor="middle" font-size="16" fill="white" font-weight="650">39.5%</text>
+<rect x="433.34" y="159" width="229.20" height="42" fill="#167974"><title>呼び出し展開 33.22%</title></rect>
+<text x="548" y="185" text-anchor="middle" font-size="16" fill="white" font-weight="650">33.2%</text>
+<rect x="662.55" y="159" width="56.64" height="42" fill="#f5b741"><title>保存用データ作成 8.21%</title></rect>
+<text x="691" y="185" text-anchor="middle" font-size="13" fill="#14273a" font-weight="650">8.2%</text>
+<rect x="719.18" y="159" width="63.38" height="42" fill="#7b6bb4"><title>他のコンパイル 9.19%</title></rect>
+<text x="751" y="185" text-anchor="middle" font-size="13" fill="white" font-weight="650">9.2%</text>
+<rect x="782.56" y="159" width="23.05" height="42" fill="#bb4d32"><title>文書生成 3.34%</title></rect>
+<rect x="805.60" y="159" width="45.39" height="42" fill="#dce3eb"><title>その他 6.58%</title></rect>
+<text x="828" y="185" text-anchor="middle" font-size="13" fill="#14273a" font-weight="650">6.6%</text>
+<text x="970" y="186" text-anchor="end" font-size="17" fill="#14273a" font-weight="650">455.0 ms</text>
+<text x="30" y="269" text-anchor="start" font-size="19" fill="#14273a" font-weight="650">同一原稿の再実行</text>
+<rect x="234" y="258" width="12" height="12" rx="2" fill="#775333"/>
+<text x="253" y="269" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">復元</text>
+<rect x="307" y="258" width="12" height="12" rx="2" fill="#bb4d32"/>
+<text x="326" y="269" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">文書生成</text>
+<rect x="408" y="258" width="12" height="12" rx="2" fill="#436c12"/>
+<text x="427" y="269" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">PDF 出力</text>
+<rect x="537" y="258" width="12" height="12" rx="2" fill="#dce3eb"/>
+<text x="556" y="269" text-anchor="start" font-size="14" fill="#14273a" font-weight="500">その他</text>
+<text x="30" y="313" text-anchor="start" font-size="16" fill="#14273a" font-weight="500">32 式</text>
+<rect x="161.00" y="286" width="180.09" height="42" fill="#775333"><title>復元 26.10%</title></rect>
+<text x="251" y="312" text-anchor="middle" font-size="16" fill="white" font-weight="650">26.1%</text>
+<rect x="341.09" y="286" width="435.39" height="42" fill="#bb4d32"><title>文書生成 63.10%</title></rect>
+<text x="559" y="312" text-anchor="middle" font-size="16" fill="white" font-weight="650">63.1%</text>
+<rect x="776.48" y="286" width="30.36" height="42" fill="#436c12"><title>PDF 出力 4.40%</title></rect>
+<rect x="806.84" y="286" width="44.16" height="42" fill="#dce3eb"><title>その他 6.40%</title></rect>
+<text x="829" y="312" text-anchor="middle" font-size="13" fill="#14273a" font-weight="650">6.4%</text>
+<text x="970" y="313" text-anchor="end" font-size="17" fill="#14273a" font-weight="650">93.8 ms</text>
+<text x="30" y="369" text-anchor="start" font-size="16" fill="#14273a" font-weight="500">本文 163 段落</text>
+<rect x="161.00" y="342" width="321.91" height="42" fill="#775333"><title>復元 46.65%</title></rect>
+<text x="322" y="368" text-anchor="middle" font-size="16" fill="white" font-weight="650">46.7%</text>
+<rect x="482.91" y="342" width="196.23" height="42" fill="#bb4d32"><title>文書生成 28.44%</title></rect>
+<text x="581" y="368" text-anchor="middle" font-size="16" fill="white" font-weight="650">28.4%</text>
+<rect x="679.14" y="342" width="92.34" height="42" fill="#436c12"><title>PDF 出力 13.38%</title></rect>
+<text x="725" y="368" text-anchor="middle" font-size="16" fill="white" font-weight="650">13.4%</text>
+<rect x="771.48" y="342" width="79.52" height="42" fill="#dce3eb"><title>その他 11.52%</title></rect>
+<text x="811" y="368" text-anchor="middle" font-size="16" fill="#14273a" font-weight="650">11.5%</text>
+<text x="970" y="369" text-anchor="end" font-size="17" fill="#14273a" font-weight="650">71.1 ms</text>
+<text x="30" y="436" text-anchor="start" font-size="15" fill="#455c73" font-weight="500">棒は CPU 標本の割合。右は採取なしで CLI 起動から PDF 保存・終了までを測った中央値。</text>
+<text x="30" y="467" text-anchor="start" font-size="14" fill="#455c73" font-weight="500">初回のその他には PDF 出力を含む。実時間と CPU 標本はそれぞれ 3 回測定。</text>
+</g></svg>
