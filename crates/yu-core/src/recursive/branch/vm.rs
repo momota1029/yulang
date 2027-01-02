@@ -1,6 +1,9 @@
 //! Dispatch through dense indices. Depth is restored on return so that
 //! sibling calls receive independent budgets, as in UnionFlow.drive.
-use super::{Executable, Instruction as I, Program, Value, image::SWITCH};
+use super::{
+    Executable, Instruction as I, Program, Value,
+    image::{BodyRef, SWITCH},
+};
 use crate::{effect, effect::nominal::Key, fatal::Exit};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -154,7 +157,7 @@ impl Program {
 }
 
 struct Frame<'a> {
-    body: &'a super::image::Body,
+    code: &'a [I],
     active: &'a super::Entry,
     pc: usize,
     base: usize,
@@ -721,7 +724,10 @@ impl Program {
                     };
                     for i in range {
                         let (body, bias) = match &self.relocation {
-                            Some(map) => map.lookup(first + i, &cursor)?,
+                            Some(map) => {
+                                let (body, bias) = map.lookup(first + i, &cursor)?;
+                                (body.view(), bias)
+                            }
                             None => (exe.0.bodies.get(first + i)?, 0),
                         };
                         let x = if let Some(result) = machine.direct(body, bias) {
@@ -806,7 +812,7 @@ impl<'a> Machine<'a> {
     }
 
     #[cfg(feature = "syntax")]
-    fn direct<'s>(&'s mut self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
+    fn direct<'s>(&'s mut self, body: BodyRef<'s>, bias: isize) -> Option<Exit<Value>> {
         use super::Op;
         use num_traits::One;
 
@@ -823,7 +829,7 @@ impl<'a> Machine<'a> {
             }
             _ => None,
         };
-        let value = match body.code.as_slice() {
+        let value = match body.code {
             [x, I::Return] => read(x)?,
             [cond, I::JumpUnless(4), yes, I::Jump(5), no, I::Return] => {
                 let Value::Bit(test) = read(cond)? else {
@@ -872,17 +878,18 @@ impl<'a> Machine<'a> {
     fn eval_at(
         &mut self,
         exe: &'a Executable,
-        mut body: &'a super::image::Body,
+        body: BodyRef<'a>,
         v: Value,
         mut depth: usize,
         bias: isize,
     ) -> Option<Exit<Option<Slot>>> {
         let Self { stack, frames, .. } = self;
+        let mut code = body.code;
         let mut active = body.entries[v.kind() as usize].as_ref()?;
         let (mut pc, mut base) = (0, stack.len());
         stack.push(Slot::scalar(v));
         loop {
-            let instr = &body.code[pc];
+            let instr = &code[pc];
             pc += 1;
             match instr {
                 I::Push(v) => stack.push(Slot::scalar(v.clone())),
@@ -933,7 +940,7 @@ impl<'a> Machine<'a> {
                         }
                         continue;
                     }
-                    if returns(&body.code, pc) {
+                    if returns(code, pc) {
                         // Frame.enter: retain the argument and the caller's
                         // prefix. No other local is live across the jump.
                         let arg = stack.pop()?;
@@ -941,7 +948,7 @@ impl<'a> Machine<'a> {
                         stack.push(arg);
                     } else {
                         frames.push(Frame {
-                            body,
+                            code,
                             active,
                             pc,
                             base,
@@ -949,7 +956,8 @@ impl<'a> Machine<'a> {
                         });
                         base = stack.len() - 1;
                     }
-                    body = &exe.0.bodies[address / super::STRIDE];
+                    let body = exe.0.bodies.at(address / super::STRIDE);
+                    code = body.code;
                     let tag = match address % super::STRIDE {
                         SWITCH => stack[base].atom()?.value.kind() as usize,
                         direct => direct,
@@ -967,7 +975,7 @@ impl<'a> Machine<'a> {
                     stack.push(value);
                     // A tail chain can consume many logical levels while
                     // there is only one physical return point to restore.
-                    body = frame.body;
+                    code = frame.code;
                     active = frame.active;
                     pc = frame.pc;
                     base = frame.base;

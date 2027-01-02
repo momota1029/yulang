@@ -28,10 +28,21 @@ pub struct Image {
     pub(super) layouts: Layouts,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub(super) struct Body {
-    pub code: Vec<Instruction>,
-    pub entries: Entries,
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct Body<C = Vec<Instruction>, E = Entries> {
+    pub code: C,
+    pub entries: E,
+}
+
+pub(super) type BodyRef<'a> = Body<&'a [Instruction], &'a Entries>;
+
+impl Body {
+    pub fn view(&self) -> BodyRef<'_> {
+        Body {
+            code: &self.code,
+            entries: &self.entries,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,9 +83,9 @@ impl super::Program {
         }
         let window = start..start + values.len();
         if !window.clone().all(|i| {
-            image.bodies.get_mut(i).is_some_and(|b| {
+            image.bodies.code_mut(i).is_some_and(|code| {
                 matches!(
-                    b.code.as_slice(),
+                    code,
                     [Instruction::Push(Value::Text(_)), Instruction::Return]
                 )
             })
@@ -82,8 +93,8 @@ impl super::Program {
             return false;
         }
         for (i, value) in window.zip(values) {
-            let body = image.bodies.get_mut(i).expect("private initializer");
-            body.code[0] = Instruction::Push(Value::Text(value.clone()));
+            let code = image.bodies.code_mut(i).expect("private initializer");
+            code[0] = Instruction::Push(Value::Text(value.clone()));
         }
         true
     }
@@ -109,7 +120,7 @@ impl Image {
     #[cfg(all(test, feature = "syntax"))]
     pub(crate) fn scalar_block(&self, slot: usize) -> Option<Vec<String>> {
         use Instruction::*;
-        let [body @ .., Return] = self.bodies.get(self.public() + slot)?.code.as_slice() else {
+        let [body @ .., Return] = self.bodies.get(self.public() + slot)?.code else {
             return None;
         };
         body.iter()
@@ -127,7 +138,7 @@ impl Image {
 
     #[cfg(all(test, feature = "syntax"))]
     pub(crate) fn index_literal(&self, slot: usize) -> Option<usize> {
-        match self.bodies.get(self.public() + slot)?.code.as_slice() {
+        match self.bodies.get(self.public() + slot)?.code {
             [Instruction::Push(super::Value::Num(i)), Instruction::Return] => i.try_into().ok(),
             _ => None,
         }
@@ -136,7 +147,7 @@ impl Image {
     #[cfg(all(test, feature = "syntax"))]
     pub(crate) fn addition_operand(&self, slot: usize, left: usize) -> Option<usize> {
         use Instruction::*;
-        let code = &self.bodies.get(self.public() + slot)?.code;
+        let code = self.bodies.get(self.public() + slot)?.code;
         let mut reads = code.windows(3).filter_map(|w| match w {
             [Capture(a), Capture(b), Op(super::Op::Add)] if *a == left => Some(*b),
             _ => None,
@@ -155,7 +166,7 @@ impl Image {
     ) -> Option<String> {
         use super::{Op as Binary, Value};
         use Instruction::*;
-        match self.bodies.get(self.public() + slot)?.code.as_slice() {
+        match self.bodies.get(self.public() + slot)?.code {
             [Push(Value::Text(s)), Return] => Some(s.to_string()),
             [Capture(i), Return] => values.get(i).cloned(),
             [Push(Value::Num(n)), Display, Return] => Some(n.to_string()),
@@ -170,8 +181,8 @@ impl Image {
         self.bodies.len() - self.initializers
     }
 
-    pub(super) fn public_body(&self, i: usize) -> Option<&Body> {
-        (i < self.public()).then(|| &self.bodies[i])
+    pub(super) fn public_body(&self, i: usize) -> Option<BodyRef<'_>> {
+        (i < self.public()).then(|| self.bodies.at(i))
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (usize, &Entry)> {
@@ -216,14 +227,14 @@ impl Image {
     /// can only enter public bodies. See Capture.sweep_exact.
     pub(super) fn ordered(&self) -> Result<(), LinkError> {
         check_order(self.bodies.len(), self.initializers, |i, ready, todo| {
-            let body = &self.bodies[i];
+            let body = self.bodies.at(i);
             if i >= self.public() && !body.entries.only_boolean() {
                 return false;
             }
             for e in body.entries.stored().iter().flatten() {
                 todo.extend(e.calls.iter().map(|op| op / STRIDE));
             }
-            available(&body.code, ready)
+            available(body.code, ready)
         })
     }
 }
@@ -310,8 +321,9 @@ impl Image {
         // slot is enough even when a public body later reads the whole list.
         let mut check: Check<Vec<Union>> = Check::default();
         check.globals.reserve(self.initializers);
-        for body in self.bodies.iter().skip(self.public()) {
-            let Entries::Scalar(Some(e)) = &body.entries else {
+        for index in self.public()..self.bodies.len() {
+            let body = self.bodies.at(index);
+            let Entries::Scalar(Some(e)) = body.entries else {
                 return None;
             };
             if !e.calls.is_empty() || e.nominal.is_some() || !e.valid(&self.layouts) {
@@ -320,8 +332,7 @@ impl Image {
             // The scan reads captures and entire list spans from the
             // already checked prefix, including both arms of a branch.
             // A cached span stays available as the prefix only grows.
-            let out = check.scan::<true>(&self.layouts, &body.code, Base::Bool, |_, _| None)?;
-            if !out.scalar()?.subset(e.returns) {
+            if !self.scalar_result(&mut check, body.code)?.subset(e.returns) {
                 return None;
             }
             check.globals.push(e.returns);
@@ -329,6 +340,16 @@ impl Image {
         Some(check)
     }
 
+    // Keep the general stack verifier out of the per-initializer loop.
+    // Only a scalar result can be published in this prefix.
+    #[inline(never)]
+    fn scalar_result(&self, check: &mut Check<Vec<Union>>, code: &[Instruction]) -> Option<Union> {
+        check
+            .scan::<true>(&self.layouts, code, Base::Bool, |_, _| None)?
+            .scalar()
+    }
+
+    #[inline(never)]
     fn verify_all(&self) -> Result<(), LinkError> {
         self.ordered()?;
         let mut check: Check = Check::default();
@@ -353,7 +374,7 @@ impl Image {
             for (index, e) in body.entries.indexed() {
                 let input = KINDS[index];
                 let mut used = 0;
-                let out = check.scan::<true>(&self.layouts, &body.code, input, |slot, arg| {
+                let out = check.scan::<true>(&self.layouts, body.code, input, |slot, arg| {
                     if slot != used {
                         return None;
                     }

@@ -286,8 +286,8 @@ fn sharing_requires_every_load_to_stay_inside_the_range() {
         last.straight.get(5).unwrap().0
     ));
     assert!(matches!(
-        moved_again.image().bodies[5].code[0],
+        moved_again.image().bodies.at(5).code[0],
         I::Capture(3)
     ));
-    assert!(matches!(moved.image().bodies[3].code[0], I::Capture(1)));
+    assert!(matches!(moved.image().bodies.at(3).code[0], I::Capture(1)));
 }

@@ -1,0 +1,69 @@
+--- a/crates/yu-core/src/recursive/branch/image/tape.rs
++++ b/crates/yu-core/src/recursive/branch/image/tape.rs
+@@ -81,45 +81,48 @@
+             let (&tag, source) = rest.split_first()?;
+             let base = index.saturating_sub(len - initializers);
+             let mut entry = u32::from(tag & MASK);
+-            // Push straight into the buffer. Extending from an array
+-            // can copy the entire temporary through an owning iterator.
+             rest = match tag & !MASK {
+                 READ => {
+                     let (n, tail) = postcard::take_from_bytes(source).ok()?;
+-                    bodies.code.push(Operand::Read(n).load(base));
+-                    bodies.code.push(Instruction::Return);
++                    bodies
++                        .code
++                        .extend([Operand::Read(n).load(base), Instruction::Return]);
+                     tail
+                 }
+                 NUMBER => {
+                     let (n, tail) = postcard::take_from_bytes(source).ok()?;
+-                    bodies.code.push(Operand::Number(n).load(base));
+-                    bodies.code.push(Instruction::Return);
++                    bodies
++                        .code
++                        .extend([Operand::Number(n).load(base), Instruction::Return]);
+                     tail
+                 }
+                 ATOM => {
+                     let (x, tail) = postcard::take_from_bytes::<Operand>(source).ok()?;
+-                    bodies.code.push(x.load(base));
+-                    bodies.code.push(Instruction::Return);
++                    bodies.code.extend([x.load(base), Instruction::Return]);
+                     tail
+                 }
+                 BINARY => {
+                     let ((a, op, b), tail) =
+                         postcard::take_from_bytes::<(Operand, Op, Operand)>(source).ok()?;
+-                    bodies.code.push(a.load(base));
+-                    bodies.code.push(b.load(base));
+-                    bodies.code.push(Instruction::Op(op));
+-                    bodies.code.push(Instruction::Return);
++                    bodies.code.extend([
++                        a.load(base),
++                        b.load(base),
++                        Instruction::Op(op),
++                        Instruction::Return,
++                    ]);
+                     tail
+                 }
+                 SELECT => {
+                     let ((test, yes, no), tail) =
+                         postcard::take_from_bytes::<(Operand, Operand, Operand)>(source).ok()?;
+-                    bodies.code.push(test.load(base));
+-                    bodies.code.push(Instruction::JumpUnless(4));
+-                    bodies.code.push(yes.load(base));
+-                    bodies.code.push(Instruction::Jump(5));
+-                    bodies.code.push(no.load(base));
+-                    bodies.code.push(Instruction::Return);
++                    bodies.code.extend([
++                        test.load(base),
++                        Instruction::JumpUnless(4),
++                        yes.load(base),
++                        Instruction::Jump(5),
++                        no.load(base),
++                        Instruction::Return,
++                    ]);
+                     tail
+                 }
+                 CODE => append_code(source, &mut bodies.code)?,

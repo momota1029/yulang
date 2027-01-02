@@ -201,7 +201,7 @@ impl Program {
             let Some(b) = image.bodies.get(i) else {
                 return false;
             };
-            captures(&b.code);
+            captures(b.code);
             let mut todo = calls.borrow_mut();
             for entry in b.entries.stored().iter().flatten() {
                 todo.extend(entry.calls.iter().map(|op| op / super::super::STRIDE));

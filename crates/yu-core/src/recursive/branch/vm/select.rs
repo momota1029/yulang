@@ -147,7 +147,7 @@ fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Optio
                 _ => None,
             };
             use super::super::short::Short;
-            let (test, sources) = match Short::read(&body.code, source)? {
+            let (test, sources) = match Short::read(body.code, source)? {
                 Short::Atom(x) => (None, [x; 2]),
                 // Append uses the scratch buffer in Machine::direct.
                 Short::Binary(a, op, b) if op != Op::Append => {

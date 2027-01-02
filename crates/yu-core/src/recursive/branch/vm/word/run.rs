@@ -105,7 +105,7 @@ impl Machine<'_> {
         mut depth: usize,
     ) -> Result<Word, Fault> {
         let mut code = self.plan.bodies[i].as_slice();
-        let mut entry = self.image.bodies[i].entries[tag]
+        let mut entry = self.image.bodies.at(i).entries[tag]
             .as_ref()
             .ok_or(Fault::Invalid)?;
         let Self {
@@ -160,7 +160,7 @@ impl Machine<'_> {
                         direct => direct,
                     };
                     code = &self.plan.bodies[body];
-                    entry = self.image.bodies[body].entries[tag]
+                    entry = self.image.bodies.at(body).entries[tag]
                         .as_ref()
                         .ok_or(Fault::Invalid)?;
                     pc = 0;

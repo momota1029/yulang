@@ -38,7 +38,7 @@ impl Image {
             {
                 let bits = entry.returns.mask_index() as u8;
                 let base = index.saturating_sub(self.public());
-                match Short::read(&body.code, |i, _| Operand::save(i, base)) {
+                match Short::read(body.code, |i, _| Operand::save(i, base)) {
                     Some(Short::Atom(Operand::Read(n))) => (READ | bits, n).serialize(&mut writer),
                     Some(Short::Atom(Operand::Number(n))) => {
                         (NUMBER | bits, n).serialize(&mut writer)
@@ -50,7 +50,7 @@ impl Image {
                     Some(Short::Select(test, yes, no)) => {
                         (SELECT | bits, test, yes, no).serialize(&mut writer)
                     }
-                    None => (CODE | bits, &body.code).serialize(&mut writer),
+                    None => (CODE | bits, body.code).serialize(&mut writer),
                 }
                 .ok()?;
                 continue;
@@ -60,7 +60,7 @@ impl Image {
                     .as_ref()
                     .map(|e| (e.returns, e.nominal.clone(), e.calls.as_slice()))
             });
-            (FULL, &body.code, row).serialize(&mut writer).ok()?;
+            (FULL, body.code, row).serialize(&mut writer).ok()?;
         }
         writer.output.finalize().ok()?;
         Some(())
@@ -76,84 +76,167 @@ impl Image {
         if initializers > len || len > rest.len() / 2 {
             return None;
         }
-        let mut bodies = Vec::with_capacity(len.min(1 << 17));
+        let mut bodies = Packed::new(len, rest.len());
         for index in 0..len {
             let (&tag, source) = rest.split_first()?;
-            let (body, tail) = if tag == FULL {
-                let ((code, row), tail): ((Vec<Instruction>, Row<Vec<usize>>), _) =
-                    postcard::take_from_bytes(source).ok()?;
-                let entries = row
-                    .map(|e| {
-                        e.map(|(returns, nominal, calls)| Entry {
-                            returns,
-                            nominal,
-                            calls,
+            let base = index.saturating_sub(len - initializers);
+            let mut entry = u32::from(tag & MASK);
+            // Push straight into the buffer. Extending from an array
+            // can copy the entire temporary through an owning iterator.
+            rest = match tag & !MASK {
+                READ => {
+                    let (n, tail) = postcard::take_from_bytes(source).ok()?;
+                    bodies.code.push(Operand::Read(n).load(base));
+                    bodies.code.push(Instruction::Return);
+                    tail
+                }
+                NUMBER => {
+                    let (n, tail) = postcard::take_from_bytes(source).ok()?;
+                    bodies.code.push(Operand::Number(n).load(base));
+                    bodies.code.push(Instruction::Return);
+                    tail
+                }
+                ATOM => {
+                    let (x, tail) = postcard::take_from_bytes::<Operand>(source).ok()?;
+                    bodies.code.push(x.load(base));
+                    bodies.code.push(Instruction::Return);
+                    tail
+                }
+                BINARY => {
+                    let ((a, op, b), tail) =
+                        postcard::take_from_bytes::<(Operand, Op, Operand)>(source).ok()?;
+                    bodies.code.push(a.load(base));
+                    bodies.code.push(b.load(base));
+                    bodies.code.push(Instruction::Op(op));
+                    bodies.code.push(Instruction::Return);
+                    tail
+                }
+                SELECT => {
+                    let ((test, yes, no), tail) =
+                        postcard::take_from_bytes::<(Operand, Operand, Operand)>(source).ok()?;
+                    bodies.code.push(test.load(base));
+                    bodies.code.push(Instruction::JumpUnless(4));
+                    bodies.code.push(yes.load(base));
+                    bodies.code.push(Instruction::Jump(5));
+                    bodies.code.push(no.load(base));
+                    bodies.code.push(Instruction::Return);
+                    tail
+                }
+                CODE => append_code(source, &mut bodies.code)?,
+                _ if tag == FULL => {
+                    let source = append_code(source, &mut bodies.code)?;
+                    let (row, tail) = postcard::take_from_bytes::<Row<Vec<usize>>>(source).ok()?;
+                    entry = u32::try_from(bodies.entries.len()).ok()?;
+                    bodies.entries.push(
+                        row.map(|e| {
+                            e.map(|(returns, nominal, calls)| Entry {
+                                returns,
+                                nominal,
+                                calls,
+                            })
                         })
-                    })
-                    .into();
-                (Body { code, entries }, tail)
-            } else {
-                let entries = Entries::scalar(Union::from_mask_index((tag & MASK) as usize));
-                let base = index.saturating_sub(len - initializers);
-                let (code, tail) = match tag & !MASK {
-                    READ => {
-                        let (n, tail) = postcard::take_from_bytes(source).ok()?;
-                        (vec![Operand::Read(n).load(base), Instruction::Return], tail)
-                    }
-                    NUMBER => {
-                        let (n, tail) = postcard::take_from_bytes(source).ok()?;
-                        (
-                            vec![Operand::Number(n).load(base), Instruction::Return],
-                            tail,
-                        )
-                    }
-                    ATOM => {
-                        let (x, tail) = postcard::take_from_bytes::<Operand>(source).ok()?;
-                        (vec![x.load(base), Instruction::Return], tail)
-                    }
-                    BINARY => {
-                        let ((a, op, b), tail) =
-                            postcard::take_from_bytes::<(Operand, Op, Operand)>(source).ok()?;
-                        (
-                            vec![
-                                a.load(base),
-                                b.load(base),
-                                Instruction::Op(op),
-                                Instruction::Return,
-                            ],
-                            tail,
-                        )
-                    }
-                    SELECT => {
-                        let ((test, yes, no), tail) =
-                            postcard::take_from_bytes::<(Operand, Operand, Operand)>(source)
-                                .ok()?;
-                        (
-                            vec![
-                                test.load(base),
-                                Instruction::JumpUnless(4),
-                                yes.load(base),
-                                Instruction::Jump(5),
-                                no.load(base),
-                                Instruction::Return,
-                            ],
-                            tail,
-                        )
-                    }
-                    CODE => postcard::take_from_bytes(source).ok()?,
-                    _ => return None,
-                };
-                (Body { code, entries }, tail)
+                        .into(),
+                    );
+                    tail
+                }
+                _ => return None,
             };
-            bodies.push(body);
-            rest = tail;
+            let end = u32::try_from(bodies.code.len()).ok()?;
+            bodies.rows.push(Boundary { end, entry });
         }
         rest.is_empty().then(|| Self {
             initializers,
             layouts,
-            bodies: bodies.into(),
+            bodies: BodyTable::Packed(Box::new(bodies)),
         })
     }
+}
+
+// Both offsets come from the decoded buffer, never from the input.
+// The leading boundary makes empty bodies and the first body ordinary
+// adjacent pairs. Jump targets remain relative to the start of each body.
+struct Boundary {
+    end: u32,
+    entry: u32,
+}
+
+pub(in super::super) struct Packed {
+    code: Vec<Instruction>,
+    rows: Vec<Boundary>,
+    entries: Vec<Entries>,
+}
+
+impl Packed {
+    fn new(len: usize, bytes: usize) -> Self {
+        // A binary expression occupies four instructions. Reserve at most
+        // one per encoded byte and cap speculation even for corrupt counts.
+        let count = len.min(1 << 17);
+        let mut rows = Vec::with_capacity(count + 1);
+        rows.push(Boundary { end: 0, entry: 0 });
+        Self {
+            code: Vec::with_capacity((4 * count).min(bytes)),
+            rows,
+            // The low five bits index the same scalar masks as the wire
+            // format. General entries follow them, in encounter order.
+            entries: (0..=MASK)
+                .map(|bits| Entries::scalar(Union::from_mask_index(bits as usize)))
+                .collect(),
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.rows.len() - 1
+    }
+
+    #[inline]
+    fn row(&self, i: usize) -> Option<(std::ops::Range<usize>, usize)> {
+        let [previous, current] = self.rows.get(i..)?.first_chunk::<2>()?;
+        Some((
+            previous.end as usize..current.end as usize,
+            current.entry as usize,
+        ))
+    }
+
+    #[inline]
+    pub(super) fn get(&self, i: usize) -> Option<BodyRef<'_>> {
+        let (range, entry) = self.row(i)?;
+        Some(Body {
+            code: &self.code[range],
+            entries: &self.entries[entry],
+        })
+    }
+
+    pub(super) fn code_mut(&mut self, i: usize) -> Option<&mut [Instruction]> {
+        let (range, _) = self.row(i)?;
+        Some(&mut self.code[range])
+    }
+}
+
+// Decode even the general form directly into the same buffer. A failed
+// sequence drops the entire unpublished image, including any partial row.
+fn append_code<'a>(source: &'a [u8], code: &mut Vec<Instruction>) -> Option<&'a [u8]> {
+    use serde::{Deserializer, de::SeqAccess};
+
+    struct Append<'a>(&'a mut Vec<Instruction>);
+
+    impl<'de> serde::de::Visitor<'de> for Append<'_> {
+        type Value = ();
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a sequence of instructions")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            while let Some(op) = seq.next_element()? {
+                self.0.push(op);
+            }
+            Ok(())
+        }
+    }
+
+    let mut input = postcard::Deserializer::from_bytes(source);
+    input.deserialize_seq(Append(code)).ok()?;
+    input.finalize().ok()
 }
 
 // Repeated expansions refer mostly to nearby preceding initializer
@@ -284,6 +367,9 @@ mod tests {
         let restored = Image::load_print(&bytes).unwrap();
         assert_eq!(original.initializers, restored.initializers);
         assert_eq!(original.bodies.len(), restored.bodies.len());
+        let mut saved = vec![];
+        restored.save_print(&mut saved).unwrap();
+        assert_eq!(bytes, saved);
         for (old, new) in original.bodies.iter().zip(restored.bodies.iter()) {
             for i in 0..KINDS.len() {
                 assert_eq!(old.entries[i], new.entries[i]);
@@ -387,18 +473,41 @@ mod tests {
             let mut bytes = vec![];
             original.save_print(&mut bytes).unwrap();
             let mut prefix = postcard::to_stdvec(&(2usize, Layouts::new(), 3usize)).unwrap();
-            prefix.extend(postcard::to_stdvec(&(CODE | MASK, &original.bodies[0].code)).unwrap());
+            prefix.extend(postcard::to_stdvec(&(CODE | MASK, original.bodies.at(0).code)).unwrap());
             prefix.extend([READ | MASK, 0]);
             let tail = bytes.strip_prefix(prefix.as_slice()).unwrap();
             assert_eq!(tail[0], tag | MASK);
             let loaded = Image::load_print(&bytes).unwrap();
             assert_eq!(
-                postcard::to_stdvec(&original.bodies[2].code).unwrap(),
-                postcard::to_stdvec(&loaded.bodies[2].code).unwrap()
+                postcard::to_stdvec(original.bodies.at(2).code).unwrap(),
+                postcard::to_stdvec(loaded.bodies.at(2).code).unwrap()
             );
             for end in prefix.len()..bytes.len() {
                 assert!(Image::load_print(&bytes[..end]).is_none());
             }
+        }
+    }
+
+    #[test]
+    fn adjacent_empty_and_long_bodies_round_trip_across_buffer_growth() {
+        let bodies = [0, 0, 1, 127, 128, 0, 2].map(|length| Body {
+            entries: Entries::scalar(Union::NEVER),
+            code: (0..length).map(Instruction::Load).collect::<Vec<_>>(),
+        });
+        let image = Image {
+            initializers: 0,
+            layouts: Layouts::new(),
+            bodies: Vec::from(bodies).into(),
+        };
+        let mut bytes = vec![];
+        image.save_print(&mut bytes).unwrap();
+        let loaded = Image::load_print(&bytes).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&image).unwrap(),
+            serde_json::to_vec(&loaded).unwrap()
+        );
+        for end in 0..bytes.len() {
+            assert!(Image::load_print(&bytes[..end]).is_none());
         }
     }
 

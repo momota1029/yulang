@@ -1,15 +1,17 @@
-//! An ordinary compile or load owns its bodies. Incremental compilation
-//! can retain individual bodies across edits. Both layouts serialize as
-//! the same ordered sequence, with no storage tag in the portable image.
-use super::Body;
-use serde::{Deserialize, Serialize};
-use std::{fmt, ops::Index, sync::Arc};
+//! Incremental compilation can retain individual bodies across edits.
+//! Restored print images own a single instruction buffer. Every layout
+//! exposes the same per-body slices and portable sequence of bodies.
+use super::{Body, BodyRef};
+use serde::{Deserialize, Serialize, Serializer};
+use std::{fmt, sync::Arc};
 
-#[derive(Serialize, Deserialize)]
-#[serde(untagged, from = "Vec<Body>")]
+#[derive(Deserialize)]
+#[serde(from = "Vec<Body>")]
 pub(in super::super) enum BodyTable {
     Owned(Vec<Body>),
     Shared(Vec<Arc<Body>>),
+    #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+    Packed(Box<super::tape::Packed>),
 }
 
 impl BodyTable {
@@ -17,26 +19,44 @@ impl BodyTable {
         match self {
             Self::Owned(bodies) => bodies.len(),
             Self::Shared(bodies) => bodies.len(),
+            #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+            Self::Packed(bodies) => bodies.len(),
         }
     }
 
-    pub fn get(&self, index: usize) -> Option<&Body> {
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<BodyRef<'_>> {
         match self {
-            Self::Owned(bodies) => bodies.get(index),
-            Self::Shared(bodies) => bodies.get(index).map(Arc::as_ref),
+            Self::Owned(bodies) => Some(bodies.get(index)?.view()),
+            Self::Shared(bodies) => Some(bodies.get(index)?.view()),
+            #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+            Self::Packed(bodies) => bodies.get(index),
         }
     }
 
-    #[cfg(any(feature = "syntax", test))]
-    pub fn get_mut(&mut self, index: usize) -> Option<&mut Body> {
+    #[inline]
+    pub fn at(&self, index: usize) -> BodyRef<'_> {
+        self.get(index).expect("body index in range")
+    }
+
+    #[cfg(feature = "syntax")]
+    pub fn code_mut(&mut self, index: usize) -> Option<&mut [super::Instruction]> {
         match self {
-            Self::Owned(bodies) => bodies.get_mut(index),
-            Self::Shared(bodies) => Arc::get_mut(bodies.get_mut(index)?),
+            Self::Owned(bodies) => Some(&mut bodies.get_mut(index)?.code),
+            Self::Shared(bodies) => Some(&mut Arc::get_mut(bodies.get_mut(index)?)?.code),
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Self::Packed(bodies) => bodies.code_mut(index),
         }
     }
 
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &Body> {
-        (0..self.len()).map(|i| &self[i])
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = BodyRef<'_>> {
+        (0..self.len()).map(|i| self.at(i))
+    }
+}
+
+impl Serialize for BodyTable {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
     }
 }
 
@@ -49,17 +69,6 @@ impl From<Vec<Body>> for BodyTable {
 impl From<Vec<Arc<Body>>> for BodyTable {
     fn from(bodies: Vec<Arc<Body>>) -> Self {
         Self::Shared(bodies)
-    }
-}
-
-impl Index<usize> for BodyTable {
-    type Output = Body;
-
-    fn index(&self, i: usize) -> &Body {
-        match self {
-            Self::Owned(bodies) => &bodies[i],
-            Self::Shared(bodies) => &bodies[i],
-        }
     }
 }
 
@@ -123,9 +132,49 @@ mod tests {
         assert_eq!(serde_json::to_vec(shared.image()).unwrap(), updated);
         assert_eq!(serde_json::to_vec(restored.image()).unwrap(), updated);
         for (i, text) in replacements.iter().enumerate() {
-            assert!(matches!(&program.image().bodies[1 + i].code[0],
+            assert!(matches!(&program.image().bodies.at(1 + i).code[0],
                 Instruction::Push(Value::Text(actual)) if actual == text));
         }
+    }
+
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    #[test]
+    fn print_rebinding_preserves_neighboring_bodies_and_both_wire_formats() {
+        let mut owned = script(None);
+        let save = |image: &Image| {
+            let mut bytes = vec![];
+            image.save_print(&mut bytes).unwrap();
+            bytes
+        };
+        let bytes = save(owned.image());
+        assert!(Program::from_print_image(&bytes, 2).is_none());
+        let mut packed = Program::from_print_image(&bytes, 3).unwrap();
+        let bodies = &packed.image().bodies;
+        assert!(matches!(bodies, BodyTable::Packed(_)));
+        assert!(bodies.get(bodies.len()).is_none());
+        assert!(bodies.get(usize::MAX).is_none());
+        let replacements = ["新".into(), "🐈".into()];
+        assert!(!packed.rebind_text(1, &replacements));
+        assert_eq!(save(packed.image()), bytes);
+
+        assert!(packed.rebind_text(0, &replacements));
+        assert!(owned.rebind_text(0, &replacements));
+        assert_eq!(save(packed.image()), save(owned.image()));
+        assert_eq!(
+            serde_json::to_vec(packed.image()).unwrap(),
+            serde_json::to_vec(owned.image()).unwrap()
+        );
+
+        let mut corrupt = packed.into_image();
+        corrupt.bodies.code_mut(2).unwrap()[0] = Instruction::Capture(1);
+        assert!(Program::from_print_image(&save(&corrupt), 3).is_none());
+        assert_eq!(
+            corrupt.link().unwrap_err(),
+            LinkError {
+                function: 2,
+                input: Base::Bool
+            }
+        );
     }
 
     #[test]
@@ -141,7 +190,7 @@ mod tests {
             assert!(value.public_body(usize::MAX).is_none());
         }
         assert_eq!(program.executable.run(1, Value::Bit(false), 1), None);
-        image.bodies.get_mut(2).unwrap().code[0] = Instruction::Capture(1);
+        image.bodies.code_mut(2).unwrap()[0] = Instruction::Capture(1);
         assert_eq!(
             image.link().unwrap_err(),
             LinkError {

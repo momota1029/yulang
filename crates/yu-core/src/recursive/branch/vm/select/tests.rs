@@ -361,7 +361,7 @@ fn prepared_binary_reads_the_current_prefix_and_skips_append() {
     // Even changing a literal at its instruction position must not
     // expose an obsolete value through the prepared tape.
     let at = p.image().public() + 2;
-    p.executable.0.bodies.get_mut(at).unwrap().code[1] = I::Push(text("他"));
+    p.executable.0.bodies.code_mut(at).unwrap()[1] = I::Push(text("他"));
     assert_eq!(observe_binary(&p, &steps, false).1, [Value::Bit(true)]);
     assert!(p.replay_assignments(&steps, |_| true).is_some());
     let append = binary_program(Op::Append, text("left"), text("right"), 0);
@@ -394,7 +394,7 @@ fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
         Slot::scalar(n(5)),
         Slot::scalar(n(0)),
     ];
-    let body = &p.image().bodies[p.image().public() + 2];
+    let body = p.image().bodies.at(p.image().public() + 2);
     assert!(op.evaluate(p.image(), &m.stack).is_none());
     assert!(m.direct(body, 0).is_none());
     let Some(Exit::Return(Some(out))) = m.eval_at(&p.executable, body, Value::Bit(false), 1, 0)

@@ -196,7 +196,7 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn code(&self, slot: usize) -> Option<&[I]> {
-        Some(&self.image.bodies.get(self.image.public() + slot)?.code)
+        Some(self.image.bodies.get(self.image.public() + slot)?.code)
     }
 
     fn typed(&self, slot: usize, base: Base) -> bool {

@@ -25,14 +25,14 @@ impl WordPlan {
         }
         let image = program.image();
         // A second representation only pays for itself in arithmetic code.
-        if !image.bodies.iter().any(|b| arithmetic(&b.code)) {
+        if !image.bodies.iter().any(|b| arithmetic(b.code)) {
             return None;
         }
         let mut sites = Vec::new();
         let bodies = image
             .bodies
             .iter()
-            .map(|body| tape(&body.code, &mut sites))
+            .map(|body| tape(body.code, &mut sites))
             .collect::<Option<_>>()?;
         Some(Self { bodies })
     }
@@ -57,7 +57,7 @@ impl CallPlan {
         // private initializer suffix, including every mutable document input.
         let count = image.public();
         let public = || image.bodies.iter().take(count);
-        if count <= 1 || !public().any(|b| arithmetic(&b.code)) {
+        if count <= 1 || !public().any(|b| arithmetic(b.code)) {
             return None;
         }
         let mut sites = Vec::new();
@@ -66,7 +66,7 @@ impl CallPlan {
                 if body.code.iter().any(|i| matches!(i, I::Capture(_))) {
                     return Vec::new();
                 }
-                tape(&body.code, &mut sites).unwrap_or_default()
+                tape(body.code, &mut sites).unwrap_or_default()
             })
             .collect::<Vec<_>>();
         // Image::ordered guarantees public call targets. If any tape is

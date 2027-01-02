@@ -171,7 +171,7 @@ fn file(m: &Machine<'_>) -> String {
         .map(|(i, b)| {
             format!(
                 "⟨{},{},{}⟩",
-                list(&b.code, raw),
+                list(b.code, raw),
                 list(&b.entries.each_ref(), |e| entry(e)),
                 list(&m.plan.bodies[i], actual)
             )

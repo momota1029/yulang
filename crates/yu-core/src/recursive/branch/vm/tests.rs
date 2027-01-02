@@ -50,6 +50,15 @@ fn siblings_recover_the_callers_logical_depth_after_a_tail_chain() {
     };
     let p = Program::compile(vec![countdown(), add]).unwrap();
     let run = |depth| p.run(1, Value::Num(12.into()), depth);
+    #[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+    {
+        let mut bytes = vec![];
+        p.image().save_print(&mut bytes).unwrap();
+        let loaded = Program::from_print_image(&bytes, 0).unwrap();
+        for depth in 0..=15 {
+            assert_eq!(loaded.run(1, Value::Num(12.into()), depth), run(depth));
+        }
+    }
     assert_eq!(run(13), Some(Exit::Return(Outcome::Timeout)));
     assert_eq!(
         run(14),
@@ -214,9 +223,9 @@ fn direct_cells_agree_with_the_stack_machine() {
                     .map(Slot::scalar),
                 );
                 let n = machine.stack.len();
-                let got = machine.direct(&body, bias).unwrap();
+                let got = machine.direct(body.view(), bias).unwrap();
                 let plain = machine
-                    .eval_at(&exe, &body, Value::Bit(false), 1, bias)
+                    .eval_at(&exe, body.view(), Value::Bit(false), 1, bias)
                     .unwrap();
                 // eval_at restores the temporary stack on successful
                 // return. Abort terminates the VM with no live caller.
@@ -255,12 +264,12 @@ fn direct_range_end_keeps_exact_bounds_and_requires_unit_subtraction() {
             machine.stack.push(Slot::scalar(Value::Num(i)));
             machine.stack.push(Slot::scalar(Value::Num(end.clone())));
             assert_eq!(
-                machine.direct(&unit, -1),
+                machine.direct(unit.view(), -1),
                 Some(Exit::Return(Value::Bit(expected)))
             );
-            assert!(machine.direct(&other, -1).is_none());
+            assert!(machine.direct(other.view(), -1).is_none());
             machine.stack[0] = Slot::scalar(Value::float(0.0));
-            assert!(machine.direct(&unit, -1).is_none());
+            assert!(machine.direct(unit.view(), -1).is_none());
         }
     }
 }
@@ -283,12 +292,12 @@ fn direct_text_reuses_bounded_scratch_without_changing_earlier_results() {
     ]);
     let mut machine = Machine::default();
     machine.stack.push(Slot::scalar(Value::float(-0.0)));
-    let Some(Exit::Return(first)) = machine.direct(&join, 0) else {
+    let Some(Exit::Return(first)) = machine.direct(join.view(), 0) else {
         panic!("expected a direct display")
     };
     let buffer = machine.text_scratch.as_ptr();
     machine.stack[0] = Slot::scalar(first.clone());
-    let second = machine.direct(&append, 0);
+    let second = machine.direct(append.view(), 0);
     assert_eq!(machine.text_scratch.as_ptr(), buffer);
 
     let large = "犬".repeat(6000);
@@ -298,7 +307,7 @@ fn direct_text_reuses_bounded_scratch_without_changing_earlier_results() {
         (&append, format!("{large}\n")),
     ] {
         assert_eq!(
-            machine.direct(body, 0),
+            machine.direct(body.view(), 0),
             Some(Exit::Return(Value::Text(expected.into())))
         );
         assert!(machine.text_scratch.capacity() <= 16 * 1024);
@@ -333,7 +342,7 @@ fn direct_join_rejects_tags_and_non_display_expressions_before_writing() {
         vec![text(), text(), text()],
     ] {
         code.extend([I::Op(Op::Append), I::Return]);
-        assert!(machine.direct(&scalar_body(code), 0).is_none());
+        assert!(machine.direct(scalar_body(code).view(), 0).is_none());
         assert_eq!(machine.stack.len(), 1);
         assert_eq!(
             machine.stack[0]

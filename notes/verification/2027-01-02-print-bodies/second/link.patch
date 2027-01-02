@@ -1,0 +1,33 @@
+--- a/crates/yu-core/src/recursive/branch/image.rs
++++ b/crates/yu-core/src/recursive/branch/image.rs
+@@ -322,6 +322,5 @@
+         let mut check: Check<Vec<Union>> = Check::default();
+         check.globals.reserve(self.initializers);
+-        for index in self.public()..self.bodies.len() {
+-            let body = self.bodies.at(index);
++        for body in self.bodies.iter().skip(self.public()) {
+             let Entries::Scalar(Some(e)) = body.entries else {
+                 return None;
+@@ -333,5 +332,6 @@
+             // already checked prefix, including both arms of a branch.
+             // A cached span stays available as the prefix only grows.
+-            if !self.scalar_result(&mut check, body.code)?.subset(e.returns) {
++            let out = check.scan::<true>(&self.layouts, body.code, Base::Bool, |_, _| None)?;
++            if !out.scalar()?.subset(e.returns) {
+                 return None;
+             }
+@@ -341,14 +341,4 @@
+     }
+
+-    // Keep the general stack verifier out of the per-initializer loop.
+-    // Only a scalar result can be published in this prefix.
+-    #[inline(never)]
+-    fn scalar_result(&self, check: &mut Check<Vec<Union>>, code: &[Instruction]) -> Option<Union> {
+-        check
+-            .scan::<true>(&self.layouts, code, Base::Bool, |_, _| None)?
+-            .scalar()
+-    }
+-
+-    #[inline(never)]
+     fn verify_all(&self) -> Result<(), LinkError> {
+         self.ordered()?;

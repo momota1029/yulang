@@ -24,7 +24,10 @@ fn check_jump_pair_reads_first_operand_from_original_stack_slot() {
             14
         };
         code.push(I::Return);
-        image.bodies.get_mut(0).unwrap().code = code;
+        let crate::recursive::branch::image::BodyTable::Owned(bodies) = &mut image.bodies else {
+            panic!("ordinary compilation owns its bodies")
+        };
+        bodies[0].code = code;
         let exe = image.link().unwrap();
         assert_eq!(
             exe.run(0, Value::Bit(false), 1),
@@ -138,14 +141,14 @@ fn check_jump_index() {
     ])
     .unwrap();
     emit(
-        &program.image().bodies[0].code,
+        program.image().bodies.at(0).code,
         &[
             (".invoke,some true", ".invoke,some false"),
             (".invoke,some false", ".invoke,some true"),
             (".other,none,true", ".other,none,false"),
         ],
     );
-    emit(&program.image().bodies[1].code, &[]);
+    emit(program.image().bodies.at(1).code, &[]);
     // Limit tests for the control projection, independent of typing.
     emit(
         &[

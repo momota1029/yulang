@@ -26,7 +26,7 @@ impl Rows {
         let field = |to: usize| {
             let body = image.bodies.get(image.public().checked_add(to)?)?;
             body.entries[Base::Bool as usize].as_ref()?;
-            Some(body.code.as_slice())
+            Some(body.code)
         };
         let column = field(first)?;
         if column.len() < 10 || !(column.len() - 2).is_multiple_of(4) || steps.len() < 4 {
