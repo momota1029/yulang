@@ -494,13 +494,28 @@ fn precompiled_articles_rebind_the_first_document_and_decline_custom_code() {
             assert!(p.files().is_empty(), "compiled from scratch: {text}");
             assert_eq!(first, render(&text, false));
         }
-        p.write(
-            "main.yu",
-            &format!("{prefix}# Results\n\n$$ \\missing_command() $$\n"),
-        );
-        let bad = p.compare(&["main.yu", "-o", "output.tex"]);
-        assert!(!bad.status.success());
-        assert!(p.files().is_empty());
+        // The header moves the manuscript. The new title, text, math and
+        // heading sites must all come from this file.
+        let spaced = prefix.replace("\nwrite_article", "\n\nwrite_article");
+        let body =
+            "\\title: Moved\n\\author: Bob\n\\abstract: Changed.\n\n# Next\n\n$$ x+2 $$\n\nEnd.\n";
+        for text in [
+            format!("{spaced}{body}"),
+            format!("{prefix}{body}").replace('\n', "\r\n"),
+        ] {
+            let first = render(&text, true);
+            assert!(p.files().is_empty(), "unexpected private image: {text}");
+            assert_eq!(first, render(&text, false));
+        }
+        for header in [&prefix, &spaced] {
+            p.write(
+                "main.yu",
+                &format!("{header}# Results\n\n$$ \\missing_command() $$\n"),
+            );
+            let bad = p.compare(&["main.yu", "-o", "output.tex"]);
+            assert!(!bad.status.success());
+            assert!(p.files().is_empty());
+        }
     }
 
     // Ensure this cache is writable, and a prefix with an extra effect
@@ -511,6 +526,61 @@ fn precompiled_articles_rebind_the_first_document_and_decline_custom_code() {
     assert_eq!(result.0.stdout, b"42\n");
     assert_eq!(result, render(custom, false));
     p.mark();
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "needs the second stage of scripts/release/build-checked.sh"]
+fn precompiled_articles_check_the_full_header_and_fall_back_for_other_bodies() {
+    let header = "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::ams::*\n\
+                  \nwrite_article manuscript::get()\n\n...\n\n";
+    let args = ["main.yu", "-o", "paper.tex"];
+    // The same words in the prefilter must still pass tree equality.
+    for source in [
+        format!(
+            "{}First.\n\nSecond.\n",
+            header.replace("write_article ", "write_article  ")
+        ),
+        format!("{header}First.\n\nHere is $x+2$.\n"),
+    ] {
+        let p = Project::new(&source);
+        let target = p.root.path().join("paper.tex");
+        let plain = p.run(&args, false);
+        assert!(plain.status.success(), "{plain:?}");
+        let expected = fs::read(&target).unwrap();
+        fs::remove_file(&target).unwrap();
+        assert_eq!(plain, p.run(&args, true));
+        assert_eq!(expected, fs::read(&target).unwrap());
+        let image = p.mark();
+        let stamp = modified(&image);
+        fs::remove_file(&target).unwrap();
+        assert_eq!(plain, p.run(&args, true));
+        assert_eq!(expected, fs::read(&target).unwrap());
+        assert_eq!(modified(&image), stamp);
+    }
+
+    let p = Project::new(&format!("{header}First.\n\n\\embed mod chapter\n"));
+    let bad = p.compare(&args);
+    assert!(!bad.status.success());
+    assert!(p.files().is_empty());
+
+    // The same entry can now link a child. Discard the entry-only
+    // draft and re-read the child's columns on every revision.
+    let target = p.root.path().join("paper.tex");
+    for line in ["Initial chapter.", "Revised chapter."] {
+        p.write(
+            "chapter.yu",
+            &format!("emit manuscript::get()\n\n...\n\n{line}\n"),
+        );
+        let plain = p.run(&args, false);
+        assert!(plain.status.success(), "{plain:?}");
+        let expected = fs::read_to_string(&target).unwrap();
+        assert!(expected.contains(line));
+        fs::remove_file(&target).unwrap();
+        assert_eq!(plain, p.run(&args, true));
+        assert_eq!(expected, fs::read_to_string(&target).unwrap());
+        p.mark();
+    }
 }
 
 #[test]

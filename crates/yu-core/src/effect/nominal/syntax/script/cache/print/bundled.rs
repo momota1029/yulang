@@ -2,8 +2,8 @@
 //! contains a checked program with replaceable inputs, never a rendered page.
 use super::{Capture, Inputs, Prelude, Script, Window, decode};
 use crate::effect::nominal::syntax::{
-    modules::Link,
-    script::{Entry, Reuse, STANDARD_HEADERS, document::print::Plan},
+    K,
+    script::{Entry, Reuse, STANDARD_HEADERS, host},
     surface::Surface,
 };
 use std::sync::Arc;
@@ -52,20 +52,35 @@ impl Prelude {
         let link = self
             .link_with_lock(&surface, None, false, None, None, None)
             .ok()?;
-        let (_, mut inputs) = Inputs::printable(&surface, text, link.as_ref()?)?;
+        // Only a closed writer may be selected before linking the entry.
+        // Its imports and all their transitive dependencies belong to this build.
+        let linked = link.as_ref()?;
+        if !linked.sources.is_empty() || !linked.searches.is_empty() {
+            return None;
+        }
+        let (_, mut inputs) = Inputs::printable(&surface, text, linked)?;
         let capture = Capture::default();
         let entry = Entry::new(None, Some(text));
-        self.compile_body(
-            surface,
-            &link,
-            &entry,
-            false,
-            None,
-            None,
-            Some(Reuse::Print(&capture, Some(&mut inputs))),
-        )
-        .ok()??;
-        if !entry.warnings.take().is_empty() {
+        let root = surface.root.green().into_owned();
+        let compiled = self
+            .compile_body(
+                surface,
+                &link,
+                &entry,
+                false,
+                None,
+                None,
+                Some(Reuse::Print(&capture, Some(&mut inputs))),
+            )
+            .ok()??;
+        // Header spacing can change line numbers. Only the fixed libraries
+        // may contribute pre-rendered host diagnostics to a bundled writer.
+        if !entry.warnings.take().is_empty()
+            || compiled
+                .host_sites
+                .values()
+                .any(|site| !matches!(site, host::Location::Syntax { tree, .. } if tree != &root))
+        {
             return None;
         }
         let bytes = capture.0.into_inner()?.0;
@@ -83,15 +98,18 @@ fn bind(code: &[u8], inputs: &Inputs) -> Option<Script> {
 pub(in crate::effect::nominal::syntax::script) fn restore(
     lib: &Prelude,
     surface: &Surface,
-    link: &Link,
-    plan: &Plan,
-    inputs: &Inputs,
+    source: &str,
+    draft: &mut Option<Box<Inputs>>,
 ) -> Option<Script> {
-    if !link.sources.is_empty() || !link.searches.is_empty() {
+    if STANDARD_HEADERS.is_empty() {
         return None;
     }
-    // The current document has already been parsed and linked. Only
-    // compiler-owned examples are projected here, with no filesystem.
+    let doc = surface.root.last_child_or_token()?;
+    if doc.kind() != K::Manuscript {
+        return None;
+    }
+    let prefix = source.get(..usize::from(doc.text_range().start()))?;
+    let mut current = None;
     let mut rest = STANDARD_HEADERS;
     while !rest.is_empty() {
         let ((key, data), next) = postcard::take_from_bytes::<(&[u8], &[u8])>(rest).ok()?;
@@ -100,26 +118,36 @@ pub(in crate::effect::nominal::syntax::script) fn restore(
             continue;
         }
         let (text, code): (&str, &[u8]) = postcard::from_bytes(data).ok()?;
-        if !text.starts_with(plan.prefix()) {
+        // A cheap rejection only. Compare the actual syntax below, including
+        // whitespace within each statement and the complete manuscript plan.
+        let mut words = text.split_ascii_whitespace();
+        if !prefix
+            .split_ascii_whitespace()
+            .all(|w| words.next() == Some(w))
+            || words.next() != Some("...")
+        {
             continue;
         }
-        // Reject an incompatible input count before parsing or linking
-        // this example. A match still requires the full plan and bind.
-        let (window, _) = postcard::take_from_bytes::<Option<Window>>(code).ok()?;
-        if !window?.accepts(inputs) {
+        let (window, program) = postcard::take_from_bytes::<Option<Window>>(code).ok()?;
+        let window = window?;
+        if current.is_none() {
+            current = Some(Inputs::article(surface, source, window.paper)?);
+        }
+        let (plan, inputs) = current.as_ref()?;
+        if !window.accepts(inputs) {
             continue;
         }
         let before = lib.surface_for_lock(Arc::from(text), None, None).ok()?;
         if !Inputs::local_projection(&before, surface) {
             continue;
         }
-        let old = lib
-            .link_with_lock(&before, None, false, None, None, None)
-            .ok()??;
-        let (expected, _) = Inputs::printable(&before, text, &old)?;
-        if &expected == plan {
-            return bind(code, inputs);
+        let (expected, _) = Inputs::article(&before, text, window.paper)?;
+        if plan == &expected {
+            return window.bind(decode(program)?, inputs);
         }
     }
+    // A custom body under a standard header may still need an ordinary
+    // compilation. Keep its input columns for that attempt only.
+    *draft = current.map(|(_, inputs)| Box::new(inputs));
     None
 }

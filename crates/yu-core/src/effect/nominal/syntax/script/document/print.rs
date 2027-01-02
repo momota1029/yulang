@@ -15,13 +15,74 @@ pub(in super::super) struct Window {
 #[derive(PartialEq)]
 pub(in super::super) struct Plan(Key);
 
-impl Plan {
-    pub(in super::super) fn prefix(&self) -> &str {
-        &self.0.entry.prefix
-    }
+// A bundled writer has no external inputs. Compare the actual trees of its
+// imports and writer call, allowing spacing only between complete statements.
+// The variable tail keeps the ordinary shape, feature and source-site checks.
+#[derive(PartialEq)]
+pub(in super::super) struct Article {
+    header: Vec<rowan::GreenNode>,
+    steps: Vec<Shape>,
+    flags: Flags,
 }
 
 impl Inputs {
+    pub(in super::super) fn article(
+        surface: &Surface,
+        text: &str,
+        paper: bool,
+    ) -> Option<(Article, Self)> {
+        let root = surface.root.green();
+        let mut children = root.children();
+        if children.next_back()?.kind() != K::Manuscript.into() {
+            return None;
+        }
+        let mut header = Vec::new();
+        for child in children {
+            match child {
+                rowan::NodeOrToken::Node(n) => header.push(n.to_owned()),
+                rowan::NodeOrToken::Token(t)
+                    if t.kind() == K::Whitespace.into() || t.kind() == K::Newline.into() => {}
+                _ => return None,
+            }
+        }
+        let (plan, inputs) = Self::local_plan(surface, text, paper)?;
+        let Key {
+            entry: FilePlan { steps, prefix: _ },
+            flags,
+            dependencies: None,
+        } = plan.0
+        else {
+            return None;
+        };
+        Some((
+            Article {
+                header,
+                steps,
+                flags,
+            },
+            inputs,
+        ))
+    }
+
+    pub(in super::super) fn for_capture(
+        surface: &Surface,
+        text: &str,
+        link: &modules::Link,
+        draft: Option<Box<Self>>,
+    ) -> Option<Self> {
+        // With no child documents, Key::extract only adds dependency
+        // metadata after reading the entry. The columns depend on paper.
+        if let Some(inputs) = draft
+            && link.sources.is_empty()
+            && link.uses_typeset()
+            && !link.uses_band_routes()
+            && link.math == inputs.prose.paper
+        {
+            return Some(*inputs);
+        }
+        Self::printable(surface, text, link).map(|(_, inputs)| inputs)
+    }
+
     pub(in super::super) fn printable(
         surface: &Surface,
         text: &str,

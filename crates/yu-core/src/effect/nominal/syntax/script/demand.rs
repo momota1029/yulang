@@ -257,6 +257,24 @@ impl<'a> RunInput<'a> {
                 lock.as_deref_mut(),
             )
             .map_err(ScriptError::Compile)?;
+        let collect_literals = |link| {
+            let mut strings = std::collections::BTreeSet::new();
+            render::math_literals(&surface.root, link, |s| {
+                strings.insert(s.to_owned());
+            });
+            strings
+        };
+        #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+        let draft = {
+            let mut inputs = None;
+            if print_cache
+                && let Some(script) = cache::print::restore(lib, &surface, text, &mut inputs)
+            {
+                let target = RunTarget::Script(&script, Some(collect_literals(None)));
+                return execute(target).map_err(ScriptError::Runtime);
+            }
+            std::cell::Cell::new(inputs)
+        };
         let link = lib
             .link_with_lock(
                 &surface,
@@ -271,11 +289,7 @@ impl<'a> RunInput<'a> {
         let mut renderer;
         let mut literals = None;
         let lib = if render && link.as_ref().is_some_and(|l| l.uses_typeset()) {
-            let mut strings = std::collections::BTreeSet::new();
-            render::math_literals(&surface.root, link.as_ref(), |s| {
-                strings.insert(s.to_owned());
-            });
-            literals = Some(strings);
+            literals = Some(collect_literals(link.as_ref()));
             renderer = lib.clone();
             renderer.render_site = Some(("paper", "site"));
             &renderer
@@ -297,11 +311,9 @@ impl<'a> RunInput<'a> {
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
             if let Some(capture) = &capture
                 && let Some(linked) = &link
-                && let Some((key, mut inputs)) = document::Inputs::printable(&surface, text, linked)
+                && let Some(mut inputs) =
+                    document::Inputs::for_capture(&surface, text, linked, draft.take())
             {
-                if let Some(script) = cache::print::restore(lib, &surface, linked, &key, &inputs) {
-                    return Ok((Some(script), Vec::new()));
-                }
                 // As in ManuscriptSession, a specialized expression may
                 // require a literal. Discard that attempt's diagnostics,
                 // then let the ordinary compiler decide in a fresh entry.
