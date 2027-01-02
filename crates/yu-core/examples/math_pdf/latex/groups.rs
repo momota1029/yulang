@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 pub(super) enum Group {
     Same,
+    Emergency,
     Spaced,
     Quote(&'static str),
     Float(&'static str, bool),
@@ -57,6 +58,18 @@ impl Group {
     ) -> Result<Self, String> {
         if stack.len() >= 48 {
             return Err("too many nested paragraph groups".into());
+        }
+        if let Some(value) = mode.strip_prefix("emergency ") {
+            let em = value
+                .parse::<f64>()
+                .ok()
+                .filter(|v| (0.0..=14400.0).contains(v))
+                .ok_or("invalid emergency stretch")?;
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str("\n\n");
+            }
+            writeln!(out, "{{\\emergencystretch={em}em").unwrap();
+            return Ok(Self::Emergency);
         }
         match mode {
             "same" => {
@@ -115,6 +128,7 @@ impl Group {
 
     pub(super) fn close(self, out: &mut String) {
         match self {
+            Self::Emergency => out.push_str("\\par}\n"),
             Self::Same => {
                 // The last paragraph must end while the penalty is
                 // still active, even if the group contains only prose.

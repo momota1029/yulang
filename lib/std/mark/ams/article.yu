@@ -68,6 +68,22 @@ my quoted_block tag {size = "normal"} (d: _ -> [typography] rows) =
         rows {items:$parts,}
 pub quote = quoted_block "quote"
 pub quotation = quoted_block "quotation"
+// Use the same em units as amsart. A theorem or proof may put its
+// heading in the first paragraph, so retain that paragraph as the head.
+pub emergency_stretch(em:float, d: _ -> [typography] rows) =
+    if em < 0.0 or em > 14400.0: builtin::abort "emergency_stretch outside 0..14400 em"
+    my tag = "emergency " + em.show
+    my body = fragment d
+    if editor_latex: paragraph_group(tag,body)
+    else: case body.items:
+        [p,..rest] ->
+            if p.kind == "paragraph" and p.target.family == "":
+                my first = span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" ("group "+tag)}
+                my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
+                rows {items:[first]+rest+[finish],}
+            else: paragraph_group(tag,body)
+        _ -> body
+
 
 // Keep the same front-matter tags for the semantic exporters. Display
 // capitals and the abstract label belong to the print rendering.

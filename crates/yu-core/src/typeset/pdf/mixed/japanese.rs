@@ -410,6 +410,7 @@ pub struct BlockStyle {
     js_text: bool,
     ptex_article: bool,
     emergency_stretch: f32,
+    pub(super) local_emergency_em: Option<f32>,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
     lua_skip: Option<f32>,
@@ -766,6 +767,7 @@ pub(super) enum TopPlacement {
 
 enum ParagraphGroup {
     SamePage,
+    Emergency(f32),
     Float {
         centered: bool,
         here: bool,
@@ -1208,6 +1210,14 @@ impl Layout {
                 }
                 let group = match text {
                     "same" if !here && top.is_none() => ParagraphGroup::SamePage,
+                    _ if !here && top.is_none() && text.starts_with("emergency ") => {
+                        let em = text["emergency ".len()..]
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|v| (0.0..=14400.0).contains(v))
+                            .ok_or("invalid emergency stretch")?;
+                        ParagraphGroup::Emergency(em)
+                    }
                     "centered" | "float" => ParagraphGroup::Float {
                         centered: text == "centered",
                         here,
@@ -1249,6 +1259,10 @@ impl Layout {
                         b.float_here |= here;
                         b.centered |= centered;
                         b.tied |= i > first;
+                    } else if let ParagraphGroup::Emergency(em) = group {
+                        // Inner groups close first. A local zero also
+                        // overrides a nonzero document setting.
+                        b.local_emergency_em.get_or_insert(em);
                     } else {
                         b.same_page = Some(first);
                     }
@@ -1688,6 +1702,9 @@ impl Layout {
         lookup: impl Fn(&str) -> Option<usize>,
     ) -> Result<(), String> {
         let Some(mut js) = self.style.take() else {
+            if !self.groups.is_empty() {
+                return Err("unclosed paragraph group".into());
+            }
             let mut lists = book
                 .as_deref()
                 .filter(|b| b.style == super::book::PageStyle::AmsArticle)

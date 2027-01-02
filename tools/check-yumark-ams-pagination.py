@@ -3430,6 +3430,44 @@ def check_abstract_measure(root, yulang):
     roundtrip_positions(root, yulang, tex + text + "\\end{document}\n", yu + text, 165)
 
 
+def check_local_emergency_stretch(root, yulang):
+    # Only the emergency pass can break before the first number. Repeat
+    # the same text to catch leakage from both the inner and outer groups.
+    text = ("The two groups have orders given in the table above by just "
+            "the integers 1234567890 and 314159.")
+    tex = TEX[:TEX.index(r"\title")] + rf"""\begin{{document}}
+{{\emergencystretch=1.5em
+{text}
+
+{{\emergencystretch=0em
+{text}\par}}
+{text}\par}}
+{text}
+\end{{document}}
+"""
+    yu = rf"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(overfull="tex", manuscript::get())
+
+...
+
+\emergency_stretch(1.5):
+    {text}
+
+    \emergency_stretch(0):
+        {text}
+
+    {text}
+
+{text}
+"""
+    _, ref, _ = roundtrip_positions(root, yulang, tex, yu, 312)
+    ends = [line["key"].endswith("integers") for line in ref[0]["lines"][:8:2]]
+    if ends != [True, False, True, False]:
+        raise ValueError(("expected alternating emergency breaks", ends))
+
+
 def check_textup_correction(root, yulang):
     # CMR10 has a nonzero correction for upright f. LaTeX's \sw@slant
     # removes the interword skip, inserts the kern and restores the skip.
@@ -4604,7 +4642,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_abstract_measure, check_textup_correction,
+                     check_abstract_measure, check_local_emergency_stretch, check_textup_correction,
                      check_compound_slashes, check_theorem_number, check_reference_expansion,
                      check_operator_expansion, check_proof_labels, check_citation_expansion,
                      check_database_expansion, check_manual_amsplain,

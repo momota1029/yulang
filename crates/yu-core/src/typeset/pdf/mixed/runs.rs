@@ -1107,7 +1107,9 @@ pub(super) fn reflow<'a>(
             inline_margin,
             geo.scale,
             f64::from(geo.settings.size) / base,
-            geo.breaks.emergency_stretch
+            p.composition
+                .local_emergency_em
+                .unwrap_or(geo.breaks.emergency_stretch)
                 * geo.settings.size
                 * if p.article_ink { 72. / 72.27 } else { 1. },
             geo.breaks.line_settings,

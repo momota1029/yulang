@@ -180,6 +180,19 @@ TeX 式で両端をそろえるときは、まず自動分綴なしで段落全�
 最初の試行を省くには `pretolerance=-1`、分綴を使う前に広い語間を許すには
 `pretolerance=5000` と指定する。和文では禁則に従って候補を絞る。
 
+AMS 論文で一部の段落だけ伸びの量を変えるときは、対象を字下げして囲む。
+値の単位は em で、0 を指定するとその範囲では追加の伸びを使わない。
+
+```text
+\emergency_stretch(1.5):
+    The two groups have orders given in the table above by just the integers 1234567890 and 314159.
+
+The document setting applies here.
+```
+
+入れ子では内側の値が優先され、字下げを戻すと外側の値に戻る。
+LaTeX への書き出しでは最後の段落を `\par` で終えてから設定の範囲を閉じる。
+
 TeX 式の英文では [Plain TeX のパターン表](../../crates/yu-core/src/typeset/pdf/words/hyphen.tex)
 を組み込んで参照する。原本のコメントと例外一覧を含めた無変更のファイルで、
 組版時に TeX を起動する必要はない。AMS 論文では `amsart` 固有の英単語を優先する。
