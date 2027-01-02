@@ -15,7 +15,8 @@ const chapters = [
   [ja ? "データ分析" : "Data analysis", ["numeric", "dataframes", "matrices"]],
   [ja ? "標準ライブラリ" : "Standard library", ["collections", "errors", "text", "parsers", "library"]],
 ];
-const source = (file) => readFileSync(new URL("../" + lang + "/reference/" + file, import.meta.url), "utf8");
+const srcDir = ".generated/" + lang;
+const source = (file) => readFileSync(new URL("../" + srcDir + "/" + file, import.meta.url), "utf8");
 
 export default {
   title: "Yuami",
@@ -25,7 +26,7 @@ export default {
   lang,
   head: [["link", { rel: "icon", href: "data:," }]],
   base,
-  srcDir: lang + "/reference",
+  srcDir,
   outDir: "../dist-docs" + base,
   markdown: {
     languages: [yuami],

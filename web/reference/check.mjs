@@ -6,6 +6,22 @@ import { lookup, prepareIndex } from "./lookup.mjs";
 
 const read = url => readFileSync(url, "utf8");
 const sources = new Map();
+const chapterText = (lang, name) => read(new URL("./.generated/" + lang + "/" + name + ".md", import.meta.url));
+
+// Every example, including expected output and embedded Yumark, must reach
+// the highlighter verbatim. The article program itself precedes the fences.
+const fence = /^```[^\n]*\n[\s\S]*?^```$/gm;
+const listings = text => text.replaceAll("\r\n", "\n").match(fence) || [];
+function checkManuscript(lang, name, html) {
+  const source = new URL("./" + lang + "/reference/" + name + ".yu", import.meta.url);
+  const program = read(source);
+  const rendered = chapterText(lang, name);
+  assert.deepEqual(listings(rendered), listings(program), source.pathname);
+  // A reshaped dash in a table separator turns the whole table into prose.
+  const tables = [...program.replace(fence, "").matchAll(/^\\columns\((\d+)\)$/gm)];
+  const heads = [...html.matchAll(/<thead>([\s\S]*?)<\/thead>/g)];
+  assert.deepEqual(heads.map(h => h[1].match(/<th\b/g)?.length), tables.map(t => Number(t[1])), source.pathname);
+}
 
 function checkEdition(lang, base) {
   const root = new URL("../dist" + base, import.meta.url);
@@ -22,6 +38,7 @@ function checkEdition(lang, base) {
         assert.ok(html.includes('hreflang="' + code + '"'), name);
       }
       if (name !== "index.html") assert.ok(html === file(name.replace(/\.html$/, "/index.html")), name);
+      checkManuscript(lang, name.replace(/\.html$/, ""), html);
       pages.set(name, html);
     }
     if (id) assert.ok(pages.get(name).includes('id="' + id + '"'), link);
@@ -88,7 +105,7 @@ function checkEdition(lang, base) {
       assert.ok(html.includes('href="' + base + listing + '"'), listing);
       assert.ok(html.includes('download="' + name + '"'), name);
     }
-    const source = read(new URL("./" + lang + "/reference/" + chapter + ".md", import.meta.url));
+    const source = chapterText(lang, chapter);
     assert.ok(source.includes("```yuami-fragment\n" + file(listing) + "```"), listing);
     assert.ok(page.includes('href="' + base + 'gallery.html"'), chapter);
     const media = new Set([...page.matchAll(/(?:src|href|poster)="(\/reference\/previews\/[^"]+)"/g)]
@@ -103,7 +120,7 @@ function checkEdition(lang, base) {
   for (const name of ["main.yu", "api.html"]) {
     assert.ok(cli.includes('href="' + base + 'examples/' + name + '"'), name);
   }
-  const sample = read(new URL("./" + lang + "/reference/cli.md", import.meta.url));
+  const sample = chapterText(lang, "cli");
   assert.ok(sample.includes("```yuami-fragment\n" + file("examples/main.yu") + "```"));
   const api = file("examples/api.html");
   assert.ok(api.includes("list 'a -&gt; (opt 'a, opt 'a)"));
@@ -135,8 +152,7 @@ for (const [link, other] of Object.entries(en.alternate)) {
 // Keep the example/output pairs and the destinations of cross-references
 // in sync while allowing idiomatic strings and different sentence order.
 function structure(lang, name) {
-  const url = new URL("./" + lang + "/reference/" + name.replace(/\.html$/, ".md"), import.meta.url);
-  return read(url).split(/^## /m).map(section => ({
+  return chapterText(lang, name.replace(/\.html$/, "")).split(/^## /m).map(section => ({
     fences: section.match(/^```\S+$/gm) || [],
     links: [...section.matchAll(/\]\(([^)]+)\)/g)]
       .map(match => match[1].replace("yuami.momota.pw/ja/guide/", "yuami.momota.pw/guide/")).sort(),

@@ -1,7 +1,8 @@
 // Build each edition under its own base so VitePress never overwrites
 // the guide's router or the other edition's assets.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { projects } from "./projects.mjs";
 
 const read = url => JSON.parse(readFileSync(url, "utf8"));
@@ -35,8 +36,32 @@ const english = declarations.map(row => {
 });
 if (unused.size) throw new Error("Outdated comment translations in en/comments.json\n" + [...unused].join("\n"));
 
+// Each chapter is a Yuami program. Only its rendered markup goes to
+// VitePress, the search index and the downloadable example extractor.
+function renderChapters(lang) {
+  const input = new URL("./" + lang + "/reference/", import.meta.url);
+  const output = new URL("./.generated/" + lang + "/", import.meta.url);
+  mkdirSync(output, { recursive: true });
+  const pending = new Set(readdirSync(output).filter(name => name.endsWith(".md")));
+  for (const name of readdirSync(input).sort()) {
+    if (name.endsWith(".md")) throw new Error("Expected a Yumark chapter in " + name);
+    if (!name.endsWith(".yu")) continue;
+    const file = fileURLToPath(new URL(name, input));
+    const body = execFileSync(compiler.executable, ["run", file], {
+      encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "inherit"],
+    });
+    if (!body.startsWith("# ")) throw new Error("Missing chapter title in " + file);
+    const page = name.slice(0, -3) + ".md";
+    writeFileSync(new URL(page, output), body);
+    pending.delete(page);
+  }
+  for (const old of pending) unlinkSync(new URL(old, output));
+  return output;
+}
+
 const links = {};
 for (const [lang, dir] of Object.entries(editions)) {
+  const rendered = renderChapters(lang);
   execFileSync(process.execPath, ["docs/node_modules/vitepress/bin/vitepress.js", "build", "reference"], {
     cwd: new URL("../", import.meta.url),
     env: { ...process.env, YULANG_REFERENCE_LANG: lang },
@@ -46,7 +71,7 @@ for (const [lang, dir] of Object.entries(editions)) {
   const examples = new URL("examples/", dir);
   mkdirSync(examples, { recursive: true });
   for (const [name, file] of Object.entries({ ...projects, cli: "main.yu" })) {
-    const source = new URL("./" + lang + "/reference/" + name + ".md", import.meta.url);
+    const source = new URL(name + ".md", rendered);
     const listings = [...readFileSync(source, "utf8").matchAll(/^```yuami-fragment\n([\s\S]*?\n)```$/gm)];
     if (listings.length !== 1) throw new Error("Expected one complete program in " + source.pathname);
     writeFileSync(new URL(file, examples), listings[0][1]);

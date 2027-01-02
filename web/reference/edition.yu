@@ -1,0 +1,96 @@
+// Render the trusted reference manuscripts to VitePress Markdown.
+// Code in an example is literal data, even when it contains Yumark commands.
+use std::mark::format::*
+
+pub struct reference {tag:int}
+pub page = reference {tag:0,}
+
+// List items stay together. Other blocks start a fresh paragraph.
+pub struct piece {body:str, compact:bool}
+
+impl Format reference:
+    type inline = str
+    type block = piece
+
+impl RenderInline reference str:
+    type effects = []
+    pub f.render_inline s = s
+
+impl JoinInline reference:
+    type effects = []
+    pub f.join_inline a b = a + b
+
+impl RenderBlock reference str:
+    type effects = []
+    pub f.render_block s = piece {body:s, compact:false}
+
+impl RenderBlock reference piece:
+    type effects = []
+    pub f.render_block part = part
+
+impl RenderBlock reference (blocks piece):
+    type effects = []
+    pub f.render_block all =
+        my $out = ""
+        for part in all.items:
+            my gap = if $out == "": "" else: if part.compact: "\n" else: "\n\n"
+            &out = $out + gap + part.body
+        piece {body:$out, compact:false}
+
+impl RenderInline reference inline_code:
+    type effects = []
+    pub f.render_inline c = "`" + c.0 + "`"
+
+impl RenderBlock reference inline_code:
+    type effects = []
+    pub f.render_block c = f.render_block: f.render_inline c
+
+pub heading level key title =
+    my anchor = if key == "": "" else: " {#" + key + "}"
+    "#".repeat level + " " + title + anchor
+
+// Preserve ASCII dashes in headings such as `check --types`.
+pub section title = heading 2 "" title
+
+my chapter_path(url:str) =
+    if url.starts_with "./" and url.ends_with ".yu":
+        std::text::str::splice_raw url (url.len - 3) url.len ".md"
+    else: url
+
+pub inline_link label (url:str) =
+    my href = case url.split_once "#":
+        just (path, anchor) -> chapter_path path + "#" + anchor
+        nil -> chapter_path url
+    "[" + label(page) + "](" + href + ")"
+
+pub emph d = "*" + d(page) + "*"
+pub strong d = "**" + d(page) + "**"
+
+pub code_block(info:str, body:str) = "```" + info + "\n" + body + "```"
+
+pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body) =
+    my marker = if info.kind == ".": info.number.show + ". " else: "- "
+    my prefix = "  ".repeat(info.depth - 1)
+    my indent = prefix + " ".repeat marker.len
+    my text = (body(page).split "\n").join("\n" + indent)
+    piece {body:prefix + marker + text, compact:info.depth > 1 or not info.first}
+
+// Generate the table rule as data so the prose renderer never shapes "---".
+pub columns n = "|" + " --- |".repeat n
+
+pub lookup() = "<ReferenceLookup />"
+pub preview() = "<ProjectPreview />"
+
+pub project name description =
+    my start = '[<ProjectPreview project="\name;">]
+    start page + "\n\n" + (description page).body.trim + "\n\n</ProjectPreview>"
+
+pub gallery entries =
+    my start = '[<div class="project-grid">]
+    start page + "\n\n" + (entries page).body + "\n\n</div>"
+
+pub example_links root source example =
+    my path = root + "examples/"
+    my download = '[<a href="\path;main.yu" download="main.yu">\source;</a>]
+    my open = '[<a href="\path;api.html" target="_blank" rel="noopener">\example;</a>]
+    download page + " ·\n" + open page

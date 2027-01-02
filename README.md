@@ -471,7 +471,7 @@ and the [reference](web/reference/README.md).
 | [`apps/yu-playground`](apps/yu-playground/) | WebAssembly entry point for the playground |
 | [`web/`](web/) | Website with playground, guide and reference |
 | [`examples/`](examples/) | Example programs |
-| [`web/reference/`](web/reference/en/reference/index.md) | Language reference and standard library index (English and Japanese) |
+| [`web/reference/`](web/reference/en/reference/index.yu) | Language reference and standard library index (English and Japanese) |
 | [`syntax-reference/`](syntax-reference/) | Syntax reference (English and Japanese) |
 | [`notes/`](notes/) | Design notes and verification records |
 
