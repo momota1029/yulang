@@ -4171,9 +4171,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 &top = add_space f parent units text binary control
             next
         my closing = closes parent.tag word
+        // A break at a relation starts a fresh partial row. Recover the
+        // original boundaries before interpreting the next bar in that
+        // row as a fence. Flattened groups have their own boundaries.
         my ordinary_bar = f.tex and (word == "mo>|" or word == "mo>‖")
             and parent.tag == "mrow" and parent.mark == ""
-            and (literal_bar words i count or bar_before_operator words i count)
+            and (($implicit and builtin::length $parents == 0 and i > $right and i >= $group_end
+                  and count >= 5 and words[count-1] == "/mrow>"
+                  and not (words[2] == word and words[count-3] == word))
+                 or literal_bar words i count or bar_before_operator words i count)
         my closing_row = closing and word == "/mrow>" and builtin::length $parents > 0
         my row_start = if closing_row: $parents[0].start else: 0
         // mathtools wraps a scalable pair in \mathopen{}\mathclose{...}.

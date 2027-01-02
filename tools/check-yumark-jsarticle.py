@@ -5473,6 +5473,11 @@ def check_norm_spacing(root, tool):
         (r"\left|\sqrt A\right|\le B", "lr(| sqrt(A) |)<= B"),
         (r"\left|\sqrt A\right|\le B", "abs(sqrt(A))<= B"),
         (r"\left|\sqrt A\right|\le |B|", "|sqrt(A)|<= |B|"),
+        (r"A\le|\sqrt B|", "A<= |sqrt(B)|"),
+        (r"A\le\left|\sqrt B\right|", "A<= lr(| sqrt(B) |)"),
+        (r"|A|\le\left|\sqrt B\right|", "|A|<= |sqrt(B)|"),
+        (r"|\sqrt A|\le|B|\le C", "|sqrt(A)|<= |B|<= C"),
+        (r"|A|\le|\sqrt B|\le C", "|A|<= |sqrt(B)|<= C"),
         (r"\operatorname{Ent}(x)", 'op("Ent")(x)'),
         (r"\mathrm{Sep}(Y)", "upright(Sep)(Y)"),
         (r"t\mathrm{sin}(x)", "t upright(sin)(x)"),
@@ -5508,7 +5513,8 @@ jsarticle(""")
     def lines(seq):
         return "\n\n".join("始$ " + s + " $終" for s in seq)
 
-    original = lines(x for x, _ in cases) + r"""
+    # Keep all vertical anchors on page one as the width cases grow.
+    original = r"""
 
 前。
 
@@ -5518,7 +5524,9 @@ jsarticle(""")
 \]
 後。
 """
-    source = lines(y for _, y in cases) + r"""
+
+    original += "\n" + lines(x for x, _ in cases)
+    source = r"""
 
 前。
 
@@ -5528,6 +5536,7 @@ $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
 
 後。
 """
+    source += "\n" + lines(y for _, y in cases)
     (root / "original.tex").write_text(tex.replace("BODY", original), encoding="utf8")
     (root / "article.yu").write_text(yu.replace("BODY", source), encoding="utf8")
     run(root, tool, "article.yu", "-o", "native.pdf")
