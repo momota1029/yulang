@@ -1,0 +1,9 @@
+level,pass,case,first,later
+erased,1,0,1774,1777
+front_changed,1,0,26,67
+front_wrong,1,0,29,45
+guard_changed,1,0,26,67
+guard_wrong,1,0,29,45
+recipe,1,0,26,67
+site_wrong,1,0,17971,47672
+structure,1,0,110,130

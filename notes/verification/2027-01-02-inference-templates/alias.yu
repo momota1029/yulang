@@ -1,0 +1,5 @@
+our same x = x + x
+our separate x y = x + y
+our rename z = z + z
+our nested x y = (x + x) / (y + 1)
+(same 1, separate 2 3, rename 1.0, nested 2 3)
