@@ -11,9 +11,17 @@ const editions = {
   ja: new URL("../dist-docs/ja/reference/", import.meta.url),
 };
 
-const declarations = JSON.parse(execFileSync("cargo", [
-  "run", "--locked", "--quiet", "-p", "yu-syntax", "--example", "reference_index",
-], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+// Keep the same compiler (including its bundled library) for the lookup
+// index and both editions' downloadable programs and rendered examples.
+const build = execFileSync("cargo", [
+  "build", "--locked", "--quiet", "-p", "yu-core", "--features", "syntax", "--bin", "yuami",
+  "--message-format=json-render-diagnostics",
+], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+const compiler = build.trim().split("\n").map(line => JSON.parse(line))
+  .find(row => row.reason === "compiler-artifact" && row.target.name === "yuami" && row.executable);
+if (!compiler) throw new Error("Cargo did not report a Yuami executable");
+const declarations = JSON.parse(execFileSync(compiler.executable, ["doc", "--std", "--json"],
+  { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
 const revision = process.env.GITHUB_SHA || "main";
 
 // Key by the exact source comment. An edited comment must never silently
@@ -37,12 +45,13 @@ for (const [lang, dir] of Object.entries(editions)) {
   // Serve exactly the listing shown in each translation, including its final newline.
   const examples = new URL("examples/", dir);
   mkdirSync(examples, { recursive: true });
-  for (const [name, file] of Object.entries(projects)) {
+  for (const [name, file] of Object.entries({ ...projects, cli: "main.yu" })) {
     const source = new URL("./" + lang + "/reference/" + name + ".md", import.meta.url);
     const listings = [...readFileSync(source, "utf8").matchAll(/^```yuami-fragment\n([\s\S]*?\n)```$/gm)];
     if (listings.length !== 1) throw new Error("Expected one complete program in " + source.pathname);
     writeFileSync(new URL(file, examples), listings[0][1]);
   }
+  execFileSync(compiler.executable, ["doc", "main.yu", "-o", "api.html"], { cwd: examples });
   const path = new URL("topics.json", dir);
   const all = read(path);
   unlinkSync(path);

@@ -99,8 +99,23 @@ function checkEdition(lang, base) {
       assert.ok(readFileSync(new URL("../dist" + path, import.meta.url)).length, path);
     }
   }
+  const cli = pages.get("cli.html");
+  for (const name of ["main.yu", "api.html"]) {
+    assert.ok(cli.includes('href="' + base + 'examples/' + name + '"'), name);
+  }
+  const sample = read(new URL("./" + lang + "/reference/cli.md", import.meta.url));
+  assert.ok(sample.includes("```yuami-fragment\n" + file("examples/main.yu") + "```"));
+  const api = file("examples/api.html");
+  assert.ok(api.includes("list 'a -&gt; (opt 'a, opt 'a)"));
+  assert.ok(api.includes("<strong>" + (ja ? "先頭と末尾" : "first and last") + "</strong>"));
   const split = lookup(index, "STD::text::str::split_once").declarations[0];
   assert.equal(split.name, "split_once");
+  assert.equal(split.type, "str -> str -> opt (str, str)");
+  const byType = lookup(index, "list 'a -> opt 'a").declarations;
+  for (const name of ["first", "last"]) {
+    assert.ok(byType.some(row => row.file === "data/list.yu" && !row.owner && row.name === name && row.exact));
+  }
+  assert.ok(!byType.some(row => row.file === "data/list.yu" && row.owner === "list" && row.name === "first" && !row.type));
   assert.ok(split.doc.includes(ja ? "区切り" : "separator"));
   const results = lookup(index, ja ? "map リスト" : "map list").declarations;
   assert.ok(results.some(row => row.name === "map" && row.file === "data/list.yu"));

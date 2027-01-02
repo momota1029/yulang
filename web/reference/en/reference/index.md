@@ -24,6 +24,7 @@ Visit the [project gallery](./gallery.md) to see the results and download the pr
 | --- | --- |
 | Try an expression or a multiline definition | [The Playground and terminal REPL, line breaks, and indentation](./cli.md) |
 | Inspect a type or run tests | [`:type`, `check --types`, and `test`](./cli.md) |
+| Generate API documentation | [`yuami doc`, documentation comments, and inferred types](./cli.md) |
 | Read a function type | [Parentheses, `->`, effect rows, and `where`](./types.md) |
 | Continue an expression on the next line or document a declaration | [Indentation and comments](./syntax.md) |
 | Pass arguments or chain calls | [Functions, lambdas, partial application, and named arguments](./functions.md) |

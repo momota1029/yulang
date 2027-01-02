@@ -157,6 +157,48 @@ twice: int -> int
 yuami check --types-full main.yu
 ```
 
+## `yuami doc`で説明と推論した型をまとめる
+
+`main.yu`に次のコードを保存する。
+`--`から始まる1行は`first`の[文書コメント](./syntax.md)になる。
+`ends`の説明は`---`で囲んで、複数の段落をYumarkで書く。
+
+```yuami-fragment
+-- 先頭の要素を just で包んで返す。空のリストなら nil を返す。
+pub first = std::data::list::first
+
+---
+リストの**先頭と末尾**を対にして返す。
+
+要素が1個なら、両方に同じ値が入る。
+---
+pub ends xs = (first xs, std::data::list::last xs)
+```
+
+<a href="/ja/reference/examples/main.yu" download="main.yu">main.yuを保存</a> ·
+<a href="/ja/reference/examples/api.html" target="_blank" rel="noopener">生成したAPIリファレンスを開く</a>
+
+```sh
+yuami doc main.yu
+yuami doc --json main.yu
+yuami doc --std -o doc/std.html
+```
+
+最初のコマンドで`doc/index.html`を作る。
+ブラウザで開くと、宣言、推論した型、説明が並ぶ。
+`first`の型は`list 'a -> opt 'a`、`ends`の型は`list 'a -> (opt 'a, opt 'a)`になる。
+型を検索欄に貼ると、その型を含む宣言が残る。
+`--open`を付けると生成後にファイルを開く。
+
+ファイル名を省くと`main.yu`を読む。
+通常は`pub`の宣言を収録し、`--private`を付けると`our`と`my`も含める。
+対象のプログラムやコメント内のコマンドは実行しない。
+PDF出力に対応した処理系では`yuami doc --pdf`で`doc/index.pdf`を作れる。
+
+2番目のコマンドは宣言の配列をJSONで標準出力に書く。
+表示できる型がある項目には`type`が付く。
+3番目のコマンドは処理系に同梱された[標準ライブラリ](./library.md)の索引を作る。
+
 ## `--`の後にスクリプトの引数を渡す
 
 `yuami run ファイル名 -- 引数`の形で渡した引数を、`args::get()`は書いた順に`list str`として返す。

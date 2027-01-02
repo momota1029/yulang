@@ -157,6 +157,48 @@ If a long type contains `...`, use `--types-full` to see the full type.
 yuami check --types-full main.yu
 ```
 
+## Generate an API reference with `yuami doc`
+
+Save this code in `main.yu`.
+The line beginning with `--` is the [documentation comment](./syntax.md) for `first`.
+For `ends`, enclose multiple Yumark paragraphs between lines of `---`.
+
+```yuami-fragment
+-- Return the first item wrapped in just, or nil for an empty list.
+pub first = std::data::list::first
+
+---
+Return the **first and last** items as a pair.
+
+For a single item, both halves of the pair hold the same value.
+---
+pub ends xs = (first xs, std::data::list::last xs)
+```
+
+<a href="/reference/examples/main.yu" download="main.yu">Download main.yu</a> ·
+<a href="/reference/examples/api.html" target="_blank" rel="noopener">Open the generated API reference</a>
+
+```sh
+yuami doc main.yu
+yuami doc --json main.yu
+yuami doc --std -o doc/std.html
+```
+
+The first command creates `doc/index.html`.
+Open it in a browser to see each declaration, its inferred type, and its comment.
+The type of `first` is `list 'a -> opt 'a`, and the type of `ends` is `list 'a -> (opt 'a, opt 'a)`.
+Paste the type into the search box to keep declarations containing that signature.
+Add `--open` to open the output after the build.
+
+The input defaults to `main.yu`.
+The index includes `pub` declarations by default. Add `--private` to include `our` and `my` as well.
+The command checks the source without running it or evaluating commands in comments.
+If your build supports PDF output, `yuami doc --pdf` creates `doc/index.pdf`.
+
+The second command writes a JSON array of declarations to standard output.
+Entries include a `type` field when the compiler can display a type.
+The third command indexes the [standard library](./library.md) bundled with your compiler.
+
 ## Pass script arguments after `--`
 
 In `yuami run file -- arguments`, `args::get()` returns the arguments in order as a `list str`.

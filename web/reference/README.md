@@ -3,7 +3,7 @@
 [日本語](./README.ja.md)
 
 Read the [English](./en/reference/index.md) and [Japanese](./ja/reference/index.md) editions as Markdown or build the site to search the chapters and standard library together.
-The build reads source locations and documentation comments from `lib/std`.
+The build runs `yuami doc` to collect source locations, documentation comments, and the types the compiler can display for `lib/std`.
 
 ## Preview locally
 
@@ -41,6 +41,10 @@ python3 web/docs/tools/check_examples.py --bin target/debug/yuami web/reference/
 Check shell commands, type listings, and examples that use multiple files separately.
 The [post-build checks](./check.mjs) in `npm --prefix web run build:docs` verify chapter and section links, source lines, correspondence between editions, and sample searches.
 
+Keep the `yuami doc` example in the [CLI chapter](./en/reference/cli.md) in one `yuami-fragment` block.
+The build saves that program as `examples/main.yu` and uses the same compiler to generate `examples/api.html`.
+If you change the example, review the type and emphasis assertions in the [build checks](./check.mjs).
+
 ## Document a library declaration
 
 Add a [documentation comment](./en/reference/syntax.md) to a public declaration in `lib/std`.
@@ -54,13 +58,13 @@ The English edition falls back to the original text for new comments.
 The build rejects obsolete keys so readers never see a translation of a comment that has changed.
 The two editions share the same declaration headers and line numbers.
 
-The [extractor](../../crates/yu-syntax/examples/reference_index.rs) walks the `yu-syntax` tree in [declaration order](./en/reference/library.md), sorting files by path.
+The [extractor](../../crates/yu-syntax/src/documentation.rs) walks the `yu-syntax` tree in [declaration order](./en/reference/library.md), sorting files by path.
 A syntax error or an unrecognized public declaration stops the build.
-To test the extractor and print its JSON output, run these commands.
+Run the syntax tests and generate the JSON index with inferred types using the same command as the site build.
 
 ```sh
 cargo test --locked -p yu-syntax --example reference_index
-cargo run --locked -q -p yu-syntax --example reference_index
+cargo run --locked -q -p yu-core --features syntax --bin yuami -- doc --std --json
 ```
 
 On Pages, source links point to the revision identified by `GITHUB_SHA`.

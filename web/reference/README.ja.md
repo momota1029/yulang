@@ -4,7 +4,7 @@
 
 [日本語版](./ja/reference/index.md)と[英語版](./en/reference/index.md)はMarkdownで読める。
 サイトの検索では、各章の本文と`lib/std`の宣言を一緒に探せる。
-ソースの位置と文書コメントはビルド時に取得する。
+ビルド時に`yuami doc`で宣言の位置、文書コメント、処理系が表示できる型を取得する。
 
 ## ローカルで読む
 
@@ -40,6 +40,10 @@ python3 web/docs/tools/check_examples.py --bin target/debug/yuami web/reference/
 `sh`のコマンド、型表示、複数ファイルを使う例は別に動作を確かめる。
 `npm --prefix web run build:docs`は各章と節のリンク、索引の行番号、代表的な検索結果を[ビルド後の検査](./check.mjs)で確かめる。
 
+[CLIの章](./ja/reference/cli.md)にある`yuami doc`の例は、一つの`yuami-fragment`ブロックに収める。
+ビルドはこの原稿を`examples/main.yu`に保存し、同じ処理系で`examples/api.html`を生成する。
+例を変更したら、[ビルド後の検査](./check.mjs)で確認する型と強調箇所も見直す。
+
 ## 標準ライブラリの宣言を説明する
 
 [文書コメント](./ja/reference/syntax.md)を`lib/std`の公開宣言に付ける。
@@ -52,13 +56,13 @@ python3 web/docs/tools/check_examples.py --bin target/debug/yuami web/reference/
 対訳がなければ原文を使い、原文に対応しない古いキーが残っているとビルドを止める。
 両言語で宣言と行番号は共通である。
 
-[抽出器](../../crates/yu-syntax/examples/reference_index.rs)は`yu-syntax`の構文木を使い、[対象の宣言](./ja/reference/library.md)を定義順に取り出す。
+[抽出器](../../crates/yu-syntax/src/documentation.rs)は`yu-syntax`の構文木を使い、[対象の宣言](./ja/reference/library.md)を定義順に取り出す。
 標準ライブラリのパス順に並べ、構文エラーや解釈できない公開宣言があればビルドを止める。
-次のコマンドで抽出器だけを検査し、JSONを標準出力に書き出せる。
+次のコマンドで抽出器を検査し、推論した型を含むJSONを標準出力に書き出せる。
 
 ```sh
 cargo test --locked -p yu-syntax --example reference_index
-cargo run --locked -q -p yu-syntax --example reference_index
+cargo run --locked -q -p yu-core --features syntax --bin yuami -- doc --std --json
 ```
 
 Pagesでは`GITHUB_SHA`を使ってビルド元の行にリンクする。

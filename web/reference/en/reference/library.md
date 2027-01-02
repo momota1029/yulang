@@ -100,7 +100,8 @@ Lines beginning with `pub` in the search results show the opening of each declar
 In `pub xs.map f`, the receiver is `xs`, the method is `map`, and the argument is `f`.
 If a declaration has a [documentation comment](./syntax.md), the index shows its English translation below the declaration when available.
 Otherwise it shows the original comment.
-The index shows only the types written in the source.
+When the compiler can display the type of a reference to a public function, it appears below the declaration.
+Search for `list 'a -> opt 'a` to find `first` and `last`. Type searches match the displayed text.
 To see the inferred type for a particular call, run [`check --types`](./cli.md).
 
 The index covers top-level `pub` declarations in each file and the `pub` methods and operations directly inside them.

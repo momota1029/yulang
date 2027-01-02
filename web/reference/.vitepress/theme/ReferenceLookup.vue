@@ -4,8 +4,8 @@ import { useData, withBase } from "vitepress";
 import { lookup, prepareIndex } from "../../lookup.mjs";
 
 const ja = useData().lang.value === "ja";
-const label = ja ? "目的、記号、宣言名で検索" : "Search by task, symbol, or name";
-const samples = [ja ? "部分適用" : "partial application", "..<", "guard", "split_once", "std::stats"];
+const label = ja ? "目的、記号、宣言名、型で検索" : "Search by task, symbol, name or type";
+const samples = [ja ? "部分適用" : "partial application", "..<", "guard", "split_once", "list 'a -> opt 'a", "std::stats"];
 const index = shallowRef();
 const failed = ref(false);
 const query = ref("");
@@ -59,6 +59,9 @@ const results = computed(() => {
           <code>{{ entry.header }}</code>
         </a>
         <small>{{ entry.file }} · {{ ja ? entry.line + "行目" : "line " + entry.line }}<span v-if="entry.owner"> · {{ entry.owner }}</span></small>
+        <div v-if="entry.type" class="signature">
+          {{ ja ? "推論した型" : "Inferred type" }} <code>{{ entry.type }}</code>
+        </div>
         <div v-if="entry.doc" class="doc">{{ entry.doc }}</div>
       </div>
       <button v-if="Math.max(results.topics.length, results.declarations.length) > limit"
@@ -84,5 +87,7 @@ button {
 button:hover { border-color: var(--vp-c-brand-1); }
 .entry { padding: .75rem 0; border-top: 1px solid var(--vp-c-divider); }
 small { display: block; color: var(--vp-c-text-2); }
+.signature { margin-top: .35rem; color: var(--vp-c-text-2); font-size: .88rem; }
+.signature code { white-space: pre-wrap; color: var(--vp-c-brand-1); }
 .doc { white-space: pre-line; margin-top: .25rem; }
 </style>
