@@ -1,0 +1,345 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows.rs
+@@ -1323,6 +1323,113 @@
+
+     fn instantiate_target(&self, g: &mut Graph, site: Option<&Node>, direct: usize) -> CallTarget {
+         let value = self.open_target(g, false, site, direct);
++        let mut ty = &self.ty;
++        let mut cursor = Some(value);
++        let mut plain = true;
++        let mut inputs = Vec::new();
++        while let Ty::Arrow(dom, row, cod) = ty {
++            cursor = cursor.and_then(|c| c.arrow(g)).map(|a| a.output);
++            if let Ty::Input(name, _) = **dom {
++                inputs.push(name);
++            } else {
++                plain = false;
++            }
++            plain &= opening_program::plain(row);
++            ty = cod;
++        }
++        if let (Some(CallTarget::Value(id)), Ty::Product(fields, layout)) = (cursor, ty) {
++            let mut reasons = Vec::new();
++            if !plain {
++                reasons.push("domain_or_rows");
++            }
++            if !self.arithmetic.is_empty() {
++                reasons.push("arithmetic");
++            }
++            if !self.orders.is_empty() {
++                reasons.push("orders");
++            }
++            if !self.elements.is_empty() {
++                reasons.push("elements");
++            }
++            if self.result_requirements.is_some() {
++                reasons.push("result_requirements");
++            }
++            if self.higher.is_some() {
++                reasons.push("higher");
++            }
++            if self.constructor_demands.is_some() {
++                reasons.push("constructor_demands");
++            }
++            if !self.error_lifts.is_empty() {
++                reasons.push("error_lifts");
++            }
++            if self.live_variables {
++                reasons.push("live_variables");
++            }
++            if !self.pure_rows.is_empty() {
++                reasons.push("pure_rows");
++            }
++            if !self.callback_sources.is_empty() {
++                reasons.push("callback_sources");
++            }
++            if !self.fresh_callbacks.is_empty() {
++                reasons.push("fresh_callbacks");
++            }
++            if !self.scalar_bindings.is_empty() {
++                reasons.push("scalar_bindings");
++            }
++            if self.stored.is_some() {
++                reasons.push("stored");
++            }
++            if self.captures.is_some() {
++                reasons.push("captures");
++            }
++            if !self.weak_names.is_empty() {
++                reasons.push("weak_names");
++            }
++            if self.value_record_presence.is_some() {
++                reasons.push("value_record_presence");
++            }
++            if !self.displays.is_empty() {
++                reasons.push("displays");
++            }
++            if self.forwarding.is_some() {
++                reasons.push("forwarding");
++            }
++            if self.saved.is_some() {
++                reasons.push("saved");
++            }
++            if self.has_origins {
++                reasons.push("has_origins");
++            }
++            if self.template.is_some() {
++                reasons.push("template");
++            }
++            if !layout.optional.is_empty() || layout.input {
++                reasons.push("layout");
++            }
++            let mut simple = std::collections::BTreeSet::new();
++            let mut constants = std::collections::BTreeSet::new();
++            for (field, ty) in fields {
++                if let Ty::Output(ids, _) = ty {
++                    if ids.iter().all(|i| inputs.contains(i)) {
++                        simple.insert(field.clone());
++                    }
++                    if ids.is_empty() {
++                        constants.insert(field.clone());
++                    }
++                }
++            }
++            let eligible = reasons.is_empty() && simple.len() == fields.len();
++            if !layout.closed() {
++                reasons.push("open_layout");
++            }
++            if simple.len() != fields.len() {
++                reasons.push("nontrivial_output");
++            }
++            g.demand_info.insert(id, (reasons, simple, constants));
++            g.demand_roots.insert(id, eligible);
++        }
+         g.instantiated(value);
+         if let CallTarget::Value(root) = value
+             && self.captures.is_none()
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph.rs
+@@ -251,6 +251,19 @@
+
+ #[derive(Clone, Default)]
+ pub(super) struct Graph {
++    pub demand_info: std::collections::BTreeMap<
++        Id,
++        (
++            Vec<&'static str>,
++            std::collections::BTreeSet<Field>,
++            std::collections::BTreeSet<Field>,
++        ),
++    >,
++    pub demand_fields: Vec<(Id, String, Id)>,
++    pub demand_methods: Vec<(Id, Id)>,
++    pub demand_roots: std::collections::BTreeMap<Id, bool>,
++    pub demand_calls: Vec<(Id, Id)>,
++    pub demand_edges: Vec<(Id, Id)>,
+     // Evaluation evidence attached to source occurrences, never ordinary
+     // type ports. A call result may share a port with the function body
+     // without sharing the evidence that evaluating it supplies a value.
+@@ -1193,6 +1206,7 @@
+         // T ≤ any needs no shape equation. Evaluation and latent rows
+         // still belong to the expression supplying the value.
+         if from != to && !self.ports[to].top() {
++            self.demand_edges.push((from, to));
+             self.pending.push_back((from, to));
+         }
+     }
+@@ -1372,6 +1386,9 @@
+             CallTarget::Direct(_) => a.output,
+             CallTarget::Value(out) => {
+                 let value = self.call_result(out);
++                if site.is_some() {
++                    self.demand_calls.push((out, value));
++                }
+                 if site.is_some() && checked == Some(x) {
+                     self.note_forwarded(a.ordinary(), x, value);
+                 }
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/product.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/product.rs
+@@ -291,6 +291,7 @@
+         site: Option<text::FieldScope>,
+     ) {
+         let demand = self.port();
++        self.demand_fields.push((value, name.clone(), result));
+         let key = Field::Name(name);
+         if let Some(site) = site {
+             self.field_reads
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/source/handler.rs
+@@ -134,6 +134,7 @@
+
+ impl Graph {
+     fn apply_method(&mut self, method: CallTarget, value: Id, result: Id, now: Id) {
++        self.demand_methods.push((value, result));
+         let output = self.apply_argument(method, value, None, now, None);
+         self.select_method(result, output);
+         self.flow(output, result);
+@@ -1556,6 +1557,94 @@
+ }
+
+ fn solve_in(
++    body: Body<'_, '_>,
++    locals: &HashMap<*const Definition, Id>,
++    g: &mut Graph,
++    dots: Vec<Dot>,
++    schedule: &mut Schedule,
++    trial: &mut recollect::Trial,
++) -> Option<bool> {
++    let mut roots = std::collections::BTreeMap::new();
++    for &(root, id) in &g.demand_calls {
++        let Some(fields) = g.products.get(&id) else {
++            continue;
++        };
++        if fields.is_empty()
++            || !g.closed_product(id)
++            || !fields.keys().all(|key| matches!(key, Field::Name(_)))
++        {
++            continue;
++        }
++        let eligible = g.demand_roots.get(&root) == Some(&true);
++        let sent = g.demand_edges.iter().any(|(i, _)| *i == id);
++        roots.insert(
++            id,
++            (
++                fields.clone(),
++                eligible,
++                sent,
++                g.demand_info.get(&root).cloned(),
++            ),
++        );
++    }
++    let queries = dots.clone();
++    let valid = solve_observed(body, locals, g, dots, schedule, trial);
++    for (id, (fields, eligible, sent, info)) in roots {
++        let mut counts = [0usize; 6];
++        let mut names = std::collections::BTreeSet::new();
++        for dot in queries.iter().filter(|d| d.value == id) {
++            counts[0] += 1;
++            if let Field::Name(name) = &dot.key
++                && dot.index.is_none()
++                && !g.field_writes.contains(&dot.result)
++                && valid == Some(true)
++            {
++                let field = g.demand_fields.contains(&(id, name.clone(), dot.result));
++                let method = g.demand_methods.contains(&(id, dot.result));
++                match (field, method) {
++                    (true, false) if fields.contains_key(&dot.key) => {
++                        counts[1] += 1;
++                        names.insert(name);
++                    }
++                    (false, true) => counts[2] += 1,
++                    _ => counts[3] += 1,
++                }
++            } else {
++                counts[4] += 1;
++            }
++        }
++        counts[5] = names.len();
++        if !sent && counts[0] == counts[1] && !names.is_empty() && names.len() < fields.len() {
++            if let Some((reasons, simple, constants)) = info {
++                let mut rest = [0usize; 4];
++                for key in fields.keys() {
++                    let Field::Name(label) = key else {
++                        unreachable!()
++                    };
++                    let i = if names.contains(label) { 0 } else { 2 };
++                    rest[i] += usize::from(simple.contains(key));
++                    rest[i + 1] += usize::from(constants.contains(key));
++                }
++                eprintln!(
++                    "REST {} {} {rest:?} {reasons:?}",
++                    names.len(),
++                    fields.len() - names.len()
++                );
++            } else {
++                eprintln!("UNMATCHED");
++            }
++        }
++        eprintln!(
++            "NAMED {} {} {} {counts:?}",
++            fields.len(),
++            eligible as u8,
++            sent as u8
++        );
++    }
++    valid
++}
++
++fn solve_observed(
+     mut body: Body<'_, '_>,
+     locals: &HashMap<*const Definition, Id>,
+     g: &mut Graph,
+@@ -1564,6 +1653,59 @@
+     trial: &mut recollect::Trial,
+ ) -> Option<bool> {
+     g.plan_constructions(body.driver(), None);
++    {
++        let mut seen = std::collections::BTreeSet::new();
++        let mut stats = [0usize; 14];
++        stats[0] = g.demand_calls.len();
++        stats[1] = dots
++            .iter()
++            .filter(|d| matches!(d.key, Field::Index(_)))
++            .count();
++        for &(root, id) in &g.demand_calls {
++            let Some(fields) = g.products.get(&id) else {
++                continue;
++            };
++            if fields.is_empty() || !g.closed_product(id) || !seen.insert(id) {
++                continue;
++            }
++            if !fields
++                .keys()
++                .enumerate()
++                .all(|(i, key)| *key == Field::Index(i))
++            {
++                stats[2] += 1;
++                stats[3] += dots.iter().filter(|d| d.value == id).count();
++                continue;
++            }
++            stats[4] += 1;
++            stats[5] += fields.len();
++            let idx: std::collections::BTreeSet<_> = dots
++                .iter()
++                .filter_map(|dot| match dot.key {
++                    Field::Index(i) if dot.value == id && i < fields.len() => Some(i),
++                    _ => None,
++                })
++                .collect();
++            let mut escape = false;
++            let mut reopened = false;
++            for &(_, dst) in g.demand_edges.iter().filter(|(v, _)| *v == id) {
++                escape = true;
++                reopened |= g.positions.iter().any(|p| p.input == dst);
++            }
++            stats[6] += usize::from(reopened);
++            stats[7] += usize::from(g.demand_roots.contains_key(&root));
++            if idx.is_empty() || idx.len() >= fields.len() {
++                continue;
++            }
++            stats[8] += 1;
++            stats[9] += fields.len() - idx.len();
++            stats[10] += usize::from(!escape);
++            stats[11] += usize::from(g.demand_roots.contains_key(&root));
++            stats[12] += usize::from(g.demand_roots.get(&root) == Some(&true));
++            stats[13] += usize::from(g.demand_roots.get(&root) == Some(&true) && !escape);
++        }
++        eprintln!("GRAPH {stats:?}");
++    }
+     let mut positions = Vec::new();
+     let mut reads = Vec::new();
+     let mut chain = companion_chain::Attempt::default();
+--- a/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/expression.rs
+@@ -1419,7 +1419,10 @@
+         *rest = &rest[1..];
+         if let Some(i) = product::index(t) {
+             return match &v {
+-                Data::Tuple(items) => items.get(i),
++                Data::Tuple(items) => {
++                    eprintln!("READ {} {i}", items.len());
++                    items.get(i)
++                }
+                 Data::Record(Some(owner), fields) if self.bundled.visible(owner, t) => self
+                     .shapes
+                     .get(owner)

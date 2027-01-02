@@ -1,0 +1,5 @@
+act ask:
+    our get: () -> int
+my first x = x.0
+our eager () = first (1, ask::get())
+our branch flag = (if flag: (1, 2) else: (3, ask::get())).0

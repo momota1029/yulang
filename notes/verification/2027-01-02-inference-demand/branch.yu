@@ -1,0 +1,2 @@
+my demand(x: int) = x
+our broken flag = (if flag: (1, 2) else: (3, demand true)).0

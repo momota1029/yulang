@@ -1,0 +1,3 @@
+my first x = x.0
+my demand(x: int) = x
+our broken () = first (1, demand true)

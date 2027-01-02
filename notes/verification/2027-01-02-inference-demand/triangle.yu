@@ -1,0 +1,3 @@
+use std::stats::dist::{ptriang,striang}
+our use ptriang as p
+our use striang as s

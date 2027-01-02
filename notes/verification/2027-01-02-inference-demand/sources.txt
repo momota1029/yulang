@@ -1,0 +1,13 @@
+wrapper index public_type leaf_byte_offset/source
+ptriang 0 float 14157/0.0 14193/1.0 14233/a*((x-lo)/(mode-lo)) 14291/a+b*((x-mode)/(hi-mode))
+striang 1 float 14161/1.0 14197/0.0 14254/b+a*((mode-x)/(mode-lo)) 14316/b*((hi-x)/(hi-mode))
+pbinom 0 float 1420/0.0 1455/1.0 1474/beta.0
+sbinom 1 float 1424/1.0 1459/0.0 1474/beta.1
+pnbinom 0 float 4048/0.0 4067/beta.0
+snbinom 1 float 4052/1.0 4067/beta.1
+ppois 0 float 2934/0.0 2972/gamma.1
+spois 1 float 2938/1.0 2972/gamma.0
+left 0 int 45/1036 79/914 112/815 145/850 178/789 198/789
+right 1 int 50/146 83/146 116/146 149/135 182/127 202/120
+guard sites 12 prefix statements 9 wrapper and result calls 15
+four isolated triangle coordinates checked in original parameter and local context

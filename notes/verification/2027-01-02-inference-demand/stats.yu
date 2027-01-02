@@ -1,0 +1,15 @@
+use std::stats::counts::{binomial_tails,nb_tails,pbinom,sbinom,ppois,spois,pnbinom,snbinom}
+use std::stats::dist::{ptriang,striang}
+use std::stats::special::{gamma_tails,beta_tails}
+our use ptriang as lower_triangle
+our use striang as upper_triangle
+our use binomial_tails as bin_tails
+our use nb_tails as neg_tails
+our use pbinom as lower_bin
+our use sbinom as upper_bin
+our use ppois as lower_pois
+our use spois as upper_pois
+our use pnbinom as lower_neg
+our use snbinom as upper_neg
+our use beta_tails as beta
+our use gamma_tails as gamma
