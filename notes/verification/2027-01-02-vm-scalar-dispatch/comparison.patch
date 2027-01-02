@@ -1,0 +1,49 @@
+diff --git a/crates/yu-core/src/recursive/branch/numbers.rs b/crates/yu-core/src/recursive/branch/numbers.rs
+index dd2b40c3a5..2ed5f0e4d9 100644
+--- a/crates/yu-core/src/recursive/branch/numbers.rs
++++ b/crates/yu-core/src/recursive/branch/numbers.rs
+@@ -261,11 +261,19 @@ impl Op {
+         Some(Exit::Return(result))
+     }
+
++    #[inline]
++    pub(super) fn text_equality(left: &Value, right: &Value) -> Option<Value> {
++        let (Value::Text(x), Value::Text(y)) = (left, right) else {
++            return None;
++        };
++        Some(Value::Bit(x == y))
++    }
++
+     fn compare_or_append(self, left: &Value, right: &Value) -> Option<Value> {
+         use Value::{Bit, Num, Text};
+         Some(match (self, left, right) {
+             (Self::Eq, Num(x), Num(y)) => Bit(x == y),
+-            (Self::TextEq, Text(x), Text(y)) => Bit(x == y),
++            (Self::TextEq, x, y) => return Self::text_equality(x, y),
+             // UTF-8 preserves scalar order, including the proper-prefix case.
+             (Self::TextLess, Text(x), Text(y)) => Bit(x < y),
+             (Self::TextGreater, Text(x), Text(y)) => Bit(x > y),
+diff --git a/crates/yu-core/src/recursive/branch/vm/select.rs b/crates/yu-core/src/recursive/branch/vm/select.rs
+index 1aa322e098..e8b889b71b 100644
+--- a/crates/yu-core/src/recursive/branch/vm/select.rs
++++ b/crates/yu-core/src/recursive/branch/vm/select.rs
+@@ -214,11 +214,18 @@ fn literal(image: &Image, to: usize, position: u32) -> Option<&Value> {
+ }
+
+ impl Binary {
+-    #[inline]
++    // Keep the common comparison in the dispatch loop, without passing
++    // a full Exit<Value> across a call boundary for every binary step.
++    #[inline(always)]
+     pub(super) fn evaluate(&self, image: &Image, cells: &[Slot]) -> Option<Exit<Value>> {
+         let inputs = cells.get(..self.to as usize)?;
+         let left = self.inputs[0].scalar(image, inputs)?;
+         let right = self.inputs[1].scalar(image, inputs)?;
++        // Keep text guards on the scalar dispatch path. Both operands
++        // still come from this execution, including rebound literals.
++        if self.op == Op::TextEq {
++            return Some(Exit::Return(Op::text_equality(left, right)?));
++        }
+         self.op.borrowed(left, right)
+     }
+ }
