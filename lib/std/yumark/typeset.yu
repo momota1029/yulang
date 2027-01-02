@@ -151,7 +151,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 my struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int,fine:bool}
+my struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float,ptex_zw:int,fine:bool,accents:bool}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -163,7 +163,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str, pitch: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0,fine:false}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0,ptex_zw:0,fine:false,accents:false}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex "" 0
 my face slot = math_face slot 0 0 standard.size false
@@ -220,14 +220,16 @@ my pair a x y b u v = drawing::store: "pair " + at a x y + " " + at b u v
 // Drawing positions and the public box stay in thousandths of an em.
 // The compositor also carries the unrounded upper and lower edges in
 // millionths. Each edge of a row can come from a different child.
-my struct math_box {id:int,width:int,up:int,down:int,slot:int,rise:int,depth:int}
+// The advance is used only for accent thresholds. Keep the drawing
+// width and the existing line break decisions on their original grid.
+my struct math_box {id:int,width:int,up:int,down:int,slot:int,rise:int,depth:int,advance:int}
 my grid_box(id,width,up,down,slot) =
-    math_box {id,width,up,down,slot,rise:up*1000,depth:down*1000}
+    math_box {id,width,up,down,slot,rise:up*1000,depth:down*1000,advance:width*1000}
 my with_edges(id,width,b: math_box,slot) =
-    math_box {id,width,up:b.up,down:b.down,slot,rise:b.rise,depth:b.depth}
+    math_box {id,width,up:b.up,down:b.down,slot,rise:b.rise,depth:b.depth,advance:b.advance+(width-b.width)*1000}
 my rounded(n: int) = if n < 0: 0-std::int::div(500-n,1000) else: std::int::div(n+500,1000)
 my precise_box(id,width,rise,depth,slot) =
-    math_box {id,width,up:rounded rise,down:rounded depth,slot,rise,depth}
+    math_box {id,width,up:rounded rise,down:rounded depth,slot,rise,depth,advance:width*1000}
 my empty = grid_box((-1), 0, 0, 0, (-1))
 
 // Compare the escaped content, including leading and trailing spaces.
@@ -319,22 +321,29 @@ my fine_scale(f: metrics, size, value) =
         else: std::int::div(value*points + half f.design, f.design)
 // Only a TFM bank selected by glyph_index has the extra seven pairs.
 // Other outlines and old tables supply their normal measured bounds.
-my edge_index(f: metrics, slot, i) =
+my glyph_bank(f: metrics, slot, i) =
     my tex = f.offset + data[f.offset+data[f.offset+18]-5]
-    if slot < 0 or not (slot < data[tex]) or data[tex+1+slot] < 1: 0
+    if slot < 0 or not (slot < data[tex]) or data[tex+1+slot] < 1: (0,0)
     else:
         my entry = f.offset+data[tex+1+slot]
         my bank = entry-data[entry]
         my design = level_index f data[entry]
         if data[bank-3] == (-2) and f.offset+i == bank+3+4*design:
-            bank-17+2*design
-        else: 0
+            (bank,design)
+        else: (0,0)
+// Seven advances and seven skew kerns precede the edge bank. Read
+// either only for the matching optical design in a new table.
 my glyph_box(f: metrics, size, slot, i, id) =
     my width = metric f size i
-    my index = if f.fine: edge_index f slot i else: 0
-    if index > 0:
+    my (bank,design) = if f.fine or f.accents: glyph_bank f slot i else: (0,0)
+    my box = if f.fine and bank > 0:
+        my index = bank-17+2*design
         precise_box(id,width,fine_scale(f,size,data[index]),fine_scale(f,size,data[index+1]),slot)
     else: grid_box(id,width,glyph_height f size slot i,signed size data[f.offset+i+2],slot)
+    if f.accents and bank > 0 and data[bank-18] == (-3):
+        my advance = fine_scale f size data[bank-32+design]
+        math_box {id,width,up:box.up,down:box.down,slot,rise:box.rise,depth:box.depth,advance}
+    else: box
 my draw_glyph(f: metrics, size, slot: int, i: int) = {
     my id = drawing::store: "sized " + f.slot.show + " " + xy slot size
     glyph_box f size slot i id
@@ -344,7 +353,7 @@ my beside(a: math_box, gap, b: math_box) = {
     my x = a.width + gap
     my id = pair a.id 0 0 b.id x 0
     math_box {id,width:x+b.width,up:maximum a.up b.up,down:maximum a.down b.down,
-        slot:(-1),rise:maximum a.rise b.rise,depth:maximum a.depth b.depth}
+        slot:(-1),rise:maximum a.rise b.rise,depth:maximum a.depth b.depth,advance:a.advance+gap*1000+b.advance}
 }
 my find_slot(s: str) = {
     my (found, left, _) = builtin::str_partition symbols s
@@ -705,6 +714,51 @@ my cm_accent design lm i =
     else if lm: if design == 6: 69867 else: 68889
     else if i == (-9): 62847
     else: 69444
+// A single math character keeps the kern against its font's skewchar.
+// A compound nucleus is centered instead. Old metric banks have no skew.
+my accent_skew(f: metrics, size, slot) =
+    if slot < 0: 0
+    else:
+        my (bank,design) = glyph_bank f slot: glyph_index f slot
+        if bank > 0 and data[bank-18] == (-3):
+            rounded: fine_scale f size data[bank-25+design]
+        else: 0
+// TeX chooses a wide accent from the nucleus in its actual style.
+// AMSb offers two widths, CMEX three. All TFM dimensions below use
+// millionths of the design em, including the accent font's x-height.
+my wide_accent(f: metrics, size, level, a: math_box, tilde, amsb, slot, placed) =
+    my em = if amsb: size else: extension_em f size
+    my (font,code,width,height,xheight) = if amsb:
+        my pt = level_points f (maximum 0 (level-1))
+        my i = if pt < 6000: 0 else if pt < 8000: 1 else: 2
+        my larger = [3027832,2615090,2333341][i]
+        my large = not (a.advance < fine_scale f em larger)
+        my w = if large: larger else: [2472265,2123025,1888895][i]
+        my h = if tilde and large: [902395,899999,899999][i] else: [829206,824731,825005][i]
+        my n = 4*i + (if tilde: 2 else: 0) + (if large: 1 else: 0)
+        ("amsb",n,w,h,[462952,462958,462964][i])
+    else:
+        my i = extension_index f size
+        my widths = [[646829,1138894,1630960],[590286,1062515,1534744],
+            [570984,1027771,1484558],[555557,1000003,1444448]][i]
+        my n = if a.advance < fine_scale f em widths[1]: 0
+            else if a.advance < fine_scale f em widths[2]: 1 else: 2
+        my h = if n > 0: 750000 else if i == 1 or i == 3: 722223 else: 722222
+        ("cmex",(3-i)*128+(if tilde: 101 else: 98)+n,widths[n],h,430555)
+    my ink = fine_scale f em height
+    my rise = maximum a.rise: ink + maximum 0 (a.rise - fine_scale f em xheight)
+    // Keep the original OpenType mark as the fallback for older fonts.
+    // Its anchor differs from the centered TeX glyph's left origin.
+    my fallback = glyph_box f size slot (glyph_index f slot) 0
+    my x = anchor f size a - anchor f size fallback
+    my y = fallback.up - rounded rise
+    my dx = half(a.width - rounded(fine_scale f em width)) + accent_skew(f,size,a.slot) - x
+    my dy = rounded(ink-rise) - y
+    my variant = " " + font + " " + at code dx dy
+    my mark = drawing::store: "sized " + f.slot.show + " " + xy slot size + variant
+    my id = pair a.id 0 0 mark x y
+    if f.fine: precise_box(id, a.width, rise, a.depth, placed)
+    else: grid_box(id, a.width, rounded rise, a.down, placed)
 my decorate(f: metrics, size, level, a: math_box, mark) = {
     my start = decoration f
     if mark == "‾" or mark == "_":
@@ -732,24 +786,30 @@ my decorate(f: metrics, size, level, a: math_box, mark) = {
             "ddddot" -> (-3)
             "breve" -> (-2)
             "ring" -> (-1)
-            "widehat" -> 7
-            "widetilde" -> 8
+            "widehat" | "ams-widehat" -> 7
+            "widetilde" | "ams-widetilde" -> 8
             "̂" -> 7
             "̃" -> 8
             "⃗" -> 9
             "̄" -> 10
             _ -> builtin::abort "missing or unsupported math accent"
         my narrow = data[f.offset+start+i]
-        my wide = mark == "widehat" or mark == "widetilde"
+        my amsb = mark == "ams-widehat" or mark == "ams-widetilde"
+        my wide = amsb or mark == "widehat" or mark == "widetilde"
         my slot = if wide:
             accent_variant f size a.width i narrow
         else: narrow
         if slot < 0: builtin::abort: "missing math accent " + mark
-        my b = glyph f size slot
-        my x = anchor f size a - anchor f size b
+        my cm = f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0)
+        my placed = if a.slot < 0: (-1)
+            else: (-2) - metric f size: glyph_index(f,a.slot)+3
         // jsclasses uses the same CM accents and script attachment as
         // amsart. Falling back to a MATH mark loses a character nucleus.
-        if f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0) and not (i == (-4) or i == (-3)):
+        if wide and cm and f.design > 0 and (amsb or not (f.alphabet == "ams-lmodern")):
+            wide_accent f size level a (i == 8) amsb slot placed
+        else if cm and not (i == (-4) or i == (-3)):
+            my b = glyph f size slot
+            my x = anchor f size a - anchor f size b
             // make_math_accent stacks a zero-depth accent with an
             // overlap of min(nucleus height, x-height). Position the
             // OpenType mark at that top without changing the depth.
@@ -772,10 +832,10 @@ my decorate(f: metrics, size, level, a: math_box, mark) = {
             // nucleus before stacking the accent. Preserve the italic
             // correction and character shifts without exposing the
             // nucleus's glyph anchor to a second accent.
-            my placed = if a.slot < 0: (-1)
-                else: (-2) - metric f size: glyph_index(f,a.slot)+3
             grid_box(id, a.width, up, a.down, placed)
         else:
+            my b = glyph f size slot
+            my x = anchor f size a - anchor f size b
             my rise = maximum 0: a.up - metric f size start
             my id = pair a.id 0 0 b.id x: 0-rise
             grid_box(id, a.width, maximum(a.up, rise+b.up), maximum(a.down, b.down-rise), (-1))
@@ -3248,6 +3308,8 @@ my open_child(f: metrics, p: frame, word: str, heavy, sans) =
             "mo stretchy='true'>‾" -> "‾"
             "mo class='wide' stretchy='true'>̂" -> "widehat"
             "mo class='wide' stretchy='true'>̃" -> "widetilde"
+            "mo class='amswide' stretchy='true'>̂" -> "ams-widehat"
+            "mo class='amswide' stretchy='true'>̃" -> "ams-widetilde"
             "mo stretchy='false'>̌" -> "check"
             "mo stretchy='false'>́" -> "acute"
             "mo stretchy='false'>̀" -> "grave"
@@ -4236,6 +4298,38 @@ my bind_references(source: str, refs: list str) =
                 my shown = ((escaped.join "&lt;").split ">").join "&gt;"
                 &out = $out + "<mtext data-number='" + kind + "'>" + name + "\t" + shown + "</mtext>" + after
         $out
+// amsfonts measures the argument in text style even when the actual
+// accent is inside an index. Consume the measurement's drawing effects
+// locally so they neither emit marks nor advance the page's cursor.
+my measure_boxes(a: [drawing] _, n) = catch a:
+    drawing::store _, k -> measure_boxes(k n, n+1)
+    drawing::cursor(), k -> measure_boxes(k n, n)
+    drawing::advance after, k -> measure_boxes(k(), after)
+    x -> x
+my wide_choices(f: metrics, source: str) =
+    // The threshold is two text em (cmr), not two symbol quads.
+    my quad = if not (f.design < 16500): 917237
+        else: [1361133,1222209,1138894,1062515,1027771,1000003,979157][f.levels.main_index]
+    my $starts: list int = []
+    my $out: list str = []
+    for word in source.split "<":
+        if word.starts_with "mover " or word == "mover>":
+            &starts = [builtin::length $out + 1] + $starts
+        else if word == "/mover>":
+            case $starts:
+                [_,..rest] -> &starts = rest
+                _ -> builtin::abort "unmatched mover"
+        my wide = word == "mo class='wide' stretchy='true'>̂" or word == "mo class='wide' stretchy='true'>̃"
+        my token = if wide and builtin::length $starts > 0:
+            my emitted = $out
+            my $body = ""
+            for j in ($starts[0])..<(builtin::length emitted):
+                &body = $body + "<" + emitted[j]
+            my (nucleus,_) = measure_boxes(math_parts(f, 1, math {mathml:$body,}, false, 0), 0)
+            if nucleus.advance > 2 * quad: (word.split "'wide'").join "'amswide'" else: word
+        else: word
+        &out = $out + [token]
+    ($out).join "<"
 my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float, ptex_zw:int) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
@@ -4246,7 +4340,8 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
         // their existing grid. A standalone CM display needs both edges.
         my fine = flow and tex and wrap and level == 0 and design > 0 and
             (alphabet == "ams" or (alphabet == "" and pitch == 0))
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw,fine:fine}
+        my accents = tex and design > 0 and tex_math_spacing alphabet (pitch > 0) and source.contains("<mo class='wide'")
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure,ptex_zw:ptex_zw,fine:fine,accents:accents}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
         my profile = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
@@ -4257,7 +4352,8 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float,
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
-            my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
+            my selected = if accents: wide_choices f source else: source
+            my (b,parts) = math_parts(f, level, math {mathml:selected,}, wrap, height)
             my after = drawing::cursor()
             my recorded = print_job::remember: ([after.show,b.id.show,b.width.show,b.rise.show,b.depth.show,b.slot.show,parts]).join "\t"
             (b.id,b.width,b.rise,b.depth,b.slot,parts)

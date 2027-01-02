@@ -432,6 +432,7 @@ def generate():
     latin = []
     widths = {}
     edges = {}
+    skews = {}
     corrections = {}
 
     def advances(ch, font, index, sizes):
@@ -467,6 +468,14 @@ def generate():
             if depth == 194:
                 assert abs(d / (1 << 20) - 0.194444) < 0.00001, (font, n, ch)
         edges.setdefault(tuple(extents), []).append(repr(ch))
+        # omlcmm.fd and omscmsy.fd specify the skewchar. The kern
+        # against that slot shifts an accent on a single math character.
+        skew = {"cmmi": 127, "cmmib": 127, "cmsy": 48}.get(font)
+        if skew is not None:
+            shifts = tuple(round(read_metrics(font+str(n))[1].get((index, skew), 0)
+                                 * 1_000_000 / (1 << 20)) for n in sizes)
+            if any(shifts):
+                skews.setdefault(shifts, []).append(repr(ch))
         advances(ch, font, index, sizes)
         yield f"        '{ch}' => {records},"
         # OT1 operators and bold OML use distinct shapes in lmodern.
@@ -516,6 +525,16 @@ def generate():
     yield "pub(super) fn edges(c: char) -> Option<[i32; 14]> {"
     yield "    Some(match c {"
     for values, chars in edges.items():
+        yield f"        {' | '.join(chars)} => {list(values)},"
+    yield "        _ => return None,"
+    yield "    })"
+    yield "}"
+    yield ""
+    yield "// Accent skew kern in millionths of an em, by optical design."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) fn skew(c: char) -> Option<[i32; 7]> {"
+    yield "    Some(match c {"
+    for values, chars in skews.items():
         yield f"        {' | '.join(chars)} => {list(values)},"
     yield "        _ => return None,"
     yield "    })"

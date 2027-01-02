@@ -2255,22 +2255,23 @@ impl Scene {
                             .filter(|dx| dx.unsigned_abs() <= size)
                             .ok_or("invalid glyph fallback offset")?;
                         Cluster::FallbackOffset(dx)
-                    } else if op == "sized" && words.clone().next() == Some("cmex") {
-                        words.next();
+                    } else if op == "sized" && matches!(words.clone().next(), Some("cmex" | "amsb"))
+                    {
+                        let amsb = words.next() == Some("amsb");
                         let index = words
                             .next()
                             .and_then(|s| s.parse::<u16>().ok())
-                            .filter(|&i| i < 512)
-                            .ok_or("invalid CMEX index")?;
+                            .filter(|&i| i < if amsb { 12 } else { 512 })
+                            .ok_or("invalid extension glyph index")?;
                         let mut offset = || {
                             words
                                 .next()
                                 .and_then(|s| s.parse::<i16>().ok())
                                 .filter(|x| u32::from(x.unsigned_abs()) <= 4 * u32::from(size))
-                                .ok_or("invalid CMEX offset")
+                                .ok_or("invalid extension glyph offset")
                         };
                         Cluster::Extension {
-                            index,
+                            index: if amsb { 512 + index } else { index },
                             dx: offset()?,
                             dy: offset()?,
                         }
@@ -2975,6 +2976,24 @@ mod tests {
             scene.push("put 1 10 20", &TestGlyph, 14),
             Err("too many visible marks")
         );
+    }
+
+    #[test]
+    fn amsb_wide_accents_have_their_own_bounded_directory() {
+        for tail in ["0 0 0", "5 -730 50", "11 20 -400"] {
+            let mut scene = Scene::default();
+            scene
+                .push(&format!("sized 0 1 700 amsb {tail}"), &TestGlyph, 1)
+                .unwrap();
+        }
+        for tail in ["12 0 0", "-1 0 0", "0 4", "5 0 -2801", "11 2801 0"] {
+            let mut scene = Scene::default();
+            assert!(
+                scene
+                    .push(&format!("sized 0 1 700 amsb {tail}"), &TestGlyph, 1)
+                    .is_err()
+            );
+        }
     }
 
     #[test]

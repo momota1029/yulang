@@ -587,6 +587,16 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             // Preserve the original bank offsets used by older readers.
             // The sentinel precedes the Latin Modern and newtx flags.
             if let Some(edges) = tex_metrics::edges(base.symbol) {
+                // Accent selection compares unrounded advances. A 1/1000
+                // em grid can put the same word on either side of two em.
+                if let Some(advances) = tex_metrics::advances(base.symbol) {
+                    directory.extend(
+                        advances
+                            .map(|fix| (f64::from(fix) * 1_000_000. / 1_048_576.).round() as i32),
+                    );
+                    directory.extend(tex_metrics::skew(base.symbol).unwrap_or_default());
+                    directory.push(-3);
+                }
                 directory.extend(edges);
                 directory.push(-2);
             }

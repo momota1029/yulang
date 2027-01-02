@@ -503,6 +503,38 @@ def check_js_scripted_accents(root, tool):
     compare_math_anchors(root, tool, yu, tex + "\\end{document}\n",
                          list("甲GKk乙XKk丙WgKk丁KKKXK戊"), .04)
 
+    # amsfonts chooses the accent family in text style. A(n) exceeds
+    # two em in that test even when the substack itself is much smaller.
+    tex = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "amsmath,amssymb,") + "甲\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "甲\n\n"
+    for command, arg, mark in [("widehat", "A(n)", "乙"), ("widetilde", "M(n)", "丙")]:
+        tex += rf"\[\sum_{{\substack{{k\in \{command}{{{arg}}}\\ k(-1)=-I}}}}x_k\]" + f"\n{mark}\n"
+        yu += f"$$ sum_(substack(k in {command}({arg}); k(-1)=-I))x_k $$\n\n{mark}\n\n"
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", list("甲乙丙"), .025)
+    if not os.environ.get("TEX_SYMBOLS"):
+        return
+
+    # aLO and hpK straddle two em. AQU and acq are just below the
+    # next size in AMSb and CMEX. x also exercises the OML skew kern.
+    tex = HEAD_LIST_TEX.split("上の結果")[0].replace("amsmath,", "amsmath,amssymb,") + "甲\n"
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "甲\n\n"
+    for word in ("aLO", "hpK", "AQU", "acq", "x"):
+        tex += rf"\[\widehat{{{word}}}\quad\widetilde{{{word}}}\]" + "\n"
+        letters = " ".join(word)
+        yu += f"$$ widehat({letters}) quad widetilde({letters}) $$\n\n"
+    compare_math_anchors(root, tool, yu, tex + "\\end{document}\n", ["甲"], .03)
+
+    def accents(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(float(c.get("x")), float(c.get("y")))
+                for font in ET.fromstring(xml).iter("font") for c in font.iter("char")
+                if font.get("name").startswith(("CMEX", "MSBM")) or c.get("c") in ("\u0302", "\u0303")]
+
+    ref, actual = accents("original"), accents("native")
+    if len(ref) != 10 or len(actual) != 10 or any(
+            max(abs(x - u), abs(y - v)) > .05 for (x, y), (u, v) in zip(ref, actual)):
+        raise ValueError((ref, actual))
+
 
 def check_js_math_arrows(root, tool):
     # In TeX each relation combines several glyphs. Check the following

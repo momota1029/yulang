@@ -6,8 +6,9 @@ pub struct Designs {
     pub(in super::super) face: usize,
     magnification: f32,
     ids: Vec<[u16; 7]>,
-    // CMEX10, 9, 8, 7 in native TeX encoding order.
-    extensions: Box<[u16; 512]>,
+    // CMEX10, 9, 8, 7 followed by the four wide accents of each
+    // AMSb design (5, 7, 10). Older companions may lack the latter.
+    extensions: Box<[u16; 512 + 12]>,
 }
 
 // Each family occupies 128 private slots per design. The AMS and Euler
@@ -55,8 +56,13 @@ impl Designs {
             magnification,
             ids,
             extensions: Box::new(std::array::from_fn(|i| {
-                font.glyph_index(char::from_u32(0xf1000 + i as u32).unwrap())
-                    .map_or(0, |id| id.0)
+                let code = if i < 512 {
+                    char::from_u32(0xf1000 + i as u32).unwrap()
+                } else {
+                    let j = i - 512;
+                    address(512 + 91 + (j % 4) as u32, [0, 2, 5][j / 4])
+                };
+                font.glyph_index(code).map_or(0, |id| id.0)
             })),
         })
     }
@@ -98,7 +104,7 @@ mod tests {
             face: 3,
             magnification: 1.,
             ids: vec![[1, 2, 3, 4, 5, 6, 7], [0; 7]],
-            extensions: Box::new([0; 512]),
+            extensions: Box::new([0; 512 + 12]),
         };
         let select = |pt: f32| faces.glyph(0, 0, pt * 72. / 72.27);
         assert_eq!(select(8.), Some((3, 4)));
@@ -166,6 +172,14 @@ mod tests {
             .expect("missing cmex10 display integral");
         assert_ne!(faces.extension(0, 82), Some(integral));
         assert_eq!(faces.extension(1, 90), None);
+        for bank in 0..3 {
+            for variant in 0..4 {
+                let ch = char::from_u32(0xf12db + 512 * bank + variant).unwrap();
+                let actual = faces.extension(0, (512 + 4 * bank + variant) as u16);
+                assert_eq!(actual, companion.glyph_index(ch).map(|id| (0, id.0)));
+            }
+        }
+        assert_eq!(faces.extension(0, 524), None);
         let cluster = super::super::super::scene::Cluster::Extension {
             index: 90,
             dx: -8,
