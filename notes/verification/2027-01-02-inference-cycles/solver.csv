@@ -1,0 +1,13 @@
+method,self_ir,inclusive_ir
+graph::Graph::expand_shapes,87388662,253199035
+graph::Graph::resolve_operators,41584196,88152809
+graph::envelope::Envelope::build,24162174,125417616
+graph::representations::Table::build,23134678,25988485
+graph::width::Width::finish,20907258,60705562
+graph::inputs::Inputs::push,19201634,31271459
+graph::Graph::initial_shapes,19019664,26921676
+graph::Graph::propagate,15230398,46789931
+graph::lists::Centers::root,14461702,14836605
+graph::Graph::joined_literals,13987537,50960564
+graph::project::scalars::Reader::scalar,13508165,74166411
+graph::Graph::with_outputs,12355338,12639588

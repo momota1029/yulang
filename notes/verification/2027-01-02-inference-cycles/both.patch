@@ -1,0 +1,87 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+index 31a41aaec0..42cdca9881 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/shape.rs
+@@ -681,2 +681 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-            loop {
+-                marks[i] = Mark::Active;
++            'walk: loop {
+@@ -689,3 +688,2 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-                let next = match (resume, self.shape[i]) {
+-                    (Resume::Finish, _) => None,
+-                    (_, Slot::Arrow(a, b, _)) => {
++                let next = match self.shape[i] {
++                    Slot::Arrow(a, b, _) => {
+@@ -700,2 +698,2 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-                    (_, Slot::List(b, _)) => pending(b).map(|j| (j, Resume::Finish)),
+-                    (_, Slot::Variant(slot, _)) => {
++                    Slot::List(b, _) => pending(b).map(|j| (j, Resume::Finish)),
++                    Slot::Variant(slot, _) => {
+@@ -704 +702 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-                    (_, Slot::Product(Some(slot))) => {
++                    Slot::Product(Some(slot)) => {
+@@ -719,2 +717,2 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-                    (_, Slot::Conflict) => return None,
+-                    (_, Slot::Unknown | Slot::Product(None)) => unreachable!(),
++                    Slot::Conflict => return None,
++                    Slot::Unknown | Slot::Product(None) => unreachable!(),
+@@ -722,0 +721,3 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
++                    // Choosing a child only tested for Done. Mark the parent
++                    // before checking for a back edge, including a self-edge.
++                    marks[i] = Mark::Active;
+@@ -730,6 +731,13 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
+-                    marks[i] = Mark::Done;
+-                    let Some((parent, rest)) = path.pop() else {
+-                        break;
+-                    };
+-                    i = parent;
+-                    resume = rest;
++                    // A Finish frame has no unvisited siblings. Complete
++                    // the chain without looking up those heads again.
++                    loop {
++                        marks[i] = Mark::Done;
++                        let Some((parent, rest)) = path.pop() else {
++                            break 'walk;
++                        };
++                        i = parent;
++                        if rest != Resume::Finish {
++                            resume = rest;
++                            break;
++                        }
++                    }
+@@ -984,0 +993,35 @@ mod tests {
++    #[test]
++    fn finished_list_chains_preserve_pending_outputs_and_fields() {
++        // Only port 0 starts a walk. The first child ends at free port 1.
++        // Four suspended frames fit inline, six require a larger path.
++        for head in [5, 7] {
++            let lists = (2..=head).map(|i| (i, i - 1)).collect();
++            for product in [false, true] {
++                for sibling in [0, head] {
++                    let mut ports = [None; 8];
++                    let mut fields = PortMap::default();
++                    if product {
++                        fields.insert(
++                            0,
++                            [(Field::Index(0), head), (Field::Index(1), sibling)].into(),
++                        );
++                    } else {
++                        ports[0] = Some(Arrow {
++                            input: head,
++                            output: sibling,
++                            latent: 0,
++                        });
++                    }
++                    let graph =
++                        Classes::new(ports.into_iter(), &fields, &lists, &PortMap::default());
++                    // The sibling either closes a cycle or shares the finished list.
++                    assert_eq!(
++                        graph.acyclic().is_none(),
++                        sibling == 0,
++                        "head={head}, product={product}, sibling={sibling}"
++                    );
++                }
++            }
++        }
++    }
++

@@ -983,6 +983,41 @@ mod tests {
     }
 
     #[test]
+    fn finished_list_chains_preserve_pending_outputs_and_fields() {
+        // Only port 0 starts a walk. The first child ends at free port 1.
+        // Four suspended frames fit inline, six require a larger path.
+        for head in [5, 7] {
+            let lists = (2..=head).map(|i| (i, i - 1)).collect();
+            for product in [false, true] {
+                for sibling in [0, head] {
+                    let mut ports = [None; 8];
+                    let mut fields = PortMap::default();
+                    if product {
+                        fields.insert(
+                            0,
+                            [(Field::Index(0), head), (Field::Index(1), sibling)].into(),
+                        );
+                    } else {
+                        ports[0] = Some(Arrow {
+                            input: head,
+                            output: sibling,
+                            latent: 0,
+                        });
+                    }
+                    let graph =
+                        Classes::new(ports.into_iter(), &fields, &lists, &PortMap::default());
+                    // The sibling either closes a cycle or shares the finished list.
+                    assert_eq!(
+                        graph.acyclic().is_none(),
+                        sibling == 0,
+                        "head={head}, product={product}, sibling={sibling}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn nested_products_resume_after_the_input_and_output_of_an_arrow() {
         // Both product cursors are suspended above the arrow. Its input
         // visits a shared list, then its output or either cursor can
